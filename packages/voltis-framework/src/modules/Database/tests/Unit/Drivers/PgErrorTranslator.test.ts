@@ -145,6 +145,48 @@ describe("PgErrorTranslator", () => {
         );
     });
 
+    describe("query-failure classification — a present code always terminates the ladder", () => {
+        // Regression: the SQLSTATE branch used to fall through to the
+        // message-phrase fallback when no connection family matched, so
+        // a server error whose PRIMARY message contained a connection
+        // phrase was misclassified as connection loss. For the 22xxx
+        // input-syntax family the server quotes the offending BOUND
+        // VALUE in that message — a request supplying "Connection
+        // terminated" as a parameter destroyed the SQLSTATE and got a
+        // healthy pooled connection evicted on every hit.
+
+        test("a 22P02 whose message quotes 'Connection terminated' as the offending value stays a query failure — with its SQLSTATE intact", () => {
+            const translated = translateQuery(driverError(
+                'invalid input syntax for type integer: "Connection terminated"',
+                { code: "22P02", severity: "ERROR" }
+            ));
+
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect((translated as QueryExecutionError).sqlState).toBe("22P02");
+        });
+
+        test("a non-connection SQLSTATE with 'is not queryable' in the message classifies by the code, not the phrase", () => {
+            const translated = translateQuery(driverError(
+                'value for domain note violates check constraint "is not queryable"',
+                { code: "23514", severity: "ERROR" }
+            ));
+
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect((translated as QueryExecutionError).sqlState).toBe("23514");
+        });
+
+        test("an unrecognised code never reaches the phrase fallback — unknown evidence defaults to query failure", () => {
+            // Not a known network errno, not a five-character SQLSTATE:
+            // the ladder terminates without ever reading the message.
+            const translated = translateQuery(driverError("Connection terminated by something odd", {
+                code: "EWEIRDCODE",
+            }));
+
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect((translated as QueryExecutionError).sqlState).toBe(null);
+        });
+    });
+
     describe("query-failure classification — pg's code-less message shapes", () => {
         test("'Connection terminated' with no code classifies as connection loss", () => {
             const translated = translateQuery(driverError("Connection terminated unexpectedly"));
@@ -232,7 +274,28 @@ describe("PgErrorTranslator", () => {
             expect(translated.sql).toBe("insert into users (token) values ($1)");
             expect(translated.parameterCount).toBe(1);
             expect(translated.message).not.toContain(sentinelSecret);
-            expect(translated.message).toContain("(values redacted)");
+            expect(translated.message).toContain("(values withheld by Voltis)");
+        });
+
+        test("the SERVER's primary message passes through verbatim — for the 22xxx family that includes the literal the server itself quotes", () => {
+            // Documented pass-through, pinned so a change in what the
+            // message carries is a deliberate decision, never drift:
+            // Voltis appends no values, but Postgres quotes the
+            // offending literal in the primary message for
+            // input-syntax errors, and under the extended protocol
+            // that literal is the bound parameter value. The docs and
+            // both docblocks scope the redaction guarantee to what
+            // Voltis ADDS for exactly this reason.
+            const serverQuotedValue = 'invalid input syntax for type integer: "sk_live_SENTINEL"';
+
+            const translated = translateQuery(
+                driverError(serverQuotedValue, { code: "22P02", severity: "ERROR" }),
+                { text: "select * from users where id = $1", parameters: ["sk_live_SENTINEL"] }
+            ) as QueryExecutionError;
+
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect(translated.message).toContain(serverQuotedValue);
+            expect(translated.message).toContain("(values withheld by Voltis)");
         });
 
         test("cause identity holds on every classification path", () => {

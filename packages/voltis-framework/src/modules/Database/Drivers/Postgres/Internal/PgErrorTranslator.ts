@@ -10,28 +10,38 @@ import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledS
  * `code` / `severity` / `message` off `unknown`) so no pg type
  * appears in any signature — pg stays contained in the adapter.
  *
- * Classification:
+ * Classification is an EVIDENCE LADDER, and a present `code` always
+ * terminates it — the message is only ever consulted for errors that
+ * carry no code at all:
+ *   - errno-shaped network codes (`ECONNREFUSED`, `EPIPE`, …) are
+ *     connection failures outright;
  *   - server errors carry a five-character SQLSTATE in `code`
  *     alongside a `severity` (the severity check keeps errno strings
- *     like `EPIPE`, which also happen to be five characters, out);
- *   - any server error stamped FATAL or PANIC is a connection
- *     failure: in the Postgres protocol those severities always mean
- *     the backend is closing this connection. `57014`
- *     (statement timeout) arrives as plain ERROR and stays a query
- *     failure;
- *   - SQLSTATE class 08 (connection exceptions) and the enumerated
- *     termination codes (57P01–57P05, 25P03) are connection failures
- *     too — kept alongside the severity rule because `severity` is
- *     the server's LOCALISED string and can miss on a non-English
- *     `lc_messages`, while SQLSTATEs never localise;
- *   - errno-shaped network codes and pg's "Connection terminated" /
- *     "is not queryable" messages are connection failures with no
- *     SQLSTATE at all.
+ *     like `EPIPE`, which also happen to be five characters, out) and
+ *     classify by SQLSTATE family ALONE: FATAL / PANIC severity,
+ *     class 08, and the enumerated termination codes (57P01–57P05,
+ *     25P03) are connection failures; every other SQLSTATE is a query
+ *     failure — its message plays no part, because for input-syntax
+ *     errors the server quotes the offending BOUND VALUE in the
+ *     primary message, and a value must never steer classification
+ *     (a request supplying "Connection terminated" as a parameter
+ *     would otherwise get a healthy connection evicted);
+ *   - a code this translator does not recognise is a query failure —
+ *     a genuine socket loss also announces itself through the
+ *     client's death events, which the pool heals on independently;
+ *   - only CODE-LESS errors reach the message fallback: pg reports
+ *     socket loss mid-query ("Connection terminated…") and use of an
+ *     already-dead client ("…is not queryable") as plain Errors whose
+ *     message is the only identifier.
  *
- * Redaction: query failures carry the statement text and the
- * parameter COUNT — never parameter values. The Postgres primary
- * message is safe to include (values echo only in the DETAIL field,
- * which is deliberately left inside `cause`).
+ * Redaction: Voltis adds the statement text and the parameter COUNT —
+ * never parameter values. The Postgres PRIMARY message is embedded
+ * verbatim, and for input-syntax errors (`22P02`, `22003`, …) the
+ * server itself quotes the offending literal in that message — under
+ * the extended protocol that literal IS a bound parameter value.
+ * Consumers needing fully value-free handling branch on `sqlState`,
+ * never on message text. DETAIL and HINT (where constraint values
+ * echo) stay inside `cause` and are never embedded.
  */
 export class PgErrorTranslator
 {
@@ -102,49 +112,79 @@ export class PgErrorTranslator
         );
     }
 
+    /**
+     * The evidence ladder. Each rung is TERMINAL: an error that
+     * carries a code is classified entirely by that code, and only a
+     * code-less error is ever judged by its message — a server
+     * message can quote a bound parameter VALUE (the `22P02` family
+     * puts the offending literal in the primary message), so message
+     * text must never steer classification once stronger evidence
+     * exists.
+     */
     private static isConnectionShapedFailure(error: unknown): boolean
     {
         const errorCode = PgErrorTranslator.readCode(error);
 
-        if (errorCode !== null)
+        if (errorCode === null)
         {
-            if (PgErrorTranslator.CONNECTION_ERRNO_CODES.has(errorCode))
-            {
-                return true;
-            }
-
-            const sqlState = PgErrorTranslator.readSqlState(error);
-
-            if (sqlState !== null)
-            {
-                // The protocol-level rule: FATAL / PANIC always means the
-                // backend is closing this connection — it catches
-                // terminations the enumerated family cannot (e.g.
-                // hot-standby recovery conflicts). The SQLSTATE checks
-                // below stay as the locale-independent backstop.
-                const severity = PgErrorTranslator.readStringProperty(error, "severity");
-
-                if (severity === "FATAL" || severity === "PANIC")
-                {
-                    return true;
-                }
-
-                if (sqlState.startsWith("08"))
-                {
-                    return true;
-                }
-
-                if (PgErrorTranslator.CONNECTION_SQLSTATE_FAMILY.has(sqlState))
-                {
-                    return true;
-                }
-            }
+            return PgErrorTranslator.hasCodelessSocketLossMessage(error);
         }
 
-        // pg reports socket loss mid-query ("Connection terminated…")
-        // and any use of an already-dead client ("…is not queryable")
-        // as plain Errors with no code — only the message identifies
-        // them.
+        if (PgErrorTranslator.CONNECTION_ERRNO_CODES.has(errorCode))
+        {
+            return true;
+        }
+
+        const sqlState = PgErrorTranslator.readSqlState(error);
+
+        if (sqlState !== null)
+        {
+            return PgErrorTranslator.isConnectionSqlState(sqlState, error);
+        }
+
+        // A code this translator does not recognise — not a known
+        // network errno, not a server SQLSTATE. Classify as a query
+        // failure: misreading a genuine loss this way self-heals (the
+        // client's death events mark the connection dead and the pool
+        // destroys it at the next boundary), whereas misreading a
+        // query failure as a loss evicts a healthy connection.
+        return false;
+    }
+
+    /**
+     * A server error classifies by its SQLSTATE family alone. FATAL /
+     * PANIC always means the backend is closing this connection — it
+     * catches terminations the enumerated family cannot (e.g.
+     * hot-standby recovery conflicts). The SQLSTATE checks stay as
+     * the locale-independent backstop, because `severity` is the
+     * server's LOCALISED string and can miss on a non-English
+     * `lc_messages`, while SQLSTATEs never localise.
+     */
+    private static isConnectionSqlState(sqlState: string, error: unknown): boolean
+    {
+        const severity = PgErrorTranslator.readStringProperty(error, "severity");
+
+        if (severity === "FATAL" || severity === "PANIC")
+        {
+            return true;
+        }
+
+        if (sqlState.startsWith("08"))
+        {
+            return true;
+        }
+
+        return PgErrorTranslator.CONNECTION_SQLSTATE_FAMILY.has(sqlState);
+    }
+
+    /**
+     * The message fallback, reachable only with no code at all: pg
+     * reports socket loss mid-query ("Connection terminated…") and
+     * any use of an already-dead client ("…is not queryable") as
+     * plain Errors with no code — only the message identifies them.
+     */
+    private static hasCodelessSocketLossMessage(error: unknown): boolean
+    {
         const failureDetail = PgErrorTranslator.readFailureDetail(error);
 
         if (failureDetail === null)

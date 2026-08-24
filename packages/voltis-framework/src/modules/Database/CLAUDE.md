@@ -41,7 +41,9 @@ Pool/       ConnectionPool, PooledConnection, AcquireQueue
 
 ## Redaction — security invariants (never weaken)
 
-- **Parameter VALUES never appear** in any error message, log message, or log context — statement text + parameter COUNT only.
+- **VOLTIS never adds parameter VALUES** to any error message, log message, or log context — statement text + parameter COUNT only. The one documented, pinned exception is not Voltis's conduct: the server's PRIMARY message is embedded verbatim in `QueryExecutionError`, and for the 22xxx input-syntax family Postgres quotes the offending bound value in it (docs, both docblocks and the `(values withheld by Voltis)` suffix are scoped to this — do not "restore" the old absolute claim, and do not try to sanitise server text: it is localised and quoting patterns are not parseable).
+- **A slow `unsafeRaw` withholds its statement text from the slow-query log** (`UNSAFE_RAW_SLOW_LOG_TEXT`) — its text IS its values. Every other verb logs text + count.
+- **Error classification never reads message text when a code exists** (`PgErrorTranslator`'s evidence ladder): a bound value can BE a connection phrase, so the phrase fallback is reachable only for pg's genuinely code-less socket-loss errors. A present SQLSTATE terminates classification by family alone.
 - **Connection targets render redacted** (`postgres://user:***@host:port/db`) via `ConnectionTargetDescriber` — the only sanctioned way to print a target. `ResolvedConnectionTarget` holds the live password: never log or stringify one directly.
 - The raw driver error rides `cause` for programmatic inspection; log serialisation reads the redacted fields, never `cause` internals.
 - URL-resolution errors name the component (`username` / `password` / `database name`), never echo its value.

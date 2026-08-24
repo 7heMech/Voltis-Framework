@@ -202,7 +202,7 @@ await DB.unsafeRaw(`
 `);
 ```
 
-The name is the warning: anything interpolated into this string is your injection surface. It exists for the places binding cannot go — multi-statement setup scripts, maintenance blocks — and returns `void`: no rows, no count. It routes to the write side, and a pinned view's pin still applies.
+The name is the warning: anything interpolated into this string is your injection surface. It exists for the places binding cannot go — multi-statement setup scripts, maintenance blocks — and returns `void`: no rows, no count. It routes to the write side, and a pinned view's pin still applies. One logging consequence of the same property: a slow `unsafeRaw` reports its duration with the statement text [withheld from the log](./monitoring.md#slow-query-logging) — the text is the one place this path can carry live values.
 
 ---
 

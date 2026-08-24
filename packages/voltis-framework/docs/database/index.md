@@ -29,7 +29,7 @@ This module is the framework's SQL foundation: configuration, connections, pooli
 - The pool is framework-owned: bounded, self-healing at checkout, reaped in the background, drained on shutdown. See [Pooling](./pooling.md).
 - Boot health checks (`off` / `warn` / `require`), the serve startup box, and slow-query logging keep the database visible in operation. See [Monitoring](./monitoring.md).
 - TLS in libpq's `sslmode` vocabulary, from `require` to `verify-full` and mutual TLS. See [TLS](./tls.md).
-- Every error extends `DatabaseError` — one catch-all handler covers the whole family, and messages never contain parameter values. See [Errors](./errors.md).
+- Every error extends `DatabaseError` — one catch-all handler covers the whole family, and Voltis never adds parameter values to a message or log. See [Errors](./errors.md).
 
 ---
 

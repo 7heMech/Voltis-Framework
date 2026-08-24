@@ -53,6 +53,15 @@ type DatabaseConnectionDependencies = {
  */
 export class DatabaseConnection
 {
+    /**
+     * What a slow `unsafeRaw` logs in place of its statement text.
+     * Every other verb binds its values, so its text is safe to log —
+     * `unsafeRaw` is the one path where interpolated values ARE the
+     * text, and logging it verbatim would put whatever was spliced in
+     * (tokens, PII, credentials) straight into the log stream.
+     */
+    private static readonly UNSAFE_RAW_SLOW_LOG_TEXT: string = "[unsafeRaw statement — text withheld from logs]";
+
     private readonly connectionName: string;
     private readonly writePool: ConnectionPool;
     private readonly readPool: ConnectionPool | null;
@@ -199,7 +208,9 @@ export class DatabaseConnection
      * ESCAPE HATCH — executes text verbatim with NO parameter
      * binding. Multi-statement scripts allowed (simple query
      * protocol). Write-routed. The name is the warning: anything
-     * interpolated into this string is your injection surface.
+     * interpolated into this string is your injection surface. A slow
+     * run logs its duration with the text withheld — the text is the
+     * one place this path can carry live values.
      */
     public async unsafeRaw(sql: string): Promise<void>
     {
@@ -219,7 +230,14 @@ export class DatabaseConnection
         }
         finally
         {
-            this.reportSlowQueryIfOverThreshold({ text: sql, parameters: [] }, side, performance.now() - startedAtMs);
+            this.reportSlowQueryIfOverThreshold(
+                {
+                    sqlForLog: DatabaseConnection.UNSAFE_RAW_SLOW_LOG_TEXT,
+                    parameterCount: 0,
+                },
+                side,
+                performance.now() - startedAtMs
+            );
             await pool.release(pooledConnection);
         }
     }
@@ -322,7 +340,14 @@ export class DatabaseConnection
         }
         finally
         {
-            this.reportSlowQueryIfOverThreshold(statement, side, performance.now() - startedAtMs);
+            this.reportSlowQueryIfOverThreshold(
+                {
+                    sqlForLog: statement.text,
+                    parameterCount: statement.parameters.length,
+                },
+                side,
+                performance.now() - startedAtMs
+            );
             await pool.release(pooledConnection);
         }
     }
@@ -355,15 +380,24 @@ export class DatabaseConnection
         }
     }
 
-    private reportSlowQueryIfOverThreshold(statement: CompiledStatement, side: ConnectionSide, durationMs: number): void
+    /**
+     * The redaction line: bound statements log their text and the
+     * parameter COUNT only — values carry PII, tokens, and passwords.
+     * `unsafeRaw` is the one path where the interpolated values ARE
+     * the text, so its caller passes {@link UNSAFE_RAW_SLOW_LOG_TEXT}
+     * as `sqlForLog` and the real text never reaches the log stream.
+     */
+    private reportSlowQueryIfOverThreshold(
+        loggedStatement: { readonly sqlForLog: string; readonly parameterCount: number },
+        side: ConnectionSide,
+        durationMs: number
+    ): void
     {
         if (this.slowQueryThresholdMs === null || durationMs <= this.slowQueryThresholdMs)
         {
             return;
         }
 
-        // Redaction: statement text and parameter COUNT only — values
-        // carry PII, tokens, and passwords.
         log().channel("Database").warn(
             `Slow query on '${this.connectionName}' (${side}): ${Math.round(durationMs)}ms ` +
             `(threshold ${this.slowQueryThresholdMs}ms).`,
@@ -371,8 +405,8 @@ export class DatabaseConnection
                 connection: this.connectionName,
                 side,
                 durationMs: Math.round(durationMs),
-                sql: statement.text,
-                parameterCount: statement.parameters.length,
+                sql: loggedStatement.sqlForLog,
+                parameterCount: loggedStatement.parameterCount,
             }
         );
     }

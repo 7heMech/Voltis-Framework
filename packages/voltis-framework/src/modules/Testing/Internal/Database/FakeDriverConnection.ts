@@ -12,9 +12,9 @@ export type FakeDriverConnectionOptions = {
     readonly encrypted?: boolean;
 
     /**
-     * Artificial settle delay applied to `execute()` after the
-     * dead/closed guards — the lever slow-query tests use to make a
-     * fake statement measurably slow.
+     * Artificial settle delay applied to `execute()` and
+     * `executeRaw()` after the dead/closed guards — the lever
+     * slow-query tests use to make a fake statement measurably slow.
      */
     readonly executeLatencyMs?: number;
 };
@@ -194,6 +194,7 @@ export class FakeDriverConnection implements DriverConnection
     {
         this.rawTextLog.push(sqlText);
         this.rejectWhenUnusable();
+        await this.applyExecuteLatency();
 
         const matchedRule = this.scriptedRules.find((rule) => sqlText.includes(rule.textFragment));
 

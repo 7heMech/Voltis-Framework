@@ -6,7 +6,7 @@ The family extends `Error` directly — not `DomainException` or `AppException` 
 
 Two guarantees hold across the entire family:
 
-- **Parameter values never appear** in any message or log — statement text and parameter *count* only. Values carry PII, tokens, and passwords.
+- **Voltis never adds parameter values** to any message or log — statement text and parameter *count* only. Values carry PII, tokens, and passwords. One honest caveat: the **server's own message** is embedded verbatim in [`QueryExecutionError`](#queryexecutionerror), and for input-syntax errors (`22P02` invalid input syntax, `22003` out of range, …) Postgres quotes the offending literal in that message — which, with bound parameters, is the parameter value. Handling that must stay value-free branches on `sqlState`, never on message text.
 - **Connection targets appear redacted** — `postgres://app_user:***@db.internal:5432/app_production` — whatever the failure.
 
 ---
@@ -195,10 +195,10 @@ shutdown and connections can no longer be acquired from it.
 ```
 Database query failed (SQLSTATE 23505): duplicate key value violates unique
 constraint "users_email_key" — statement: insert into users (email) values ($1)
-— parameters: 1 (values redacted).
+— parameters: 1 (values withheld by Voltis).
 ```
 
-**Resolution:** `sqlState` is the branch point — Postgres SQLSTATE codes are stable and documented (`23505` unique violation, `57014` statement-timeout cancellation, …); the server's message plus the statement text localise the fault. The raw driver error rides `cause`.
+**Resolution:** `sqlState` is the branch point — Postgres SQLSTATE codes are stable and documented (`23505` unique violation, `57014` statement-timeout cancellation, …); the server's message plus the statement text localise the fault. The raw driver error rides `cause`. The suffix states Voltis's own conduct: no bound value is ever appended — but the server's message before it may quote one for input-syntax errors, per the [family caveat](#errors) above.
 
 ### `EmptyResultError`
 

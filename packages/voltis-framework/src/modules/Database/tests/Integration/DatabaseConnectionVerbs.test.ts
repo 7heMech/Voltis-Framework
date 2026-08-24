@@ -234,6 +234,30 @@ describe("DatabaseConnection verbs", () => {
             expect(JSON.stringify(slowWarnings[0].context)).not.toContain(sentinelValue);
         });
 
+        test("a slow unsafeRaw withholds its statement text — the one path where the text itself carries the values", async () => {
+            // Every other verb binds its values, so logging its text is
+            // safe. unsafeRaw splices values INTO the text, so the
+            // whole text is withheld from the slow-query warning.
+            const splicedSentinel = "SENTINEL-SPLICED-SECRET";
+            const harness = buildVerbHarness({ slowQueryMs: 1, executeLatencyMs: 8 });
+
+            await harness.connection.unsafeRaw(`insert into audit (token) values ('${splicedSentinel}')`);
+            await flushTestLogger();
+
+            const slowWarnings = capturedLogs.transport.records().filter(
+                (record) => record.channel === "Database"
+                    && record.level === LogLevel.WARN
+                    && record.message.includes("Slow query on 'primary' (write)")
+            );
+
+            expect(slowWarnings).toHaveLength(1);
+            expect(slowWarnings[0].message).toContain("(threshold 1ms)");
+            expect(slowWarnings[0].context["sql"]).toBe("[unsafeRaw statement — text withheld from logs]");
+            expect(slowWarnings[0].context["parameterCount"]).toBe(0);
+            expect(slowWarnings[0].message).not.toContain(splicedSentinel);
+            expect(JSON.stringify(slowWarnings[0].context)).not.toContain(splicedSentinel);
+        });
+
         test("under the threshold, and with no threshold configured, nothing is logged", async () => {
             const underThresholdHarness = buildVerbHarness({ slowQueryMs: 10_000 });
             await underThresholdHarness.connection.select("select fast");

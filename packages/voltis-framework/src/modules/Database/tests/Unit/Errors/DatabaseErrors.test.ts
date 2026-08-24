@@ -326,7 +326,7 @@ describe("Database module errors", () => {
 
             expect(error.message).toBe(
                 "Database query failed (SQLSTATE 23505): duplicate key value violates unique constraint " +
-                "— statement: insert into users (email) values ($1) — parameters: 1 (values redacted)."
+                "— statement: insert into users (email) values ($1) — parameters: 1 (values withheld by Voltis)."
             );
             expect(error.sqlState).toBe("23505");
             expect(error.sql).toBe("insert into users (email) values ($1)");
@@ -344,10 +344,16 @@ describe("Database module errors", () => {
             expect(error.sqlState).toBe(null);
         });
 
-        test("the message always declares the redaction — '(values redacted)' is part of the contract", () => {
+        test("the message always declares Voltis's own conduct — '(values withheld by Voltis)' is part of the contract", () => {
+            // The suffix is scoped to the actor deliberately: Voltis
+            // appends no parameter values, but the server's primary
+            // message directly before it may quote an offending
+            // literal (the 22xxx input-syntax family) — a bare
+            // "values redacted" beside such a message would assert
+            // the opposite of what the reader sees.
             const error = new QueryExecutionError("x", { sqlState: null, sql: "select 1", parameterCount: 3 });
 
-            expect(error.message).toContain("parameters: 3 (values redacted).");
+            expect(error.message).toContain("parameters: 3 (values withheld by Voltis).");
         });
     });
 

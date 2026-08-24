@@ -201,8 +201,9 @@ export type DatabaseLoggingConfig = {
      * Queries slower than this log a warning on the `Database` channel
      * with duration, connection name + side, SQL text, and parameter
      * count. Parameter VALUES are never logged — they carry PII,
-     * tokens, and passwords. `null` → slow-query logging off.
-     * Default `null`.
+     * tokens, and passwords — and a slow `unsafeRaw` withholds its
+     * statement text entirely, because on that one path the text IS
+     * the values. `null` → slow-query logging off. Default `null`.
      */
     readonly slowQueryMs: number | null;
 };

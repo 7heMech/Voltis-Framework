@@ -159,6 +159,37 @@ describe("PostgresDriver session establishment against voltis_test", () => {
         });
     });
 
+    liveTest("a bound value that IS a connection phrase stays a QUERY failure with its SQLSTATE — the healthy connection survives", async () => {
+        await withSession({}, async (connection) =>
+        {
+            // The server quotes the offending BOUND VALUE in the 22P02
+            // primary message, and the value chosen here is pg's own
+            // socket-loss phrase. If message text ever steered
+            // classification again, this request would read as a lost
+            // connection — destroying the SQLSTATE and evicting a
+            // healthy pooled session on every hit.
+            const reason = await captureRejection(() =>
+                connection.execute({
+                    text: "select $1::int as forced",
+                    parameters: ["Connection terminated"],
+                })
+            );
+
+            expect(reason).toBeInstanceOf(QueryExecutionError);
+            const queryFailure = reason as QueryExecutionError;
+            expect(queryFailure.sqlState).toBe("22P02");
+
+            // The documented pass-through, pinned against the real
+            // server: Postgres itself quotes the literal in its
+            // primary message, while Voltis appends only the count.
+            expect(queryFailure.message).toContain('"Connection terminated"');
+            expect(queryFailure.message).toContain("(values withheld by Voltis)");
+
+            const afterFailure = await connection.execute({ text: "select 1 as still_alive", parameters: [] });
+            expect(afterFailure.rows[0]?.["still_alive"]).toBe(1);
+        });
+    });
+
     liveTest("search_path applies with per-schema quoting — a schema named weird\"schema resolves first", async () => {
         await harness.adminExecuteRaw('create schema "weird""schema"');
 

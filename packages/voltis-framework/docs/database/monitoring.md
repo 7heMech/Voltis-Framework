@@ -85,7 +85,7 @@ Every query — verbs, tagged templates, `unsafeRaw`, failures included — is t
 Slow query on 'primary' (write): 743ms (threshold 500ms).
 ```
 
-with a context object carrying `connection`, `side`, `durationMs`, `sql` (the compiled statement text), and `parameterCount`. **Parameter values are never logged** — they carry PII, tokens, and passwords; the statement text plus the count is the redaction line the whole module holds. See [Errors](./errors.md) for the same guarantee on error messages.
+with a context object carrying `connection`, `side`, `durationMs`, `sql` (the compiled statement text), and `parameterCount`. **Parameter values are never logged** — they carry PII, tokens, and passwords; the statement text plus the count is the redaction line the whole module holds. A slow `unsafeRaw` goes one step further: its `sql` context reads `[unsafeRaw statement — text withheld from logs]`, because on that one path the interpolated values *are* the text. See [Errors](./errors.md) for how the same line is drawn on error messages (and its one server-side caveat).
 
 ---
 
