@@ -108,7 +108,7 @@ This is the **same operational sequence as a deliberate pepper rotation** (see [
 
 ### Why this matters more than it might first appear
 
-If you're storing only password hashes (not encrypted user data), losing the pepper is *recoverable* via the reset flow — annoying but not fatal. If you also use the pepper or related secrets for any other application-encrypted column in the DB (a future Encryption module concern), losing the pepper destroys that data with no reset analogue. **Keep peppers and encryption keys in the same operational backup discipline from day one** — even if your app doesn't yet have anything in the second category.
+If you're storing only password hashes (not encrypted user data), losing the pepper is *recoverable* via the reset flow — annoying but not fatal. If you also use the pepper or related secrets for any other application-encrypted column in the DB (the [Encryption module](../encryption/index.md)'s territory), losing the pepper destroys that data with no reset analogue. **Keep peppers and encryption keys in the same operational backup discipline from day one** — even if your app doesn't yet have anything in the second category.
 
 ---
 

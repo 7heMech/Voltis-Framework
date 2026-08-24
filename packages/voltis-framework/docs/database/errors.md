@@ -1,0 +1,321 @@
+# Errors
+
+Every failure the Database module can produce extends one family base, **`DatabaseError`** — so a single `{ exceptions: [DatabaseError], handler: ... }` mapping on your `HttpKernel` covers every database failure mode, and `instanceof DatabaseError` is a reliable catch-all in your own code.
+
+The family extends `Error` directly — not `DomainException` or `AppException` — because these are *mechanism* failures (a connection refused, a statement rejected, a pool exhausted), not business-rule violations. They dispatch through the exception system identically; the base only states what kind of failure they are.
+
+Two guarantees hold across the entire family:
+
+- **Parameter values never appear** in any message or log — statement text and parameter *count* only. Values carry PII, tokens, and passwords.
+- **Connection targets appear redacted** — `postgres://app_user:***@db.internal:5432/app_production` — whatever the failure.
+
+---
+
+## The family base — `DatabaseError`
+
+| | |
+|---|---|
+| Extends | `Error` |
+| `code` | abstract — every concrete class carries its own stable kebab-case literal |
+| `cause` | every constructor accepts `{ cause }`; connection and query errors carry the original driver error there |
+
+The `code` literals are stable API — branch on them (or on `instanceof`) rather than on message text, which is written for humans. The original driver error on `cause` is for programmatic inspection; the framework's own logging reads the redacted fields, never `cause` internals.
+
+---
+
+## Boot and configuration errors
+
+These fire during `Application.boot()` — never mid-request. See [Configuration — what gets validated at boot](./configuration.md#what-gets-validated-at-boot) for the order.
+
+### `DatabaseConfigMissingError`
+
+| | |
+|---|---|
+| `code` | `"database-config-missing"` |
+| Fields | `missingKey: string` |
+| Fires when | A required `database.*` key is absent — most commonly, `config/database.ts` is missing entirely. |
+
+```
+Required Database config key 'database.default' is not set. The Database module
+needs a 'config/database.ts' file in your app, exporting the connection map (or
+'default: null' for an app with no database). Copy the template at
+'packages/create-voltis/template/config/database.ts' into your app's 'config/'
+directory and reboot.
+```
+
+**Resolution:** create (or restore) `config/database.ts` — every config file is part of the app contract, including in production deployments.
+
+### `DatabaseConfigInvalidError`
+
+| | |
+|---|---|
+| `code` | `"database-config-invalid"` |
+| Fields | `configKeyPath: string` |
+| Fires when | A `database.*` key is present but structurally wrong — an unknown driver, a default naming no entry, a bad pool number, a malformed `ssl` block. |
+
+```
+Database config value 'database.connections.primary.driver' is invalid:
+received 'mysql' — 'postgres' is the only supported driver. Fix it in your
+app's 'config/database.ts' and reboot.
+```
+
+**Resolution:** the `configKeyPath` names the exact key — fix that value. Pool problems report on the *merged, per-side* path, e.g. `database.connections.primary.pool (read side).max`.
+
+### `DatabaseBootCheckFailedError`
+
+| | |
+|---|---|
+| `code` | `"database-boot-check-failed"` |
+| Fields | `connectionName: string` |
+| Fires when | `bootCheck: 'require'` and a configured connection was unreachable at boot. |
+
+```
+The boot-time database check failed for connection 'primary': connect
+ECONNREFUSED 127.0.0.1:5432. 'database.bootCheck' is "require", so the boot
+aborts while this connection is unreachable — fix the target, or relax
+bootCheck to "warn" if the app must boot without it.
+```
+
+**Resolution:** the database, not the config, is the problem — restore reachability, or choose `'warn'` if this app should boot degraded. See [Monitoring — the boot health check](./monitoring.md#the-boot-health-check).
+
+---
+
+## Connection-selection errors
+
+These fire at the point of *use*, when code reaches for a connection the config doesn't provide.
+
+### `DatabaseNotConfiguredError`
+
+| | |
+|---|---|
+| `code` | `"database-not-configured"` |
+| Fields | — |
+| Fires when | `database.default` is `null` and something used the default surface — `db()`, a `DB.*` verb, or resolving `DatabaseConnection` from the container. |
+
+```
+No database is configured: 'database.default' is null. Point 'database.default'
+at one of the entries in 'database.connections' (config/database.ts) before
+using db(), DB, or an injected DatabaseConnection.
+```
+
+**Resolution:** either the app genuinely has no default database (make the caller use a named connection), or `default` should name one of your entries.
+
+### `UnknownConnectionError`
+
+| | |
+|---|---|
+| `code` | `"database-unknown-connection"` |
+| Fields | `connectionName: string`, `configuredConnectionNames: readonly string[]` |
+| Fires when | `db('name')` / `DB.connection('name')` names an entry that isn't configured. |
+
+```
+No database connection named 'analytcs' is configured. Configured connections:
+primary, analytics.
+```
+
+**Resolution:** almost always a typo — the message lists what *is* configured so it reads as one.
+
+---
+
+## Connection and pool errors
+
+### `ConnectionFailedError`
+
+| | |
+|---|---|
+| `code` | `"database-connection-failed"` |
+| Fields | `targetDescription: string` |
+| Fires when | A connection could not be **established** — refused socket, failed authentication, TLS rejection, a boot-check probe timing out, or a malformed target at resolution time. |
+
+```
+Could not establish a database connection to
+postgres://app_user:***@db.internal:5432/app_production — connection refused.
+```
+
+**Resolution:** the detail names the step that failed; the target (redacted) names where. Check reachability, credentials, and TLS material in that order.
+
+### `ConnectionLostError`
+
+| | |
+|---|---|
+| `code` | `"database-connection-lost"` |
+| Fields | `targetDescription: string` |
+| Fires when | An **established** connection died — the backend was terminated, the server restarted, the network dropped — including mid-query. |
+
+```
+The database connection to postgres://app_user:***@db.internal:5432/app_production
+was lost — the backend vanished mid-query.
+```
+
+**Resolution:** usually infrastructure, not code. The pool destroys the dead connection and the next query gets a fresh one — see [checkout healing](./pooling.md#the-acquire-flow); a retry at the application level is often all a caller needs.
+
+### `ConnectionAcquireTimeoutError`
+
+| | |
+|---|---|
+| `code` | `"database-acquire-timeout"` |
+| Fields | `connectionName: string`, `side: ConnectionSide`, `timeoutMs: number`, `poolStats: PoolStats` |
+| Fires when | A caller waited `acquireTimeoutMs` for a pooled connection and none came free. |
+
+```
+Acquiring a connection from the 'primary' (write) pool timed out after 10000ms —
+10/10 connections in use, 3 callers waiting. Raise pool.max, reduce query time,
+or check for connection leaks.
+```
+
+**Resolution:** the embedded snapshot is the diagnosis — at the ceiling with waiters means capacity; well under the ceiling means something is holding connections. `poolStats` carries the same numbers for programmatic handling.
+
+### `PoolClosedError`
+
+| | |
+|---|---|
+| `code` | `"database-pool-closed"` |
+| Fields | `connectionName: string`, `side: ConnectionSide` |
+| Fires when | A query arrived after the pool was drained for shutdown — either as a waiting caller rejected by the drain, or a late acquire afterwards. |
+
+```
+The 'primary' (write) database pool is closed — it has been drained for
+shutdown and connections can no longer be acquired from it.
+```
+
+**Resolution:** expected during shutdown — background work racing the drain should treat it as "we are stopping". Seeing it *outside* shutdown means something ran after `Application.shutdown()`.
+
+---
+
+## Query-time errors
+
+### `QueryExecutionError`
+
+| | |
+|---|---|
+| `code` | `"database-query-failed"` |
+| Fields | `sqlState: string \| null`, `sql: string`, `parameterCount: number` |
+| Fires when | The **server** rejected or aborted a statement — syntax errors, constraint violations, cancelled statements, permission failures. The connection survives and returns to the pool. |
+
+```
+Database query failed (SQLSTATE 23505): duplicate key value violates unique
+constraint "users_email_key" — statement: insert into users (email) values ($1)
+— parameters: 1 (values redacted).
+```
+
+**Resolution:** `sqlState` is the branch point — Postgres SQLSTATE codes are stable and documented (`23505` unique violation, `57014` statement-timeout cancellation, …); the server's message plus the statement text localise the fault. The raw driver error rides `cause`.
+
+### `EmptyResultError`
+
+| | |
+|---|---|
+| `code` | `"database-empty-result"` |
+| Fields | `sql: string` |
+| Fires when | `scalar()` (or a tagged handle's `value()`) promised a single value and the query produced no rows — or a row with no columns. |
+
+```
+The query was expected to produce at least one row but produced none —
+statement: select balance from accounts where id = $1. Use selectOne()
+(Row | null) for reads that may legitimately match nothing.
+```
+
+**Resolution:** the message states it — a read that may match nothing belongs on `selectOne()`; `scalar()` is for values that must exist.
+
+### `SqlCompilationError`
+
+| | |
+|---|---|
+| `code` | `"database-sql-compilation-failed"` |
+| Fields | `parameterName: string \| null` |
+| Fires when | A statement failed **client-side, before anything reached the server** — an unmatched or unused `:name`, an `undefined` value or interpolation, `$n` mixed into named mode, an invalid `identifier()`. |
+
+```
+Named parameter :tenantId has no matching key in the parameters object.
+Keys provided: tenantid, status.
+```
+
+**Resolution:** always a call-site bug, and the message names the offending parameter or construct — key *names* only, never values. See [the parameter rules](./running-queries.md#parameters).
+
+---
+
+## Catching the whole family
+
+The family base makes the catch-all pattern clean:
+
+```typescript
+// shared/Interface/Exceptions/DatabaseFailureHandler.ts
+import type { Context, HttpResponse } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler, HttpStatus } from 'voltis/http';
+import {
+    ConnectionAcquireTimeoutError,
+    ConnectionFailedError,
+    ConnectionLostError,
+    DatabaseError,
+} from 'voltis/database';
+
+export class DatabaseFailureHandler extends HttpExceptionHandler
+{
+    public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
+    {
+        if (
+            error instanceof ConnectionFailedError
+            || error instanceof ConnectionLostError
+            || error instanceof ConnectionAcquireTimeoutError
+        )
+        {
+            // Availability class — the database, not the request, is the
+            // problem. Tell the client to come back.
+            return context.response
+                .json({ error: 'Service temporarily unavailable' }, HttpStatus.SERVICE_UNAVAILABLE)
+                .setHeader('Retry-After', '5');
+        }
+
+        // QueryExecutionError, SqlCompilationError, EmptyResultError are
+        // code bugs by the time they escape a handler — fall through to
+        // the framework's 500 default rather than dressing them up.
+        return null;
+    }
+
+    public override report(error: unknown, _context: Context): ExceptionReport
+    {
+        // Database failures stay loud — the redacted message is safe to log.
+        return ExceptionReport.error(`Database failure: ${String(error)}`);
+    }
+}
+```
+
+registered on the kernel once:
+
+```typescript
+// bootstrap/HttpKernel.ts — inside the kernel definition
+// Illustrative — assumes the DatabaseFailureHandler above.
+exceptionHandlers = [
+    { exceptions: [DatabaseError], handler: DatabaseFailureHandler },
+];
+```
+
+Prototype-chain dispatch means the one mapping receives every subclass — current and future — while more specific mappings, if you add them, win automatically.
+
+---
+
+## Codes at a glance
+
+| Error | `code` |
+|---|---|
+| `DatabaseConfigMissingError` | `database-config-missing` |
+| `DatabaseConfigInvalidError` | `database-config-invalid` |
+| `DatabaseBootCheckFailedError` | `database-boot-check-failed` |
+| `DatabaseNotConfiguredError` | `database-not-configured` |
+| `UnknownConnectionError` | `database-unknown-connection` |
+| `ConnectionFailedError` | `database-connection-failed` |
+| `ConnectionLostError` | `database-connection-lost` |
+| `ConnectionAcquireTimeoutError` | `database-acquire-timeout` |
+| `PoolClosedError` | `database-pool-closed` |
+| `QueryExecutionError` | `database-query-failed` |
+| `EmptyResultError` | `database-empty-result` |
+| `SqlCompilationError` | `database-sql-compilation-failed` |
+
+---
+
+## Related
+
+- [Running queries](./running-queries.md#parameters) — the compile-time rules behind `SqlCompilationError`, and the verbs behind `EmptyResultError`.
+- [Pooling](./pooling.md) — the acquire flow behind `ConnectionAcquireTimeoutError`, and the drain behind `PoolClosedError`.
+- [Monitoring](./monitoring.md#the-boot-health-check) — the check behind `DatabaseBootCheckFailedError`.
+- [Connections](./connections.md#redaction--targets-never-leak-credentials) — the redacted target form these messages carry.
+- [Exception handling](../core-concepts/exception-handling.md) — the dispatch system the catch-all example plugs into.

@@ -128,7 +128,7 @@ Use transient for stateless or cheap-to-create services.
 One instance is created and then reused for the entire application lifetime.
 
 ```typescript
-container.singleton("DatabaseConnection", DatabaseConnection);
+container.singleton("SearchClient", SearchClient);
 ```
 
 Use singletons for expensive shared resources like database connections, configuration objects, or caches.
@@ -184,9 +184,9 @@ container.bindFactory("PricingStrategy", (context) => {
     return new PricingStrategy({ marginPercent: 12 });
 });
 
-container.bindFactorySingleton("DatabaseConnection", async (context) => {
+container.bindFactorySingleton("SearchClient", async (context) => {
     const config = await context.resolve(ConfigService);
-    return new DatabaseConnection(config.databaseUrl);
+    return new SearchClient(config.searchUrl);
 });
 
 container.bindFactoryRequestScoped("RequestLogger", (context) => {
@@ -209,14 +209,14 @@ Like class bindings (`container.bind`, `container.singleton`, `container.request
 ```typescript
 // String token — for interfaces, which TypeScript erases at runtime.
 // The URL is declared in env.schema.ts and surfaced through
-// config/database.ts — factories read config(), never process.env.
-container.bindFactorySingleton("DatabaseConnectionInterface", async (context) => {
-    return new PostgresConnection(config.getOrFail<string>("database.url"));
+// config/services.ts — factories read config(), never process.env.
+container.bindFactorySingleton("SearchClientInterface", async (context) => {
+    return new MeiliSearchClient(config.getOrFail<string>("services.search.url"));
 });
 
 // Constructor token — preferred for concrete classes (type-safe, refactor-safe)
-container.bindFactorySingleton(PostgresConnection, async (context) => {
-    return new PostgresConnection(config.getOrFail<string>("database.url"));
+container.bindFactorySingleton(MeiliSearchClient, async (context) => {
+    return new MeiliSearchClient(config.getOrFail<string>("services.search.url"));
 });
 ```
 
@@ -258,10 +258,10 @@ Factories may return their instance **synchronously or asynchronously** — the 
 container.bindFactory("SyncWidget", () => new Widget({ colour: "red" }));
 
 // Async
-container.bindFactorySingleton("DatabaseConnection", async (context) => {
+container.bindFactorySingleton("SearchClient", async (context) => {
     const config = await context.resolve(ConfigService);
-    const connection = await DatabaseConnection.open(config.databaseUrl);
-    return connection;
+    const client = await SearchClient.connect(config.searchUrl);
+    return client;
 });
 ```
 
@@ -286,10 +286,10 @@ If your factory function throws (synchronously or via a rejected promise), the e
 This means a transient failure (e.g. a one-off network error during async setup) doesn't poison the container — retrying usually just works:
 
 ```typescript
-container.bindFactorySingleton("DatabaseConnection", async (context) => {
+container.bindFactorySingleton("SearchClient", async (context) => {
     // If this rejects, the singleton cache is not populated and the next
-    // container.resolve("DatabaseConnection") will retry the whole factory.
-    return await DatabaseConnection.open(config.getOrFail<string>("database.url"));
+    // container.resolve("SearchClient") will retry the whole factory.
+    return await SearchClient.connect(config.getOrFail<string>("services.search.url"));
 });
 ```
 
@@ -627,7 +627,7 @@ Voltis itself registers a set of injectable services on the container during boo
 
 **Framework singletons** are pre-built instances registered directly by the kernel. Services like `Router`, `ConfigRepository`, and `MiddlewareGlobalRegistry` are available in any userland constructor or method parameter by their class name — no explicit binding needed.
 
-**Framework factory services** (added by framework modules such as a future `Database` or `Mail` module) follow the same resolution priority as singletons. They are registered by the framework before userland module registration and support all three lifetimes — singleton, transient, and request-scoped.
+**Framework factory services** (added by framework modules — the Database module's lazily-built `DatabaseConnection` is the shipped example) follow the same resolution priority as singletons. They are registered by the framework before userland module registration and support all three lifetimes — singleton, transient, and request-scoped.
 
 In both cases, usage in userland is identical to any other dependency:
 

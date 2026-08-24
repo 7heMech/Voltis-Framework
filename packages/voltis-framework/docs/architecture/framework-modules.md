@@ -1,7 +1,7 @@
 # Framework Modules — Architecture
 
 A **framework module** is how a framework-owned subsystem (Hashing, Encryption,
-DateTime, and future modules like Database and Mail) registers its services so
+DateTime, Database, and future modules like Mail) registers its services so
 they are injectable in userland. It is the framework-side counterpart to a
 userland [`Module`](../core-concepts/modules.md), and it is internal: contributors
 extend it when building framework features, but it is never exported to userland.
@@ -60,8 +60,9 @@ still use framework services during their own teardown. By the time it runs, the
 HTTP listener has stopped and in-flight requests have drained — though a
 handler that ignored its abort signal may still be running (the drain logs
 how many it abandoned). Use it to release
-the resources the module owns (the future Database module's connection-pool
-drain is the designed first occupant); hooks are continue-on-error, and the
+the resources the module owns (the Database module's connection-pool drain is
+the first real occupant — see [the shutdown
+drain](../database/pooling.md#the-shutdown-drain)); hooks are continue-on-error, and the
 logger is still fully usable — the shutdown coordinator closes it *after* all
 hooks, which is also why the Logging module's own hook must never close it. The
 same declare-even-as-a-no-op readiness convention as `boot()` applies.

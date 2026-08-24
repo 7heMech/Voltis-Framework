@@ -134,7 +134,7 @@ export type ConnectionSideConfig = {
 
 /**
  * The read side additionally accepts several replica hosts — one is
- * picked at random per acquire.
+ * picked at random per new physical connection.
  */
 export type ReadConnectionSideConfig = ConnectionSideConfig & {
     readonly hosts?: readonly string[];
@@ -166,9 +166,9 @@ export type DatabasePoolConfig = {
 
 /**
  * TLS configuration in libpq vocabulary. Certificate
- * material is explicit path or inline PEM — never sniffed. `ca` is
- * required by validation for `verify-ca` / `verify-full`; `cert` +
- * `key` together enable mutual TLS.
+ * material is explicit path or inline PEM — never sniffed. A missing
+ * `ca` on the verify modes verifies against the system trust store;
+ * `cert` + `key` together enable mutual TLS.
  */
 export type DatabaseSslConfig = {
     readonly mode: SslMode;

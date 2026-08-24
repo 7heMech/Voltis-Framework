@@ -170,6 +170,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Pooling](./database/pooling.md) — the pool model and knobs, the acquire flow and checkout healing, the reaper, `stats()`, and the graceful shutdown drain
 - [Monitoring](./database/monitoring.md) — the boot health check and its modes, the serve startup box, the production plaintext warning, slow-query logging, and the `Database` channel
 - [TLS](./database/tls.md) — the `sslmode` ladder from `require` to `verify-full`, certificate material, mutual TLS, URL precedence, and the current Bun-on-Linux verification caveat
+- [Errors](./database/errors.md) — the `DatabaseError` family grouped by lifecycle, stable codes, literal messages, the catch-all handler pattern, and the redaction guarantees
 
 ---
 
