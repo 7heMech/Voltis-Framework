@@ -1,0 +1,138 @@
+# Connections
+
+"Connection" means four related things between your config file and the server, and this page is the map: a **named entry** in `config/database.ts` becomes one or two **sides** (read/write), each side owns a **pool**, and the pool opens **physical connections** — each of which is a live Postgres **session** with your settings applied. Everything else in the module hangs off this zoom.
+
+```
+config entry ('primary')
+└─ side (write — plus read, when declared)
+   └─ pool (bounded, self-healing)
+      └─ physical connections
+         └─ one Postgres session each — encoding, application_name,
+            search_path, statement_timeout applied at establishment
+```
+
+What you hold in code — the thing `db()` returns, `DB.*` delegates to, and DI injects — is the *logical* connection for an entry: the query surface over that entry's sides and pools. You never hold a physical connection; the pool hands one out per query and takes it back in a `finally`. See [Pooling](./pooling.md).
+
+---
+
+## The default connection and named connections
+
+`db()`, every `DB.*` verb, and an injected `DatabaseConnection` all mean **the `database.default` entry**. Named entries get the identical surface by name:
+
+```typescript
+import { DB, db } from 'voltis/database';
+
+await db().select('select 1');                    // the default entry
+await db('analytics').select('select 1');         // the 'analytics' entry
+await DB.connection('analytics').insert('…');     // same object as db('analytics')
+```
+
+For DI, `DatabaseConnection` injects the default connection; a class that needs named ones injects the manager:
+
+```typescript
+// Illustrative — reaching a named connection through DI.
+import { DatabaseManager } from 'voltis/database';
+
+export class EventArchiver
+{
+    public constructor(private readonly databases: DatabaseManager)
+    {
+    }
+
+    public async archive(day: string): Promise<number>
+    {
+        return this.databases.connection('analytics').delete(
+            'delete from events where day < :day',
+            { day }
+        );
+    }
+}
+```
+
+Logical connections are **cached by name** — every `db('analytics')` call returns the same instance, so all callers share the entry's pools.
+
+Two errors own the failure modes here:
+
+- **`UnknownConnectionError`** — you named an entry that isn't configured. The message lists the names that are, so a typo reads as a typo.
+- **`DatabaseNotConfiguredError`** — the app declared `default: null` and something used the bare default surface (`db()`, `DB.*`, or resolving `DatabaseConnection` from the container). Named entries still work under a `null` default — `default: null` says "no *default* database", not "no databases":
+
+```typescript
+// config/database.ts with default: null but a real 'analytics' entry:
+await db('analytics').select('select 1');   // fine
+await db().select('select 1');              // throws DatabaseNotConfiguredError
+```
+
+---
+
+## Lazy construction — configured is free, used is real
+
+Nothing about a connection exists until something asks for it:
+
+- **At boot**, the config is validated (shape plus a socket-free dry run of target resolution — see [Configuration](./configuration.md#what-gets-validated-at-boot)), but no logical connection is built and no socket is opened. The boot health check's probe connections are its own, opened and closed by the check — see [Monitoring](./monitoring.md).
+- **First use of a name** builds its logical connection — pools, router, compilers — still without a socket.
+- **The first query on a side** opens that side's first physical connection.
+
+A configured-but-unused entry therefore costs nothing, and a process that never touches the database opens no database sockets — however many entries the config declares.
+
+---
+
+## Session establishment
+
+Every physical connection is established the same way, in the same order:
+
+1. **TLS**, when the target's `ssl` says so — see [TLS](./tls.md).
+2. **Authentication** — password auth including SCRAM-SHA-256.
+3. **Startup parameters**, sent with the connection itself: `client_encoding=UTF8` — pinned explicitly on every session, never left to a server or locale default (see [Unicode and encoding](./values-and-types.md#unicode-and-encoding)) — plus `application_name`, and `statement_timeout` when configured.
+4. **`search_path`**, when configured — applied immediately after connect as a single `SET`, each schema name escaped, never spliced raw.
+
+If any step fails, the half-established session is **closed and the failure thrown** — the pool never receives a connection that only partly matches your config.
+
+---
+
+## Session settings
+
+Three per-entry settings shape every session an entry opens. On a split entry they are per side — a side override applies to that side's sessions only.
+
+### `applicationName`
+
+What this app shows up as in `pg_stat_activity` and `pg_stat_statements`, so operations can see *who* holds each connection. Resolution: the configured `applicationName`, else your `app.name` from `config/app.ts`, else the framework fallback (`Voltis Application`).
+
+Giving the read and write sides distinct names is a cheap, powerful ops habit — the server then tells you exactly which pool owns any session you are looking at:
+
+```typescript
+// Illustrative — config/database.ts fragment
+read:  { hosts: ['replica-1.internal'], applicationName: 'shop-api (read)' },
+write: { applicationName: 'shop-api (write)' },
+```
+
+### `searchPath`
+
+Postgres schema resolution order — PATH, but for schemas — as an array of names, e.g. `['app', 'public']`. Each name is escaped into the `SET`; `null` keeps the server's default. Only needed when you work beyond the `public` schema.
+
+### `statementTimeoutMs`
+
+A **server-side** kill switch for runaway queries on this entry's sessions, in milliseconds. When a query exceeds it, the *server* cancels the statement: the query rejects with `QueryExecutionError` (SQLSTATE `57014`, "canceling statement due to statement timeout"), and — because cancellation is a query-level event — **the connection survives** and returns to the pool healthy. `null` means no server-side timeout.
+
+This is a different instrument from the pool's `acquireTimeoutMs` (how long a caller waits for a connection) — one bounds waiting for capacity, the other bounds the query itself.
+
+---
+
+## Redaction — targets never leak credentials
+
+Wherever a connection target appears in an error message or a log line — a refused connection, a lost session, a boot-check failure — it appears in redacted form:
+
+```
+postgres://app_user:***@db.internal:5432/app_production
+```
+
+The password is never included, whatever the failure. This is a family-wide guarantee, alongside "parameter counts, never parameter values" — see [Errors](./errors.md).
+
+---
+
+## Related
+
+- [Configuration](./configuration.md) — where entries, sides, and session settings are declared, and how targets resolve.
+- [Pooling](./pooling.md) — the layer between the logical connection and its sessions: sizing, healing, and the reaper.
+- [Read/write splitting](./read-write-splitting.md) — what declaring sides changes, and how queries pick one.
+- [Monitoring](./monitoring.md) — the boot health check that probes each configured side, and what it reports.
+- [TLS](./tls.md) — encrypting the sessions this page establishes.

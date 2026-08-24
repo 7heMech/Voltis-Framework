@@ -1,0 +1,155 @@
+# Tagged templates
+
+The `sql` tag is the module's flagship query form: SQL that reads like SQL, where **every interpolation becomes a bound parameter by construction**. There is no way to hold it that splices a value into the statement text — the safety is structural, not disciplinary.
+
+```typescript
+import { db } from 'voltis/database';
+
+const user = await db().sql`select * from users where id = ${userId}`.first();
+
+const recent = await db().sql`
+    select id, email from users
+    where created_at > ${since} and active = ${true}
+`;
+```
+
+The tag returns a **lazy handle** — nothing executes until you consume it — and the handle is composable: interpolate one into another and the compiler splices it inline, renumbering its binds. `DB.sql` is the same tag on the static facade.
+
+---
+
+## What an interpolation becomes
+
+Three kinds of interpolation are recognised structurally; **everything else is a bound value**:
+
+| You interpolate | It becomes |
+|---|---|
+| Any `DatabaseValue` — string, number, bigint, boolean, `null`, `Date`, `Uint8Array`, plain object | A bound `$n` parameter. |
+| An **array** | **One** bound Postgres array parameter — pair it with `any(...)`, it is never expanded into an IN-list. |
+| `identifier('column_name')` | An escaped identifier spliced into the text — never bound, never raw. |
+| Another (unconsumed) `sql` handle | Its text spliced inline, its binds renumbered into this statement. |
+| `undefined` | A loud `SqlCompilationError` — use `null` for SQL `NULL`. |
+
+```typescript
+const emails = ['ada@example.com', 'grace@example.com'];
+const matched = await db().sql`select * from users where email = any(${emails})`;
+// One bind: the whole array travels as a single Postgres array value.
+```
+
+Values follow the same domain and type map as the verbs — see [Values and types](./values-and-types.md).
+
+---
+
+## Dynamic identifiers — `identifier(name)`
+
+Column and table names cannot be bound parameters — the server needs them at parse time. Interpolating a plain string would bind it (and produce SQL comparing a column *to a string*), so dynamic identifiers go through `identifier()`:
+
+```typescript
+import { db } from 'voltis/database';
+
+const sortColumn = userInput === 'email' ? 'email' : 'created_at';
+
+const sorted = await db().sql`
+    select * from users order by ${db().identifier(sortColumn)} desc
+`;
+// → order by "email" desc — escaped, never bound, never raw
+```
+
+`identifier()` escapes through the dialect: each name is double-quoted with embedded quotes doubled, and **dots qualify** — `identifier('billing.invoices')` renders `"billing"."invoices"`. It rejects what no engine can represent: an empty name, a name containing a NUL, or a dotted name with an empty segment (`'users.'`) — each a loud `SqlCompilationError` at compile time.
+
+Even escaped, an identifier changes what the statement *does* — keep the allow-list pattern above rather than passing user input straight through.
+
+---
+
+## The lazy handle
+
+The tag returns a handle implementing `PromiseLike` over the rows, with a small consumption surface:
+
+```typescript
+const pending = db().sql<UserRow>`select * from users where active = ${true}`;
+
+const rows = await pending;              // all rows — readonly UserRow[]
+const first = await pending.first();     // first row, or null
+```
+
+```typescript
+// value() — the single-value read, like scalar():
+const total = await db().sql`select count(*)::int from users`.value<number>();
+
+// affected() — the honest count surface, like statement():
+const changed = await db().sql`update users set active = ${false} where last_seen_at < ${cutoff}`
+    .affected();
+// → number when the server reports a count, null when the statement class has none
+```
+
+The semantics that make the handle safe to pass around:
+
+- **Lazy.** Creating a handle executes nothing — no pool acquire, no socket, no compile. Execution starts at the first consumption.
+- **Single-flight and memoised.** The first consumption executes; every later consumption — `await` it twice, call `first()` after `await` — shares the same memoised outcome. **Rejection included**: a failed write is never silently re-run by a second look at the handle.
+- **`value()` throws `EmptyResultError`** over zero rows (and a zero-column row) — same contract as `scalar()`.
+- **Failures are rejections, never sync throws.** Even a compile-time problem (an `undefined` interpolation) surfaces as a rejection at consumption — a thenable must never throw synchronously.
+- **The row type parameter is a typed lens**, exactly as on the verbs — it asserts, nothing validates. See [Typing your rows](./values-and-types.md#typing-your-rows).
+
+---
+
+## Inspecting without executing — `toStatement()`
+
+`toStatement()` compiles the handle to its wire form — `{ text, parameters }` — without executing, for logging, debugging, and tests:
+
+```typescript
+const pending = db().sql`select * from users where id = ${42}`;
+
+pending.toStatement();
+// → { text: "select * from users where id = $1", parameters: [42] }
+```
+
+It compiles fresh on every call and does not consume the handle — the query is still lazy, still unexecuted.
+
+---
+
+## Composition
+
+An unconsumed handle doubles as a fragment: interpolate it into another template and it splices inline, binds renumbered automatically:
+
+```typescript
+const activeOnly = db().sql`active = ${true}`;
+
+const users = await db().sql`
+    select * from users where ${activeOnly} and created_at > ${since}
+`;
+// Compiles to one statement: … where active = $1 and created_at > $2
+```
+
+This is the building block for conditional SQL — assemble the fragments, interpolate them once:
+
+```typescript
+const visibilityFilter = includeDrafts
+    ? db().sql`status in ('published', 'draft')`
+    : db().sql`status = ${'published'}`;
+
+const posts = await db().sql`select * from posts where ${visibilityFilter} order by created_at desc`;
+```
+
+Splicing is by structure, not string concatenation — a fragment's *values* stay bound parameters through every level of nesting. The same fragment interpolated twice contributes its binds twice, and renumbering is handled for you.
+
+---
+
+## Routing — tagged SQL is a write
+
+Templates are **never parsed to guess intent**: on a split connection, a tagged statement routes to the **write side** regardless of its text — even with zero interpolations, `` db().sql`select 1` `` is treated as a potential write. This is the deliberate asymmetry with the verbs, whose names declare their nature.
+
+Reading from a replica is a three-character pin:
+
+```typescript
+const reportRows = await db().read.sql`select * from daily_totals where day > ${since}`;
+```
+
+The side is resolved when the handle first *executes* (consumption time), not when it is created. The full priority order — and how sticky read-your-writes interacts with the tag — lives in [Read/write splitting](./read-write-splitting.md).
+
+---
+
+## Related
+
+- [Running queries](./running-queries.md) — the verb surface: the same execution path with `:name` / `$n` binding instead of interpolations.
+- [Values and types](./values-and-types.md) — what an interpolated value may be, and what the rows come back as.
+- [Read/write splitting](./read-write-splitting.md) — why the tag routes write, the `read` pin, and sticky read-your-writes.
+- [Errors](./errors.md) — `SqlCompilationError` for bad interpolations and identifiers; `QueryExecutionError` for server failures.
