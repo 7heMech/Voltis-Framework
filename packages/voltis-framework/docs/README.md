@@ -158,6 +158,13 @@ This documentation covers how to use the framework, understand its architecture,
 
 ---
 
+## Database
+
+- [Overview](./database/index.md) — the SQL foundation: the three access surfaces (`DB`, `db()`, injected `DatabaseConnection`), direct SQL with bound parameters, and how the module fits together
+- [Configuration](./database/configuration.md) — `config/database.ts` annotated, the `DB_*` env vars, required keys, the explicit no-database state, URL vs discrete targets, and everything validated at boot
+
+---
+
 ## Utilities
 
 - [Result](./utilities/result.md) — Rust-inspired `Result<OkType, ErrorType>` for functions where failure is part of the API surface (opt-in, complements the exception system)
