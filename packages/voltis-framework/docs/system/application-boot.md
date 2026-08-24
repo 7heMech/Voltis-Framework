@@ -75,8 +75,9 @@ This is the heart of boot. It runs in a fixed order:
 3. **Register framework singletons** — `Application`, `ConfigRepository`,
    `Router`, and the middleware registries.
 4. **Framework modules' `register()`** — each `FrameworkModule` wires its
-   injectable services. The Hashing and Encryption managers are constructed and
-   bound here, so `Hash.*` and `Lockbox.*` work from this point. See
+   injectable services. The Hashing, Encryption, and Database managers are
+   constructed and bound here, so `Hash.*`, `Lockbox.*`, and `DB.*` / `db()`
+   work from this point. See
    [Framework modules](../architecture/framework-modules.md).
 5. **Discover userland modules** — `modules/<Name>/<Name>Module.ts` and
    `shared/<Name>Module.ts` are found and loaded. A malformed module fails the

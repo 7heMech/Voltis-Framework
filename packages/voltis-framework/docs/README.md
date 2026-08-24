@@ -168,6 +168,8 @@ This documentation covers how to use the framework, understand its architecture,
 - [Connections](./database/connections.md) — entry → sides → pools → sessions, named connections, lazy construction, session establishment and settings, and credential redaction
 - [Read/write splitting](./database/read-write-splitting.md) — declaring sides, replica fan-out, the routing priority, pinned views, and sticky read-your-writes
 - [Pooling](./database/pooling.md) — the pool model and knobs, the acquire flow and checkout healing, the reaper, `stats()`, and the graceful shutdown drain
+- [Monitoring](./database/monitoring.md) — the boot health check and its modes, the serve startup box, the production plaintext warning, slow-query logging, and the `Database` channel
+- [TLS](./database/tls.md) — the `sslmode` ladder from `require` to `verify-full`, certificate material, mutual TLS, URL precedence, and the current Bun-on-Linux verification caveat
 
 ---
 
