@@ -166,6 +166,8 @@ This documentation covers how to use the framework, understand its architecture,
 - [Values and types](./database/values-and-types.md) — the honest value domain, the pinned Postgres type map (`int8` and `numeric` arrive as strings), typing rows, and the UTF-8 contract
 - [Tagged templates](./database/tagged-templates.md) — the `sql` tag: every interpolation a bound parameter, `identifier()` for dynamic names, the lazy single-flight handle, and fragment composition
 - [Connections](./database/connections.md) — entry → sides → pools → sessions, named connections, lazy construction, session establishment and settings, and credential redaction
+- [Read/write splitting](./database/read-write-splitting.md) — declaring sides, replica fan-out, the routing priority, pinned views, and sticky read-your-writes
+- [Pooling](./database/pooling.md) — the pool model and knobs, the acquire flow and checkout healing, the reaper, `stats()`, and the graceful shutdown drain
 
 ---
 

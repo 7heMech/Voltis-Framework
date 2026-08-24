@@ -1,0 +1,164 @@
+# Read/write splitting
+
+A connection entry can split into a **read side** and a **write side** — reads fan out to replicas, writes stay on the primary — without a single call site changing. The verbs already declare their nature, the router does the rest, and **sticky read-your-writes** makes the split safe by default: within one request, your own writes are never hidden from you by replication lag.
+
+An entry with no declared sides runs everything on one pool. The split is opt-in per entry, in config alone.
+
+---
+
+## Declaring sides
+
+```typescript
+// Illustrative — config/database.ts fragment
+connections: {
+    primary: {
+        driver: 'postgres',
+        database: env<string>('DB_DATABASE', 'app'),
+        username: env<string>('DB_USERNAME', 'app'),
+        password: env<string | null>('DB_PASSWORD', null),
+
+        read: {
+            hosts: ['replica-1.internal', 'replica-2.internal'],
+            applicationName: 'shop-api (read)',
+        },
+        write: {
+            host: 'primary.internal',
+            applicationName: 'shop-api (write)',
+        },
+    },
+},
+```
+
+The entry itself is a *recipe*, not an address — and declaring sides makes the framework compute **two complete sets of connection details** from it, by layering each side's overrides on top of the base, field for field. The example above resolves to:
+
+```
+read side  → { hosts: replica-1 / replica-2, port: 5432, database: 'app',
+               username: 'app', password: …, applicationName: 'shop-api (read)' }
+write side → { host: 'primary.internal',     port: 5432, database: 'app',
+               username: 'app', password: …, applicationName: 'shop-api (write)' }
+```
+
+The base holds what the sides **share**; each side block holds what **differs**. In a streaming-replica setup that shared base is the natural fit — a replica is a byte-for-byte copy of the primary, so database name, roles, and passwords usually match, and only the address changes. Each side gets **its own pool** of the same shape, so `read: { pool: { max: 20 } }` sizes the replica pool independently. Declaring an empty side is rejected at boot: an empty side declares nothing.
+
+### Per-side credentials and TLS
+
+Because the merge covers **every** connection field, a side can override far more than the host — credentials, TLS material, ports, session settings:
+
+```typescript
+// Illustrative — sides with their own passwords and certificate authorities
+primary: {
+    driver: 'postgres',
+    database: env<string>('DB_DATABASE', 'app'),
+    username: env<string>('DB_USERNAME', 'app'),
+
+    read: {
+        hosts: ['replica-1.internal', 'replica-2.internal'],
+        password: env<string | null>('DB_READ_PASSWORD', null),
+        ssl: { mode: 'verify-full', ca: { path: '/etc/ssl/replica-ca.pem' } },
+    },
+    write: {
+        host: 'primary.internal',
+        password: env<string | null>('DB_WRITE_PASSWORD', null),
+        ssl: { mode: 'verify-full', ca: { path: '/etc/ssl/primary-ca.pem' } },
+    },
+},
+```
+
+Each side's pool authenticates and encrypts with its own resolved set — the write pool with the write password and primary CA, the read pool with the read password and replica CA. Mutual-TLS client certificates go in the same place (`cert:` + `key:` inside the side's `ssl`).
+
+One granularity rule to know: the merge is field-for-field over the *side* fields, and `ssl` is a single field — so a side's `ssl` block **replaces** the base's whole block rather than deep-merging into it. If you set `ssl` on a side, state that side's full TLS story there. The boot validator checks each side's block independently, failing loud on its own key path (`…read.ssl`). See [TLS](./tls.md) for the modes and certificate forms.
+
+The dividing line stays the one from [Connections](./connections.md): sides are for **one database wearing two addresses** (a primary and its replicas). A genuinely separate database — different data, its own identity — is its own named entry in `connections`, however similar its credentials.
+
+### Replica fan-out — `read.hosts`
+
+The read side additionally accepts `hosts`: a list of replica addresses, one picked **at random per new physical connection**. The strings are literal hostnames or IP addresses — not references to other config entries. A pooled connection keeps the replica it opened against for its whole life — the balancing happens as the pool creates and replaces connections, not per query. `hosts` replaces the read side's `host` and cannot combine with a read-side `url` (a URL carries its own single host); both combinations are rejected at boot.
+
+---
+
+## How queries route
+
+Every operation resolves to a side by the first rule that applies:
+
+1. **An explicit pin wins** — `db().read.…` and `db().write.…` override everything below.
+2. **Write-natured operations go to the write side** — `insert` / `update` / `delete`, the `…Returning` verbs, `statement()`, `unsafeRaw()`, and **every tagged-template statement** (templates are never parsed to guess intent).
+3. **Sticky read-your-writes** — a read-natured operation, inside a request that has already written to this connection, goes to the **write** side.
+4. **Otherwise, reads go to the read side.**
+
+With no read side declared, there is nothing to route between — everything runs on the entry's single pool, and every rule above is a no-op.
+
+---
+
+## Pinned views — `read` and `write`
+
+`db().read` and `db().write` are the **full query surface**, pinned to one side:
+
+```typescript
+import { db } from 'voltis/database';
+
+// A report that tolerates replica lag — read exactly what the replica has:
+const totals = await db().read.select('select day, sum(amount) from orders group by day');
+
+// A read-your-write check that must see the primary:
+const fresh = await db().write.selectOne('select * from orders where id = :id', { id });
+```
+
+The views are memoised (`db().read === db().read`) and share everything with their parent — the same pools, the same sticky state — differing only in the pin. They cost nothing to reach, so pinning per call site is the intended style.
+
+On an entry with **no read side**, `db().read` still works and runs on the single pool — a pin states *intent*, and an unsplit entry satisfies it with the one pool it has. Code written with pins is therefore portable between split and unsplit configs.
+
+---
+
+## Tagged templates route write
+
+This is the one deliberate asymmetry, and this page is its canonical statement: a tagged statement routes to the **write side regardless of its text** — `` db().sql`select 1` `` included, with zero interpolations. The verbs' names declare their nature; a template's text is never parsed to guess one, because a wrong guess would silently read stale data (or worse, send a write to a replica). Reading from the replica is the explicit, three-character pin:
+
+```typescript
+const rows = await db().read.sql`select * from daily_totals where day > ${since}`;
+```
+
+A handle's side is resolved when it first **executes** — at consumption, under whatever pin and sticky state apply there — not when the handle is created.
+
+---
+
+## Sticky read-your-writes
+
+Replication lag is real: commit an order on the primary, redirect, and the follow-up read may hit a replica that hasn't seen the order yet. Sticky closes exactly this gap, and it is **on by default** (`sticky: true`):
+
+- **Scope: one invocation.** The flag lives in the ambient request scope — one HTTP request, or one console command invocation. It is not a process-wide mode and never leaks between concurrent requests.
+- **Recorded on the write *attempt*.** The flag is set as the write routes, before it executes — so even a write that then *fails* flags the invocation, which is the safe direction: the transaction may have made progress, and your next read should look at the primary.
+- **A fresh invocation starts clean.** The next request routes its reads to the replicas again.
+- **Frameless code is a no-op.** Outside any request or command frame (a standalone script, boot-time code), there is no invocation to scope the flag to — reads simply follow the rules above.
+- **Pins beat sticky, both ways.** `db().read.…` after a write still reads the replica — the pin is you saying "lag is fine here". And a write you pin to the read side does not flag stickiness.
+- **Per connection name.** A write on `db('analytics')` makes *analytics* reads sticky; the default connection's routing is untouched.
+
+```typescript
+// Inside one HTTP request:
+await db().insert('insert into orders (…) values (…)', values);   // writes — and flags
+
+const order = await db().selectOne('select * from orders where id = :id', { id });
+// → routed to the WRITE side: your own write is visible, lag cannot hide it
+
+const catalogue = await db().read.select('select * from products');
+// → the pin overrides sticky: this read tolerates lag by declaration
+```
+
+Opting out (`sticky: false` on the entry) returns read routing to pure rules 1, 2, and 4 — for workloads where every read tolerates lag and the write pool must stay minimal.
+
+---
+
+## Observing the split
+
+Give each side its own `applicationName` (as in the example above) and the server itself will tell you which pool ran what — `pg_stat_activity` and `pg_stat_statements` become per-side views for free. See [Session settings](./connections.md#session-settings).
+
+In-process, `db().stats()` reports the two pools separately — `{ write, read }`, with `read: null` on an unsplit entry. See [Pooling](./pooling.md#stats).
+
+---
+
+## Related
+
+- [Configuration](./configuration.md) — where sides are declared, and the boot validation that keeps them honest.
+- [Connections](./connections.md) — what a side's pool actually opens, and the per-side session settings.
+- [Pooling](./pooling.md) — each side's pool: sizing, healing, and the drain.
+- [Tagged templates](./tagged-templates.md) — the `sql` tag whose write-routing this page explains.
+- [Running queries](./running-queries.md) — the verbs whose names drive rule 2.

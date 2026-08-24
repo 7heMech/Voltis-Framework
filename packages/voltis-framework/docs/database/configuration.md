@@ -222,7 +222,7 @@ With `default: null`:
 Each connection (or side) is targeted one of two ways:
 
 - **A single `url`** — cloud-provider style, `postgres://user:pass@host:5432/db`. The scheme must be `postgres:` or `postgresql:`; username, password, and database name may be percent-encoded (cloud passwords rely on it). `sslmode` is the **only** supported query parameter — any other query parameter fails the boot loudly rather than being silently dropped.
-- **Discrete fields** — `host` / `port` / `database` / `username` / `password`. `host` also accepts a unix-socket directory path (e.g. `/var/run/postgresql`).
+- **Discrete fields** — `host` / `port` / `database` / `username` / `password`. `host` accepts a hostname, an IP address, or a unix-socket directory path (e.g. `/var/run/postgresql`).
 
 When both are set, **`url` wins whole**: every identity field — host, port, database, username, password — comes from the URL, and the discrete fields are ignored entirely. There is no per-field mixing, so a stale dev default can never bleed into a cloud URL setup. `url: null` (the natural result of `env('DB_URL', null)`) reads as unset and falls through to the discrete fields.
 
