@@ -156,49 +156,36 @@ public override boot(_container: ServiceContainer): void
 - Do not export `FrameworkFactoryRegistry` or `FrameworkModule` from any `main.ts` barrel — they are internal framework types.
 - Do not use the lazy-factory pattern (`registerFrameworkSingletonFactory`) just to avoid reading config in `register()` — the new lifecycle makes eager construction the preferred pattern.
 
-### Example (for future Database module)
+### Second live exemplar — the Database module
+
+`Database/DatabaseFrameworkModule.ts` (registered in `System/FrameworkModules.ts`) is the shipped second exemplar beside Hashing, and it demonstrates the two registration shapes Hashing does not: a **lazy singleton factory** and a **request-scoped factory**. The real file is canonical; the load-bearing shapes:
 
 ```typescript
-// Database/DatabaseFrameworkModule.ts
-import type { FactoryResolutionContext } from "@voltis/modules/Container/Types/ServiceFactory";
-import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
-import { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { QueryBuilder } from "@voltis/modules/Database/QueryBuilder";
+// Database/DatabaseFrameworkModule.ts — abridged; the real file is canonical.
+setGlobalDatabaseManager(manager);   // slot first — DB.* / db() usable by later modules
 
-export class DatabaseFrameworkModule extends FrameworkModule
-{
-    public register(container: ServiceContainer): void
-    {
-        container.registerFrameworkSingletonFactory(
-            DatabaseConnection,
-            async (context: FactoryResolutionContext) =>
-                new DatabaseConnection(await context.resolve('ConfigRepository')),
-            'DatabaseConnection'
-        );
+container.registerFrameworkSingleton(
+    DatabaseManager as unknown as ServiceConstructor<DatabaseManager>,
+    manager,
+    "DatabaseManager"
+);
 
-        container.registerFrameworkTransientFactory(
-            QueryBuilder,
-            async (context: FactoryResolutionContext) =>
-                new QueryBuilder(await context.resolve(DatabaseConnection)),
-            'QueryBuilder'
-        );
-    }
-}
+// LAZY: register() succeeds under `default: null` — resolving the
+// default connection is what throws DatabaseNotConfiguredError.
+container.registerFrameworkSingletonFactory(
+    DatabaseConnection as unknown as ServiceConstructor<DatabaseConnection>,
+    () => manager.connection(),
+    "DatabaseConnection"
+);
+
+container.registerFrameworkRequestScopedFactory(
+    DatabaseRequestState,
+    () => new DatabaseRequestState(),
+    "DatabaseRequestState"
+);
 ```
 
-Then add the instance to `src/modules/System/FrameworkModules.ts`:
-
-```typescript
-// src/modules/System/FrameworkModules.ts
-import { DatabaseFrameworkModule } from "@voltis/modules/Database/DatabaseFrameworkModule";
-
-export const frameworkModules: readonly FrameworkModule[] = [
-    new DatabaseFrameworkModule(),
-];
-```
-
-`Application` imports this array and passes it to the kernel during boot. No changes to `Application`, `Kernel`, or any userland file are required.
+The `as unknown as ServiceConstructor<…>` casts bridge strict constructor-signature variance — the container only uses the classes as lookup tokens and never calls `new` on them itself (the HashManager registration uses the same shape). Deep Database-module conventions live in the module-scoped rules at `packages/voltis-framework/src/modules/Database/CLAUDE.md`, auto-loaded when working inside that module.
 
 ## Public API Export Discipline
 

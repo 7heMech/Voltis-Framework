@@ -1,0 +1,90 @@
+# Database Module — Module-Scoped Rules
+
+Deep rules for working inside `src/modules/Database/` (and code that builds on it — transactions, the query builder, the ORM land here). **Additive**: every root rule file still applies in full; this file carries the Database-only depth so the root rules stay lean. The user-facing contract lives in `docs/database/`.
+
+## Layering — everything stands on the IR
+
+```
+Sql/        compilers (RawSqlCompiler, TaggedSqlCompiler, SqlLexer, dialects)
+Drivers/    DatabaseDriver / DriverConnection contracts + Postgres implementation
+Pool/       ConnectionPool, PooledConnection, AcquireQueue
+(root)      DatabaseManager, DatabaseConnection, DB, Internal/ wiring
+```
+
+- **The `Sql/` layer is pure** — input → `CompiledStatement` (`{ text, parameters }`), no I/O, no framework state. `PendingQuery` executes only through the executor callback injected by `DatabaseConnection`; never give the Sql layer a pool or driver reference.
+- **`CompiledStatement` is the seam every later phase builds on.** The query builder emits it; transactions run it; nothing bypasses it to hand raw strings to a driver (the one exception, `unsafeRaw`, goes through `executeRaw` deliberately and is named for it).
+- Higher layers depend downward only: wiring → Pool → Drivers → Sql types. `Sql/` imports nothing from `Pool/` or `Drivers/`.
+
+## pg containment (the Luxon rule, second instance)
+
+- `Drivers/Postgres/Internal/PgClientAdapter.ts` is the ONE file in the framework that imports `pg`. `tests/Unit/PgImportContainment.test.ts` enforces it anti-vacuously — extend the adapter rather than importing `pg` elsewhere, and never add the exemption list to.
+- New driver-level behaviour goes through the `DatabaseDriver` / `DriverConnection` contracts, keeping the future-MySQL seam real.
+
+## Value domain and type map
+
+- `DatabaseValue` deliberately excludes `undefined` — `null` is SQL NULL. Every path (named values, positional elements incl. holes, tagged interpolations) rejects `undefined` loudly with `SqlCompilationError`. Never soften this.
+- **Precision pins are contract**: `int8` and `numeric` arrive as strings; the pinned OID table in `PgTypeParsers` exists so a pg upgrade cannot silently change shapes. Temporal/bytea/array types deliberately delegate to pg's parsers — do not "complete" the pinned table without that trade-off in mind. Changes here must update `docs/database/values-and-types.md` and the type-map tests (unit + live).
+- Row generics are a typed lens, never validation — do not add runtime shape checking to the read path.
+
+## Routing and sticky — the invariants
+
+- Priority is fixed: **explicit pin > operation's write nature > sticky > read**. New operations slot into this list; they do not reorder it.
+- **Tagged templates are never parsed to guess intent** — every tagged statement is write-natured, zero interpolations included. The `read` pin is the sanctioned opt-down. Do not add SQL-text sniffing to routing, ever.
+- Sticky flags **at routing time, on the write attempt** — and only when `naturalSide === Write && chosenSide === Write` (a write pinned to read does not flag; a failing write still does — the safe direction). Per connection name, per request-scope frame; frameless is a designed no-op. State lives in `DatabaseRequestState` resolved through the active frame's store — never on the singleton connection objects.
+- Pinned views (`read` / `write`) are memoised and share pools/router/state with their parent — a view is a pin, never a second connection.
+
+## Honest results
+
+- `insert` / `update` / `delete` return `affectedCount ?? 0` (their contract is numeric); `statement()` and `affected()` are the honest `number | null` surfaces. `DriverQueryResult.affectedCount` stays `number | null` — absence never encodes meaning.
+- `scalar()` / `value()` throw `EmptyResultError` on zero rows AND on a zero-column row; a genuine SQL NULL is a value and returns `null`.
+- `PendingQuery` is lazy, single-flight, and memoises its outcome **including rejection** — a failed write is never re-run by a second consumption. Consumption failures are always async rejections, never sync throws.
+
+## Redaction — security invariants (never weaken)
+
+- **Parameter VALUES never appear** in any error message, log message, or log context — statement text + parameter COUNT only.
+- **Connection targets render redacted** (`postgres://user:***@host:port/db`) via `ConnectionTargetDescriber` — the only sanctioned way to print a target. `ResolvedConnectionTarget` holds the live password: never log or stringify one directly.
+- The raw driver error rides `cause` for programmatic inspection; log serialisation reads the redacted fields, never `cause` internals.
+- URL-resolution errors name the component (`username` / `password` / `database name`), never echo its value.
+
+## Pool invariants
+
+- **Heal at the boundaries, never mid-flight**: dead/expired connections are destroyed at acquire and release; an in-flight query is never interrupted by pool housekeeping.
+- **Ownership is total, and leaving a container is the claim.** Every owned connection is in exactly one of `idleConnections` / `inUseConnections` / `checkingOutConnections` at all times; `currentSize()` counts all three, so no path may read the pool's size across an `await` it hasn't accounted for. Whichever path REMOVES a connection from its container (a boolean-returning `removeFromIdle`, a `Set.delete` that returned `true`) owns its teardown or hand-off — a failed removal means someone else claimed it: `continue`, never destroy. Every loop that awaits per element re-checks `hasBeenDrained` per iteration. New pool code follows this rule before any other.
+- **`acquireTimeoutMs` is the real ceiling on one acquire** — queue waits are timer-bounded, creations race the caller's (or served waiter's REMAINING) window via `createConnectionWithinBudget`, and the driver-level `connectTimeoutMs` on the resolved target is defence in depth beneath it. A creation outliving its caller settles in the background (`absorbCreationSettlingLate`): served to the next waiter, parked idle, or closed after a drain — never leaked, never floated unhandled.
+- `min` is a maintained floor **after first use** — never a boot-time warm-up. Idle reuse is LIFO; waiting is FIFO; replacement creations are attributed to the head waiter (its failure rejects that waiter, never vanishes into a log).
+- The reaper is ONE unref'd interval per pool — it must never hold the process open (the one-shot natural-exit story depends on it). Maintenance failures go through the required `reportMaintenanceFailure` callback (wired to `Database`-channel warns) — never swallowed.
+- Drain closes are shutdown, not eviction — they do not increment `evictedTotal`. The drain's grace is ONE shared window over `inUse + checkingOut` collectively. `DatabaseManager.shutdown()` is idempotent and touches instantiated pools only.
+- `PoolStats.size` is always exactly `idle + inUse + checkingOut`; `creating` claims capacity against `max` without counting into `size`. Keep that arithmetic honest in any stats change.
+
+## Config and validation
+
+- The three required keys (`database.default`, `database.connections`, `database.bootCheck`) fail loud in order; `bootCheck` has NO framework default — the template's `'warn'` is the file's choice, not a fallback. Never add a code fallback.
+- Shape errors are `DatabaseConfigInvalidError` with the exact `configKeyPath`; pool numbers are validated **post-merge, per side** (paths like `…pool (read side).max`); every configured side is dry-run through `resolveTarget` at boot (socket-free). Reachability is `bootCheck` policy, never a validator concern.
+- The side merge is field-for-field; `ssl` is one field (a side's block replaces the base's whole block). `url` wins WHOLE for identity fields only — `applicationName` / `searchPath` / `statementTimeoutMs` stay discrete. `sslmode` is the only legal URL query parameter.
+
+## Session establishment
+
+- `client_encoding=UTF8` is pinned via the startup `options` parameter (pg's pure-JS path omits it from the startup packet) — explicit, never defaulted. `application_name` / `statement_timeout` travel in the startup packet; `search_path` is one escaped `SET` after connect. A failure at any step closes the half-established session — never hand the pool a partial session.
+
+## Adding an error class
+
+Every new class: extends `DatabaseError` (the family base extends `Error` — mechanism failures, per the Result rules), `public static override readonly displayName`, `this.name` in the constructor, a stable kebab-case `code` literal, `{ cause }` support, and the redaction invariants above. It must then join: the table-driven `tests/Unit/Errors/DatabaseErrors.test.ts` (its count-completeness pin fails until you do), the `main.ts` barrel + `tests/Unit/ExportSurface.test.ts` pin (if userland-facing), and `docs/database/errors.md` (metadata table, literal message, codes table).
+
+## Changing the public surface
+
+`main.ts` is pinned by `tests/Unit/ExportSurface.test.ts` to an exact value-export list — an addition is a deliberate API decision: update the pin, the docs page-set, and keep internals (drivers, pool, compilers, accessors, the framework module) out of the barrel. `DB` and `DatabaseConnection` mirror each other's query surface — `tests/Unit/DBFacade.test.ts` has a two-way completeness sweep that fails when either drifts.
+
+## Testing this module
+
+- **Two suites**: Unit/Integration ride `FakeDriver` (seam = the `DatabaseManager` constructor; `DatabaseFrameworkModule` deliberately constructs `PostgresDriver` internally — module-level boot tests use the real driver against refused-port targets, `127.0.0.1:1`). The live tier (`tests/Live/`, `bun run test:database:live`) owns `voltis_test` — full contract in the *Live database tests* section of `voltis-internal-testing.md`; `voltis_dev` is never touched by tests.
+- `DriverConnectionContract` is the fake-fidelity guarantee: new `DriverConnection` semantics land as contract cases run against BOTH implementations. SQLSTATE / `pg_*` catalogue / SQL-text assertions are never contract material — they belong to the Postgres-specific files.
+- Live cases needing a whole app boot compose the `tests/fixtures/live-app` fixture; its `config/database.ts` is always generated from `harness.connectionConfigEntry(...)` so coordinates never fork. Spawned-process cases use the file's own local helper — feature-tier `Support/` is never imported across tiers.
+
+## TLS and the Bun-on-Linux tripwire
+
+- TLS mapping semantics: `require` → encrypt without verification; `verify-ca` → chain verified, `checkServerIdentity` disarmed; `verify-full` → chain + hostname; a missing `ca` on the verify modes legally uses the system trust store; `cert`+`key` travel together. Certificate files are read per physical connection (rotation without restart) — keep it that way.
+- **VOLT-448**: Bun ≤ 1.3.14 on Linux does not enforce verification on socket upgrades (upstream oven-sh/bun#33846). The live `verify-full` case is **platform-forked as a deliberate tripwire** — on Linux it expects the un-verified success and will FAIL when a Bun upgrade fixes verification. When that happens: delete the Linux fork (see `TODO(VOLT-448)` in `tests/Live/PostgresDriverSession.test.ts`), never "fix" the fork to keep passing. Public docs cite only the upstream issue, never the internal ticket.
+
+## Docs upkeep
+
+`docs/database/` is the user-facing contract — API changes update the owning page (compile-check standalone snippets via the `__doc_check__.ts` protocol in the documentation rules). Future features (transactions, query builder, ORM, migrations) land as **sibling pages at the established cluster seams — never a refactor** of the existing ten; the routing-priority list and error groups are written to absorb new rows.

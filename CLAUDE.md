@@ -111,6 +111,12 @@ The following rule files are automatically loaded and apply to all work in this 
 **Userland app structure** — MVC+DDD hybrid layout, module structure, dependency direction, and import aliases.
 @.claude/rules/voltis-userland-app-structure.md
 
+### Module-scoped rules
+
+Large framework modules additionally carry their own `CLAUDE.md` **inside the module directory** — deep, module-only conventions that load automatically when working on files in that subtree, deliberately NOT `@`-imported here so they cost nothing everywhere else. The rules above always apply in full; a module-scoped file only adds depth. Currently:
+
+- `packages/voltis-framework/src/modules/Database/CLAUDE.md` — Database module internals: layering and the `CompiledStatement` seam, routing/sticky invariants, redaction guarantees, pool and validation invariants, the two-suite testing architecture, and the VOLT-448 TLS tripwire.
+
 ## Behavioral Guidelines
 
 These guidelines bias toward caution over speed. For trivial tasks, use your own judgment.
