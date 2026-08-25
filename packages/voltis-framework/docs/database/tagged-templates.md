@@ -62,7 +62,7 @@ Even escaped, an identifier changes what the statement *does* — keep the allow
 
 ## The lazy handle
 
-The tag returns a handle implementing `PromiseLike` over the rows, with a small consumption surface:
+The tag returns a handle — `PendingQuery<Row>`, [nameable in your own signatures](#typing-composition-helpers) — implementing `PromiseLike` over the rows, with a small consumption surface:
 
 ```typescript
 const pending = db().sql<UserRow>`select * from users where active = ${true}`;
@@ -133,6 +133,43 @@ Splicing is by structure, not string concatenation — a fragment's *values* sta
 
 ---
 
+## Typing composition helpers
+
+Everything the tag hands around is nameable: `PendingQuery<Row>` (the handle), `IdentifierFragment` (what `identifier()` returns), and `SqlInterpolation` (the whole domain a `${…}` accepts) are exported as **types** from `voltis/database` — type-only on purpose, because instances always come from `sql` and `identifier()` themselves:
+
+```typescript
+import { db } from 'voltis/database';
+import type { IdentifierFragment, PendingQuery } from 'voltis/database';
+
+type PostRow = { id: string; title: string };
+
+// An explicit return type on a fragment-building helper — the default
+// row lens (`PendingQuery` alone) fits a fragment that is only ever
+// spliced, never consumed:
+function publishedBefore(cutoff: Date): PendingQuery
+{
+    return db().sql`published_at < ${cutoff}`;
+}
+
+// A parameter carrying a dynamic identifier, a return type naming the
+// handle the caller consumes:
+function postsOrderedBy(column: IdentifierFragment, cutoff: Date): PendingQuery<PostRow>
+{
+    return db().sql<PostRow>`
+        select id, title from posts
+        where ${publishedBefore(cutoff)}
+        order by ${column}
+    `;
+}
+
+const posts = await postsOrderedBy(db().identifier('title'), since);
+// → readonly PostRow[]
+```
+
+`SqlInterpolation` is the one to reach for when a helper accepts *anything* an interpolation accepts — a value, a fragment, or an identifier — rather than one specific shape.
+
+---
+
 ## Routing — tagged SQL is a write
 
 Templates are **never parsed to guess intent**: on a split connection, a tagged statement routes to the **write side** regardless of its text — even with zero interpolations, `` db().sql`select 1` `` is treated as a potential write. This is the deliberate asymmetry with the verbs, whose names declare their nature.
@@ -143,7 +180,9 @@ Reading from a replica is a three-character pin:
 const reportRows = await db().read.sql`select * from daily_totals where day > ${since}`;
 ```
 
-The side is resolved when the handle first *executes* (consumption time), not when it is created. The full priority order — and how sticky read-your-writes interacts with the tag — lives in [Read/write splitting](./read-write-splitting.md).
+Because the router treats every tagged statement as a potential write, an unpinned template also **flags sticky read-your-writes** for the invocation — on a split entry, one `` db().sql`select …` `` moves the request's later plain reads onto the primary. The `read` pin above opts out of both the routing and the flag together.
+
+The side is resolved when the handle first *executes* (consumption time), not when it is created. The full priority order — and the sticky mechanics — live in [Read/write splitting](./read-write-splitting.md#tagged-templates-route-write).
 
 ---
 

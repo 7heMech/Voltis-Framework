@@ -86,9 +86,14 @@ export class ServeCommand extends Command
     {
         const environment = application.config<string>("app.environment") ?? "unknown";
 
+        // serverUrl (← APP_HOSTNAME) and environment (← APP_ENV) come
+        // from outside the process, so they pass through sanitise at
+        // this render site like every Database row below — raw control
+        // bytes could retitle the window, spoof rows, or break the
+        // box's width measurement.
         const boxLines: BoxLine[] = [
-            { label: "Local", value: application.serverUrl },
-            { label: "Env", value: environment },
+            { label: "Local", value: this.io.sanitise(application.serverUrl) },
+            { label: "Env", value: this.io.sanitise(environment) },
             { label: "Version", value: `voltis ${packageDefinition.version} · bun ${Bun.version}` },
             ...(await this.buildDatabaseBoxLines(application, environment)),
             "",

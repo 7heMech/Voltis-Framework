@@ -74,7 +74,7 @@ apps/example-app/
 ├── config/
 │   ├── app.ts                App name, environment, debug flag
 │   ├── cors.ts               CORS rules consumed directly by the framework's HTTP runtime
-│   ├── database.ts           Database connection settings (stub until voltis/database lands)
+│   ├── database.ts           Database connections, pooling, TLS and boot-check settings
 │   ├── logging.ts            Logging channels, formatters, and levels
 │   ├── mail.ts               Mail settings (stub until voltis/mail lands)
 │   └── server.ts             Server runtime tunables (port, host, etc.)
@@ -91,7 +91,7 @@ apps/example-app/
 │   │   └── DomainEvent.ts    Base for domain events raised by aggregates
 │   ├── Infrastructure/
 │   │   └── Persistence/
-│   │       └── Repository.ts App-level base repository (extends voltis/database base when available)
+│   │       └── Repository.ts App-level base repository (extends the voltis/database base once the ORM phase ships it)
 │   └── Interface/
 │       ├── Commands/
 │       │   └── ConsoleCommand.ts        Base class for CLI commands

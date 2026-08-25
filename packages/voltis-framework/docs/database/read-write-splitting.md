@@ -93,7 +93,7 @@ Every operation resolves to a side by the first rule that applies:
 
 1. **An explicit pin wins** — `db().read.…` and `db().write.…` override everything below.
 2. **Write-natured operations go to the write side** — `insert` / `update` / `delete`, the `…Returning` verbs, `statement()`, `unsafeRaw()`, and **every tagged-template statement** (templates are never parsed to guess intent).
-3. **Sticky read-your-writes** — a read-natured operation, inside a request that has already written to this connection, goes to the **write** side.
+3. **Sticky read-your-writes** — a read-natured operation, inside a request that has already run a **write-natured** operation on this connection (rule 2's set — tagged templates included), goes to the **write** side.
 4. **Otherwise, reads go to the read side.**
 
 With no read side declared, there is nothing to route between — everything runs on the entry's single pool, and every rule above is a no-op.
@@ -130,6 +130,8 @@ const rows = await db().read.sql`select * from daily_totals where day > ${since}
 
 A handle's side is resolved when it first **executes** — at consumption, under whatever pin and sticky state apply there — not when the handle is created.
 
+The write routing carries a second consequence: **executing an unpinned tagged template also flags sticky read-your-writes**. The router cannot know the template only read, so it records the invocation as having written — exactly as for a write verb — and on a split entry a single `` db().sql`select …` `` therefore moves every later plain read in that request onto the primary. The `db().read.sql` pin avoids both effects at once: the statement runs on the replica *and* nothing is flagged.
+
 ---
 
 ## Sticky read-your-writes
@@ -138,6 +140,7 @@ Replication lag is real: commit an order on the primary, redirect, and the follo
 
 - **Scope: one invocation.** The flag lives in the ambient request scope — one HTTP request, or one console command invocation. It is not a process-wide mode and never leaks between concurrent requests.
 - **Recorded on the write *attempt*.** The flag is set as the write routes, before it executes — so even a write that then *fails* flags the invocation, which is the safe direction: the transaction may have made progress, and your next read should look at the primary.
+- **"Write" means rule 2's write-natured set — tagged templates included.** An unpinned `` sql`select …` `` flags the invocation even though its text only read, because [templates are never parsed](#tagged-templates-route-write); `db().read.sql` is the opt-out that neither leaves the replica nor flags.
 - **A fresh invocation starts clean.** The next request routes its reads to the replicas again.
 - **Frameless code is a no-op.** Outside any request or command frame (a standalone script, boot-time code), there is no invocation to scope the flag to — reads simply follow the rules above.
 - **Pins beat sticky, both ways.** `db().read.…` after a write still reads the replica — the pin is you saying "lag is fine here". And a write you pin to the read side does not flag stickiness.

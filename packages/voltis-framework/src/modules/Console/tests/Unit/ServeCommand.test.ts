@@ -13,16 +13,25 @@ import type { Application } from "@voltis/modules/System/Application";
 import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
 
 /**
- * `ServeCommand` is the ONLY place in the framework that attaches the shutdown
- * progress reporter, so nothing else can pin this wiring: delete the
- * `onShutdownProgress(...)` line and every reporter unit test still passes
- * while a real `voltis serve` silently loses its entire shutdown output.
+ * `ServeCommand`'s observable wiring: the shutdown progress reporter it
+ * attaches, and the startup box it renders.
+ *
+ * The reporter half matters because `ServeCommand` is the ONLY place in the
+ * framework that attaches the shutdown progress reporter, so nothing else can
+ * pin this wiring: delete the `onShutdownProgress(...)` line and every
+ * reporter unit test still passes while a real `voltis serve` silently loses
+ * its entire shutdown output.
  *
  * The ordering assertion carries equal weight. `Application.run()` installs the
  * SIGTERM / SIGINT handlers, so a signal can start a shutdown the instant it
  * returns — and `onShutdownProgress` THROWS once a shutdown is in flight.
  * Attaching after `run()` would therefore be a latent race that a happy-path
  * test would never surface.
+ *
+ * The startup-box half pins rendering (foreground yes, --detached no) and the
+ * sanitise boundary: every box value that originates outside the process —
+ * serverUrl (← APP_HOSTNAME), environment (← APP_ENV), the Database rows —
+ * passes through `io.sanitise` at the render site.
  */
 
 type RecordedApplicationCall = "onShutdownProgress" | "run";
@@ -47,6 +56,15 @@ function createDiscardingStream(collect: (chunk: string) => void): NodeJS.WriteS
 }
 
 /**
+ * The externally-sourced strings the startup box renders — overridable
+ * per test so the sanitise boundary can be probed with hostile values.
+ */
+type StartupBoxSources = {
+    readonly serverUrl?: string;
+    readonly environment?: string;
+};
+
+/**
  * A stand-in `Application` exposing only what `ServeCommand.handle()` touches,
  * recording the order in which it is touched. `serverUrl` and `config` are
  * read for the startup box, and `container.resolve` hands back a stub
@@ -55,7 +73,8 @@ function createDiscardingStream(collect: (chunk: string) => void): NodeJS.WriteS
  */
 function createRecordingApplication(
     attachedObservers: ShutdownObserver[],
-    callOrder: RecordedApplicationCall[]
+    callOrder: RecordedApplicationCall[],
+    boxSources: StartupBoxSources = {}
 ): Application
 {
     return {
@@ -69,10 +88,10 @@ function createRecordingApplication(
         {
             callOrder.push("run");
         },
-        serverUrl: "http://127.0.0.1:3000/",
+        serverUrl: boxSources.serverUrl ?? "http://127.0.0.1:3000/",
         config: function (): string
         {
-            return "test";
+            return boxSources.environment ?? "test";
         },
         container: {
             resolve: async function (): Promise<unknown>
@@ -106,7 +125,7 @@ function bindCommandForDispatch(command: ServeCommand, context: CommandContext):
     consoleFields.io = context.io;
 }
 
-function createServeCommandProbe(): ServeCommandProbe
+function createServeCommandProbe(boxSources: StartupBoxSources = {}): ServeCommandProbe
 {
     let stdoutText = "";
 
@@ -127,7 +146,7 @@ function createServeCommandProbe(): ServeCommandProbe
         basePath: "/tmp",
         input: new Input({ signature: defineSignature("serve"), values: {} }),
         io: io,
-        application: createRecordingApplication(attachedObservers, callOrder),
+        application: createRecordingApplication(attachedObservers, callOrder, boxSources),
         signalTrapRegistry: {
             trap: function (): void {},
             dispose: function (): void {},
@@ -254,6 +273,36 @@ describe("ServeCommand — the startup box and --detached", () => {
         expect(probe.stdout()).toContain("╭");
         expect(probe.stdout()).toContain("Local");
         expect(probe.stdout()).toContain("http://127.0.0.1:3000/");
+    });
+
+    test("the Local and Env rows sanitise their externally-sourced values — control bytes reach the terminal stripped, remainder intact", async () => {
+        // serverUrl derives from APP_HOSTNAME and environment from
+        // APP_ENV — user-writable state outside the process, exactly
+        // like the Database rows beside them. The fixture pins its raw
+        // ESC/BEL bytes so drift toward a harmless string cannot
+        // silently hollow out the assertion.
+        const escapeLadenServerUrl = "http://spoofed.internal\u001B[2J/";
+        const escapeLadenEnvironment = "produc\u001B]0;pwned\u0007tion";
+
+        expect(escapeLadenServerUrl.includes("\u001B")).toBe(true);
+        expect(escapeLadenEnvironment.includes("\u0007")).toBe(true);
+
+        const probe = createServeCommandProbe({
+            serverUrl: escapeLadenServerUrl,
+            environment: escapeLadenEnvironment,
+        });
+
+        await runServeUntilItParks(probe, { detached: false });
+
+        // The io runs AnsiMode.Never, so ANY escape byte in the captured
+        // stream could only have come from an unsanitised box value.
+        expect(probe.stdout()).not.toContain("\u001B");
+        expect(probe.stdout()).not.toContain("\u0007");
+
+        // sanitise strips the control bytes and keeps the printable
+        // remainder — the rows still carry their (defanged) content.
+        expect(probe.stdout()).toContain("http://spoofed.internal[2J/");
+        expect(probe.stdout()).toContain("produc]0;pwnedtion");
     });
 
     test("--detached skips the startup box while the shutdown reporter stays attached", async () => {

@@ -4,6 +4,7 @@ import * as databaseBarrel from "@voltis/modules/Database/main";
 import { DB } from "@voltis/modules/Database/DB";
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import { db } from "@voltis/modules/Database/Helpers/db";
+import type { IdentifierFragment, PendingQuery, SqlInterpolation } from "@voltis/modules/Database/main";
 
 describe("voltis/database export surface", () => {
     test("the runtime surface is EXACTLY the deliberate public API — additions and leaks both fail here", () => {
@@ -57,6 +58,30 @@ describe("voltis/database export surface", () => {
             VerifyFull: "verify-full",
         });
         expect(databaseBarrel.ConnectionSide).toEqual({ Read: "read", Write: "write" });
+    });
+
+    test("the tagged-template types are nameable from the barrel — and stay type-only, with no constructor leak", () => {
+        // Compile-time half (held by `bun run typecheck`): the type-only
+        // imports above resolve from the barrel, and the annotations
+        // match the surfaces they name — a signature can carry the
+        // handle `sql` returns, the identifier `identifier()` returns,
+        // and the interpolation domain a template accepts.
+        const boundValue: SqlInterpolation = "values bind";
+        const readIdentifierName = (identifier: IdentifierFragment): string => identifier.name;
+        const consumeHandle = (handle: PendingQuery<{ id: number }>): Promise<readonly { id: number }[]> =>
+            handle.then((rows) => rows);
+
+        expect(boundValue).toBe("values bind");
+        expect(readIdentifierName).toBeInstanceOf(Function);
+        expect(consumeHandle).toBeInstanceOf(Function);
+
+        // Runtime half: type-only exports carry no runtime key, so the
+        // constructors stay internal — `TaggedSqlCompiler` dispatches on
+        // `instanceof`, and a userland-constructed instance from a
+        // second bundle copy would silently miss the splice branch.
+        expect("PendingQuery" in databaseBarrel).toBe(false);
+        expect("IdentifierFragment" in databaseBarrel).toBe(false);
+        expect("SqlInterpolation" in databaseBarrel).toBe(false);
     });
 
     test("internals stay internal — drivers, pools, compilers, the accessor and the framework module never leak", () => {

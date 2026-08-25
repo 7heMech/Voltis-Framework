@@ -13,8 +13,10 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
  *      tagged templates — which are never parsed to guess intent) go
  *      to the write side.
  *   3. Read-natured operations go to the read side when one exists —
- *      unless this invocation has already written to this connection,
- *      in which case sticky keeps them on the write side so
+ *      unless this invocation has already routed a write-natured
+ *      operation to this connection's write side (tagged templates
+ *      count: unparsed, every one is recorded as a potential write),
+ *      in which case sticky keeps reads on the write side so
  *      replication lag cannot lose the caller's own writes.
  *
  * Sticky is AMBIENT, via the hybrid singleton pattern: this router is

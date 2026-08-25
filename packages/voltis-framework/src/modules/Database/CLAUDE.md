@@ -29,7 +29,7 @@ Pool/       ConnectionPool, PooledConnection, AcquireQueue
 ## Routing and sticky — the invariants
 
 - Priority is fixed: **explicit pin > operation's write nature > sticky > read**. New operations slot into this list; they do not reorder it.
-- **Tagged templates are never parsed to guess intent** — every tagged statement is write-natured, zero interpolations included. The `read` pin is the sanctioned opt-down. Do not add SQL-text sniffing to routing, ever.
+- **Tagged templates are never parsed to guess intent** — every tagged statement is write-natured, zero interpolations included, and being write-natured it also FLAGS sticky when it routes to the write side: one unpinned `` sql`select …` `` moves the invocation's later plain reads onto the primary. Deliberate, documented (read-write-splitting.md + tagged-templates.md) and pinned in the routing integration suite — never "fix" it by not flagging templates. The `read` pin is the sanctioned opt-down and opts out of the flag too. Do not add SQL-text sniffing to routing, ever.
 - Sticky flags **at routing time, on the write attempt** — and only when `naturalSide === Write && chosenSide === Write` (a write pinned to read does not flag; a failing write still does — the safe direction). Per connection name, per request-scope frame; frameless is a designed no-op. State lives in `DatabaseRequestState` resolved through the active frame's store — never on the singleton connection objects.
 - Pinned views (`read` / `write`) are memoised and share pools/router/state with their parent — a view is a pin, never a second connection.
 

@@ -216,6 +216,47 @@ describe("DatabaseConnection routing", () => {
             expect(harness.statementsOn("read")).toEqual(["pinned read despite sticky"]);
         });
 
+        test("an unpinned tagged template flags sticky even when its text only reads — the frame's later plain reads follow it to the write side", async () => {
+            // Templates are never parsed, so the router must treat
+            // every tagged statement as a potential write — including
+            // recording it as one for sticky. The read-your-writes
+            // guarantee depends on this: not flagging would let a
+            // template's write go unnoticed and a later read hit a
+            // lagging replica.
+            const harness = buildRoutingHarness(SPLIT_ENTRY_CONFIG);
+
+            await runInTestRequestScope(async () =>
+            {
+                await harness.connection.sql`select tagged probe`;
+                await harness.connection.select("plain read after the template");
+            });
+
+            expect(harness.statementsOn("write")).toEqual([
+                "select tagged probe",
+                "plain read after the template",
+            ]);
+            expect(harness.statementsOn("read")).toEqual([]);
+        });
+
+        test("db().read.sql is the full opt-out — a read-pinned template runs on the replica AND leaves sticky unflagged", async () => {
+            // The pin resolves the side to read, so the flag condition
+            // (write-natured AND write-routed) never holds — later
+            // plain reads still reach the replica.
+            const harness = buildRoutingHarness(SPLIT_ENTRY_CONFIG);
+
+            await runInTestRequestScope(async () =>
+            {
+                await harness.connection.read.sql`select pinned tagged read`;
+                await harness.connection.select("plain read after the pinned template");
+            });
+
+            expect(harness.statementsOn("read")).toEqual([
+                "select pinned tagged read",
+                "plain read after the pinned template",
+            ]);
+            expect(harness.statementsOn("write")).toEqual([]);
+        });
+
         test("a tagged handle created in a frame but consumed after settlement routes FRAMELESS — the side is resolved at consumption", async () => {
             const harness = buildRoutingHarness(SPLIT_ENTRY_CONFIG);
             let lateHandle: PendingQuery<DatabaseRow> | null = null;

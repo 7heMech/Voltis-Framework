@@ -37,6 +37,17 @@ export { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 export { SslMode } from "@voltis/modules/Database/Types/SslMode";
 export { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 
+// Tagged-template surface — TYPE-ONLY on purpose: userland can name
+// what `sql` returns (`PendingQuery<Row>`), what `identifier()`
+// returns, and what an interpolation accepts, without gaining the
+// constructors. The compiler dispatches on `instanceof`, so a
+// userland-constructed instance from a second bundle copy would
+// silently miss the splice branch — instances always come from the
+// framework's own `sql` / `identifier()`.
+export type { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
+export type { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
+export type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
+
 // Value / result types
 export type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 export type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
