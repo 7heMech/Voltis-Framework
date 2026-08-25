@@ -16,6 +16,8 @@ import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ConsoleConfigShape } from "@voltis/modules/Console/Config/ConsoleConfig";
 import { ConsoleBootLoggingPolicy } from "@voltis/modules/Console/ConsoleBootLoggingPolicy";
 import { ConsoleKernel } from "@voltis/modules/Console/ConsoleKernel";
+import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
+import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import type { ConsoleExceptionHandlerMapping } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
 import { CommandManifest } from "@voltis/modules/Console/Manifest/CommandManifest";
 import { CommandManifestCompiler } from "@voltis/modules/Console/Manifest/CommandManifestCompiler";
@@ -582,6 +584,98 @@ export class Application
         }
 
         await this.boot();
+    }
+
+    /**
+     * THE canonical process entry: owns the whole command-line
+     * sequence — boot, dispatch, graceful shutdown — and returns the
+     * process exit code, so an app's `main.ts` collapses to
+     * `process.exit(await app.runFromCommandLine())` and the sequence's
+     * ordering and failure semantics can evolve as framework updates
+     * rather than as edits to every app's entry file.
+     *
+     * The contract, stage by stage:
+     *   - An empty argv dispatches `serve` — one entry for every
+     *     channel. `serve` never settles the returned promise (its
+     *     signal handlers own teardown and process exit), so the
+     *     `process.exit` wrapping this only ever fires for one-shot
+     *     commands.
+     *   - A boot failure returns `ExitCode.Failure` with nothing to
+     *     tear down — `boot()` has already rendered the fatal banner
+     *     via `FatalBootErrorReporter`.
+     *   - A dispatch failure after a successful boot (a
+     *     command-manifest authoring error — the kernel guards its own
+     *     pipeline) prints the curated message and still FALLS THROUGH
+     *     to the shutdown: a failed command must still drain database
+     *     pools and flush the log transports carrying the failure's own
+     *     log lines.
+     *   - A teardown failure returns `ExitCode.Failure` even when the
+     *     command succeeded — a run that cannot tear down cleanly is
+     *     not a clean run. The coordinator has already logged the
+     *     failing step.
+     *
+     * The granular calls (`bootForCommand` / `handleCommand` /
+     * `shutdown`) stay public for embedders that need to interleave
+     * their own work; this method is their blessed composition.
+     * (`ConsoleBootstrap` mirrors the same sequence for the
+     * `bun voltis` path — deliberately separately, because it drives
+     * the app through a cross-version structural interface that cannot
+     * assume this method exists.)
+     */
+    public async runFromCommandLine(
+        argumentVector: readonly string[] = process.argv.slice(2)
+    ): Promise<number>
+    {
+        const consoleArgumentVector = argumentVector.length > 0 ? argumentVector : ["serve"];
+
+        try
+        {
+            await this.bootForCommand(consoleArgumentVector);
+        }
+        catch
+        {
+            // Surfaced as the exit code: boot() has already rendered the
+            // fatal banner via FatalBootErrorReporter — a second render
+            // here would only duplicate it.
+            return ExitCode.Failure;
+        }
+
+        let exitCode: number;
+
+        try
+        {
+            exitCode = await this.handleCommand(consoleArgumentVector);
+        }
+        catch (dispatchError)
+        {
+            // console.error rather than the logger, mirroring
+            // FatalBootErrorReporter: the message must reach the
+            // terminal regardless of the one-shot console log floor.
+            console.error(ControlCharacterSanitiser.sanitiseMultiline(
+                dispatchError instanceof Error ? dispatchError.message : String(dispatchError)
+            ));
+
+            exitCode = ExitCode.Failure;
+        }
+
+        try
+        {
+            await this.shutdown();
+        }
+        catch (shutdownError)
+        {
+            // The coordinator has already logged the failing step; the
+            // terminal render names the teardown failure where the
+            // operator is looking, and the run exits non-zero even when
+            // the command itself succeeded.
+            console.error(ControlCharacterSanitiser.sanitiseMultiline(
+                shutdownError instanceof Error ? shutdownError.message : String(shutdownError)
+            ));
+
+            return ExitCode.Failure;
+        }
+
+        return exitCode;
     }
 
     public async boot(): Promise<void>
