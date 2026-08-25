@@ -154,9 +154,65 @@ export class DatabaseConfigValidator
         DatabaseConfigValidator.validateSideOverrides(entry.read, `${entryKeyPath}.read`);
         DatabaseConfigValidator.validateSideOverrides(entry.write, `${entryKeyPath}.write`);
         DatabaseConfigValidator.validateReadHosts(entry, entryKeyPath);
+        DatabaseConfigValidator.validateSideIdentityAgainstUrl(entry, entryKeyPath);
         DatabaseConfigValidator.validateSsl(entry.ssl, `${entryKeyPath}.ssl`);
         DatabaseConfigValidator.validateSsl(entry.read?.ssl, `${entryKeyPath}.read.ssl`);
         DatabaseConfigValidator.validateSsl(entry.write?.ssl, `${entryKeyPath}.write.ssl`);
+    }
+
+    /**
+     * A `url` wins WHOLE target resolution for the identity fields
+     * (`host`, `port`, `database`, `username`, `password`), so an
+     * identity override DECLARED ON A SIDE whose merged view still
+     * resolves from a url is a defeated intent: the operator asked for
+     * a per-side target and would silently get the url's instead.
+     * Rejected per side, per field, naming the sanctioned fixes.
+     *
+     * Deliberately SIDE-only: entry-level `url` beside entry-level
+     * discrete fields stays legal — that is the template's documented
+     * fallback pattern (`url: env('DB_URL', null)` above discrete
+     * fields: the url wins when set, the discrete fields serve when it
+     * is not). A side override has no such dual role — a side exists
+     * only to differ, and `url: null` on the side is the sanctioned
+     * way to make its discrete overrides count.
+     */
+    private static validateSideIdentityAgainstUrl(entry: DatabaseConnectionConfig, entryKeyPath: string): void
+    {
+        const declaredSides: ReadonlyArray<{ readonly side: ConnectionSide; readonly sideName: "read" | "write" }> = [
+            { side: ConnectionSide.Read, sideName: "read" },
+            { side: ConnectionSide.Write, sideName: "write" },
+        ];
+
+        for (const { side, sideName } of declaredSides)
+        {
+            const sideLiteral = entry[sideName];
+
+            if (sideLiteral === undefined)
+            {
+                continue;
+            }
+
+            const mergedUrl = ConnectionSideConfigMerger.mergeForSide(entry, side).url;
+
+            if (typeof mergedUrl !== "string" || mergedUrl.length === 0)
+            {
+                continue;
+            }
+
+            for (const identityFieldName of ["host", "port", "database", "username", "password"] as const)
+            {
+                if (sideLiteral[identityFieldName] !== undefined)
+                {
+                    throw new DatabaseConfigInvalidError(
+                        `${entryKeyPath}.${sideName}.${identityFieldName}`,
+                        `a '${identityFieldName}' override on the ${sideName} side is discarded when the side ` +
+                        `resolves from a 'url' — the url wins target resolution. Keep the url and drop the ` +
+                        `override, or resolve this side from discrete fields by clearing the url ` +
+                        `(${sideName}: { url: null, ... }).`
+                    );
+                }
+            }
+        }
     }
 
     private static validateSideOverrides(sideOverrides: ConnectionSideConfig | undefined, sideKeyPath: string): void

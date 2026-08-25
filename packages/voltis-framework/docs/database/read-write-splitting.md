@@ -68,6 +68,8 @@ Each side's pool authenticates and encrypts with its own resolved set — the wr
 
 One granularity rule to know: the merge is field-for-field over the *side* fields, and `ssl` is a single field — so a side's `ssl` block **replaces** the base's whole block rather than deep-merging into it. If you set `ssl` on a side, state that side's full TLS story there. The boot validator checks each side's block independently, failing loud on its own key path (`…read.ssl`). See [TLS](./tls.md) for the modes and certificate forms.
 
+And one guard rail: because a `url` [wins whole](./configuration.md#connection-targets--url-or-discrete-fields) for the identity fields, a side identity override (`host`, `port`, `database`, `username`, `password`) declared on a side whose merged view still resolves from a url would be silently discarded — so the boot **rejects** that combination instead, naming the field. An entry using `DB_URL` fans a side out to its own targets by clearing the url for that side first: `read: { url: null, host: 'replica.internal', password: ... }`. Non-identity overrides (`ssl`, `applicationName`, `searchPath`, `statementTimeoutMs`, `pool`) never conflict — they stay meaningful beside a url.
+
 The dividing line stays the one from [Connections](./connections.md): sides are for **one database wearing two addresses** (a primary and its replicas). A genuinely separate database — different data, its own identity — is its own named entry in `connections`, however similar its credentials.
 
 ### Replica fan-out — `read.hosts`

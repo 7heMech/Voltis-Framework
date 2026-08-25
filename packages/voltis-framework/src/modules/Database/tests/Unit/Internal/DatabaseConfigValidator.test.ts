@@ -292,6 +292,85 @@ describe("DatabaseConfigValidator", () => {
         });
     });
 
+    describe("side identity overrides versus a winning url", () => {
+        // Regression: url-wins-whole silently discarded ANY identity
+        // field declared on a side whose merged view still resolved
+        // from a url — `read: { host: 'replica.internal' }` beside a
+        // base DB_URL sent every read to the url's host, exactly the
+        // defeated intent the read.hosts check already rejected. The
+        // rejection now covers every identity field, on both sides.
+
+        test("every identity field declared on the READ side fails when the merged side resolves from a base url — under its own key path", () => {
+            const identityOverrides = {
+                host: "replica.internal",
+                port: 6543,
+                database: "reports",
+                username: "reader",
+                password: "reader-secret",
+            } as const;
+
+            for (const [fieldName, fieldValue] of Object.entries(identityOverrides))
+            {
+                const failure = captureInvalidError(configWith({
+                    url: "postgres://u@primary.internal/db",
+                    read: { [fieldName]: fieldValue },
+                }));
+
+                expect(failure.configKeyPath).toBe(`database.connections.primary.read.${fieldName}`);
+                expect(failure.message).toContain(`a '${fieldName}' override on the read side is discarded`);
+                expect(failure.message).toContain("read: { url: null, ... }");
+            }
+        });
+
+        test("the WRITE side is guarded identically — a write-side host beside a base url fails under the write path", () => {
+            const failure = captureInvalidError(configWith({
+                url: "postgres://u@primary.internal/db",
+                write: { host: "writer.internal" },
+            }));
+
+            expect(failure.configKeyPath).toBe("database.connections.primary.write.host");
+            expect(failure.message).toContain("on the write side is discarded");
+        });
+
+        test("a side's OWN url beside its own discrete fields fails the same rule — the url wins over its neighbours too", () => {
+            const failure = captureInvalidError(configWith({
+                read: { url: "postgres://reader@replica.internal/db", host: "also-a-host" },
+            }));
+
+            expect(failure.configKeyPath).toBe("database.connections.primary.read.host");
+            expect(failure.message).toContain("the url wins target resolution");
+        });
+
+        test("clearing the url for the side makes its identity overrides count — url: null beside discrete fields validates clean", () => {
+            expect(() => validate(configWith({
+                url: "postgres://u@primary.internal/db",
+                read: { url: null, host: "replica.internal", password: "reader-secret" },
+            }))).not.toThrow();
+        });
+
+        test("ENTRY-level url beside entry-level discrete fields stays legal — the template's documented DB_URL fallback pattern", () => {
+            // `url: env('DB_URL', null)` above discrete fields is the
+            // shipped dev/prod switch: the url wins when set, the
+            // discrete fields serve when it is not. This guard is
+            // side-only by design and must never creep to the entry
+            // level.
+            expect(() => validate(configWith({
+                url: "postgres://u@primary.internal/db",
+            }))).not.toThrow();
+        });
+
+        test("non-identity side overrides stay legal beside a winning url — ssl and the discrete-stay fields are never discarded", () => {
+            // An explicit ssl block WINS over a url's sslmode, and
+            // applicationName / searchPath / statementTimeoutMs stay
+            // discrete under url-wins-whole — all four remain
+            // meaningful per-side overrides for a url-resolved side.
+            expect(() => validate(configWith({
+                url: "postgres://u@primary.internal/db",
+                read: { ssl: { mode: "verify-full" }, applicationName: "reporting", statementTimeoutMs: 5_000 },
+            }))).not.toThrow();
+        });
+    });
+
     describe("ssl blocks — entry level and per side", () => {
         test("a non-object, non-false ssl fails naming the shape", () => {
             const failure = captureInvalidError(configWith({ ssl: 42 as never }));
