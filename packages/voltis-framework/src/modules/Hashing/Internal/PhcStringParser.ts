@@ -88,7 +88,7 @@ const BCRYPT_FULL_REGEX   = /^\$2([ayb])\$(\d{2})\$([./A-Za-z0-9]{53})$/;
 //   - `MAX_ARGON2ID_TIME_COST` (1024) is ~200× OWASP's tuples.
 //   - `MAX_ARGON2ID_PARALLELISATION` (64) is well above what
 //     `Bun.password.hash` / libsodium will ever emit (pinned at 1
-//     today). Future-proofs for when the parallelism knob is exposed.
+//     today). Future-proofs for when the parallelism option is exposed.
 //   - `MAX_SCRYPT_BLOCK_SIZE` (32) is 4× RFC 7914's recommended r=8.
 //   - `MAX_SCRYPT_PARALLELISATION` (64) mirrors the Argon2id cap.
 //

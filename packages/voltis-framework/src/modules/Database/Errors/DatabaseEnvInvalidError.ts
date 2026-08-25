@@ -12,8 +12,8 @@ import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
  * environment, so neither message misdirects the fix.
  *
  * Failing the boot here — rather than silently ignoring the value —
- * is the contract of `DatabaseSsl.fromEnv()`: a TLS knob an operator
- * sets is a TLS knob that took effect, or the boot says why not.
+ * is the contract of `DatabaseSsl.fromEnv()`: a TLS setting an
+ * operator supplies either takes effect or the boot says why not.
  */
 export class DatabaseEnvInvalidError extends DatabaseError
 {

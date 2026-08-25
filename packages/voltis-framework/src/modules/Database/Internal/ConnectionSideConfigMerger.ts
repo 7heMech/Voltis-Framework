@@ -9,7 +9,7 @@ import type { ResolvedPoolConfig } from "@voltis/modules/Database/Types/Resolved
 /**
  * The single owner of "what does one SIDE of a connection entry
  * actually look like": the entry's base target fields with the side's
- * overrides applied field-for-field, `pool` merged per knob (a side
+ * overrides applied field-for-field, `pool` merged per setting (a side
  * that overrides only `max` keeps the entry's other pool numbers),
  * and — for a read side with several replica `hosts` — one host
  * chosen at random per call, which is what routes each new physical
@@ -69,7 +69,7 @@ export class ConnectionSideConfigMerger
         return mergedConfiguration;
     }
 
-    /** The side's pool numbers with every unset knob defaulted. */
+    /** The side's pool numbers with every unset setting defaulted. */
     public static resolvePoolConfig(entry: DatabaseConnectionConfig, side: ConnectionSide): ResolvedPoolConfig
     {
         const sideOverrides = side === ConnectionSide.Read ? entry.read : entry.write;
@@ -130,11 +130,11 @@ export class ConnectionSideConfigMerger
                 continue;
             }
 
-            for (const [knobName, knobValue] of Object.entries(poolSource))
+            for (const [settingName, settingValue] of Object.entries(poolSource))
             {
-                if (knobValue !== undefined)
+                if (settingValue !== undefined)
                 {
-                    mergedPool[knobName] = knobValue;
+                    mergedPool[settingName] = settingValue;
                 }
             }
         }

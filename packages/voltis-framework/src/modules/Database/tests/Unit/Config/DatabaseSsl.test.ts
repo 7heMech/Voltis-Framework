@@ -201,7 +201,7 @@ describe("DatabaseSsl.fromEnv()", () => {
 
         test("a prefix that cannot name environment variables is refused at the call site — never a silent read of nothing", () => {
             // A malformed prefix would read variables nobody can set,
-            // making every knob under it a silent no-op — the exact
+            // making every setting under it a silent no-op — the exact
             // failure family this helper exists to close.
             for (const malformedPrefix of ["", "db_ssl", "9DB_SSL", "DB SSL"])
             {

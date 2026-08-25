@@ -81,7 +81,7 @@ One wire-level nuance: the `413` is sent **early**, while the client may still b
 
 ### Adjusting the cap per route
 
-Streamed routes use the [existing cap surface](./request-size-limits.md) unchanged — there is no separate streaming knob:
+Streamed routes use the [existing cap surface](./request-size-limits.md) unchanged — there is no separate streaming setting:
 
 ```typescript
 // A generous streamed upload endpoint:

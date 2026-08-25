@@ -2,7 +2,7 @@ import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
 
 /**
  * Composes the signal-shutdown scenario: `minimal-app` plus a real `main.ts`
- * entry point, an env schema declaring every shutdown knob the spawning test
+ * entry point, an env schema declaring every shutdown setting the spawning test
  * can turn, a console logging transport (the spawning test reads the child's
  * stdout/stderr narrative), env-driven `app.shutdown` timings, and the
  * `ShutdownProbe` module's held-open `/slow` route. The instant `/hello`
@@ -28,7 +28,7 @@ export class ShutdownSignalsAppFixture
             "config/app.ts": {
                 copyFrom: FeatureFixtureComposer.overridePath(
                     "shutdown-signals-app",
-                    "app-signal-shutdown-knobs.ts"
+                    "app-signal-shutdown-settings.ts"
                 ),
             },
             "config/logging.ts": {

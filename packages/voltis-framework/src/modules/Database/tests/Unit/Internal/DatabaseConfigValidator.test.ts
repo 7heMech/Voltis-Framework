@@ -58,7 +58,7 @@ function captureInvalidError(databaseConfig: DatabaseConfigShape): DatabaseConfi
     throw new Error("expected the validation to throw DatabaseConfigInvalidError, but it passed");
 }
 
-type NumericConfigKnob = {
+type NumericConfigSetting = {
     /** The exact `configKeyPath` the validator must report. */
     readonly keyPath: string;
     /** Wording unique to the guard that must reject the value — pins WHICH check fired. */
@@ -67,11 +67,11 @@ type NumericConfigKnob = {
 };
 
 /**
- * Every numeric knob the validator bounds — tree-level and per-side
+ * Every numeric setting the validator bounds — tree-level and per-side
  * pool alike. The table exists so the domain below is proven for ALL
  * of them rather than for whichever key a case happened to reach for.
  */
-const NUMERIC_CONFIG_KNOBS: readonly NumericConfigKnob[] = [
+const NUMERIC_CONFIG_SETTINGS: readonly NumericConfigSetting[] = [
     {
         keyPath: "database.bootCheckTimeoutMs",
         domainWording: "it must be a positive integer",
@@ -435,7 +435,7 @@ describe("DatabaseConfigValidator", () => {
     });
 
     describe("merged pool numbers — validated post-merge, per side", () => {
-        test("each knob is bounded to its honest domain under the side-specific key path", () => {
+        test("each setting is bounded to its honest domain under the side-specific key path", () => {
             const zeroMaxFailure = captureInvalidError(configWith({ pool: { max: 0 } }));
             expect(zeroMaxFailure.configKeyPath).toBe("database.connections.primary.pool (write side).max");
 
@@ -465,10 +465,10 @@ describe("DatabaseConfigValidator", () => {
         });
     });
 
-    describe("the safe-integer domain — proven for every numeric knob, not just the one a case picked", () => {
-        for (const knob of NUMERIC_CONFIG_KNOBS)
+    describe("the safe-integer domain — proven for every numeric setting, not just the one a case picked", () => {
+        for (const setting of NUMERIC_CONFIG_SETTINGS)
         {
-            test(`${knob.keyPath} refuses values outside the safe-integer domain`, () => {
+            test(`${setting.keyPath} refuses values outside the safe-integer domain`, () => {
                 // Pinning the domain wording is what makes this
                 // specific rather than merely "it threw": `pool.min`
                 // at 2 ** 53 would still be rejected if the guard
@@ -477,10 +477,10 @@ describe("DatabaseConfigValidator", () => {
                 // reporting a different key path.
                 for (const unrepresentableValue of VALUES_OUTSIDE_THE_SAFE_INTEGER_DOMAIN)
                 {
-                    const failure = captureInvalidError(knob.configureWith(unrepresentableValue));
+                    const failure = captureInvalidError(setting.configureWith(unrepresentableValue));
 
-                    expect(failure.configKeyPath).toBe(knob.keyPath);
-                    expect(failure.message).toContain(knob.domainWording);
+                    expect(failure.configKeyPath).toBe(setting.keyPath);
+                    expect(failure.message).toContain(setting.domainWording);
                 }
             });
         }

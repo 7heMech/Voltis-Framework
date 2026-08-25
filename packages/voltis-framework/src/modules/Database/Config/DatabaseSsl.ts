@@ -20,7 +20,7 @@ import type { SslMode } from "@voltis/modules/Database/Types/SslMode";
  * entries) — `env()` only sees declared variables, so an undeclared
  * family would read as entirely unset.
  *
- * A TLS knob an operator sets must be a TLS knob that took effect, so
+ * A TLS setting an operator supplies must take effect, so
  * the two combinations the config tree cannot express fail the boot
  * with `DatabaseEnvInvalidError` instead of silently doing nothing:
  * certificate material set while the mode variable is unset or

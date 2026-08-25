@@ -140,7 +140,7 @@ Every key group above has an owning page for the behaviour behind it:
 | `default`, `connections.*` names, `applicationName` / `searchPath` / `statementTimeoutMs` | [Connections](./connections.md) |
 | `bootCheck`, `bootCheckTimeoutMs`, `logging.slowQueryMs` | [Monitoring](./monitoring.md) |
 | `shutdownDrainGraceMs` | [Pooling — the shutdown drain](./pooling.md#the-shutdown-drain) |
-| `pool` and its six knobs | [Pooling](./pooling.md) |
+| `pool` and its six settings | [Pooling](./pooling.md) |
 | `read` / `write` sides, `read.hosts`, `sticky` | [Read/write splitting](./read-write-splitting.md) |
 | `ssl` | [TLS](./tls.md) |
 
@@ -185,7 +185,7 @@ DB_SSL_KEY_PATH:  { type: 'string', optional: true, allowEmpty: false },
 | `DB_SSL_CA` / `DB_SSL_CA_PATH` | `ssl.ca` as `{ pem }` / `{ path }` | The CA for the verifying modes — inline PEM or a file path, one form only. |
 | `DB_SSL_CERT` / `DB_SSL_CERT_PATH`, `DB_SSL_KEY` / `DB_SSL_KEY_PATH` | `ssl.cert` / `ssl.key` in the same two forms | Client certificate and key for mutual TLS — the pair travels together. |
 
-> **A `DB_SSL_*` combination that would silently do nothing fails the boot.** The shipped config's whole TLS wiring is one line — `ssl: DatabaseSsl.fromEnv()`, a framework helper importable from `voltis/database` and valid only inside config files. It refuses the two states the config tree cannot express, throwing `DatabaseEnvInvalidError` naming the offending variables: certificate material set while `DB_SSL_MODE` is unset or `disable` (the material would be ignored), and both the inline-PEM and `*_PATH` form of one material set (never guessed between). On top of that, the schema rejects an explicitly empty material value (`allowEmpty: false`) and an out-of-vocabulary mode, and [boot validation](#what-gets-validated-at-boot) enforces the structural rules — material shape, `cert` + `key` as a pair. A TLS knob you set is a TLS knob that took effect, or the boot tells you why not.
+> **A `DB_SSL_*` combination that would silently do nothing fails the boot.** The shipped config's whole TLS wiring is one line — `ssl: DatabaseSsl.fromEnv()`, a framework helper importable from `voltis/database` and valid only inside config files. It refuses the two states the config tree cannot express, throwing `DatabaseEnvInvalidError` naming the offending variables: certificate material set while `DB_SSL_MODE` is unset or `disable` (the material would be ignored), and both the inline-PEM and `*_PATH` form of one material set (never guessed between). On top of that, the schema rejects an explicitly empty material value (`allowEmpty: false`) and an out-of-vocabulary mode, and [boot validation](#what-gets-validated-at-boot) enforces the structural rules — material shape, `cert` + `key` as a pair. A TLS value you set either takes effect or the boot tells you why not.
 >
 > The decision rule: **TLS from the conventional `DB_SSL_*` vars → the helper; TLS from anywhere else → write the block by hand.** Both are first-class — the helper just produces a value for the same `ssl` field, and the boot validator treats the two identically. Additional named connections get their own variable family via a prefix — `ssl: DatabaseSsl.fromEnv('ANALYTICS_DB_SSL')` reads `ANALYTICS_DB_SSL_MODE`, `ANALYTICS_DB_SSL_CA`, and so on. Declare the prefixed variables in `env.schema.ts` (mirroring the `DB_SSL_*` entries) — `env()` only sees declared variables, so an undeclared family reads as entirely unset. A prefix that cannot name environment variables (lowercase, empty, illegal characters) fails the boot at the call site. See [TLS](./tls.md) for what each mode verifies and the full certificate-material forms.
 
@@ -284,7 +284,7 @@ For the production posture — TLS verification, `bootCheck: 'require'`, secret 
 
 - [Connections](./connections.md) — what a configured entry becomes at runtime: lazy construction, sessions, and session settings.
 - [Read/write splitting](./read-write-splitting.md) — the `read` / `write` sides, replica hosts, and sticky read-your-writes.
-- [Pooling](./pooling.md) — what each pool knob does, and how per-side overrides layer over the entry and the defaults.
+- [Pooling](./pooling.md) — what each pool setting does, and how per-side overrides layer over the entry and the defaults.
 - [TLS](./tls.md) — the `ssl` modes, certificate material, and URL `sslmode` precedence.
 - [Monitoring](./monitoring.md) — the `bootCheck` modes in operation and slow-query logging.
 - [Errors](./errors.md) — `DatabaseConfigMissingError`, `DatabaseConfigInvalidError`, and the rest of the family.

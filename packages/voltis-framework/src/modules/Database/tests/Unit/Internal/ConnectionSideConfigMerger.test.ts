@@ -15,7 +15,7 @@ const BASE_ENTRY: DatabaseConnectionConfig = {
 
 describe("ConnectionSideConfigMerger", () => {
     describe("POOL_DEFAULTS", () => {
-        test("the framework pool defaults are pinned — every omitted knob resolves to exactly these numbers", () => {
+        test("the framework pool defaults are pinned — every omitted setting resolves to exactly these numbers", () => {
             expect(ConnectionSideConfigMerger.POOL_DEFAULTS).toEqual({
                 min: 0,
                 max: 10,
@@ -105,8 +105,8 @@ describe("ConnectionSideConfigMerger", () => {
         });
     });
 
-    describe("pool layering — defaults, then entry, then side, per knob", () => {
-        test("resolvePoolConfig layers each knob independently", () => {
+    describe("pool layering — defaults, then entry, then side, per setting", () => {
+        test("resolvePoolConfig layers each setting independently", () => {
             const entry: DatabaseConnectionConfig = {
                 ...BASE_ENTRY,
                 pool: { min: 2, max: 8 },
@@ -136,13 +136,13 @@ describe("ConnectionSideConfigMerger", () => {
                 .toEqual(ConnectionSideConfigMerger.POOL_DEFAULTS);
         });
 
-        test("a pool knob explicitly set to undefined inherits instead of clobbering", () => {
+        test("a pool setting explicitly set to undefined inherits instead of clobbering", () => {
             const entry: DatabaseConnectionConfig = {
                 ...BASE_ENTRY,
                 pool: { min: 2 },
                 // @ts-expect-error — exactOptionalPropertyTypes bans an explicit undefined,
                 // but a plain-JavaScript config can still smuggle one in at runtime; the
-                // knob merge must inherit rather than clobber when it happens.
+                // setting merge must inherit rather than clobber when it happens.
                 read: { pool: { min: undefined, max: 4 } },
             };
 

@@ -479,8 +479,8 @@ describe("DatabaseManager", () => {
         });
 
         test("the configured shutdownDrainGraceMs is the window the drain honours — and the straggler warning names it", async () => {
-            const knobConfig: DatabaseConfigShape = { ...SINGLE_ENTRY_CONFIG, shutdownDrainGraceMs: 80 };
-            const harness = buildManagerHarness(knobConfig, { executeLatencyMs: 400 });
+            const drainGraceConfig: DatabaseConfigShape = { ...SINGLE_ENTRY_CONFIG, shutdownDrainGraceMs: 80 };
+            const harness = buildManagerHarness(drainGraceConfig, { executeLatencyMs: 400 });
 
             const inFlightSelect = harness.manager.connection().select("select long running");
             await Bun.sleep(5);
@@ -538,8 +538,8 @@ describe("DatabaseManager", () => {
         });
 
         test("a generous budget leaves the configured grace untouched — no clamp, no warning", async () => {
-            const knobConfig: DatabaseConfigShape = { ...SINGLE_ENTRY_CONFIG, shutdownDrainGraceMs: 200 };
-            const harness = buildManagerHarness(knobConfig, { executeLatencyMs: 30 });
+            const drainGraceConfig: DatabaseConfigShape = { ...SINGLE_ENTRY_CONFIG, shutdownDrainGraceMs: 200 };
+            const harness = buildManagerHarness(drainGraceConfig, { executeLatencyMs: 30 });
 
             const inFlightSelect = harness.manager.connection().select("select briefly running");
             await Bun.sleep(5);

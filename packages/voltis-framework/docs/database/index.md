@@ -133,7 +133,7 @@ At boot, `DatabaseFrameworkModule` requires the `database.*` config keys (a miss
 - [Values and types](./values-and-types.md) — the value domain, the pinned Postgres type map, and typing your rows honestly.
 - [Connections](./connections.md) — named entries, lazy construction, sessions and session settings, and the errors of reaching for the wrong one.
 - [Read/write splitting](./read-write-splitting.md) — declaring sides, replica fan-out, routing priority, pins, and sticky read-your-writes.
-- [Pooling](./pooling.md) — the pool model, tuning knobs, the acquire flow, the reaper, `stats()`, and the shutdown drain.
+- [Pooling](./pooling.md) — the pool model, tuning settings, the acquire flow, the reaper, `stats()`, and the shutdown drain.
 - [Monitoring](./monitoring.md) — the boot health check, the serve startup box, the production plaintext warning, and slow-query logging.
 - [TLS](./tls.md) — `ssl` modes from `require` to `verify-full`, certificate material, and mutual TLS.
 - [Errors](./errors.md) — the `DatabaseError` family, codes, literal messages, and the redaction guarantees.

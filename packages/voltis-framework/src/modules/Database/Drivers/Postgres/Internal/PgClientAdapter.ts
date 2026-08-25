@@ -35,7 +35,7 @@ import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/Re
  *   - SASL channel binding (SCRAM-SHA-256-PLUS) IS supported by pg
  *     8.23 behind its opt-in `enableChannelBinding` client flag,
  *     preferred automatically when the server offers it over TLS. No
- *     config knob exposes it yet, so it stays off — standard SCRAM
+ *     config setting exposes it yet, so it stays off — standard SCRAM
  *     over verified TLS is the supported production path.
  *   - the client emits `error` for socket failures outside a query
  *     and `end` whenever the connection closes; connect-time

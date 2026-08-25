@@ -15,11 +15,11 @@ The design stance throughout: **heal at the boundaries, never mid-flight**. A de
 
 ---
 
-## The knobs
+## The settings
 
-Six per-pool settings, all optional — each omitted knob falls back to the framework default. The unit convention: operation **timeouts** are milliseconds (`…Ms`); connection **ages** are seconds (`…Seconds`).
+Six per-pool settings, all optional — each omitted setting falls back to the framework default. The unit convention: operation **timeouts** are milliseconds (`…Ms`); connection **ages** are seconds (`…Seconds`).
 
-| Knob | Default | Meaning |
+| Setting | Default | Meaning |
 |---|---|---|
 | `min` | `0` | Connections kept open when idle — the floor the reaper maintains after first use. |
 | `max` | `10` | Hard ceiling of physical connections (per side). |
@@ -28,7 +28,7 @@ Six per-pool settings, all optional — each omitted knob falls back to the fram
 | `maxLifetimeSeconds` | `1_800` | Retired at the next safe boundary after this age — never mid-query. |
 | `validatePingAfterIdleSeconds` | `60` | An acquire pays a validation ping when the connection sat idle longer than this. |
 
-Values layer per knob: the framework defaults, then the entry's `pool`, then the side's `pool` — so a side overriding only `max` keeps the entry's other numbers. The merged result is validated at boot, per side, on paths like `database.connections.primary.pool (read side).max` — see [Configuration](./configuration.md#what-gets-validated-at-boot).
+Values layer per setting: the framework defaults, then the entry's `pool`, then the side's `pool` — so a side overriding only `max` keeps the entry's other numbers. The merged result is validated at boot, per side, on paths like `database.connections.primary.pool (read side).max` — see [Configuration](./configuration.md#what-gets-validated-at-boot).
 
 ---
 
@@ -126,7 +126,7 @@ The drain runs inside the framework's ordered shutdown sequence — after the HT
 ## Related
 
 - [Connections](./connections.md) — what each pooled connection is: session establishment and settings.
-- [Configuration](./configuration.md) — where the knobs live, and the post-merge boot validation.
+- [Configuration](./configuration.md) — where the settings live, and the post-merge boot validation.
 - [Read/write splitting](./read-write-splitting.md) — why a side owns a pool, and per-side pool sizing.
 - [Monitoring](./monitoring.md) — `stats()` as a monitoring surface, and the maintenance warnings' log channel.
 - [Graceful shutdown](../system/shutdown.md) — the sequence the drain runs inside.

@@ -9,8 +9,8 @@ import { fileURLToPath } from "node:url";
  * is maintained byte-identical between the two.
  *
  * The parity matters most for the DB_SSL_* wiring:
- * `DatabaseSsl.fromEnv()` is the fail-loud contract that a TLS knob
- * set in env always takes effect (certificate material without an
+ * `DatabaseSsl.fromEnv()` is the fail-loud contract that a TLS
+ * setting supplied via env always takes effect (certificate material without an
  * encrypting mode, or both forms of one material, fail the boot
  * instead of no-opping). A silent fork between the copies would let
  * one of them lose that wiring while the other keeps it.

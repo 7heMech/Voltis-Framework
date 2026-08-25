@@ -19,7 +19,7 @@ import { Result } from "@voltis/modules/Utilities/Result/Result";
  * inert and create a footgun (config diff looks meaningful, runtime
  * behaviour unchanged). The constant is still reported through
  * `inspect()` (read from the PHC string) and used by `needsRehash`
- * for forward-compatibility — when the parallelisation knob lands the
+ * for forward-compatibility — when the parallelisation option lands the
  * comparison already does the right thing.
  *
  * TODO (internal): when `Bun.password.hash` exposes a `parallelisation`

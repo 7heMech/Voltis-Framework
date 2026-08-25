@@ -99,7 +99,7 @@ describe("HashingFrameworkModule integration", () => {
 
     describe("register() — work-factor minimum enforcement (security floors per OWASP / RFC)", () => {
         // The enforcement runs BEFORE driver construction; each test
-        // installs a full config tree with exactly one knob below its
+        // installs a full config tree with exactly one setting below its
         // floor and confirms the framework module refuses to register
         // a driver under those parameters. Per the "Pin the failure
         // path" rule: every assertion names the offending config key
@@ -344,7 +344,7 @@ describe("HashingFrameworkModule integration", () => {
     describe("boot() — optional calibration step", () => {
         test("when calibration is disabled in config (the default), boot() resolves without doing anything observable", async () => {
             // Confirms the off-by-default contract: a normal Voltis
-            // app that ignores the calibration knob should pay no
+            // app that ignores the calibration option should pay no
             // boot cost from this module.
             installFullHashingConfig({
                 calibrate: { enabled: false, targetMs: 200, maxMemoryMb: 64 },
@@ -482,7 +482,7 @@ function installFullHashingConfig(argon2idOverrides: { calibrate?: { enabled: bo
  * Variants of `installFullHashingConfig` that override one driver's
  * config block to a specific shape (used by the work-factor-minimum
  * enforcement tests, which need to install a config where exactly one
- * knob is below its floor while the others remain valid).
+ * setting is below its floor while the others remain valid).
  */
 function installFullHashingConfigWithPbkdf2(pbkdf2Overrides: { iterations: number; digest: "sha256" | "sha384" | "sha512" }): void
 {

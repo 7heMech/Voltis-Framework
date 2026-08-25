@@ -240,7 +240,7 @@ jobs:
           # finders carry the heaviest instruction load (project rules + REVIEW CRITERIA +
           # dependency map + cluster diff slice). Plain model ID on purpose: cluster slices
           # do not need the 1M window and this env var is not a documented [1m] surface.
-          # Per-subagent reasoning effort is not a configurable knob; subagents inherit the
+          # Per-subagent reasoning effort is not a configurable setting; subagents inherit the
           # orchestrator's --effort max, which Opus 5 fully supports. Cost scope: only PRs
           # with 30+ changed files spawn subagents (small-PR fast path reviews directly), so
           # Opus subagent rates apply to large-PR runs only.

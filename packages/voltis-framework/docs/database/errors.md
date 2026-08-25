@@ -77,7 +77,7 @@ or remove the material variables. Fix it in your environment (.env or the
 deploy platform) and reboot.
 ```
 
-**Resolution:** the env sibling of `DatabaseConfigInvalidError` — the message steers to the environment, not `config/database.ts`, because that is where the fix lives. The refusal is the point: a TLS knob an operator sets either takes effect or fails the boot saying why not. See [Configuration — environment variables](./configuration.md#environment-variables).
+**Resolution:** the env sibling of `DatabaseConfigInvalidError` — the message steers to the environment, not `config/database.ts`, because that is where the fix lives. The refusal is the point: a TLS setting an operator supplies either takes effect or fails the boot saying why not. See [Configuration — environment variables](./configuration.md#environment-variables).
 
 ### `DatabaseBootCheckFailedError`
 

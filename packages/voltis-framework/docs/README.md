@@ -167,7 +167,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Tagged templates](./database/tagged-templates.md) — the `sql` tag: every interpolation a bound parameter, `identifier()` for dynamic names, the lazy single-flight handle, and fragment composition
 - [Connections](./database/connections.md) — entry → sides → pools → sessions, named connections, lazy construction, session establishment and settings, and credential redaction
 - [Read/write splitting](./database/read-write-splitting.md) — declaring sides, replica fan-out, the routing priority, pinned views, and sticky read-your-writes
-- [Pooling](./database/pooling.md) — the pool model and knobs, the acquire flow and checkout healing, the reaper, `stats()`, and the graceful shutdown drain
+- [Pooling](./database/pooling.md) — the pool model and its settings, the acquire flow and checkout healing, the reaper, `stats()`, and the graceful shutdown drain
 - [Monitoring](./database/monitoring.md) — the boot health check and its modes, the serve startup box, the production plaintext warning, slow-query logging, and the `Database` channel
 - [TLS](./database/tls.md) — the `sslmode` ladder from `require` to `verify-full`, certificate material, mutual TLS, URL precedence, and the current Bun-on-Linux verification caveat
 - [Errors](./database/errors.md) — the `DatabaseError` family grouped by lifecycle, stable codes, literal messages, the catch-all handler pattern, and the redaction guarantees
@@ -195,7 +195,7 @@ This documentation covers how to use the framework, understand its architecture,
 
 - [Application boot](./system/application-boot.md) — the full ordered walkthrough from `new Application()` to a server accepting traffic: the constructor, `boot()`, the system-kernel module and container assembly, and `run()`
 - [Kernels](./system/kernels.md) — userland kernel definitions (`HttpKernel`, `JobKernel`, `ConsoleKernel`), the `kernels` constructor option on `App`, and how userland declarations flow into the runtime kernels at boot
-- [Graceful shutdown](./system/shutdown.md) — the full teardown lifecycle: the six-step sequence, the stream-aware HTTP drain, the two tuning knobs and their watchdog, module `shutdown()` hooks, `app.onShutdown()` callbacks, progress observers, exit codes, and embedded use
+- [Graceful shutdown](./system/shutdown.md) — the full teardown lifecycle: the six-step sequence, the stream-aware HTTP drain, the two tuning settings and their watchdog, module `shutdown()` hooks, `app.onShutdown()` callbacks, progress observers, exit codes, and embedded use
 
 ---
 

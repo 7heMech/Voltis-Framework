@@ -453,7 +453,7 @@ export class ZonedDateTime
      * zones produce identical relative phrasing.
      *
      * See {@link HumanRelativeOptions} for `style`, `capUnit`, and
-     * `justNowThresholdSeconds` knobs.
+     * `justNowThresholdSeconds` settings.
      */
     public toHumanRelative(options: HumanRelativeOptions = {}): string
     {

@@ -47,7 +47,7 @@ const PROCESS_TEST_TIMEOUT_MS = 30_000;
 /**
  * Compose the signal-shutdown app and spawn it with only the overrides a
  * test explicitly sets. `SubprocessApp` spawns hermetically — an ambient env
- * var in the runner's shell never reaches the child — so every unset knob
+ * var in the runner's shell never reaches the child — so every unset setting
  * resolves to the composed app's own `env.schema.ts` default, no per-test
  * pinning needed.
  */

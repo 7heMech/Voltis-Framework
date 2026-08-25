@@ -55,7 +55,7 @@ export type DatabaseConfigShape = {
     /** Named connection entries. Keys are the names `db("name")` accepts. */
     readonly connections: { readonly [connectionName: string]: DatabaseConnectionConfig };
 
-    /** Query observability knobs. Omitted → everything off. */
+    /** Query observability settings. Omitted → everything off. */
     readonly logging?: DatabaseLoggingConfig;
 };
 

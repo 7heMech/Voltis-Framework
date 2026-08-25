@@ -302,7 +302,7 @@ describe("DatabaseFrameworkModule integration", () => {
             await module.boot(container);
         });
 
-        test("the framework DEFAULT grace never fails this check — a tuned-down ceiling boots clean without the knob", async () => {
+        test("the framework DEFAULT grace never fails this check — a tuned-down ceiling boots clean without the setting", async () => {
             // Default grace (5000) exceeds this ceiling (3000), but the
             // config never SET a grace — the runtime clamp owns this
             // combination, never a boot failure.
