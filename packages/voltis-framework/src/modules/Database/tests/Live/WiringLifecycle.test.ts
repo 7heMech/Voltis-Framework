@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
+import { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
 import { Application } from "@voltis/modules/System/Application";
 import { DB } from "@voltis/modules/Database/DB";
 import { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
@@ -220,6 +221,33 @@ describe("boot-wired database lifecycle against voltis_test", () => {
             expect(taggedCount).toBe(1);
 
             expect(await db().scalar("select note from voltis_live_wiring order by id limit 1")).toBe("wired 🙂");
+        });
+
+        liveTest("a duplicated FIRST column is refused live — and row reads surface the documented last-occurrence collapse", async () => {
+            await bootComposedApplication(singleEntryConfig({ applicationName: "voltis-live-wiring-ambiguous" }));
+
+            const scalarRejection = await DB.scalar("select 1 as id, 2 as id").then(
+                () => null,
+                (reason: unknown) => reason
+            );
+            const valueRejection = await db().sql`select 1 as id, 2 as id`.value().then(
+                () => null,
+                (reason: unknown) => reason
+            );
+
+            expect(scalarRejection).toBeInstanceOf(AmbiguousColumnError);
+            expect(valueRejection).toBeInstanceOf(AmbiguousColumnError);
+            expect((scalarRejection as AmbiguousColumnError).columnName).toBe("id");
+
+            // Only the FIRST name recurring trips the guard — a
+            // unique first column answers exactly, duplicates or not
+            // further right.
+            expect(await DB.scalar("select 3 as note, 1 as id, 2 as id")).toBe(3);
+
+            // Row reads keep the documented object-row collapse: one
+            // `id` key per row, the LAST occurrence — pinned against
+            // the real server because the docs state exactly this.
+            expect(await DB.select("select 1 as id, 2 as id")).toEqual([{ id: 2 }]);
         });
 
         liveTest("the facade, the helper and container injection all surface the SAME manager and default connection", async () => {

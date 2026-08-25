@@ -85,7 +85,7 @@ The semantics that make the handle safe to pass around:
 
 - **Lazy.** Creating a handle executes nothing — no pool acquire, no socket, no compile. Execution starts at the first consumption.
 - **Single-flight and memoised.** The first consumption executes; every later consumption — `await` it twice, call `first()` after `await` — shares the same memoised outcome. **Rejection included**: a failed write is never silently re-run by a second look at the handle.
-- **`value()` throws `EmptyResultError`** over zero rows (and a zero-column row) — same contract as `scalar()`.
+- **`value()` throws `EmptyResultError`** over zero rows (and a zero-column row), and [`AmbiguousColumnError`](./errors.md#ambiguouscolumnerror) when the first column's name recurs in the projection — same contract as `scalar()`, [rules and rationale there](./running-queries.md#scalarsql-parameters).
 - **Failures are rejections, never sync throws.** Even a compile-time problem (an `undefined` interpolation) surfaces as a rejection at consumption — a thenable must never throw synchronously.
 - **The row type parameter is a typed lens**, exactly as on the verbs — it asserts, nothing validates. See [Typing your rows](./values-and-types.md#typing-your-rows).
 

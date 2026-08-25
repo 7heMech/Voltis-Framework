@@ -20,7 +20,9 @@ import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
  * row shape. One inherent object-row limit: DUPLICATE column names
  * appear here once per occurrence, but collapse to a single key in
  * each row object (last occurrence wins) — name columns distinctly
- * when the difference matters.
+ * when the difference matters. The single-value reads refuse a
+ * duplicated FIRST name (`AmbiguousColumnError`) rather than answer
+ * with the wrong cell.
  */
 export type DriverQueryResult = {
     readonly rows: readonly DatabaseRow[];

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
 import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
 import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
@@ -221,6 +222,39 @@ describe("PendingQuery", () => {
             const query = new PendingQuery(fragmentOf`select year_2024, year_2023 from totals`, compiler, executor);
 
             expect(await query.value()).toBe(100);
+        });
+
+        test("a first column whose name RECURS in the projection is refused with AmbiguousColumnError — never answered with the wrong cell", async () => {
+            // `select a.id, b.id` materialises ONE `id` key holding
+            // b's value; answering with it would deliver the second
+            // column while promising the first. The collapsed cell is
+            // unrecoverable, so the read refuses.
+            const { executor } = countingExecutor({
+                rows: [{ id: 2 }],
+                affectedCount: null,
+                columnNames: ["id", "id"],
+            });
+            const query = new PendingQuery(fragmentOf`select author_id, book_id from t`, compiler, executor);
+
+            const reason = await captureRejection(() => query.value());
+
+            expect(reason).toBeInstanceOf(AmbiguousColumnError);
+            expect((reason as AmbiguousColumnError).columnName).toBe("id");
+            expect((reason as AmbiguousColumnError).sql).toBe("select author_id, book_id from t");
+        });
+
+        test("duplicate names ELSEWHERE in the projection never trip the guard — only the first column's name must be unique", async () => {
+            // The promise covers one cell: the first column. When ITS
+            // name is unique, the read is exact regardless of what
+            // collapses further right.
+            const { executor } = countingExecutor({
+                rows: [{ note: "the true first cell", id: 2 }],
+                affectedCount: null,
+                columnNames: ["note", "id", "id"],
+            });
+            const query = new PendingQuery(fragmentOf`select note, author_id, book_id from t`, compiler, executor);
+
+            expect(await query.value()).toBe("the true first cell");
         });
 
         test("a genuinely NULL first column comes back as null — distinct from the zero-rows failure", async () => {

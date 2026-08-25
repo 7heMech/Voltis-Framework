@@ -1,4 +1,4 @@
-import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
+import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
@@ -15,9 +15,10 @@ import type { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCo
  *
  * Consumption surfaces: `await`ing the handle (it is thenable) yields
  * all rows; `first()` yields the first row or `null`; `value()` yields
- * the first column of the first row (throwing `EmptyResultError` over
- * zero rows); `affected()` yields the server-reported affected count,
- * `null` when the statement class reports none. `toStatement()`
+ * the first column of the first row (`EmptyResultError` over zero
+ * rows; `AmbiguousColumnError` when the first column's name recurs in
+ * the projection); `affected()` yields the server-reported affected
+ * count, `null` when the statement class reports none. `toStatement()`
  * compiles the IR without executing — for logging, debugging, and
  * inspection.
  *
@@ -56,27 +57,8 @@ export class PendingQuery<Row extends DatabaseRow = DatabaseRow> implements Prom
     public async value<Value extends DatabaseValue = DatabaseValue>(): Promise<Value>
     {
         const result = await this.executeOnce();
-        const firstRow = result.rows.at(0);
 
-        if (firstRow === undefined)
-        {
-            throw new EmptyResultError(this.toStatement().text);
-        }
-
-        // The driver-reported projection order is the honest "first
-        // column" — object-key enumeration reorders integer-like names
-        // (`select "2024", "2023"` enumerates ascending) and would
-        // return the wrong cell.
-        const firstColumnName = result.columnNames.at(0);
-
-        if (firstColumnName === undefined)
-        {
-            // A zero-column row cannot yield a value — the same
-            // nothing-to-return failure as zero rows.
-            throw new EmptyResultError(this.toStatement().text);
-        }
-
-        return firstRow[firstColumnName] as Value;
+        return SingleValueExtractor.extract<Value>(result, this.toStatement().text);
     }
 
     public async affected(): Promise<number | null>

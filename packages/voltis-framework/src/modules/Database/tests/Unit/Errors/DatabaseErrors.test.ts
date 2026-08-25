@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
 import { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
 import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
@@ -49,6 +50,13 @@ type ErrorCatalogueEntry = {
 };
 
 const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
+    {
+        className: "AmbiguousColumnError",
+        errorClass: AmbiguousColumnError,
+        expectedCode: "database-ambiguous-column",
+        construct: (options) =>
+            new AmbiguousColumnError("id", "select a.id, b.id from authors a join books b on b.author_id = a.id", options),
+    },
     {
         className: "ConnectionAcquireTimeoutError",
         errorClass: ConnectionAcquireTimeoutError,
@@ -328,6 +336,21 @@ describe("Database module errors", () => {
             expect(error.message).toContain("produced none");
             expect(error.message).toContain("select id from users where email = $1");
             expect(error.message).toContain("selectOne()");
+        });
+    });
+
+    describe("AmbiguousColumnError — a single-value read over a duplicated first column", () => {
+        test("carries the collapsed name and statement, and steers to distinct aliases", () => {
+            const error = new AmbiguousColumnError(
+                "id",
+                "select a.id, b.id from authors a join books b on b.author_id = a.id"
+            );
+
+            expect(error.columnName).toBe("id");
+            expect(error.sql).toBe("select a.id, b.id from authors a join books b on b.author_id = a.id");
+            expect(error.message).toContain("its name 'id' recurs in the projection");
+            expect(error.message).toContain("the first column's cell is unrecoverable");
+            expect(error.message).toContain("Alias the columns distinctly");
         });
     });
 

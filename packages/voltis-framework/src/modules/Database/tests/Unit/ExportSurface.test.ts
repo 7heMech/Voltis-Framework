@@ -11,6 +11,7 @@ describe("voltis/database export surface", () => {
         // VALUE the barrel ships. A new export is a public-API
         // decision and must be made here deliberately.
         expect(Object.keys(databaseBarrel).sort()).toEqual([
+            "AmbiguousColumnError",
             "BootCheckMode",
             "ConnectionAcquireTimeoutError",
             "ConnectionFailedError",

@@ -28,6 +28,7 @@ export { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError
 export { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
 export { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 export { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
+export { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
 export { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
 
 // `as const` unions — the value reference and the type alias share

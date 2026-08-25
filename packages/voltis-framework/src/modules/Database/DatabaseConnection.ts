@@ -1,9 +1,9 @@
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
 import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
+import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
 import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
@@ -127,7 +127,10 @@ export class DatabaseConnection
     /**
      * First column of the first row. Read-routed. Throws
      * `EmptyResultError` over zero rows — a read that may
-     * legitimately match nothing belongs on `selectOne()`.
+     * legitimately match nothing belongs on `selectOne()` — and
+     * `AmbiguousColumnError` when the first column's name recurs in
+     * the projection (the collapsed cell is unrecoverable; alias the
+     * columns distinctly).
      */
     public async scalar<Value extends DatabaseValue = DatabaseValue>(
         sql: string,
@@ -137,7 +140,7 @@ export class DatabaseConnection
         const statement = this.rawCompiler.compile(sql, parameters);
         const result = await this.runRouted(ConnectionSide.Read, statement);
 
-        return DatabaseConnection.extractSingleValue<Value>(result, statement.text);
+        return SingleValueExtractor.extract<Value>(result, statement.text);
     }
 
     /** Affected row count. Write-routed. */
@@ -409,33 +412,5 @@ export class DatabaseConnection
                 parameterCount: loggedStatement.parameterCount,
             }
         );
-    }
-
-    private static extractSingleValue<Value extends DatabaseValue>(
-        result: DriverQueryResult,
-        statementText: string
-    ): Value
-    {
-        const firstRow = result.rows.at(0);
-
-        if (firstRow === undefined)
-        {
-            throw new EmptyResultError(statementText);
-        }
-
-        // The driver-reported projection order is the honest "first
-        // column" — object-key enumeration reorders integer-like names
-        // (`select "2024", "2023"` enumerates ascending) and would
-        // return the wrong cell.
-        const firstColumnName = result.columnNames.at(0);
-
-        if (firstColumnName === undefined)
-        {
-            // A zero-column row cannot yield a value — the same
-            // nothing-to-return failure as zero rows.
-            throw new EmptyResultError(statementText);
-        }
-
-        return firstRow[firstColumnName] as Value;
     }
 }

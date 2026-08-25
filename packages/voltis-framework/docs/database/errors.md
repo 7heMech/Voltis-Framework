@@ -232,6 +232,24 @@ statement: select balance from accounts where id = $1. Use selectOne()
 
 **Resolution:** the message states it — a read that may match nothing belongs on `selectOne()`; `scalar()` is for values that must exist.
 
+### `AmbiguousColumnError`
+
+| | |
+|---|---|
+| `code` | `"database-ambiguous-column"` |
+| Fields | `columnName: string`, `sql: string` |
+| Fires when | `scalar()` (or a tagged handle's `value()`) promised the projection's **first column**, but that column's name recurs later in the projection. Duplicate names collapse to one key per row object (the last occurrence wins), so the promised cell is unrecoverable — answering would silently return the wrong column. |
+
+```
+A single-value read promises the first column, but its name 'id' recurs in
+the projection and duplicate names collapse to one key per row — the first
+column's cell is unrecoverable — statement: select a.id, b.id from authors a
+join books b on b.author_id = a.id. Alias the columns distinctly (e.g.
+'a.id as author_id, b.id as book_id').
+```
+
+**Resolution:** alias the duplicated columns distinctly (`a.id as author_id, b.id as book_id`). Only a duplicated **first** name fires this — a unique first column answers exactly, whatever collapses further right. Row reads are deliberately not guarded: `select a.*, b.*` is everyday join SQL, and the collapse there is a [documented edge](./running-queries.md#scalarsql-parameters).
+
 ### `SqlCompilationError`
 
 | | |
@@ -281,9 +299,10 @@ export class DatabaseFailureHandler extends HttpExceptionHandler
                 .setHeader('Retry-After', '5');
         }
 
-        // QueryExecutionError, SqlCompilationError, EmptyResultError are
-        // code bugs by the time they escape a handler — fall through to
-        // the framework's 500 default rather than dressing them up.
+        // QueryExecutionError, SqlCompilationError, EmptyResultError and
+        // AmbiguousColumnError are code bugs by the time they escape a
+        // handler — fall through to the framework's 500 default rather
+        // than dressing them up.
         return null;
     }
 
@@ -325,13 +344,14 @@ Prototype-chain dispatch means the one mapping receives every subclass — curre
 | `DatabaseClosedError` | `database-closed` |
 | `QueryExecutionError` | `database-query-failed` |
 | `EmptyResultError` | `database-empty-result` |
+| `AmbiguousColumnError` | `database-ambiguous-column` |
 | `SqlCompilationError` | `database-sql-compilation-failed` |
 
 ---
 
 ## Related
 
-- [Running queries](./running-queries.md#parameters) — the compile-time rules behind `SqlCompilationError`, and the verbs behind `EmptyResultError`.
+- [Running queries](./running-queries.md#parameters) — the compile-time rules behind `SqlCompilationError`, and the verbs behind `EmptyResultError` and `AmbiguousColumnError`.
 - [Pooling](./pooling.md) — the acquire flow behind `ConnectionAcquireTimeoutError`, and the drain behind `PoolClosedError`.
 - [Monitoring](./monitoring.md#the-boot-health-check) — the check behind `DatabaseBootCheckFailedError`.
 - [Connections](./connections.md#redaction--targets-never-leak-credentials) — the redacted target form these messages carry.

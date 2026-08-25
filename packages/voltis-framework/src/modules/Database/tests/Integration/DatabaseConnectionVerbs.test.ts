@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
@@ -144,6 +145,38 @@ describe("DatabaseConnection verbs", () => {
             });
 
             expect(await harness.connection.scalar("select the year pivot")).toBe(100);
+        });
+
+        test("scalar refuses a duplicated FIRST column with AmbiguousColumnError — while select over the same projection keeps the documented collapse", async () => {
+            // `select a.id, b.id`: the row object holds one `id` key
+            // (the last occurrence), so scalar's promised first cell
+            // is unrecoverable — refusal, not the wrong answer. Row
+            // reads stay unguarded by design: `select a.*, b.*` is
+            // everyday join SQL, and the collapse there is the
+            // documented alias-distinctly edge.
+            const harness = buildVerbHarness();
+
+            await harness.connection.select("warm the pool");
+            harness.builtConnections[0].scriptResultFor("the ambiguous single value", {
+                rows: [{ id: 2 }],
+                affectedCount: 1,
+                columnNames: ["id", "id"],
+            });
+            harness.builtConnections[0].scriptResultFor("the ambiguous rows", {
+                rows: [{ id: 2 }],
+                affectedCount: 1,
+                columnNames: ["id", "id"],
+            });
+
+            const rejection = await harness.connection.scalar("select the ambiguous single value").then(
+                () => null,
+                (reason: unknown) => reason
+            );
+
+            expect(rejection).toBeInstanceOf(AmbiguousColumnError);
+            expect((rejection as AmbiguousColumnError).columnName).toBe("id");
+
+            expect(await harness.connection.select("select the ambiguous rows")).toEqual([{ id: 2 }]);
         });
 
         test("scalar throws EmptyResultError over zero rows AND over a zero-column row", async () => {
