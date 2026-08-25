@@ -1,0 +1,73 @@
+# Voltis coupling surfaces — the map
+
+The integration surfaces that have bitten implementation plans before. Each entry says what the surface is, where it lives, what a plan touching it must account for, and why it bites.
+
+**Ground rules for using this map:** it tells you where to START looking, never where to stop — the blast-radius hunt must also search for surfaces this file does not know yet. Re-verify every claim below against live source before acting on it; file contents drift and line numbers rot, and a stale map entry confidently applied is worse than no entry. When a review discovers a new surface, add it here in the same pass (see "How to extend" at the bottom).
+
+---
+
+## 1. The framework-module array and its order pins
+
+`src/modules/System/FrameworkModules.ts` — register/boot run forward, `shutdown()` runs in REVERSE array order, so array position IS teardown semantics (the TODO comments encode intended ordering, e.g. Queue drains before Database closes). **`System/tests/Integration/ShutdownLifecycle.test.ts` pins the reverse pass's endpoints by class identity, and its test titles/rationale comments name specific modules** — adding, removing, or reordering a module breaks the pin and falsifies the prose. Check: the pinned assertions, the test *titles*, and every comment counting modules or naming "first"/"last".
+
+## 2. Reserved logging channels + the coverage scanners
+
+`Logging/FrameworkChannels.ts` holds the reserved set. Adding a channel touches: `FrameworkChannels.test.ts` (a size assertion AND a "returns false for userland names" list that may use your new name as a negative example — invert/replace, don't delete), `FrameworkChannelCoverage.test.ts` (a sentinel list of channels that must be *actually emitted on* — add yours only alongside real emissions), and `docs/logging/index.md` (inline list, reserved table, and example snippets that may use your name as a userland example). Two scanner rules bind all new module code: every log call is literal `.channel("Name")` form, and bare `log().warn(...)` in framework source fails the suite. Reserving a name makes it a **userland boot error** — a breaking change to note.
+
+## 3. The global-slot reset sweep
+
+Every new `GlobalServiceSlot`/accessor registers its reset in `Testing/Internal/System/FrameworkGlobalsReset.ts` **in the same change** (alphabetical import; `GlobalServiceSlot.unsealBinds()` stays first; group the call with its concern). No test asserts this file's contents — the guarantee is convention-only, which is exactly why plans forget it and state leaks across test files.
+
+## 4. Required-config blast radius
+
+A module that fail-loud-validates a `config/*.ts` file (the `REQUIRED_*_CONFIG_KEYS` pattern) makes that file required for **every full-boot fixture**: the feature-tier committed bases (`tests/Feature/fixtures/` — `minimal-app` is the composition base; composed override-only scenarios inherit from it automatically), the standalone committed trees, and the module-tier bootable fixtures (`src/modules/System/tests/fixtures/*`). Leave deliberately-broken negative fixtures broken (verify their assertion still fires *before* the new validation runs). The Config module's own fixtures are loader inputs, not bootable apps — they don't gain the file. Also: the fail-loud table in `docs/deployment/config-and-env-in-production.md` must gain a row (and lose any "not yet validated" carve-out) — the framework-general rules make table sync mandatory, not optional docs work.
+
+## 5. Channel duality — HTTP vs console lifecycles
+
+Both kernels open `RequestScope` frames (HTTP per request; console per invocation, `runsInRequestScope = false` opting out — `serve` does). The asymmetries that bite: **one-shot console commands never run `shutdown()` hooks** (entrypoints `process.exit`), so resources must be lazily acquired and every timer `unref()`'d or `bun test` and in-process `callCommand` callers hang; **non-serve boots have no io surface** and a WARN console-transport floor, so boot-time information flows through `log()` at levels that survive it; `Context` and `CommandContext` carry identical state maps, but OUT_OF_BAND frames have a bare `{}` channelContext — per-invocation state that must work on every channel belongs on a request-scoped service resolved through the frame's store, not on the channel context.
+
+## 6. RequestScope resolution and the two facade lifetimes
+
+The ambient resolve shape is `container.resolve(token, frame.requestScopedInstanceStore)` — a positional store argument; memoisation happens inside the resolver only for REQUEST_SCOPED registrations. Narrow `channelContext` by the `channel` string, never `instanceof` (class identity diverges across bundle copies). Singleton slots must never front request-scoped services; the hybrid pattern (singleton service guarding on `RequestScope.hasActiveFrame()`) is the sanctioned shape for process-wide-pool + per-request-state modules. Streamed responses keep their frame live until stream settlement; `streamedBodyEngine.onRequestSettled(...)` is the release-exactly-once seam for teardown that must outlive the handler.
+
+## 7. DI registration rules and the accessor litmus test
+
+A global accessor is only for consumers with **no wiring path** — if the consumer is wired or constructed by something wired, thread or resolve instead ("if I deleted the global, could the consumer still get the dependency?"). No framework file outside a module and the reset sweep imports another module's `Internal/Global*Accessor` — don't be the first. Registrations: explicit `typeName` string literals always; the `as unknown as ServiceConstructor<T>` cast is the documented bridge; factory params are `context: FactoryResolutionContext`, never named `container`; `register()` is sync, `boot()`/`shutdown()` may be async and take `(_container: ServiceContainer)`; publish slots BEFORE container registrations so later modules' hooks can use the facade.
+
+## 8. The serve status box
+
+`Console/Commands/ServeCommand.renderStartupBox()` is a hard-coded `BoxLine[]` — there is no status-line registry or hook. A module contributing boot lines extends it directly (the framework's existing style; only two `io.box` call sites exist). Every interpolated value originating outside the process — server version strings, error text, config values — passes through `io.sanitise(...)` at the render site. Check whether any test pins box content before assuming additive safety.
+
+## 9. The shutdown coordinator
+
+Fixed step sequence: http-drain → app-callbacks → userland-module-hooks → framework-module-hooks → container-dispose → logger-close. Hooks run continue-on-error with a whole-run watchdog that names the in-flight step and module `displayName` (which must therefore survive minification). Framework hooks run in reverse array order (surface 1). `shutdown()` may `log()` — the logger closes last.
+
+## 10. Time conventions
+
+Durations and age arithmetic use the monotonic clock (`performance.now()`) — never `Clock`. Wall-clock timestamps use the static `Clock.now()` facade per call; `Clock` must never be constructor-injected-and-cached (its own docblock forbids it — `freeze`/`travel` would go stale). Long-lived timers copy the `ServerInstanceRecorder` shape: `setInterval(...).unref()` in a nullable field, idempotent teardown, a public static default cadence, an optional constructor option documented as a test seam only.
+
+## 11. Build validation
+
+`bun voltis build --minify` is the canonical check for anything touching DI, module discovery, facades, routing, or reflection-adjacent code — and `bun run test:e2e:build` supersedes it where the example-app is touched (it builds AND boots the minified app end-to-end). A plan that changes example-app config, modules, or boot output must keep that harness green.
+
+## 12. Template ↔ example-app ↔ env sync
+
+`packages/create-voltis/template/` is the canonical userland blueprint; the example-app mirrors it. A feature adding config or env surface touches, in lockstep: both `config/*.ts` files, both `env.schema.ts` files (module-specific vars `optional: true`), both `.env.example` blocks, and — for showcase-worthy features — an example-app demo per the example-app policy. Check for pre-wired stubs before creating files: export-map entries, empty `main.ts` barrels, and TODO-marked config stubs often already exist.
+
+## 13. Public-surface discipline
+
+A module's `main.ts` exports only the deliberate userland API (facades, injection types, config shapes, errors, value types) — never framework modules, `Internal/` accessors, drivers, or plumbing. Empty barrels are tolerated in-tree for future modules. Check the plan names its export list explicitly rather than "export the module".
+
+## 14. Docs that state contracts
+
+Some docs are load-bearing: the deploy-contract fail-loud table, the reserved-channel list, doc lines that say "not yet built/validated". A change that falsifies such a line must fix it **in the same change** (doc-truth maintenance) even when the feature's own docs pass is deferred — a false contract claim is a bug, deferred docs are a policy. Distinguish the two explicitly in the plan.
+
+## 15. Maintaining existing tests without weakening them
+
+When a change legitimately moves a pinned behaviour, update the pin to the new *intended* behaviour — assertion, test title, and rationale comments together (a green test with a false title is still wrong). Never delete coverage, soften an assertion, or skip a test to get green; test names/comments must stay durable (no references to this plan, review, or conversation).
+
+---
+
+## How to extend this map
+
+Add a surface when a plan-fit review (or a post-merge surprise) reveals coupling this file did not predict. Keep entries in the house shape: **what it is, where it lives, what to check, why it bites** — three to six lines, no line numbers (they rot; name files and symbols instead), concrete enough that next quarter's reviewer finds the landmine without re-deriving it. Prune entries that stop being true rather than letting the map lie.
