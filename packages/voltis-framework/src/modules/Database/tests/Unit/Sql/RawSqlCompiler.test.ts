@@ -286,8 +286,19 @@ describe("RawSqlCompiler", () => {
             expect(statement.text).toBe("insert into t (a) values ('a;b')\nreturning *");
         });
 
-        test("a CTE whose INNER dml has its own returning is left untouched — the token suppresses the append wherever it sits", () => {
-            const cteSql = "with ins as (insert into t (a) values (1) returning id) select * from ins";
+        test("a CTE-body returning never suppresses the append — the OUTER statement still receives its returning *", () => {
+            // Regression: the scan once reported a returning token
+            // wherever it sat, so CTE-wrapped writes got no outer
+            // append and the …Returning verbs silently produced zero
+            // rows. Only a TOP-LEVEL returning is the statement's own.
+            const cteSql = "with moved as (delete from a where a.id = 1 returning *) insert into b select * from moved";
+            const statement = compiler.compileEnsuringReturningClause(cteSql);
+
+            expect(statement.text).toBe(`${cteSql}\nreturning *`);
+        });
+
+        test("an outer returning written after a CTE is respected — the append rule only fills genuine absence", () => {
+            const cteSql = "with moved as (delete from a returning *) insert into b select * from moved returning id";
             const statement = compiler.compileEnsuringReturningClause(cteSql);
 
             expect(statement.text).toBe(cteSql);

@@ -16,11 +16,12 @@ import type { NamedQueryParameters, QueryParameters } from "@voltis/modules/Data
  *
  * Also owns the `…Returning` verbs' append rule
  * (`compileEnsuringReturningClause`): strip one trailing semicolon,
- * then — only when the statement has no `returning` token of its own —
- * append `returning *` on a fresh line, so a trailing line comment can
- * never swallow it. A `returning` clause the caller wrote is always
- * respected (that is how columns are narrowed), and it equally leaves
- * CTE-wrapped DML with an inner `returning` untouched.
+ * then — only when the statement has no TOP-LEVEL `returning` token of
+ * its own — append `returning *` on a fresh line, so a trailing line
+ * comment can never swallow it. A `returning` clause the caller wrote
+ * is always respected (that is how columns are narrowed); a `returning`
+ * inside a CTE body sits below the top level and never counts, so the
+ * outer statement still receives the append it needs.
  */
 export class RawSqlCompiler
 {
@@ -55,7 +56,7 @@ export class RawSqlCompiler
     {
         const scanResult = new SqlLexer(sql).scan();
 
-        if (scanResult.hasReturningToken)
+        if (scanResult.hasTopLevelReturningToken)
         {
             return this.compile(sql, parameters);
         }

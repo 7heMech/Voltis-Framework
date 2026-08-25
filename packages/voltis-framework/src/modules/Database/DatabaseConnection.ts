@@ -164,8 +164,10 @@ export class DatabaseConnection
     /**
      * Rows back from a write statement, correctly WRITE-routed
      * (`select()` would hit a replica). When the statement has no
-     * `returning` clause of its own, `returning *` is appended —
-     * write `returning id, …` yourself to narrow the columns.
+     * top-level `returning` clause of its own, `returning *` is
+     * appended — a `returning` inside a CTE body does not count, so
+     * CTE-wrapped writes still return their rows. Write
+     * `returning id, …` yourself to narrow the columns.
      */
     public async insertReturning<Row extends DatabaseRow = DatabaseRow>(
         sql: string,

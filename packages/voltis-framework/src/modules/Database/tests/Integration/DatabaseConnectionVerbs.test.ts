@@ -193,6 +193,23 @@ describe("DatabaseConnection verbs", () => {
     });
 
     describe("the …Returning verbs' statement text", () => {
+        test("a CTE-wrapped write still gains the outer '\\nreturning *' — the CTE body's own returning does not count", async () => {
+            // Regression: a returning token anywhere once suppressed
+            // the append, so this shape silently produced zero rows.
+            const harness = buildVerbHarness();
+
+            await harness.connection.select("warm the pool");
+            await harness.connection.insertReturning(
+                "with moved as (delete from old_rows returning *) insert into t select * from moved"
+            );
+
+            const lastExecutedText = harness.builtConnections[0].executedStatements.at(-1)?.text;
+
+            expect(lastExecutedText).toBe(
+                "with moved as (delete from old_rows returning *) insert into t select * from moved\nreturning *"
+            );
+        });
+
         test("a plain statement gains exactly '\\nreturning *'; a caller clause is respected; one trailing semicolon is stripped", async () => {
             const harness = buildVerbHarness();
 

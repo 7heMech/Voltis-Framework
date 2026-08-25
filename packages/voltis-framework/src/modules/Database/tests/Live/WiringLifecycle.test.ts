@@ -223,6 +223,30 @@ describe("boot-wired database lifecycle against voltis_test", () => {
             expect(await db().scalar("select note from voltis_live_wiring order by id limit 1")).toBe("wired 🙂");
         });
 
+        liveTest("a CTE-wrapped write returns its rows — the outer append applies even when the CTE body has its own returning", async () => {
+            await bootComposedApplication(singleEntryConfig({ applicationName: "voltis-live-wiring-cte" }));
+
+            await DB.statement("create table voltis_live_cte_source (id int primary key, note text not null)");
+            await DB.statement("create table voltis_live_cte_target (id int primary key, note text not null)");
+            await DB.insert(
+                "insert into voltis_live_cte_source (id, note) values (:id, :note)",
+                { id: 7, note: "movable" }
+            );
+
+            // The move-between-tables idiom: the CTE body deletes WITH
+            // its own returning, and the appended outer returning is
+            // what hands the inserted rows back to the caller.
+            const movedRows = await db().insertReturning(
+                "with moved as (delete from voltis_live_cte_source where id = :id returning *) "
+                + "insert into voltis_live_cte_target select * from moved",
+                { id: 7 }
+            );
+
+            expect(movedRows).toEqual([{ id: 7, note: "movable" }]);
+            expect(await DB.scalar<number>("select count(*)::int from voltis_live_cte_source")).toBe(0);
+            expect(await DB.selectOne("select * from voltis_live_cte_target")).toEqual({ id: 7, note: "movable" });
+        });
+
         liveTest("a duplicated FIRST column is refused live — and row reads surface the documented last-occurrence collapse", async () => {
             await bootComposedApplication(singleEntryConfig({ applicationName: "voltis-live-wiring-ambiguous" }));
 

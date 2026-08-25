@@ -8,8 +8,15 @@ export type SqlScanResult = {
     /** Every `:name` bind candidate, in text order. */
     readonly namedParameters: readonly NamedParameterOccurrence[];
 
-    /** A `returning` keyword token exists outside strings, comments, and quoted runs. */
-    readonly hasReturningToken: boolean;
+    /**
+     * A `returning` keyword token exists at the TOP LEVEL — parenthesis
+     * depth zero, outside strings, comments, and quoted runs. A
+     * `returning` inside a CTE body (always parenthesised) or any other
+     * parenthesised subexpression does not count: it is not the outer
+     * statement's clause, so the `…Returning` verbs' append rule still
+     * owes that statement its `returning *`.
+     */
+    readonly hasTopLevelReturningToken: boolean;
 
     /** A positional `$n` placeholder exists — named and positional modes must not mix. */
     readonly hasPositionalPlaceholder: boolean;

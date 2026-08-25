@@ -176,33 +176,68 @@ describe("SqlLexer", () => {
         });
     });
 
-    describe("returning-token detection", () => {
+    describe("returning-token detection — top level only", () => {
         test("a bare returning keyword is detected case-insensitively", () => {
-            expect(scan("delete from t returning *").hasReturningToken).toBe(true);
-            expect(scan("delete from t ReTuRnInG *").hasReturningToken).toBe(true);
-            expect(scan("delete from t RETURNING id").hasReturningToken).toBe(true);
+            expect(scan("delete from t returning *").hasTopLevelReturningToken).toBe(true);
+            expect(scan("delete from t ReTuRnInG *").hasTopLevelReturningToken).toBe(true);
+            expect(scan("delete from t RETURNING id").hasTopLevelReturningToken).toBe(true);
+        });
+
+        test("a returning inside a CTE body is NOT the outer statement's clause — parenthesis depth hides it", () => {
+            // A CTE body is always parenthesised, so its returning
+            // belongs to the inner DML; reporting it as top-level made
+            // the append rule skip CTE-wrapped writes, which then
+            // silently produced zero rows.
+            expect(
+                scan("with moved as (delete from a returning *) insert into b select * from moved")
+                    .hasTopLevelReturningToken
+            ).toBe(false);
+        });
+
+        test("an outer returning after a CTE is top-level — depth returns to zero when the body closes", () => {
+            expect(
+                scan("with moved as (delete from a returning *) insert into b select * from moved returning id")
+                    .hasTopLevelReturningToken
+            ).toBe(true);
+        });
+
+        test("nesting is cumulative — a returning two CTE levels down is still below the surface", () => {
+            expect(
+                scan("with a as (with b as (delete from t returning *) select * from b) insert into x select * from a")
+                    .hasTopLevelReturningToken
+            ).toBe(false);
+        });
+
+        test("a stray closing parenthesis never underflows the depth — later top-level tokens stay top-level", () => {
+            // Malformed SQL is the server's to reject; the scan's only
+            // duty is to keep reading depth honestly after the stray.
+            expect(scan("delete from t) returning *").hasTopLevelReturningToken).toBe(true);
+        });
+
+        test("an unclosed CTE body keeps its returning below the surface — depth never resets on its own", () => {
+            expect(scan("with moved as (delete from a returning *").hasTopLevelReturningToken).toBe(false);
         });
 
         test("'returnings' is a different word — no token", () => {
-            expect(scan("select returnings from t").hasReturningToken).toBe(false);
+            expect(scan("select returnings from t").hasTopLevelReturningToken).toBe(false);
         });
 
         test("'RETURNING$x' is a different word — the in-word $ makes it one identifier, not the keyword", () => {
-            expect(scan("select RETURNING$x from t").hasReturningToken).toBe(false);
+            expect(scan("select RETURNING$x from t").hasTopLevelReturningToken).toBe(false);
         });
 
         test("'returning' inside a single-quoted string is content, not a token", () => {
-            expect(scan("insert into t (a) values ('returning')").hasReturningToken).toBe(false);
+            expect(scan("insert into t (a) values ('returning')").hasTopLevelReturningToken).toBe(false);
         });
 
         test("'returning' inside double-quoted identifiers is content — a table or column named returning is not a clause", () => {
-            expect(scan('insert into "returning stuff" ("returning") values (1)').hasReturningToken).toBe(false);
+            expect(scan('insert into "returning stuff" ("returning") values (1)').hasTopLevelReturningToken).toBe(false);
         });
 
         test("'returning' inside comments and dollar-quotes is content", () => {
-            expect(scan("select 1 -- returning\nfrom t").hasReturningToken).toBe(false);
-            expect(scan("select 1 /* returning */ from t").hasReturningToken).toBe(false);
-            expect(scan("select $$ returning $$ from t").hasReturningToken).toBe(false);
+            expect(scan("select 1 -- returning\nfrom t").hasTopLevelReturningToken).toBe(false);
+            expect(scan("select 1 /* returning */ from t").hasTopLevelReturningToken).toBe(false);
+            expect(scan("select $$ returning $$ from t").hasTopLevelReturningToken).toBe(false);
         });
     });
 
@@ -296,7 +331,7 @@ describe("SqlLexer", () => {
         });
 
         test("a returning keyword as the final word is still detected", () => {
-            expect(scan("delete from t returning").hasReturningToken).toBe(true);
+            expect(scan("delete from t returning").hasTopLevelReturningToken).toBe(true);
         });
     });
 

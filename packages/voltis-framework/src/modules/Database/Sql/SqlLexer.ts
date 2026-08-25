@@ -20,9 +20,11 @@ import type { NamedParameterOccurrence, SqlScanResult } from "@voltis/modules/Da
  * `scan()` surfaces: every `:name` bind candidate with its exact text
  * span; whether a positional `$n` placeholder appears (named and
  * positional modes must not mix); whether a `returning` keyword token
- * appears (drives the `…Returning` verbs' append rule); and the index
- * of a trailing semicolon — one followed by nothing but whitespace
- * and comments.
+ * appears at the TOP LEVEL — parenthesis depth zero, so a `returning`
+ * inside a CTE body (always parenthesised) never masquerades as the
+ * outer statement's clause (drives the `…Returning` verbs' append
+ * rule); and the index of a trailing semicolon — one followed by
+ * nothing but whitespace and comments.
  *
  * One documented edge: an array slice with an identifier bound
  * (`arr[1:n]`) reads as the named parameter `:n` — write it spaced
@@ -36,9 +38,10 @@ export class SqlLexer
 {
     private position = 0;
     private namedParameters: NamedParameterOccurrence[] = [];
-    private hasReturningToken = false;
+    private hasTopLevelReturningToken = false;
     private hasPositionalPlaceholder = false;
     private trailingSemicolonIndex: number | null = null;
+    private parenthesisDepth = 0;
 
     public constructor(private readonly sqlText: string) {}
 
@@ -46,9 +49,10 @@ export class SqlLexer
     {
         this.position = 0;
         this.namedParameters = [];
-        this.hasReturningToken = false;
+        this.hasTopLevelReturningToken = false;
         this.hasPositionalPlaceholder = false;
         this.trailingSemicolonIndex = null;
+        this.parenthesisDepth = 0;
 
         while (this.position < this.sqlText.length)
         {
@@ -81,6 +85,21 @@ export class SqlLexer
             {
                 this.consumeColonConstruct();
             }
+            else if (character === "(")
+            {
+                this.markMeaningfulContent();
+                this.parenthesisDepth += 1;
+                this.position += 1;
+            }
+            else if (character === ")")
+            {
+                // Clamped at zero: a stray closer is malformed SQL the
+                // server will reject — the scan must not let it push
+                // later genuinely-top-level tokens below the surface.
+                this.markMeaningfulContent();
+                this.parenthesisDepth = Math.max(0, this.parenthesisDepth - 1);
+                this.position += 1;
+            }
             else if (character === ";")
             {
                 // The newest candidate wins; meaningful content after it
@@ -105,7 +124,7 @@ export class SqlLexer
 
         return {
             namedParameters: this.namedParameters,
-            hasReturningToken: this.hasReturningToken,
+            hasTopLevelReturningToken: this.hasTopLevelReturningToken,
             hasPositionalPlaceholder: this.hasPositionalPlaceholder,
             trailingSemicolonIndex: this.trailingSemicolonIndex,
         };
@@ -304,9 +323,12 @@ export class SqlLexer
 
         const word = this.sqlText.slice(startIndex, this.position);
 
-        if (word.toLowerCase() === "returning")
+        // Only a top-level `returning` is the outer statement's own
+        // clause — inside parentheses it belongs to a CTE body (or
+        // other subexpression) and must not suppress the outer append.
+        if (word.toLowerCase() === "returning" && this.parenthesisDepth === 0)
         {
-            this.hasReturningToken = true;
+            this.hasTopLevelReturningToken = true;
         }
 
         // A bare `e` / `E` immediately before a quote opens an escape

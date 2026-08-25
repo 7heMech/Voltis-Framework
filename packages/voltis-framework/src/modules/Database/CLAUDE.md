@@ -14,6 +14,7 @@ Pool/       ConnectionPool, PooledConnection, AcquireQueue
 - **The `Sql/` layer is pure** — input → `CompiledStatement` (`{ text, parameters }`), no I/O, no framework state. `PendingQuery` executes only through the executor callback injected by `DatabaseConnection`; never give the Sql layer a pool or driver reference.
 - **`CompiledStatement` is the seam every later phase builds on.** The query builder emits it; transactions run it; nothing bypasses it to hand raw strings to a driver (the one exception, `unsafeRaw`, goes through `executeRaw` deliberately and is named for it).
 - Higher layers depend downward only: wiring → Pool → Drivers → Sql types. `Sql/` imports nothing from `Pool/` or `Drivers/`.
+- **The `…Returning` append rule keys on the TOP-LEVEL returning token** — `SqlLexer` tracks parenthesis depth and only a depth-zero `returning` counts as the statement's own, so a CTE body's `returning` never suppresses the outer append (`with moved as (delete … returning *) insert …` gets its rows back). Pinned at lexer, compiler, integration, and live tiers; never regress this to an anywhere-in-the-text check.
 
 ## pg containment (the Luxon rule, second instance)
 
