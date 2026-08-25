@@ -68,6 +68,7 @@ Pool/       ConnectionPool, PooledConnection, AcquireQueue
 ## Session establishment
 
 - `client_encoding=UTF8` is pinned via the startup `options` parameter (pg's pure-JS path omits it from the startup packet) — explicit, never defaulted. `application_name` / `statement_timeout` travel in the startup packet; `search_path` is one escaped `SET` after connect. A failure at any step closes the half-established session — never hand the pool a partial session.
+- The startup packet is NUL-terminated C-strings: `database` / `username` / `applicationName` reject `\0` at target resolution on BOTH paths (`rejectNulInStartupField`, mirroring `validateSearchPath`) — an embedded NUL splits a value into injected startup parameters. Any new value that reaches the packet gets the same check.
 
 ## Adding an error class
 

@@ -162,11 +162,15 @@ export class PostgresDriver implements DatabaseDriver
             side: resolution.side,
             host,
             port,
-            database,
-            username,
+            database: PostgresDriver.rejectNulInStartupField(database, "database name", entryDescription),
+            username: PostgresDriver.rejectNulInStartupField(username, "username", entryDescription),
             password,
             ssl: PostgresDriver.normaliseSsl(resolution.configuration.ssl, urlSslMode),
-            applicationName: resolution.configuration.applicationName ?? resolution.fallbackApplicationName,
+            applicationName: PostgresDriver.rejectNulInStartupField(
+                resolution.configuration.applicationName ?? resolution.fallbackApplicationName,
+                "applicationName",
+                entryDescription
+            ),
             searchPath: PostgresDriver.validateSearchPath(resolution.configuration.searchPath, entryDescription),
             statementTimeoutMs: PostgresDriver.validateStatementTimeout(
                 resolution.configuration.statementTimeoutMs,
@@ -218,11 +222,15 @@ export class PostgresDriver implements DatabaseDriver
             port: configuration.port === undefined
                 ? PostgresDriver.DEFAULT_PORT
                 : PostgresDriver.validatePort(configuration.port, entryDescription),
-            database,
-            username,
+            database: PostgresDriver.rejectNulInStartupField(database, "database name", entryDescription),
+            username: PostgresDriver.rejectNulInStartupField(username, "username", entryDescription),
             password: configuration.password ?? null,
             ssl: PostgresDriver.normaliseSsl(configuration.ssl, null),
-            applicationName: configuration.applicationName ?? resolution.fallbackApplicationName,
+            applicationName: PostgresDriver.rejectNulInStartupField(
+                configuration.applicationName ?? resolution.fallbackApplicationName,
+                "applicationName",
+                entryDescription
+            ),
             searchPath: PostgresDriver.validateSearchPath(configuration.searchPath, entryDescription),
             statementTimeoutMs: PostgresDriver.validateStatementTimeout(
                 configuration.statementTimeoutMs,
@@ -357,6 +365,34 @@ export class PostgresDriver implements DatabaseDriver
      * Feeds session-establishment SQL, so every schema name is
      * validated here and escaped at the splice site.
      */
+    /**
+     * The startup packet is a flat run of NUL-terminated key/value
+     * C-strings, so an embedded NUL SPLITS a value and injects startup
+     * parameters the operator never wrote —
+     * `postgres://u@h/db%00options%00-c%20...` would smuggle an
+     * `options` parameter through the database name. Every value that
+     * lands in the packet (`database`, `user`, `application_name`) is
+     * rejected here on BOTH resolution paths, mirroring the NUL check
+     * `validateSearchPath` applies to session-establishment SQL. The
+     * message names the field, never its value.
+     */
+    private static rejectNulInStartupField(
+        fieldValue: string,
+        fieldLabel: string,
+        entryDescription: string
+    ): string
+    {
+        if (fieldValue.includes("\0"))
+        {
+            throw new ConnectionFailedError(
+                entryDescription,
+                `the ${fieldLabel} contains a NUL character, which would split the NUL-terminated startup packet`
+            );
+        }
+
+        return fieldValue;
+    }
+
     private static validateSearchPath(
         configuredSearchPath: readonly string[] | null | undefined,
         entryDescription: string

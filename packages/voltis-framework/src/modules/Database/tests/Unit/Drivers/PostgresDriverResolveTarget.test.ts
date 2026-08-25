@@ -353,6 +353,105 @@ describe("PostgresDriver.resolveTarget", () => {
         });
     });
 
+    describe("startup-packet fields reject NUL — on both resolution paths", () => {
+        // The startup packet is a flat run of NUL-terminated key/value
+        // C-strings: an embedded NUL splits one value into an extra
+        // key/value pair, injecting startup parameters the operator
+        // never wrote. `database`, `username` and `applicationName` all
+        // land in the packet verbatim, so they get the same NUL
+        // rejection `searchPath` already had.
+
+        test("a NUL in a discrete database, username or applicationName fails naming the field — never echoing the value", () => {
+            // "app\x00evil" carries U+0000 — the escape keeps this file
+            // plain text while probing the real byte.
+            const nulValue = "app\x00evil";
+            expect(nulValue.charCodeAt(3)).toBe(0);
+
+            const databaseFailure = captureResolutionFailure({ ...DISCRETE_BASE, database: nulValue });
+            expect(databaseFailure.message).toContain("the database name contains a NUL character");
+            expect(databaseFailure.message).not.toContain("evil");
+
+            const usernameFailure = captureResolutionFailure({ ...DISCRETE_BASE, username: nulValue });
+            expect(usernameFailure.message).toContain("the username contains a NUL character");
+
+            const applicationNameFailure = captureResolutionFailure({
+                ...DISCRETE_BASE,
+                applicationName: nulValue,
+            });
+            expect(applicationNameFailure.message).toContain("the applicationName contains a NUL character");
+        });
+
+        test("the FALLBACK application name is validated too — app.name is config-trust, not packet-trust", () => {
+            let observedFailure: unknown = null;
+
+            try
+            {
+                driver.resolveTarget({
+                    connectionName: "primary",
+                    side: ConnectionSide.Write,
+                    configuration: DISCRETE_BASE,
+                    fallbackApplicationName: "app\x00evil",
+                });
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            expect(observedFailure).toBeInstanceOf(ConnectionFailedError);
+            expect((observedFailure as ConnectionFailedError).message)
+                .toContain("the applicationName contains a NUL character");
+        });
+
+        test("a percent-encoded NUL smuggled through a URL is rejected after decoding — the startup-parameter injection vector", () => {
+            // Decoded, the database name becomes
+            // "db\0options\0-c search_path=evil" — three packet entries
+            // where the operator wrote one.
+            let observedFailure: unknown = null;
+
+            try
+            {
+                driver.resolveTarget({
+                    connectionName: "primary",
+                    side: ConnectionSide.Write,
+                    configuration: { url: "postgres://app_user@db.internal:5432/db%00options%00-c%20search_path=evil" },
+                    fallbackApplicationName: "fallback-app",
+                });
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            expect(observedFailure).toBeInstanceOf(ConnectionFailedError);
+            expect((observedFailure as ConnectionFailedError).message)
+                .toContain("the database name contains a NUL character");
+            expect((observedFailure as ConnectionFailedError).message).not.toContain("search_path=evil");
+        });
+
+        test("a percent-encoded NUL in the URL username is rejected the same way", () => {
+            let observedFailure: unknown = null;
+
+            try
+            {
+                driver.resolveTarget({
+                    connectionName: "primary",
+                    side: ConnectionSide.Write,
+                    configuration: { url: "postgres://user%00-c@db.internal:5432/app" },
+                    fallbackApplicationName: "fallback-app",
+                });
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            expect(observedFailure).toBeInstanceOf(ConnectionFailedError);
+            expect((observedFailure as ConnectionFailedError).message)
+                .toContain("the username contains a NUL character");
+        });
+    });
+
     describe("connectTimeoutMs threading", () => {
         // The connecting callers (pool acquires, boot-check probes)
         // state the deadline they are already enforcing; the resolver

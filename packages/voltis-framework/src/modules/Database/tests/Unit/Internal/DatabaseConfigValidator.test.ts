@@ -248,12 +248,43 @@ describe("DatabaseConfigValidator", () => {
             expect(numericEntryFailure.message).toContain("every replica host must be a non-empty string");
         });
 
-        test("hosts cannot combine with a read-side url or host — each carries its own single-host claim", () => {
-            const urlClashFailure = captureInvalidError(configWith({
+        test("hosts cannot combine with a url on the MERGED read side — a base-level url would win resolution and the replicas would never be contacted", () => {
+            // Regression: only a url declared ON the read side used to be
+            // rejected, but a base-level url survives the read-side
+            // merge and wins target resolution — so the template's easy
+            // mistake (url: env('DB_URL') at the base, read.hosts
+            // uncommented below it) validated clean while every read
+            // silently went to the url's host.
+            const baseUrlFailure = captureInvalidError(configWith({
+                url: "postgres://u@primary.internal/db",
+                read: { hosts: ["replica-one", "replica-two"] },
+            }));
+            expect(baseUrlFailure.configKeyPath).toBe("database.connections.primary.read.hosts");
+            expect(baseUrlFailure.message).toContain("the url wins target resolution");
+            expect(baseUrlFailure.message).toContain("read: { url: null, hosts: [...] }");
+
+            const readSideUrlFailure = captureInvalidError(configWith({
                 read: { hosts: ["replica-one"], url: "postgres://u@h/db" },
             }));
-            expect(urlClashFailure.message).toContain("cannot combine with a read-side 'url'");
+            expect(readSideUrlFailure.message).toContain("the url wins target resolution");
+        });
 
+        test("clearing the base url for reads is the sanctioned combination — url: null beside hosts validates clean", () => {
+            expect(() => validate(configWith({
+                url: "postgres://u@primary.internal/db",
+                read: { url: null, hosts: ["replica-one", "replica-two"] },
+            }))).not.toThrow();
+
+            // And a base url beside a read side overriding only a
+            // discrete-stay field (never carried by the url) is a
+            // perfectly normal split entry.
+            expect(() => validate(configWith({
+                url: "postgres://u@primary.internal/db",
+                read: { statementTimeoutMs: 5_000 },
+            }))).not.toThrow();
+        });
+
+        test("hosts cannot combine with a read-side host — each carries its own single-host claim", () => {
             const hostClashFailure = captureInvalidError(configWith({
                 read: { hosts: ["replica-one"], host: "also-a-host" },
             }));

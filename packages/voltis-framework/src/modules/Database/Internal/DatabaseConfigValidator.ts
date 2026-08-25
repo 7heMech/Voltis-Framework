@@ -9,7 +9,7 @@ import type {
     DatabaseConnectionConfig,
     DatabaseSslConfig,
 } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
 
 /**
@@ -204,11 +204,23 @@ export class DatabaseConfigValidator
             }
         }
 
-        if (entry.read?.url !== undefined && entry.read.url !== null)
+        // A `url` wins WHOLE target resolution wherever the MERGED side
+        // carries one — and a base-level `url` survives the read-side
+        // merge. Judging only the side's own literal let the template's
+        // easy mistake through: `url: env('DB_URL')` at the base plus
+        // `read: { hosts: [...] }` validated clean while every read
+        // silently resolved to the url's host and the replicas were
+        // never contacted. The combination is judged exactly where the
+        // resolver will read it: on the merged read side.
+        const mergedReadUrl = ConnectionSideConfigMerger.mergeForSide(entry, ConnectionSide.Read).url;
+
+        if (typeof mergedReadUrl === "string" && mergedReadUrl.length > 0)
         {
             throw new DatabaseConfigInvalidError(
                 hostsKeyPath,
-                "replica hosts cannot combine with a read-side 'url' — a URL carries its own single host."
+                "replica hosts cannot combine with a connection 'url' — the url wins target resolution, " +
+                "so the replicas would never be contacted. Drop the entry-level 'url', or clear it for " +
+                "reads with read: { url: null, hosts: [...] }."
             );
         }
 

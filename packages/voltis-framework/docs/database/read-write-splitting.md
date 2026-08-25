@@ -72,7 +72,16 @@ The dividing line stays the one from [Connections](./connections.md): sides are 
 
 ### Replica fan-out — `read.hosts`
 
-The read side additionally accepts `hosts`: a list of replica addresses, one picked **at random per new physical connection**. The strings are literal hostnames or IP addresses — not references to other config entries. A pooled connection keeps the replica it opened against for its whole life — the balancing happens as the pool creates and replaces connections, not per query. `hosts` replaces the read side's `host` and cannot combine with a read-side `url` (a URL carries its own single host); both combinations are rejected at boot.
+The read side additionally accepts `hosts`: a list of replica addresses, one picked **at random per new physical connection**. The strings are literal hostnames or IP addresses — not references to other config entries. A pooled connection keeps the replica it opened against for its whole life — the balancing happens as the pool creates and replaces connections, not per query. `hosts` replaces the read side's `host` and cannot combine with a `url` **anywhere on the merged read side** — a base-level `url` (the `DB_URL` pattern) counts, because a url wins target resolution outright and the replicas would never be contacted. Both combinations are rejected at boot. An entry that resolves writes from a `url` can still fan reads out by clearing it for the read side:
+
+```typescript
+// Illustrative — writes resolve from DB_URL; reads clear the url and fan out.
+url: env<string | null>('DB_URL', null),
+read: {
+    url: null,
+    hosts: ['replica-1.internal', 'replica-2.internal'],
+},
+```
 
 ---
 
