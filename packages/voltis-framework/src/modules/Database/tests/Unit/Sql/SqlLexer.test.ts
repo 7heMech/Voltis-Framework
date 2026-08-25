@@ -241,6 +241,30 @@ describe("SqlLexer", () => {
         });
     });
 
+    describe("statement-separator detection", () => {
+        test("a semicolon followed by another statement is a separator — the text is multi-statement", () => {
+            expect(scan("select 1; select 2").hasStatementSeparator).toBe(true);
+            expect(scan("select 1 as probe; create table leak (x int)").hasStatementSeparator).toBe(true);
+        });
+
+        test("a trailing semicolon is NOT a separator — a content-free tail is one statement", () => {
+            expect(scan("select 1;").hasStatementSeparator).toBe(false);
+            expect(scan("select 1;  ").hasStatementSeparator).toBe(false);
+            expect(scan("select 1; -- done").hasStatementSeparator).toBe(false);
+            expect(scan("select 1; /* done */").hasStatementSeparator).toBe(false);
+        });
+
+        test("semicolons inside strings, comments and dollar-quotes are content, never separators", () => {
+            expect(scan("insert into t (a) values ('a;b')").hasStatementSeparator).toBe(false);
+            expect(scan("select 1 /* a; b */ from t").hasStatementSeparator).toBe(false);
+            expect(scan("select $$ a; b $$ from t").hasStatementSeparator).toBe(false);
+        });
+
+        test("doubled semicolons with nothing between them are not separators — empty statements carry no content", () => {
+            expect(scan("select 1;;").hasStatementSeparator).toBe(false);
+        });
+    });
+
     describe("trailing-semicolon detection", () => {
         test("a final semicolon is surfaced by index", () => {
             expect(scan("select 1;").trailingSemicolonIndex).toBe(8);

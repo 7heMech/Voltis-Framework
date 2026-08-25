@@ -224,7 +224,7 @@ treat this as "the application is stopping".
 |---|---|
 | `code` | `"database-query-failed"` |
 | Fields | `sqlState: string \| null`, `sql: string`, `parameterCount: number` |
-| Fires when | The **server** rejected or aborted a statement — syntax errors, constraint violations, cancelled statements, permission failures. The connection survives and returns to the pool. |
+| Fires when | The **server** rejected or aborted a statement — syntax errors, constraint violations, cancelled statements, permission failures, or stacked multi-statement text through the single-statement verbs (SQLSTATE `42601`; the extended protocol executes none of it). The connection survives and returns to the pool. |
 
 ```
 Database query failed (SQLSTATE 23505): duplicate key value violates unique

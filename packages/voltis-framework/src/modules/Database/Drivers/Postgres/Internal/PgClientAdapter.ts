@@ -1,5 +1,5 @@
 import { Client, types as pgTypeRegistry } from "pg";
-import type { ClientConfig, CustomTypesConfig } from "pg";
+import type { ClientConfig, CustomTypesConfig, QueryConfig } from "pg";
 import { PgTypeParsers } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgTypeParsers";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionOptions } from "node:tls";
@@ -37,6 +37,13 @@ import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/Re
  *     preferred automatically when the server offers it over TLS. No
  *     config setting exposes it yet, so it stays off — standard SCRAM
  *     over verified TLS is the supported production path.
+ *   - protocol selection is PER QUERY: `Query.requiresPreparation()`
+ *     falls back to `values.length > 0`, so zero-parameter text takes
+ *     the simple protocol unless `queryMode: 'extended'` pins it —
+ *     which `execute()` does, for every statement. The simple protocol
+ *     permits statement stacking and returns an array of results for
+ *     multi-statement text; only `executeRaw` accepts that trade,
+ *     deliberately.
  *   - the client emits `error` for socket failures outside a query
  *     and `end` whenever the connection closes; connect-time
  *     failures reject the connect promise instead of emitting.
@@ -91,12 +98,28 @@ export class PgClientAdapter implements DriverConnection
 
     public async execute(statement: CompiledStatement): Promise<DriverQueryResult>
     {
+        // `queryMode` pins the EXTENDED query protocol for every
+        // statement. Without it, pg's per-query heuristic
+        // (`Query.requiresPreparation()`) routes zero-parameter text
+        // down the SIMPLE protocol — where the server permits
+        // statement stacking (`a; b` both execute) and answers
+        // multi-statement text with an ARRAY of results whose `rows`
+        // this adapter would misread. Extended keeps the documented
+        // contract mechanical: one statement per execute, parameters
+        // bound server-side, stacked text rejected by the server
+        // itself (SQLSTATE 42601). `executeRaw` below stays the one
+        // deliberate simple-protocol, multi-statement surface.
+        // (`@types/pg` 8.23 has not caught up with the runtime option,
+        // hence the intersection type rather than a bare literal.)
+        const extendedModeQuery: QueryConfig & { readonly queryMode: "extended" } = {
+            text: statement.text,
+            values: [...statement.parameters],
+            queryMode: "extended",
+        };
+
         try
         {
-            const result = await this.client.query({
-                text: statement.text,
-                values: [...statement.parameters],
-            });
+            const result = await this.client.query(extendedModeQuery);
 
             return {
                 rows: result.rows,

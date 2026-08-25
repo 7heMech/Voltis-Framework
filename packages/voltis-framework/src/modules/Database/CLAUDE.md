@@ -20,6 +20,7 @@ Pool/       ConnectionPool, PooledConnection, AcquireQueue
 
 - `Drivers/Postgres/Internal/PgClientAdapter.ts` is the ONE file in the framework that imports `pg`. `tests/Unit/PgImportContainment.test.ts` enforces it anti-vacuously — extend the adapter rather than importing `pg` elsewhere, and never add the exemption list to.
 - New driver-level behaviour goes through the `DatabaseDriver` / `DriverConnection` contracts, keeping the future-MySQL seam real.
+- **`execute()` pins `queryMode: 'extended'` — never remove it.** pg's per-query heuristic (`requiresPreparation()` ends with `values.length > 0`) would route zero-parameter text down the SIMPLE protocol, where the server permits statement stacking and answers multi-statement text with an ARRAY of results. Under the pin the server itself rejects stacked text (SQLSTATE 42601, nothing executes) — single-statement enforcement is the SERVER's, by protocol; never add a client-side SQL-splitting guard to the real path. The fake mirrors the rejection via `SqlScanResult.hasStatementSeparator` (guard BEFORE script matching, same 42601 shape) so fake suites can't assert stacked behaviour that is impossible live. `executeRaw` is the one deliberate simple-protocol, multi-statement surface. Pinned at adapter-unit (outgoing query config), contract (both implementations, rejection + trailing-semicolon legitimacy) and live (SQLSTATE + the no-leak side-effect probe) tiers.
 
 ## Value domain and type map
 

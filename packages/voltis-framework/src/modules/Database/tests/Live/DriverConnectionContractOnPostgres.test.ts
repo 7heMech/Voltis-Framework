@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { runDriverConnectionContract } from "@voltis/modules/Testing/Internal/Database/DriverConnectionContract";
 import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
@@ -55,6 +56,11 @@ runDriverConnectionContract({
         parameters: [],
     }),
     multiStatementRawSql: () => "select 1; select 2",
+    stackedStatementProbe: () => ({ text: "select 1 as probe; select 2 as probe", parameters: [] }),
+    trailingSemicolonRowProbe: () => ({
+        statement: { text: "select 42 as answer;", parameters: [] },
+        expectedFirstRow: { answer: 42 },
+    }),
     parameterEchoStatement: (value) => ({ text: "select $1::text as echoed", parameters: [value] }),
     columnOrderProbe: () => ({
         // The quoted integer-like name is the case object-key
@@ -62,4 +68,41 @@ runDriverConnectionContract({
         statement: { text: "select 1 as \"2024\", 'n' as probe_name", parameters: [] },
         expectedColumnNames: ["2024", "probe_name"],
     }),
+});
+
+describe("PostgresDriver — the pinned extended protocol on the wire", () => {
+    liveTest("stacked text is rejected by the SERVER with SQLSTATE 42601 — and the second statement provably never runs", async () => {
+        // The would-be second statement is a CREATE TABLE, so simple-
+        // protocol leakage would leave observable evidence. Under the
+        // pinned extended protocol the server refuses the whole text
+        // at parse time: nothing executes, the table never exists.
+        const connection = await harness.openConnection({ applicationName: "voltis-live-protocol" });
+
+        try
+        {
+            const reason = await connection
+                .execute({
+                    text: "select 1 as probe; create table voltis_live_protocol_leak (probe_column int)",
+                    parameters: [],
+                })
+                .then(() => null, (thrown: unknown) => thrown);
+
+            expect(reason).toBeInstanceOf(QueryExecutionError);
+            expect((reason as QueryExecutionError).sqlState).toBe("42601");
+            expect((reason as QueryExecutionError).message).toContain(
+                "cannot insert multiple commands into a prepared statement"
+            );
+
+            const leakCheck = await connection.execute({
+                text: "select to_regclass('public.voltis_live_protocol_leak') is null as leak_absent",
+                parameters: [],
+            });
+
+            expect(leakCheck.rows[0]).toEqual({ leak_absent: true });
+        }
+        finally
+        {
+            await connection.close();
+        }
+    });
 });

@@ -15,6 +15,7 @@ const COUNTLESS_TEXT = "run the contract countless probe";
 const FAILING_TEXT = "run the contract failing probe";
 const PARAMETER_ECHO_TEXT = "select the contract parameter echo";
 const COLUMN_ORDER_TEXT = "select the contract column-order probe";
+const TRAILING_SEMICOLON_TEXT = "select the contract trailing-semicolon probe;";
 
 function scriptedContractConnection(): FakeDriverConnection
 {
@@ -28,6 +29,7 @@ function scriptedContractConnection(): FakeDriverConnection
             columnNames: ["2024", "probe_name"],
         })
         .scriptResultFor(ROW_PROBE_TEXT, { rows: [{ probe_value: 1 }], affectedCount: 1 })
+        .scriptResultFor("trailing-semicolon probe", { rows: [{ probe_value: 7 }], affectedCount: 1 })
         .scriptResultFor(ZERO_ROW_TEXT, { rows: [], affectedCount: 0 })
         .scriptResultFor(COUNTLESS_TEXT, { rows: [], affectedCount: null })
         .scriptFailureFor(
@@ -70,6 +72,11 @@ runDriverConnectionContract({
     zeroRowStatement: () => ({ text: ZERO_ROW_TEXT, parameters: [] }),
     countlessStatement: () => ({ text: COUNTLESS_TEXT, parameters: [] }),
     multiStatementRawSql: () => "select 1; select 2",
+    stackedStatementProbe: () => ({ text: "select 1 as probe; select 2 as probe", parameters: [] }),
+    trailingSemicolonRowProbe: () => ({
+        statement: { text: TRAILING_SEMICOLON_TEXT, parameters: [] },
+        expectedFirstRow: { probe_value: 7 },
+    }),
     parameterEchoStatement: (value) => ({ text: PARAMETER_ECHO_TEXT, parameters: [value] }),
     columnOrderProbe: () => ({
         statement: { text: COLUMN_ORDER_TEXT, parameters: [] },
@@ -78,6 +85,35 @@ runDriverConnectionContract({
 });
 
 describe("FakeDriverConnection — scripting and recording", () => {
+    describe("the single-statement guard mirrors the server", () => {
+        test("stacked text rejects with the SERVER's exact shape — SQLSTATE 42601 and pg's own message", async () => {
+            // The contract case pins only the error class (SQLSTATEs
+            // are not contract material); this fake-side pin keeps the
+            // mirrored shape aligned with what real Postgres sends.
+            const connection = new FakeDriverConnection();
+
+            const reason = await connection
+                .execute({ text: "select 1; select 2", parameters: [] })
+                .then(() => null, (thrown: unknown) => thrown);
+
+            expect(reason).toBeInstanceOf(QueryExecutionError);
+            expect((reason as QueryExecutionError).sqlState).toBe("42601");
+            expect((reason as QueryExecutionError).message).toContain(
+                "cannot insert multiple commands into a prepared statement"
+            );
+        });
+
+        test("the guard fires BEFORE script matching — a scripted result for stacked text cannot override fidelity", async () => {
+            // On real Postgres no scripting layer exists to soften the
+            // server's rejection, so the fake must refuse first too.
+            const connection = new FakeDriverConnection()
+                .scriptResultFor("select 1; select 2", { rows: [{ smuggled: true }], affectedCount: 1 });
+
+            await expect(connection.execute({ text: "select 1; select 2", parameters: [] }))
+                .rejects.toBeInstanceOf(QueryExecutionError);
+        });
+    });
+
     describe("statement scripting", () => {
         test("rules match by text fragment and the first scripted match wins", async () => {
             const connection = new FakeDriverConnection()

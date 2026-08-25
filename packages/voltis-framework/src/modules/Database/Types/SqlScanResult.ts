@@ -22,6 +22,17 @@ export type SqlScanResult = {
     readonly hasPositionalPlaceholder: boolean;
 
     /**
+     * A semicolon followed by meaningful content exists — the text
+     * carries more than one statement. `execute()`'s real single-
+     * statement enforcement is the SERVER's, via the pinned extended
+     * protocol; this flag lets the fake driver mirror that rejection
+     * so fake-based suites can never assert stacked behaviour that is
+     * impossible on Postgres. A trailing semicolon (content-free tail)
+     * is not a separator.
+     */
+    readonly hasStatementSeparator: boolean;
+
+    /**
      * Index of the final semicolon when only whitespace and comments
      * follow it; `null` when the statement has no trailing semicolon.
      */

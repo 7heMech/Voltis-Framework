@@ -1,4 +1,6 @@
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { SqlLexer } from "@voltis/modules/Database/Sql/SqlLexer";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
@@ -212,6 +214,7 @@ export class FakeDriverConnection implements DriverConnection
         this.statementLog.push(statement);
         this.rejectWhenUnusable();
         await this.applyExecuteLatency();
+        this.rejectStackedStatements(statement);
 
         const matchedRule = this.scriptedRules.find((rule) => statement.text.includes(rule.textFragment));
 
@@ -237,6 +240,27 @@ export class FakeDriverConnection implements DriverConnection
         }
 
         return matchedRule.outcome.result;
+    }
+
+    /**
+     * Mirrors the real driver's pinned extended protocol: Postgres
+     * rejects stacked text in `execute()` at the server (SQLSTATE
+     * 42601), before any statement runs — so the fake must too, ahead
+     * of script matching, or fake-based suites could assert stacked
+     * behaviour that is impossible live. `executeRaw` stays the one
+     * multi-statement surface, exactly as on the real driver.
+     */
+    private rejectStackedStatements(statement: CompiledStatement): void
+    {
+        if (new SqlLexer(statement.text).scan().hasStatementSeparator === false)
+        {
+            return;
+        }
+
+        throw new QueryExecutionError(
+            "cannot insert multiple commands into a prepared statement",
+            { sqlState: "42601", sql: statement.text, parameterCount: statement.parameters.length }
+        );
     }
 
     public async executeRaw(sqlText: string): Promise<void>

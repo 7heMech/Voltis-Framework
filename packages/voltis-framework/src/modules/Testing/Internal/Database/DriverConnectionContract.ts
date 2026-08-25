@@ -47,6 +47,22 @@ export type DriverConnectionContractContext = {
     multiStatementRawSql(): string;
 
     /**
+     * Stacked multi-statement text for `execute()` — the
+     * single-statement surface must REJECT it as a query-class
+     * failure (the pinned extended protocol's guarantee), leaving
+     * the connection alive.
+     */
+    stackedStatementProbe(): CompiledStatement;
+
+    /**
+     * A single row-returning statement carrying a trailing semicolon —
+     * legitimate under the pinned extended protocol, and the row it
+     * resolves. Only genuine stacking is refused; a content-free tail
+     * is not stacking.
+     */
+    trailingSemicolonRowProbe(): { statement: CompiledStatement; expectedFirstRow: DatabaseRow };
+
+    /**
      * A statement that echoes its FIRST bound parameter back as a
      * single column — `select $1::text as echoed` on the live driver,
      * a parameter-echo script on the fake. The single most
@@ -191,6 +207,40 @@ export function runDriverConnectionContract(context: DriverConnectionContractCon
             await withOpenConnection(context, async (connection) =>
             {
                 await expect(connection.executeRaw(context.multiStatementRawSql())).resolves.toBeUndefined();
+            });
+        });
+
+        context.test("execute() is single-statement — stacked text rejects as a query-class failure and the connection survives", async () =>
+        {
+            // The pinned extended protocol's guarantee: a userland
+            // string-splicing mistake can never escalate to stacked
+            // statements through the verbs, and the rejection is a
+            // recoverable query failure, not a dead connection.
+            await withOpenConnection(context, async (connection) =>
+            {
+                const reason = await captureRejection(() => connection.execute(context.stackedStatementProbe()));
+
+                expect(reason).toBeInstanceOf(QueryExecutionError);
+
+                const probe = context.rowReturningProbe();
+                const afterRejection = await connection.execute(probe.statement);
+
+                expect(afterRejection.rows[0]).toEqual(probe.expectedFirstRow);
+            });
+        });
+
+        context.test("a trailing semicolon is NOT stacking — the single statement executes normally", async () =>
+        {
+            // The one legitimate shape near the stacking rejection:
+            // a content-free tail after the final semicolon must never
+            // be refused as a second statement.
+            await withOpenConnection(context, async (connection) =>
+            {
+                const probe = context.trailingSemicolonRowProbe();
+                const result = await connection.execute(probe.statement);
+
+                expect(result.rows).toHaveLength(1);
+                expect(result.rows[0]).toEqual(probe.expectedFirstRow);
             });
         });
 

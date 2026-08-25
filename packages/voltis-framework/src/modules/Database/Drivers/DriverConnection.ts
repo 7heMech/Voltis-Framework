@@ -10,7 +10,14 @@ import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQue
  */
 export interface DriverConnection
 {
-    /** Extended protocol: parameters bound server-side, typed rows back. */
+    /**
+     * Extended protocol, PINNED — for every statement, zero-parameter
+     * ones included: parameters bound server-side, typed rows back,
+     * and exactly one statement per call. Stacked multi-statement
+     * text is rejected by the server as a query-class failure, never
+     * executed — the guarantee the driver-connection contract suite
+     * holds both implementations to.
+     */
     execute(statement: CompiledStatement): Promise<DriverQueryResult>;
 
     /**

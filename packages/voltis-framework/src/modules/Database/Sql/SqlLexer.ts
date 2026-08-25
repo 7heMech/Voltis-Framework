@@ -40,6 +40,7 @@ export class SqlLexer
     private namedParameters: NamedParameterOccurrence[] = [];
     private hasTopLevelReturningToken = false;
     private hasPositionalPlaceholder = false;
+    private hasStatementSeparator = false;
     private trailingSemicolonIndex: number | null = null;
     private parenthesisDepth = 0;
 
@@ -51,6 +52,7 @@ export class SqlLexer
         this.namedParameters = [];
         this.hasTopLevelReturningToken = false;
         this.hasPositionalPlaceholder = false;
+        this.hasStatementSeparator = false;
         this.trailingSemicolonIndex = null;
         this.parenthesisDepth = 0;
 
@@ -126,16 +128,25 @@ export class SqlLexer
             namedParameters: this.namedParameters,
             hasTopLevelReturningToken: this.hasTopLevelReturningToken,
             hasPositionalPlaceholder: this.hasPositionalPlaceholder,
+            hasStatementSeparator: this.hasStatementSeparator,
             trailingSemicolonIndex: this.trailingSemicolonIndex,
         };
     }
 
     /**
      * Whitespace and comments keep a trailing-semicolon candidate
-     * alive; everything else is content and clears it.
+     * alive; everything else is content and clears it — and a
+     * candidate cleared by content was a SEPARATOR: a semicolon with
+     * a further statement behind it, which is what marks the text
+     * multi-statement.
      */
     private markMeaningfulContent(): void
     {
+        if (this.trailingSemicolonIndex !== null)
+        {
+            this.hasStatementSeparator = true;
+        }
+
         this.trailingSemicolonIndex = null;
     }
 

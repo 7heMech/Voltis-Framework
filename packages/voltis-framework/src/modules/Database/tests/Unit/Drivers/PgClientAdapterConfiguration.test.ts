@@ -40,7 +40,60 @@ function readArmedConnectTimeout(adapter: PgClientAdapter): number
     return client._connectionTimeoutMillis;
 }
 
+/**
+ * Replaces the adapter's private pg client with a stub that records
+ * every `query()` argument — the same one-adapter-knows-pg licence as
+ * `readArmedConnectTimeout` above. Resolves a minimal well-formed
+ * result so `execute()`'s response handling stays on its happy path.
+ */
+function installQueryCapture(adapter: PgClientAdapter): { capturedQueryArguments: unknown[] }
+{
+    const capture = { capturedQueryArguments: [] as unknown[] };
+
+    (adapter as unknown as { client: unknown }).client = {
+        query: async function (queryArgument: unknown): Promise<unknown>
+        {
+            capture.capturedQueryArguments.push(queryArgument);
+
+            return { rows: [], rowCount: 0, fields: [] };
+        },
+    };
+
+    return capture;
+}
+
 describe("PgClientAdapter — client configuration", () => {
+    describe("protocol selection", () => {
+        test("execute() pins queryMode 'extended' on every statement — zero-parameter text never falls to pg's simple-protocol heuristic", async () => {
+            // pg's Query.requiresPreparation() ends with
+            // `values.length > 0`, so without the pin a bind-free
+            // statement takes the simple protocol — where the server
+            // permits statement stacking. The option is the contract;
+            // this pin is what keeps a refactor or pg upgrade from
+            // dropping it silently.
+            const adapter = new PgClientAdapter(buildTarget(null), null, new PgErrorTranslator(), FAKE_TARGET_DESCRIPTION);
+            const capture = installQueryCapture(adapter);
+
+            await adapter.execute({ text: "select 1 as probe", parameters: [] });
+
+            expect(capture.capturedQueryArguments).toHaveLength(1);
+            expect(capture.capturedQueryArguments[0]).toEqual({
+                text: "select 1 as probe",
+                values: [],
+                queryMode: "extended",
+            });
+        });
+
+        test("executeRaw() stays the simple-protocol surface — a bare text string, no queryMode pin", async () => {
+            const adapter = new PgClientAdapter(buildTarget(null), null, new PgErrorTranslator(), FAKE_TARGET_DESCRIPTION);
+            const capture = installQueryCapture(adapter);
+
+            await adapter.executeRaw("select 1; select 2");
+
+            expect(capture.capturedQueryArguments).toEqual(["select 1; select 2"]);
+        });
+    });
+
     describe("the connect timeout", () => {
         test("a target's connectTimeoutMs arms pg's own connect deadline — defence in depth under the pool's acquire race", () => {
             const adapter = new PgClientAdapter(
