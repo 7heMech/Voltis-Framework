@@ -55,24 +55,28 @@ export class PendingQuery<Row extends DatabaseRow = DatabaseRow> implements Prom
 
     public async value<Value extends DatabaseValue = DatabaseValue>(): Promise<Value>
     {
-        const rows = await this.rows();
-        const firstRow = rows.at(0);
+        const result = await this.executeOnce();
+        const firstRow = result.rows.at(0);
 
         if (firstRow === undefined)
         {
             throw new EmptyResultError(this.toStatement().text);
         }
 
-        const columnValues = Object.values(firstRow);
+        // The driver-reported projection order is the honest "first
+        // column" — object-key enumeration reorders integer-like names
+        // (`select "2024", "2023"` enumerates ascending) and would
+        // return the wrong cell.
+        const firstColumnName = result.columnNames.at(0);
 
-        if (columnValues.length === 0)
+        if (firstColumnName === undefined)
         {
             // A zero-column row cannot yield a value — the same
             // nothing-to-return failure as zero rows.
             throw new EmptyResultError(this.toStatement().text);
         }
 
-        return columnValues[0] as Value;
+        return firstRow[firstColumnName] as Value;
     }
 
     public async affected(): Promise<number | null>

@@ -129,6 +129,23 @@ describe("DatabaseConnection verbs", () => {
             expect(await harness.connection.scalar("select a null cell")).toBe(null);
         });
 
+        test("scalar reads the statement's OWN first column — integer-like column names never reorder it", async () => {
+            // Regression: Object.values enumerates integer-like keys
+            // ascending, so `select "2024", "2023"` used to yield the
+            // 2023 cell. The driver-reported columnNames carry the real
+            // projection order.
+            const harness = buildVerbHarness();
+
+            await harness.connection.select("warm the pool");
+            harness.builtConnections[0].scriptResultFor("the year pivot", {
+                rows: [{ "2024": 100, "2023": 90 }],
+                affectedCount: 1,
+                columnNames: ["2024", "2023"],
+            });
+
+            expect(await harness.connection.scalar("select the year pivot")).toBe(100);
+        });
+
         test("scalar throws EmptyResultError over zero rows AND over a zero-column row", async () => {
             const harness = buildVerbHarness();
 

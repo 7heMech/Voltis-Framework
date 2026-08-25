@@ -55,4 +55,11 @@ runDriverConnectionContract({
         parameters: [],
     }),
     multiStatementRawSql: () => "select 1; select 2",
+    parameterEchoStatement: (value) => ({ text: "select $1::text as echoed", parameters: [value] }),
+    columnOrderProbe: () => ({
+        // The quoted integer-like name is the case object-key
+        // enumeration reorders — RowDescription must not.
+        statement: { text: "select 1 as \"2024\", 'n' as probe_name", parameters: [] },
+        expectedColumnNames: ["2024", "probe_name"],
+    }),
 });

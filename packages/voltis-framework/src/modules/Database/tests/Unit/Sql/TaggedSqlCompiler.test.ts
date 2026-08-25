@@ -115,7 +115,7 @@ describe("TaggedSqlCompiler", () => {
             {
                 executionCount += 1;
 
-                return Promise.resolve({ rows: [], affectedCount: null });
+                return Promise.resolve({ rows: [], affectedCount: null, columnNames: [] });
             };
             const filter = new PendingQuery(fragmentOf`and active = ${true}`, compiler, executor);
 
@@ -131,7 +131,7 @@ describe("TaggedSqlCompiler", () => {
         test("the composite shape holds: array bind + spliced handle + dotted identifier + trailing bind", () => {
             const userIds = [1, 2, 3];
             const activeOnly = new PendingQuery(fragmentOf`and active = ${true}`, compiler, () =>
-                Promise.resolve({ rows: [], affectedCount: null })
+                Promise.resolve({ rows: [], affectedCount: null, columnNames: [] })
             );
 
             const statement = compiler.compile(

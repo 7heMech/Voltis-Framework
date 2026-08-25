@@ -36,7 +36,7 @@ Pool/       ConnectionPool, PooledConnection, AcquireQueue
 ## Honest results
 
 - `insert` / `update` / `delete` return `affectedCount ?? 0` (their contract is numeric); `statement()` and `affected()` are the honest `number | null` surfaces. `DriverQueryResult.affectedCount` stays `number | null` — absence never encodes meaning.
-- `scalar()` / `value()` throw `EmptyResultError` on zero rows AND on a zero-column row; a genuine SQL NULL is a value and returns `null`.
+- `scalar()` / `value()` throw `EmptyResultError` on zero rows AND on a zero-column row; a genuine SQL NULL is a value and returns `null`. "First column" is read via `DriverQueryResult.columnNames[0]` — the driver-reported projection order — NEVER `Object.values(row)[0]` (object keys reorder integer-like names). `columnNames` is contract on every driver result (the contract suite pins order fidelity on fake and Postgres alike); duplicate column names collapse in row objects — a documented edge, alias distinctly.
 - `PendingQuery` is lazy, single-flight, and memoises its outcome **including rejection** — a failed write is never re-run by a second consumption. Consumption failures are always async rejections, never sync throws.
 
 ## Redaction — security invariants (never weaken)

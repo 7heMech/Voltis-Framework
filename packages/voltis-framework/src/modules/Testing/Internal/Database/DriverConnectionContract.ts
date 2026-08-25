@@ -45,6 +45,23 @@ export type DriverConnectionContractContext = {
 
     /** Multi-statement text for the simple-protocol surface. */
     multiStatementRawSql(): string;
+
+    /**
+     * A statement that echoes its FIRST bound parameter back as a
+     * single column — `select $1::text as echoed` on the live driver,
+     * a parameter-echo script on the fake. The single most
+     * security-relevant behaviour above the driver: bound values must
+     * travel as DATA, and the fake must genuinely read
+     * `statement.parameters` to pass.
+     */
+    parameterEchoStatement(value: string): CompiledStatement;
+
+    /**
+     * A statement whose projection order object-key enumeration would
+     * REORDER (integer-like names), with the order the driver must
+     * report — the metadata the single-value reads depend on.
+     */
+    columnOrderProbe(): { statement: CompiledStatement; expectedColumnNames: readonly string[] };
 };
 
 /** How long a case will poll for an induced death to be observed. */
@@ -331,6 +348,45 @@ export function runDriverConnectionContract(context: DriverConnectionContractCon
             const reason = await captureRejection(() => connection.execute(context.rowReturningProbe().statement));
 
             expect(reason).toBeInstanceOf(ConnectionLostError);
+        });
+
+        context.test("a bound parameter round-trips byte-for-byte — SQL metacharacters travel as data, never as syntax", async () =>
+        {
+            // Read back through the result's OWN column metadata, so
+            // the case also proves columnNames aligns with the row keys
+            // on both implementations.
+            const metacharacterValue = "'; drop table contract_probe; --";
+            const connection = await context.openConnection();
+
+            try
+            {
+                const result = await connection.execute(context.parameterEchoStatement(metacharacterValue));
+
+                expect(result.rows).toHaveLength(1);
+                expect(result.columnNames).toHaveLength(1);
+                expect(result.rows[0][result.columnNames[0]]).toBe(metacharacterValue);
+            }
+            finally
+            {
+                await connection.close();
+            }
+        });
+
+        context.test("columnNames reports the statement's OWN projection order — integer-like names object enumeration would reorder", async () =>
+        {
+            const { statement, expectedColumnNames } = context.columnOrderProbe();
+            const connection = await context.openConnection();
+
+            try
+            {
+                const result = await connection.execute(statement);
+
+                expect(result.columnNames).toEqual(expectedColumnNames);
+            }
+            finally
+            {
+                await connection.close();
+            }
         });
     });
 }

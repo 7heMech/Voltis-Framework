@@ -423,15 +423,19 @@ export class DatabaseConnection
             throw new EmptyResultError(statementText);
         }
 
-        const columnValues = Object.values(firstRow);
+        // The driver-reported projection order is the honest "first
+        // column" — object-key enumeration reorders integer-like names
+        // (`select "2024", "2023"` enumerates ascending) and would
+        // return the wrong cell.
+        const firstColumnName = result.columnNames.at(0);
 
-        if (columnValues.length === 0)
+        if (firstColumnName === undefined)
         {
             // A zero-column row cannot yield a value — the same
             // nothing-to-return failure as zero rows.
             throw new EmptyResultError(statementText);
         }
 
-        return columnValues[0] as Value;
+        return firstRow[firstColumnName] as Value;
     }
 }

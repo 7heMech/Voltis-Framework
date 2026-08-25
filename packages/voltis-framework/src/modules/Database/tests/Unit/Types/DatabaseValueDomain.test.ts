@@ -95,7 +95,7 @@ describe("DatabaseValue domain", () => {
             const lensQuery = new PendingQuery<UserRowAlias>(
                 new SqlFragment(["select id from users"], []),
                 compiler,
-                () => Promise.resolve({ rows: mismatchedRows, affectedCount: null })
+                () => Promise.resolve({ rows: mismatchedRows, affectedCount: null, columnNames: [] })
             );
 
             const rows = await lensQuery;

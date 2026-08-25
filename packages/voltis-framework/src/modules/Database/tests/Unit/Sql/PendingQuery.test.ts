@@ -18,8 +18,18 @@ function fragmentOf(strings: TemplateStringsArray, ...values: SqlInterpolation[]
 }
 
 /** An executor that counts its calls and resolves a fixed result. */
-function countingExecutor(result: DriverQueryResult): { executor: QueryExecutor; callCount: () => number }
+function countingExecutor(
+    result: Omit<DriverQueryResult, "columnNames"> & { readonly columnNames?: readonly string[] }
+): { executor: QueryExecutor; callCount: () => number }
 {
+    // Omitted columnNames derive from the first row's keys in
+    // authoring order — cases probing column ORDER pass them
+    // explicitly, exactly as the fake driver's scripting requires.
+    const completedResult: DriverQueryResult = {
+        rows: result.rows,
+        affectedCount: result.affectedCount,
+        columnNames: result.columnNames ?? (result.rows.length > 0 ? Object.keys(result.rows[0]) : []),
+    };
     let calls = 0;
 
     return {
@@ -27,7 +37,7 @@ function countingExecutor(result: DriverQueryResult): { executor: QueryExecutor;
         {
             calls += 1;
 
-            return Promise.resolve(result);
+            return Promise.resolve(completedResult);
         },
         callCount: (): number => calls,
     };
@@ -70,6 +80,7 @@ const TWO_ROW_RESULT: DriverQueryResult = {
         { id: 2, name: "Grace" },
     ],
     affectedCount: 2,
+    columnNames: ["id", "name"],
 };
 
 describe("PendingQuery", () => {
@@ -195,6 +206,21 @@ describe("PendingQuery", () => {
             const query = new PendingQuery(fragmentOf`select a, b from t`, compiler, executor);
 
             expect(await query.value()).toBe(1);
+        });
+
+        test("'first' means the statement's OWN projection order — integer-like column names never reorder it", async () => {
+            // Regression: Object.values enumerates integer-like keys
+            // ascending, so `select "2024", "2023"` used to yield the
+            // 2023 cell. The driver-reported columnNames carry the real
+            // projection order, and value() reads by the first name.
+            const { executor } = countingExecutor({
+                rows: [{ "2024": 100, "2023": 90 }],
+                affectedCount: null,
+                columnNames: ["2024", "2023"],
+            });
+            const query = new PendingQuery(fragmentOf`select year_2024, year_2023 from totals`, compiler, executor);
+
+            expect(await query.value()).toBe(100);
         });
 
         test("a genuinely NULL first column comes back as null — distinct from the zero-rows failure", async () => {

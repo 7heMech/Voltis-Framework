@@ -1,5 +1,6 @@
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
@@ -19,9 +20,23 @@ export type FakeDriverConnectionOptions = {
     readonly executeLatencyMs?: number;
 };
 
+/**
+ * The scripting input: `columnNames` may be omitted, in which case it
+ * is derived from the first row's keys IN AUTHORING ORDER. That
+ * derivation is right for ordinary named columns but wrong for
+ * integer-like ones (`Object.keys` reorders them ascending) — a test
+ * probing column-order behaviour must script `columnNames` explicitly.
+ */
+export type ScriptableQueryResult = {
+    readonly rows: readonly DatabaseRow[];
+    readonly affectedCount: number | null;
+    readonly columnNames?: readonly string[];
+};
+
 type ScriptedOutcome =
     | { readonly kind: "result"; readonly result: DriverQueryResult }
-    | { readonly kind: "failure"; readonly error: Error };
+    | { readonly kind: "failure"; readonly error: Error }
+    | { readonly kind: "parameter-echo"; readonly columnName: string };
 
 type ScriptedRule = {
     readonly textFragment: string;
@@ -53,7 +68,7 @@ export class FakeDriverConnection implements DriverConnection
     private readonly executeLatencyMs: number;
 
     private readonly scriptedRules: ScriptedRule[] = [];
-    private defaultResult: DriverQueryResult = { rows: [], affectedCount: null };
+    private defaultResult: DriverQueryResult = { rows: [], affectedCount: null, columnNames: [] };
     private pingFailure: Error | null = null;
     private closeFailure: Error | null = null;
 
@@ -102,9 +117,12 @@ export class FakeDriverConnection implements DriverConnection
     }
 
     /** Script a result for every statement whose text contains the fragment. */
-    public scriptResultFor(textFragment: string, result: DriverQueryResult): this
+    public scriptResultFor(textFragment: string, result: ScriptableQueryResult): this
     {
-        this.scriptedRules.push({ textFragment, outcome: { kind: "result", result } });
+        this.scriptedRules.push({
+            textFragment,
+            outcome: { kind: "result", result: FakeDriverConnection.completeScriptedResult(result) },
+        });
 
         return this;
     }
@@ -117,10 +135,26 @@ export class FakeDriverConnection implements DriverConnection
         return this;
     }
 
-    /** The result every unscripted statement resolves with. */
-    public scriptDefaultResult(result: DriverQueryResult): this
+    /**
+     * Script a PARAMETER ECHO for every statement whose text contains
+     * the fragment: the result carries one row with `columnName`
+     * holding the statement's FIRST bound parameter (the live
+     * counterpart is `select $1::text as echoed`). This is the one
+     * scripted outcome that reads `statement.parameters`, so the
+     * driver-connection contract can prove bound values genuinely
+     * travel — on the fake exactly as on the real driver.
+     */
+    public scriptParameterEchoFor(textFragment: string, columnName: string = "echoed"): this
     {
-        this.defaultResult = result;
+        this.scriptedRules.push({ textFragment, outcome: { kind: "parameter-echo", columnName } });
+
+        return this;
+    }
+
+    /** The result every unscripted statement resolves with. */
+    public scriptDefaultResult(result: ScriptableQueryResult): this
+    {
+        this.defaultResult = FakeDriverConnection.completeScriptedResult(result);
 
         return this;
     }
@@ -135,9 +169,13 @@ export class FakeDriverConnection implements DriverConnection
 
     /**
      * Make every later `close()` reject with this error; `null`
-     * restores success. A failed close still counts the attempt but
-     * does NOT mark the connection closed — the teardown failed, so
-     * the state honestly did not change.
+     * restores success. A failed close still counts the attempt AND
+     * still marks the connection closed — mirroring the real adapter,
+     * where pg's `Client.end()` flags the client not-queryable
+     * synchronously at entry, so once close() has been CALLED every
+     * later query rejects whether the close promise settled or
+     * rejected. A fake that stayed queryable after a failed close
+     * would let suites depend on a state the real driver never has.
      */
     public scriptCloseFailure(error: Error | null): this
     {
@@ -185,6 +223,17 @@ export class FakeDriverConnection implements DriverConnection
         if (matchedRule.outcome.kind === "failure")
         {
             throw matchedRule.outcome.error;
+        }
+
+        if (matchedRule.outcome.kind === "parameter-echo")
+        {
+            const echoColumnName = matchedRule.outcome.columnName;
+
+            return {
+                rows: [{ [echoColumnName]: statement.parameters.at(0) ?? null }],
+                affectedCount: null,
+                columnNames: [echoColumnName],
+            };
         }
 
         return matchedRule.outcome.result;
@@ -236,12 +285,16 @@ export class FakeDriverConnection implements DriverConnection
     {
         this.closeCalls += 1;
 
+        // Closed BEFORE the failure check: calling close() is what makes
+        // the real client not-queryable (pg flags it synchronously at
+        // entry), so the fake is terminal from this line on even when
+        // the teardown itself rejects below.
+        this.isClosedDeliberately = true;
+
         if (this.closeFailure !== null)
         {
             throw this.closeFailure;
         }
-
-        this.isClosedDeliberately = true;
     }
 
     /**
@@ -276,5 +329,21 @@ export class FakeDriverConnection implements DriverConnection
         {
             await Bun.sleep(this.executeLatencyMs);
         }
+    }
+
+    /**
+     * Fills a scripted result's omitted `columnNames` from the first
+     * row's keys in authoring order — see {@link ScriptableQueryResult}
+     * for why order-probing tests must script them explicitly.
+     */
+    private static completeScriptedResult(result: ScriptableQueryResult): DriverQueryResult
+    {
+        const firstRow = result.rows.at(0);
+
+        return {
+            rows: result.rows,
+            affectedCount: result.affectedCount,
+            columnNames: result.columnNames ?? (firstRow === undefined ? [] : Object.keys(firstRow)),
+        };
     }
 }

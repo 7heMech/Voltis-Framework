@@ -98,7 +98,14 @@ export class PgClientAdapter implements DriverConnection
                 values: [...statement.parameters],
             });
 
-            return { rows: result.rows, affectedCount: result.rowCount };
+            return {
+                rows: result.rows,
+                affectedCount: result.rowCount,
+                // The RowDescription's own order — the honest "first
+                // column", immune to object-key enumeration reordering
+                // integer-like names.
+                columnNames: result.fields.map((field) => field.name),
+            };
         }
         catch (queryError)
         {

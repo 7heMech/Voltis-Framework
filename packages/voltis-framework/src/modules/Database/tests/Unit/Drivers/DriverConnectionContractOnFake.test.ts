@@ -13,10 +13,20 @@ const ROW_PROBE_TEXT = "select the contract row probe";
 const ZERO_ROW_TEXT = "select the contract zero-row probe";
 const COUNTLESS_TEXT = "run the contract countless probe";
 const FAILING_TEXT = "run the contract failing probe";
+const PARAMETER_ECHO_TEXT = "select the contract parameter echo";
+const COLUMN_ORDER_TEXT = "select the contract column-order probe";
 
 function scriptedContractConnection(): FakeDriverConnection
 {
     return new FakeDriverConnection()
+        .scriptParameterEchoFor(PARAMETER_ECHO_TEXT)
+        // Explicit columnNames — the integer-like name is exactly what
+        // key-derivation would reorder, which is the probe's point.
+        .scriptResultFor(COLUMN_ORDER_TEXT, {
+            rows: [{ "2024": 1, probe_name: "n" }],
+            affectedCount: 1,
+            columnNames: ["2024", "probe_name"],
+        })
         .scriptResultFor(ROW_PROBE_TEXT, { rows: [{ probe_value: 1 }], affectedCount: 1 })
         .scriptResultFor(ZERO_ROW_TEXT, { rows: [], affectedCount: 0 })
         .scriptResultFor(COUNTLESS_TEXT, { rows: [], affectedCount: null })
@@ -60,6 +70,11 @@ runDriverConnectionContract({
     zeroRowStatement: () => ({ text: ZERO_ROW_TEXT, parameters: [] }),
     countlessStatement: () => ({ text: COUNTLESS_TEXT, parameters: [] }),
     multiStatementRawSql: () => "select 1; select 2",
+    parameterEchoStatement: (value) => ({ text: PARAMETER_ECHO_TEXT, parameters: [value] }),
+    columnOrderProbe: () => ({
+        statement: { text: COLUMN_ORDER_TEXT, parameters: [] },
+        expectedColumnNames: ["2024", "probe_name"],
+    }),
 });
 
 describe("FakeDriverConnection — scripting and recording", () => {
@@ -79,7 +94,7 @@ describe("FakeDriverConnection — scripting and recording", () => {
 
             const result = await connection.execute({ text: "select anything", parameters: [] });
 
-            expect(result).toEqual({ rows: [], affectedCount: null });
+            expect(result).toEqual({ rows: [], affectedCount: null, columnNames: [] });
         });
 
         test("the default result is replaceable", async () => {
@@ -119,17 +134,25 @@ describe("FakeDriverConnection — scripting and recording", () => {
             await expect(connection.ping()).resolves.toBeUndefined();
         });
 
-        test("a scripted close failure rejects with the instance, counts the attempt, and leaves the connection open", async () => {
+        test("a scripted close failure rejects with the instance, counts the attempt — and the connection is CLOSED regardless", async () => {
+            // Fidelity: pg's Client.end() flags the client not-queryable
+            // synchronously at entry, so once close() has been called
+            // every later query rejects whether the close promise
+            // settled or rejected. The fake used to stay queryable after
+            // a failed close — a state the real driver never has, which
+            // suites could silently come to depend on.
             const closeError = new Error("teardown refused");
             const connection = new FakeDriverConnection().scriptCloseFailure(closeError);
 
             await expect(connection.close()).rejects.toBe(closeError);
             expect(connection.closeCount).toBe(1);
 
-            // The teardown FAILED, so the connection honestly stays
-            // usable — a later execute must not hit the closed guard.
-            const afterFailedClose = await connection.execute({ text: "select 1", parameters: [] });
-            expect(afterFailedClose).toEqual({ rows: [], affectedCount: null });
+            const afterFailedClose = await connection.execute({ text: "select 1", parameters: [] }).then(
+                () => "resolved" as const,
+                (rejection: unknown) => rejection
+            );
+            expect(afterFailedClose).toBeInstanceOf(ConnectionLostError);
+            expect((afterFailedClose as ConnectionLostError).message).toContain("closed and is not queryable");
         });
     });
 

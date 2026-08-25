@@ -20,10 +20,10 @@ describe("LiveDatabaseHarness — the wrong-database guard", () => {
         // the default suite with no server available).
         const harness = new LiveDatabaseHarness({ guardedDatabaseName: "voltis_dev" });
 
-        expect(harness.start()).rejects.toThrow(
+        await expect(harness.start()).rejects.toThrow(
             "refuses to run against database 'voltis_test'"
         );
-        expect(harness.start()).rejects.toThrow("'voltis_dev'");
+        await expect(harness.start()).rejects.toThrow("'voltis_dev'");
     });
 
     test("the guarded name defaults to the suite-owned voltis_test", () => {
@@ -43,8 +43,8 @@ describe("LiveDatabaseHarness — lifecycle without a start", () => {
     test("using the admin surface before start() fails loud naming the missing call — never a silent undefined traversal", async () => {
         const harness = new LiveDatabaseHarness();
 
-        expect(harness.adminExecute("select 1")).rejects.toThrow("call start() before using the harness");
-        expect(harness.adminExecuteRaw("select 1")).rejects.toThrow("call start() before using the harness");
-        expect(harness.resetDatabase()).rejects.toThrow("call start() before using the harness");
+        await expect(harness.adminExecute("select 1")).rejects.toThrow("call start() before using the harness");
+        await expect(harness.adminExecuteRaw("select 1")).rejects.toThrow("call start() before using the harness");
+        await expect(harness.resetDatabase()).rejects.toThrow("call start() before using the harness");
     });
 });

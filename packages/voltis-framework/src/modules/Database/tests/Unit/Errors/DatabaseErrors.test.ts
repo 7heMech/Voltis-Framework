@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
 import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
@@ -191,11 +193,27 @@ describe("Database module errors", () => {
     });
 
     describe("catalogue completeness", () => {
-        test("the table covers every concrete error class the module ships", () => {
-            // Thirteen concrete classes plus the abstract base. A new
-            // Errors/ file must land with a catalogue row, or this
-            // count drifts and fails.
-            expect(ERROR_CATALOGUE).toHaveLength(13);
+        test("the table covers every concrete error class in the Errors/ directory — proven by scanning the real source tree, both directions", () => {
+            // A literal count can only watch the table's own length — it
+            // cannot see a new Errors/ file landing without a catalogue
+            // row (the family-wide invariants above would silently skip
+            // the new class), nor tell a removed row from a removed
+            // class. Scanning the directory turns the promise into the
+            // assertion: the catalogue and the tree must be the SAME
+            // set, so drift in either direction fails naming the class.
+            const errorsDirectoryPath = fileURLToPath(new URL("../../../Errors", import.meta.url));
+
+            const classNamesInDirectory = readdirSync(errorsDirectoryPath)
+                .filter((fileName) => fileName.endsWith(".ts"))
+                .map((fileName) => fileName.slice(0, -".ts".length))
+                .filter((className) => className !== "DatabaseError")
+                .sort();
+
+            const classNamesInCatalogue = ERROR_CATALOGUE
+                .map((catalogueEntry) => catalogueEntry.className)
+                .sort();
+
+            expect(classNamesInCatalogue).toEqual(classNamesInDirectory);
         });
     });
 

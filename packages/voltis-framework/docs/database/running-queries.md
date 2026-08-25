@@ -79,6 +79,8 @@ const total = await DB.scalar<number>('select count(*)::int from users');
 
 `scalar()` **throws `EmptyResultError`** when the query produces no rows (and equally over a row with no columns) — a single value was promised, and none exists. A read that may legitimately match nothing belongs on `selectOne()`. A genuine SQL `NULL` in the cell is a value, not an absence: it comes back as `null` without throwing.
 
+"First column" means the statement's **own projection order**, read from the server's column metadata — so a projection whose names are integer-like (`select "2024", "2023" from totals`) still yields the `"2024"` cell, even though JavaScript object keys enumerate those ascending. One edge to know: **duplicate column names collapse** in a row object (`select a.id, b.id …` leaves one `id` key, the last occurrence), so alias columns distinctly whenever the difference matters — `select a.id as author_id, b.id as book_id`.
+
 The `::int` cast above matters: `count(*)` is a Postgres `int8`, which arrives as a **string** by design. See [Values and types](./values-and-types.md#the-postgres-type-map).
 
 ---
