@@ -10,6 +10,7 @@ import { DatabaseConfigMissingError } from "@voltis/modules/Database/Errors/Data
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
 import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
+import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
 import { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
@@ -103,6 +104,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         construct: (options) => new PoolClosedError("primary", ConnectionSide.Read, options),
     },
     {
+        className: "DatabaseClosedError",
+        errorClass: DatabaseClosedError,
+        expectedCode: "database-closed",
+        construct: (options) => new DatabaseClosedError("primary", options),
+    },
+    {
         className: "QueryExecutionError",
         errorClass: QueryExecutionError,
         expectedCode: "database-query-failed",
@@ -185,10 +192,10 @@ describe("Database module errors", () => {
 
     describe("catalogue completeness", () => {
         test("the table covers every concrete error class the module ships", () => {
-            // Twelve concrete classes plus the abstract base. A new
+            // Thirteen concrete classes plus the abstract base. A new
             // Errors/ file must land with a catalogue row, or this
             // count drifts and fails.
-            expect(ERROR_CATALOGUE).toHaveLength(12);
+            expect(ERROR_CATALOGUE).toHaveLength(13);
         });
     });
 
@@ -314,6 +321,17 @@ describe("Database module errors", () => {
             expect(error.side).toBe(ConnectionSide.Read);
             expect(error.message).toContain("'primary' (read) database pool is closed");
             expect(error.message).toContain("drained for shutdown");
+        });
+    });
+
+    describe("DatabaseClosedError — requesting a connection after shutdown", () => {
+        test("names the connection that was refused at the closed door", () => {
+            const error = new DatabaseClosedError("analytics");
+
+            expect(error.connectionName).toBe("analytics");
+            expect(error.message).toContain("The database layer is closed");
+            expect(error.message).toContain("the 'analytics' connection can no longer be opened");
+            expect(error.message).toContain("the application is stopping");
         });
     });
 

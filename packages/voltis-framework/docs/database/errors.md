@@ -180,6 +180,22 @@ shutdown and connections can no longer be acquired from it.
 
 **Resolution:** expected during shutdown — background work racing the drain should treat it as "we are stopping". Seeing it *outside* shutdown means something ran after `Application.shutdown()`.
 
+### `DatabaseClosedError`
+
+| | |
+|---|---|
+| `code` | `"database-closed"` |
+| Fields | `connectionName: string` |
+| Fires when | A connection was **requested** after the database layer shut down — `db()`, `DB.*`, or `connection()` called on the way down, for any name, including one never used before shutdown. |
+
+```
+The database layer is closed — it has been shut down and the 'analytics'
+connection can no longer be opened. Work racing a graceful shutdown should
+treat this as "the application is stopping".
+```
+
+**Resolution:** the manager-level sibling of `PoolClosedError` — that one fires when an already-held connection object touches its drained pool; this one fires at the door, so late work cannot open fresh, never-drained pools after the drain has run. Treat it exactly like `PoolClosedError`: "the application is stopping".
+
 ---
 
 ## Query-time errors
@@ -306,6 +322,7 @@ Prototype-chain dispatch means the one mapping receives every subclass — curre
 | `ConnectionLostError` | `database-connection-lost` |
 | `ConnectionAcquireTimeoutError` | `database-acquire-timeout` |
 | `PoolClosedError` | `database-pool-closed` |
+| `DatabaseClosedError` | `database-closed` |
 | `QueryExecutionError` | `database-query-failed` |
 | `EmptyResultError` | `database-empty-result` |
 | `SqlCompilationError` | `database-sql-compilation-failed` |

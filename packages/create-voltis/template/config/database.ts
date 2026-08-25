@@ -19,6 +19,13 @@ export const databaseConfig: DatabaseConfigShape = {
     bootCheck: 'warn',
     bootCheckTimeoutMs: 3_000,
 
+    // Shutdown drain: how long in-flight queries get to finish before
+    // their connections are force-closed — ONE shared window, all pools
+    // draining concurrently. Clamped at shutdown to the budget remaining
+    // of app.shutdown.timeoutMs; setting it at or above that ceiling
+    // fails the boot. Omit for the framework default (5_000).
+    // shutdownDrainGraceMs: 5_000,
+
     // Slow-query log: queries over the threshold warn on the Database
     // channel with the statement text and parameter COUNT (values are
     // never logged). Omit or set slowQueryMs: null to turn it off.

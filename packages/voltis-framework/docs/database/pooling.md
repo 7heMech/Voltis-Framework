@@ -100,14 +100,16 @@ Reading them together tells the sizing story: `waiting > 0` with `size === max` 
 
 ## The shutdown drain
 
-When the application shuts down — a `SIGTERM` to a serving process, or a one-shot command finishing — the Database module's shutdown hook drains **every pool of every connection the app actually reached for**:
+When the application shuts down — a `SIGTERM` to a serving process, or a one-shot command finishing — the Database module's shutdown hook drains **every pool of every connection the app actually reached for**, all pools **concurrently**:
 
 1. **Waiting callers are rejected** with `PoolClosedError` — shutdown does not serve a queue.
 2. **Idle connections close immediately.**
-3. **Outstanding connections get a grace window** (5 seconds, shared — one window for all of them collectively) to finish and come home — connections running queries, and any an acquire had claimed but not yet been handed. The drain completes *early* the moment the last one settles.
+3. **Outstanding connections get a grace window** — `shutdownDrainGraceMs`, default 5 seconds; ONE shared window for every pool and every connection collectively, so the total drain time is one window regardless of pool count — to finish and come home: connections running queries, and any an acquire had claimed but not yet been handed. The drain completes *early* the moment the last one settles.
 4. **Survivors are force-closed** when the window expires — and counted, never hidden.
 
-After the drain, the pool is terminal: any late acquire rejects with `PoolClosedError`. The drain is idempotent, and pools that were never used cost nothing — no connection was ever opened to close.
+The grace can never blow the overall shutdown ceiling, twice over: setting `shutdownDrainGraceMs` at or above `app.shutdown.timeoutMs` **fails the boot** (a grace the ceiling could never honour), and at drain time the effective window is **clamped to the budget actually remaining** — the HTTP drain and earlier hooks may have spent most of it — with a `Database`-channel warning naming both numbers when the clamp bites. The database drain is never the step the shutdown watchdog names.
+
+After the drain, the database layer is terminal twice over: an acquire through an already-held connection object rejects with `PoolClosedError`, and requesting any connection — a name never used before shutdown included — rejects at the door with `DatabaseClosedError`, so late work cannot conjure a fresh, never-drained pool on the way down. The drain is idempotent, and pools that were never used cost nothing — no connection was ever opened to close.
 
 The results surface in two places. The serve shutdown narrative gives the drain its own line:
 

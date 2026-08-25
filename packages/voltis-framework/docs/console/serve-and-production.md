@@ -85,15 +85,18 @@ File log transports are never capped: the complete boot narrative always lands i
 
 ## Programmatic entry points
 
-The argv-aware entry (`main.ts` in your app, and the compiled bundle) is three calls on the `Application`:
+The argv-aware entry (`main.ts` in your app, and the compiled bundle) is four calls on the `Application` — boot, dispatch, graceful shutdown, exit:
 
 ```ts
 const consoleArgumentVector = argumentVector.length > 0 ? argumentVector : ['serve'];
 
 await app.bootForCommand(consoleArgumentVector);                  // boot + the log policy above
 const exitCode = await app.handleCommand(consoleArgumentVector);  // dispatch argv → exit code
+await app.shutdown();                                             // drain pools, flush transports
 process.exit(exitCode);
 ```
+
+The shipped `main.ts` wraps each stage so failures stay terminal AND still tear down: a boot failure exits `1` (the fatal banner has already printed); a dispatch failure prints its message and *falls through to the shutdown* — a failed command still drains database pools and flushes the log transports carrying the failure's own log lines; a teardown failure exits non-zero even when the command succeeded. `serve` never reaches the shutdown line — its signal handlers own teardown and exit.
 
 `bootForCommand(argv)` is `boot()` plus the console log policy; plain HTTP entry points keep calling `boot()`. For invoking commands from *inside* the running app, see [`callCommand`](./commands.md#calling-commands-from-application-code).
 

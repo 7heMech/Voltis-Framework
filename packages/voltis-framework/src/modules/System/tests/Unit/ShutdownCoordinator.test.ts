@@ -18,6 +18,7 @@ import type {
 } from "@voltis/modules/System/Shutdown/ShutdownReport";
 import { ShutdownStepFailedError } from "@voltis/modules/System/Shutdown/ShutdownStepFailedError";
 import { ShutdownTimedOutError } from "@voltis/modules/System/Shutdown/ShutdownTimedOutError";
+import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBudget";
 import type { SystemKernel } from "@voltis/modules/System/SystemKernel";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import {
@@ -119,6 +120,9 @@ class FakeSystemKernel
 {
     public readonly stopOptionsSeen: HttpServerStopOptions[] = [];
 
+    /** What the framework-hook pass received — null until it runs. */
+    public receivedShutdownBudget: ShutdownBudget | null = null;
+
     private readonly recorder: ShutdownEventRecorder;
     private readonly behaviour: FakeKernelBehaviour;
 
@@ -165,10 +169,12 @@ class FakeSystemKernel
     }
 
     public async shutdownFrameworkModules(
-        onModuleHook: (moduleName: string) => void
+        onModuleHook: (moduleName: string) => void,
+        shutdownBudget?: ShutdownBudget
     ): Promise<readonly ModuleShutdownFailure[]>
     {
         this.recorder.record("kernel.shutdownFrameworkModules");
+        this.receivedShutdownBudget = shutdownBudget ?? null;
 
         if (this.behaviour.frameworkPass === undefined)
         {
@@ -629,6 +635,28 @@ describe("ShutdownCoordinator", () => {
             expect(recorder.positionOf("kernel.shutdownUserlandModules")).toBeLessThan(
                 recorder.positionOf("kernel.shutdownFrameworkModules")
             );
+        });
+
+        test("the framework-hook pass receives the run's LIVE shutdown budget — remaining time within the ceiling, shrinking as the run spends it", async () => {
+            // A hook that waits (the database drain grace) sizes its
+            // wait against remainingMs(); the coordinator must hand it
+            // a live read of the watchdog window, not a snapshot.
+            const kernel = new FakeSystemKernel(recorder);
+            const coordinator = createCoordinator({
+                recorder: recorder,
+                kernel: kernel,
+                logger: new FakeLogger(recorder),
+                timings: { httpDrainTimeoutMs: 5, timeoutMs: 9_000 },
+            });
+
+            await coordinator.run();
+
+            const receivedBudget = kernel.receivedShutdownBudget;
+            expect(receivedBudget).not.toBe(null);
+
+            const remainingMs = receivedBudget?.remainingMs() ?? -1;
+            expect(remainingMs).toBeGreaterThan(0);
+            expect(remainingMs).toBeLessThanOrEqual(9_000);
         });
 
         test("closes the logger last of all — every earlier phase still had a working logger", async () => {

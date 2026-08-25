@@ -78,6 +78,11 @@ const NUMERIC_CONFIG_KNOBS: readonly NumericConfigKnob[] = [
         configureWith: (numericValue) => configWith({}, { bootCheckTimeoutMs: numericValue }),
     },
     {
+        keyPath: "database.shutdownDrainGraceMs",
+        domainWording: "it must be a non-negative integer",
+        configureWith: (numericValue) => configWith({}, { shutdownDrainGraceMs: numericValue }),
+    },
+    {
         keyPath: "database.logging.slowQueryMs",
         domainWording: "it must be a positive integer",
         configureWith: (numericValue) => configWith({}, { logging: { slowQueryMs: numericValue } }),
@@ -177,6 +182,12 @@ describe("DatabaseConfigValidator", () => {
             }
 
             expect(() => validate(configWith({}, { bootCheckTimeoutMs: 500 }))).not.toThrow();
+        });
+
+        test("shutdownDrainGraceMs accepts ZERO — an immediate force-close is a legal drain policy — and absence", () => {
+            expect(() => validate(configWith({}, { shutdownDrainGraceMs: 0 }))).not.toThrow();
+            expect(() => validate(configWith({}, { shutdownDrainGraceMs: 5_000 }))).not.toThrow();
+            expect(() => validate(configWith({}))).not.toThrow();
         });
     });
 

@@ -9,8 +9,11 @@ import { DatabaseRequestState } from "@voltis/modules/Database/Internal/Database
 import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
 import { setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
+import { DEFAULT_SHUTDOWN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBudget";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 
@@ -139,6 +142,8 @@ export class DatabaseFrameworkModule extends FrameworkModule
 
         const databaseConfig = config.getOrFail<DatabaseConfigShape>("database");
 
+        DatabaseFrameworkModule.rejectDrainGraceOutsideShutdownCeiling(databaseConfig);
+
         const checker = new DatabaseBootChecker({
             databaseConfig,
             driver,
@@ -163,13 +168,48 @@ export class DatabaseFrameworkModule extends FrameworkModule
         }
     }
 
-    public override async shutdown(_container: ServiceContainer): Promise<void>
+    public override async shutdown(_container: ServiceContainer, shutdownBudget?: ShutdownBudget): Promise<void>
     {
-        // Drains every pool of every instantiated connection. Null when
-        // register() never completed — nothing was built to tear down.
+        // Drains every pool of every instantiated connection, sizing
+        // the in-use grace to what remains of the shutdown budget.
+        // Null when register() never completed — nothing was built to
+        // tear down.
         if (this.manager !== null)
         {
-            await this.manager.shutdown();
+            await this.manager.shutdown(shutdownBudget);
+        }
+    }
+
+    /**
+     * The cross-namespace half of the drain-grace validation, run here
+     * because it needs the fully-merged config tree: an EXPLICIT
+     * `database.shutdownDrainGraceMs` at or above the overall shutdown
+     * ceiling (`app.shutdown.timeoutMs`, default applied) can never be
+     * honoured — the whole sequence shares that ceiling — so it fails
+     * the boot. The framework DEFAULT grace deliberately never fails
+     * this check: a default may not brick a boot because another
+     * namespace was legally tuned down — the drain-time budget clamp
+     * absorbs that combination instead.
+     */
+    private static rejectDrainGraceOutsideShutdownCeiling(databaseConfig: DatabaseConfigShape): void
+    {
+        const configuredGraceMs = databaseConfig.shutdownDrainGraceMs;
+
+        if (configuredGraceMs === undefined)
+        {
+            return;
+        }
+
+        const shutdownCeilingMs = config.get<number>("app.shutdown.timeoutMs", DEFAULT_SHUTDOWN_TIMEOUT_MS);
+
+        if (configuredGraceMs >= shutdownCeilingMs)
+        {
+            throw new DatabaseConfigInvalidError(
+                "database.shutdownDrainGraceMs",
+                `received ${configuredGraceMs}, which cannot fit inside the overall shutdown ceiling ` +
+                `app.shutdown.timeoutMs (${shutdownCeilingMs}) — the HTTP drain, module teardown and ` +
+                `the logger flush all share that ceiling. Lower the grace, or raise the ceiling.`
+            );
         }
     }
 }

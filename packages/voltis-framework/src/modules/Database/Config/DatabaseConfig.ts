@@ -35,6 +35,23 @@ export type DatabaseConfigShape = {
      */
     readonly bootCheckTimeoutMs?: number;
 
+    /**
+     * The shutdown drain's in-use grace: how long in-flight queries
+     * get to finish once shutdown reaches the database, before their
+     * connections are force-closed. ONE shared window — every
+     * instantiated pool drains concurrently inside it, so the total
+     * database drain time is this value, never `pools × this value`.
+     * `0` force-closes immediately.
+     *
+     * Foolproof against the overall shutdown ceiling
+     * (`app.shutdown.timeoutMs`) twice over: setting it AT OR ABOVE
+     * that ceiling fails the boot, and at drain time the effective
+     * grace is clamped to the budget actually remaining (earlier
+     * shutdown steps may have spent most of it) — with a warning when
+     * the clamp bites. Default `5_000`.
+     */
+    readonly shutdownDrainGraceMs?: number;
+
     /** Named connection entries. Keys are the names `db("name")` accepts. */
     readonly connections: { readonly [connectionName: string]: DatabaseConnectionConfig };
 

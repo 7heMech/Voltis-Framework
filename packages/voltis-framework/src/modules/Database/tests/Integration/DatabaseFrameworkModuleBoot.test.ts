@@ -233,6 +233,85 @@ describe("DatabaseFrameworkModule integration", () => {
         });
     });
 
+    describe("boot() — the drain grace versus the shutdown ceiling", () => {
+        // The cross-namespace half of the drain-grace validation: an
+        // EXPLICIT database.shutdownDrainGraceMs that cannot fit inside
+        // app.shutdown.timeoutMs fails the boot; the framework DEFAULT
+        // never does — a default may not brick a boot because another
+        // namespace was legally tuned down (the drain-time clamp
+        // absorbs that combination instead).
+
+        function registeredModuleWithShutdownCeiling(
+            databaseConfig: DatabaseConfigShape,
+            shutdownTimeoutMs?: number
+        ): { module: DatabaseFrameworkModule; container: ServiceContainer }
+        {
+            const repository = installTestConfigRepository();
+            repository.set("database", databaseConfig);
+
+            if (shutdownTimeoutMs !== undefined)
+            {
+                repository.set("app", { shutdown: { timeoutMs: shutdownTimeoutMs } });
+            }
+
+            const module = new DatabaseFrameworkModule();
+            const container = createTestServiceContainer();
+            module.register(container);
+
+            return { module, container };
+        }
+
+        test("an explicit grace AT the configured ceiling fails the boot naming both keys", async () => {
+            const { module, container } = registeredModuleWithShutdownCeiling(
+                { ...NO_DATABASE_CONFIG, shutdownDrainGraceMs: 8_000 },
+                8_000
+            );
+
+            let observedFailure: unknown = null;
+
+            try
+            {
+                await module.boot(container);
+            }
+            catch (bootFailure)
+            {
+                observedFailure = bootFailure;
+            }
+
+            expect(observedFailure).toBeInstanceOf(DatabaseConfigInvalidError);
+            const configFailure = observedFailure as DatabaseConfigInvalidError;
+            expect(configFailure.configKeyPath).toBe("database.shutdownDrainGraceMs");
+            expect(configFailure.message).toContain("app.shutdown.timeoutMs (8000)");
+            expect(configFailure.message).toContain("Lower the grace, or raise the ceiling");
+        });
+
+        test("an explicit grace at the DEFAULT ceiling fails the same way when app.shutdown is untouched", async () => {
+            const { module, container } = registeredModuleWithShutdownCeiling(
+                { ...NO_DATABASE_CONFIG, shutdownDrainGraceMs: 30_000 }
+            );
+
+            await expect(module.boot(container)).rejects.toBeInstanceOf(DatabaseConfigInvalidError);
+        });
+
+        test("an explicit grace inside the ceiling boots clean", async () => {
+            const { module, container } = registeredModuleWithShutdownCeiling(
+                { ...NO_DATABASE_CONFIG, shutdownDrainGraceMs: 5_000 },
+                20_000
+            );
+
+            await module.boot(container);
+        });
+
+        test("the framework DEFAULT grace never fails this check — a tuned-down ceiling boots clean without the knob", async () => {
+            // Default grace (5000) exceeds this ceiling (3000), but the
+            // config never SET a grace — the runtime clamp owns this
+            // combination, never a boot failure.
+            const { module, container } = registeredModuleWithShutdownCeiling(NO_DATABASE_CONFIG, 3_000);
+
+            await module.boot(container);
+        });
+    });
+
     describe("lifecycle guards", () => {
         test("when register() failed, boot() and shutdown() are clean no-ops — the boot is already aborting", async () => {
             installTestConfigRepository();

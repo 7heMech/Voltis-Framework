@@ -104,6 +104,18 @@ export class DatabaseConfigValidator
                 "database.bootCheckTimeoutMs"
             );
         }
+
+        // Zero is legal — an immediate force-close at shutdown is a
+        // valid (if brutal) drain policy. The cross-namespace check
+        // against `app.shutdown.timeoutMs` runs in the module's boot()
+        // hook, where the fully-merged config tree is available.
+        if (databaseConfig.shutdownDrainGraceMs !== undefined)
+        {
+            DatabaseConfigValidator.requireNonNegativeSafeInteger(
+                databaseConfig.shutdownDrainGraceMs,
+                "database.shutdownDrainGraceMs"
+            );
+        }
     }
 
     private static validateLogging(databaseConfig: DatabaseConfigShape): void

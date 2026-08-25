@@ -25,6 +25,7 @@ export { ConnectionFailedError } from "@voltis/modules/Database/Errors/Connectio
 export { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 export { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
 export { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
+export { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
 export { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 export { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
 export { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";

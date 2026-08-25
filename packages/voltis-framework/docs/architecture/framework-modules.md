@@ -16,8 +16,8 @@ A `FrameworkModule` exposes three lifecycle hooks:
 
 ```ts
 public abstract register(container: ServiceContainer): void;
-public boot(container: ServiceContainer): void | Promise<void>;       // default: no-op
-public shutdown(container: ServiceContainer): void | Promise<void>;   // default: no-op
+public boot(container: ServiceContainer): void | Promise<void>;                                    // default: no-op
+public shutdown(container: ServiceContainer, shutdownBudget?: ShutdownBudget): void | Promise<void>; // default: no-op
 ```
 
 They run as **two full passes, never interleaved**: every framework module's
@@ -66,6 +66,14 @@ drain](../database/pooling.md#the-shutdown-drain)); hooks are continue-on-error,
 logger is still fully usable — the shutdown coordinator closes it *after* all
 hooks, which is also why the Logging module's own hook must never close it. The
 same declare-even-as-a-no-op readiness convention as `boot()` applies.
+
+The optional `shutdownBudget` is the run's **live remaining allowance** of the
+overall shutdown ceiling (`app.shutdown.timeoutMs`): a hook that *waits* on
+anything — a drain grace, a worker join — sizes its wait against
+`shutdownBudget.remainingMs()` so it can never be the step the watchdog names
+(the Database drain clamps its in-use grace this way); a hook that only
+releases resources ignores it. It is optional because direct callers (tests)
+may shut a module down with no shutdown run in flight.
 
 ## The registration verbs
 

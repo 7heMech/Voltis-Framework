@@ -18,6 +18,7 @@ describe("voltis/database export surface", () => {
             "ConnectionSide",
             "DB",
             "DatabaseBootCheckFailedError",
+            "DatabaseClosedError",
             "DatabaseConfigInvalidError",
             "DatabaseConfigMissingError",
             "DatabaseConnection",

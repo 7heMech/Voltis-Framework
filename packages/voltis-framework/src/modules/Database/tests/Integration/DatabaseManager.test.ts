@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
@@ -39,6 +40,15 @@ const SINGLE_ENTRY_CONFIG: DatabaseConfigShape = {
     bootCheck: "off",
     connections: {
         primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
+    },
+};
+
+const TWO_ENTRY_CONFIG_WITHOUT_GRACE: DatabaseConfigShape = {
+    default: "primary",
+    bootCheck: "off",
+    connections: {
+        primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
+        analytics: { driver: "postgres", host: "analytics.internal", database: "events", username: "reader" },
     },
 };
 
@@ -433,6 +443,175 @@ describe("DatabaseManager", () => {
             expect(stragglerWarnings).toHaveLength(1);
             expect(stragglerWarnings[0].message).toContain("turned away 1 waiting caller(s)");
             expect(stragglerWarnings[0].message).toContain("force-closed 0 in-use connection(s)");
+        });
+    });
+
+    describe("shutdown — the shared, budget-aware grace window", () => {
+        const TWO_ENTRY_CONFIG: DatabaseConfigShape = {
+            default: "primary",
+            bootCheck: "off",
+            shutdownDrainGraceMs: 100,
+            connections: {
+                primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
+                analytics: { driver: "postgres", host: "analytics.internal", database: "events", username: "reader" },
+            },
+        };
+
+        test("pools drain CONCURRENTLY — two pools holding work share one grace window, not one each", async () => {
+            const harness = buildManagerHarness(TWO_ENTRY_CONFIG, { executeLatencyMs: 400 });
+
+            // One in-flight statement per entry: both connections are
+            // still held when the drain begins, so both pools must sit
+            // out the grace — the total tells sequential from shared.
+            const primaryInFlight = harness.manager.connection().select("select long running");
+            const analyticsInFlight = harness.manager.connection("analytics").select("select long running");
+            await Bun.sleep(5);
+
+            await harness.manager.shutdown();
+
+            const report = harness.manager.shutdownReport();
+            expect(report).toMatchObject({ drainedPoolCount: 2, forceClosedCount: 2 });
+            // One shared 100ms window. The sequential shape this pins
+            // against spent a full window PER pool (~200ms+).
+            expect(report?.durationMs).toBeLessThan(170);
+
+            await Promise.all([primaryInFlight, analyticsInFlight]);
+        });
+
+        test("the configured shutdownDrainGraceMs is the window the drain honours — and the straggler warning names it", async () => {
+            const knobConfig: DatabaseConfigShape = { ...SINGLE_ENTRY_CONFIG, shutdownDrainGraceMs: 80 };
+            const harness = buildManagerHarness(knobConfig, { executeLatencyMs: 400 });
+
+            const inFlightSelect = harness.manager.connection().select("select long running");
+            await Bun.sleep(5);
+
+            await harness.manager.shutdown();
+
+            expect(harness.manager.shutdownReport()).toMatchObject({ drainedPoolCount: 1, forceClosedCount: 1 });
+
+            const stragglerWarnings = (await databaseRecords()).filter(
+                (record) => record.level === LogLevel.WARN && record.message.includes("Draining the 'primary' (write) pool")
+            );
+            expect(stragglerWarnings).toHaveLength(1);
+            expect(stragglerWarnings[0].message).toContain("still held after 80ms");
+
+            await inFlightSelect;
+        });
+
+        test("the grace is clamped to the remaining shutdown budget, minus the margin — with a warning naming both numbers", async () => {
+            const harness = buildManagerHarness(SINGLE_ENTRY_CONFIG, { executeLatencyMs: 400 });
+
+            const inFlightSelect = harness.manager.connection().select("select long running");
+            await Bun.sleep(5);
+
+            // 1100ms of budget left, 1000ms margin → a 100ms effective
+            // window. The default 5000ms grace would have let the
+            // 400ms statement come home; the clamp force-closes it.
+            const shutdownStartedAt = performance.now();
+            await harness.manager.shutdown({ remainingMs: () => 1_100 - (performance.now() - shutdownStartedAt) });
+
+            expect(harness.manager.shutdownReport()).toMatchObject({ forceClosedCount: 1 });
+            expect(harness.manager.shutdownReport()?.durationMs).toBeLessThan(300);
+
+            const clampWarnings = (await databaseRecords()).filter(
+                (record) => record.level === LogLevel.WARN && record.message.includes("Database drain grace clamped")
+            );
+            expect(clampWarnings).toHaveLength(1);
+            expect(clampWarnings[0].message).toContain("clamped from 5000ms");
+            expect(clampWarnings[0].message).toContain("app.shutdown.timeoutMs");
+
+            await inFlightSelect;
+        });
+
+        test("a budget below the margin floors the grace at zero — immediate force-close, never a negative wait", async () => {
+            const harness = buildManagerHarness(SINGLE_ENTRY_CONFIG, { executeLatencyMs: 400 });
+
+            const inFlightSelect = harness.manager.connection().select("select long running");
+            await Bun.sleep(5);
+
+            await harness.manager.shutdown({ remainingMs: () => 500 });
+
+            expect(harness.manager.shutdownReport()).toMatchObject({ forceClosedCount: 1 });
+            expect(harness.manager.shutdownReport()?.durationMs).toBeLessThan(150);
+
+            await inFlightSelect;
+        });
+
+        test("a generous budget leaves the configured grace untouched — no clamp, no warning", async () => {
+            const knobConfig: DatabaseConfigShape = { ...SINGLE_ENTRY_CONFIG, shutdownDrainGraceMs: 200 };
+            const harness = buildManagerHarness(knobConfig, { executeLatencyMs: 30 });
+
+            const inFlightSelect = harness.manager.connection().select("select briefly running");
+            await Bun.sleep(5);
+
+            await harness.manager.shutdown({ remainingMs: () => 30_000 });
+
+            // The statement came home inside its untouched window.
+            expect(harness.manager.shutdownReport()).toMatchObject({ forceClosedCount: 0 });
+
+            const clampWarnings = (await databaseRecords()).filter(
+                (record) => record.message.includes("Database drain grace clamped")
+            );
+            expect(clampWarnings).toEqual([]);
+
+            await inFlightSelect;
+        });
+    });
+
+    describe("the closed door after shutdown", () => {
+        // Regression: connection() never read the shutdown flag, so a
+        // first-ever request for a name after shutdown fell through the
+        // cache miss, built fresh pools nothing would ever drain
+        // (shutdown() is idempotent and had already run), and handed
+        // back a working connection — while a name used BEFORE shutdown
+        // failed loud at its drained pool. Same manager, same moment,
+        // opposite behaviour.
+
+        test("a connection used before shutdown is refused at the door afterwards", async () => {
+            const harness = buildManagerHarness(SINGLE_ENTRY_CONFIG);
+            await harness.manager.connection().select("select 1");
+
+            await harness.manager.shutdown();
+
+            expect(() => harness.manager.connection()).toThrow(DatabaseClosedError);
+            expect(() => harness.manager.connection()).toThrow("the 'primary' connection can no longer be opened");
+        });
+
+        test("a name NEVER used before shutdown is refused identically — no fresh, never-drained pools on the way down", async () => {
+            const harness = buildManagerHarness(TWO_ENTRY_CONFIG_WITHOUT_GRACE);
+            await harness.manager.connection().select("select 1");
+
+            await harness.manager.shutdown();
+            const creationsAtShutdown = harness.writeConnections.length;
+
+            expect(() => harness.manager.connection("analytics")).toThrow(DatabaseClosedError);
+            expect(() => harness.manager.connection("analytics")).toThrow("'analytics'");
+            // The door held: nothing was built for the late name.
+            expect(harness.writeConnections.length).toBe(creationsAtShutdown);
+        });
+
+        test("an app with default: null keeps its persistent truth — DatabaseNotConfiguredError beats the closed door", async () => {
+            const nullDefaultConfig: DatabaseConfigShape = {
+                default: null,
+                bootCheck: "off",
+                connections: {},
+            };
+            const harness = buildManagerHarness(nullDefaultConfig);
+
+            await harness.manager.shutdown();
+
+            expect(() => harness.manager.connection()).toThrow(DatabaseNotConfiguredError);
+        });
+
+        test("shutdown stays idempotent with the guard in place", async () => {
+            const harness = buildManagerHarness(SINGLE_ENTRY_CONFIG);
+            await harness.manager.connection().select("select 1");
+
+            await harness.manager.shutdown();
+            const firstReport = harness.manager.shutdownReport();
+            await harness.manager.shutdown();
+
+            expect(harness.manager.shutdownReport()).toBe(firstReport);
         });
     });
 

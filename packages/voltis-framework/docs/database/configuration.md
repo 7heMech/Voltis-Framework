@@ -33,6 +33,13 @@ export const databaseConfig: DatabaseConfigShape = {
     bootCheck: 'warn',
     bootCheckTimeoutMs: 3_000,
 
+    // Shutdown drain: how long in-flight queries get to finish before
+    // their connections are force-closed — ONE shared window, all pools
+    // draining concurrently. Clamped at shutdown to the budget remaining
+    // of app.shutdown.timeoutMs; setting it at or above that ceiling
+    // fails the boot. Omit for the framework default (5_000).
+    // shutdownDrainGraceMs: 5_000,
+
     // Slow-query log: queries over the threshold warn on the Database
     // channel with the statement text and parameter COUNT (values are
     // never logged). Omit or set slowQueryMs: null to turn it off.
@@ -125,6 +132,7 @@ Every key group above has an owning page for the behaviour behind it:
 |---|---|
 | `default`, `connections.*` names, `applicationName` / `searchPath` / `statementTimeoutMs` | [Connections](./connections.md) |
 | `bootCheck`, `bootCheckTimeoutMs`, `logging.slowQueryMs` | [Monitoring](./monitoring.md) |
+| `shutdownDrainGraceMs` | [Pooling — the shutdown drain](./pooling.md#the-shutdown-drain) |
 | `pool` and its six knobs | [Pooling](./pooling.md) |
 | `read` / `write` sides, `read.hosts`, `sticky` | [Read/write splitting](./read-write-splitting.md) |
 | `ssl` | [TLS](./tls.md) |
@@ -236,7 +244,7 @@ The session settings — `applicationName`, `searchPath`, `statementTimeoutMs` �
 
 1. **Required keys present** — `database.default`, `database.connections`, `database.bootCheck`, each missing one throwing `DatabaseConfigMissingError(key)`.
 2. **`database.default` is honest** — `null`, or a non-empty string naming a configured entry. Naming an unknown entry fails, with the configured names listed in the error.
-3. **`database.bootCheck` is a legal mode** (`"off"` | `"warn"` | `"require"`), and `bootCheckTimeoutMs` / `logging.slowQueryMs`, when set, are positive integers.
+3. **`database.bootCheck` is a legal mode** (`"off"` | `"warn"` | `"require"`), and `bootCheckTimeoutMs` / `logging.slowQueryMs`, when set, are positive integers. `shutdownDrainGraceMs`, when set, is a non-negative integer (`0` = force-close immediately at shutdown) — and the module's `boot()` hook additionally rejects an explicit value at or above `app.shutdown.timeoutMs`, a grace the shutdown ceiling could never honour.
 4. **Every connection entry is structurally sound** — `driver` is exactly `'postgres'`; `sticky`, when set, is a boolean; a declared `read` / `write` side is a non-empty object (an empty side declares nothing); `read.hosts`, when set, is a non-empty list of non-empty strings and does not combine with a read-side `url` or `host`; every `ssl` block (entry-level and per side) has a legal `mode` and certificate material shaped as exactly one of `{ path }` or `{ pem }`, non-empty.
 5. **The merged pool numbers are validated per side, post-merge** — so a side override cannot smuggle in a value the entry-level check never saw. `min` and the idle/ping ages must be non-negative integers; `max`, `acquireTimeoutMs`, and `maxLifetimeSeconds` positive integers; `min` may not exceed `max`. The offending key is reported on its resolved path, e.g. `database.connections.primary.pool (read side).max`.
 6. **A socket-free dry run of target resolution, per configured side.** The driver resolves each side's target as a pure computation — no socket — so a malformed URL, an out-of-range port, a bad `statementTimeoutMs`, or an unusable `searchPath` entry fails the boot with the driver's own error naming the connection and problem, rather than surfacing at the first physical connection.
