@@ -29,4 +29,6 @@
 > - `/run-tsc-check` to run the TypeScript check for this PR
 > - `/claude-review` to ask Claude to review this PR
 > - `/claude-review-with-artifact` to run the Claude review and also upload its execution transcript as a run artifact (for debugging failed reviews — artifact expires after 2 days)
+> - `/re-review` for a follow-up merge-readiness pass once you have acted on a review — it reads every prior Claude review, your thread replies, and what changed since, then answers whether anything left is wrong or expensive to reverse. Add a directive to steer it (e.g. `/re-review focus on security and correctness, blocking only`). Requires a prior `/claude-review`.
+> - `/re-review-with-artifact` to run the re-review and also upload its execution transcript
 <!-- voltis-pr-commands:end -->
