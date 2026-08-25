@@ -407,7 +407,12 @@ jobs:
           git diff "${MERGE_BASE_SHA}..HEAD" > /tmp/pr-diff.patch
           git diff --name-only "${MERGE_BASE_SHA}..HEAD" | filter_reviewable_files > /tmp/pr-files.txt
 
-          ANCHOR_SHA="$(git rev-list --before="$LAST_REVIEW_ISO" "${MERGE_BASE_SHA}..HEAD" | head -1)"
+          # `-n 1` rather than piping into `head -1`: under `set -o pipefail` the pipe form
+          # kills the step. `head` exits after the first line, `git rev-list` takes SIGPIPE
+          # writing the second, and the pipeline reports 141 — silently, with no stderr, on any
+          # range holding more than a couple of commits. Letting git bound its own output keeps
+          # the exact same answer (newest commit in range before the cutoff) with no pipe to break.
+          ANCHOR_SHA="$(git rev-list -n 1 --before="$LAST_REVIEW_ISO" "${MERGE_BASE_SHA}..HEAD")"
           if [ -z "$ANCHOR_SHA" ]; then
             ANCHOR_SHA="$MERGE_BASE_SHA"
           fi
