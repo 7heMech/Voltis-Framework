@@ -330,6 +330,41 @@ describe("PostgresDriver session establishment against voltis_test", () => {
         }
     });
 
+    liveTest("ssl 'require' WITH a ca verifies the chain — libpq's sslmode=require + sslrootcert upgrade, with the same pinned Bun gap on linux", async () => {
+        // A trust anchor under 'require' upgrades it to verify-ca
+        // semantics, so a chain the anchor did not sign must reject
+        // exactly like the verify-full case above — and it shares that
+        // case's VOLT-448 platform fork: delete this fork together with
+        // the one above when the container run fails on a verifying
+        // runtime.
+        let observedOutcome: "rejected" | "resolved" = "rejected";
+        let observedReason: unknown = null;
+
+        try
+        {
+            const connection = await harness.openConnection({
+                ssl: { mode: SslMode.Require, ca: { pem: WRONG_TRUST_ANCHOR_PEM } },
+            });
+            observedOutcome = "resolved";
+            await connection.close();
+        }
+        catch (thrown)
+        {
+            observedReason = thrown;
+        }
+
+        if (process.platform === "linux")
+        {
+            expect(observedOutcome).toBe("resolved");
+        }
+        else
+        {
+            expect(observedOutcome).toBe("rejected");
+            expect(observedReason).toBeInstanceOf(ConnectionFailedError);
+            expect((observedReason as ConnectionFailedError).message).toContain("self signed certificate");
+        }
+    });
+
     liveTest("executeRaw multi-statement text executes EVERY statement — proven by effect, not just settlement", async () => {
         await withSession({}, async (connection) =>
         {

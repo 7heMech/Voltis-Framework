@@ -50,11 +50,41 @@ async function captureMappingFailure(sslConfiguration: DatabaseSslConfig): Promi
 
 describe("PgTlsOptionsMapper", () => {
     describe("the libpq mode matrix", () => {
-        test("require encrypts without certificate verification", async () => {
+        test("require WITHOUT a ca encrypts without certificate verification", async () => {
             const tlsOptions = await mapper.buildTlsOptions({ mode: SslMode.Require }, TARGET);
 
             expect(tlsOptions.rejectUnauthorized).toBe(false);
             expect("checkServerIdentity" in tlsOptions).toBe(false);
+        });
+
+        test("require WITH a ca upgrades to verify-ca semantics — libpq's own sslmode=require + sslrootcert behaviour, so a trust anchor is never a silent no-op", async () => {
+            // Regression: a configured `ca` under `require` used to ride
+            // beside rejectUnauthorized: false, which Node accepts and
+            // then verifies nothing — the operator supplied a trust
+            // anchor and silently got no verification.
+            const tlsOptions = await mapper.buildTlsOptions(
+                { mode: SslMode.Require, ca: { pem: INLINE_PEM } },
+                TARGET
+            );
+
+            expect(tlsOptions.rejectUnauthorized).toBe(true);
+            expect(tlsOptions.ca).toBe(INLINE_PEM);
+            // Chain verification only — the hostname-identity check is
+            // disarmed exactly as under verify-ca.
+            expect(typeof tlsOptions.checkServerIdentity).toBe("function");
+            expect(tlsOptions.checkServerIdentity?.("db.example.test", {} as never)).toBeUndefined();
+        });
+
+        test("require with a PATH ca upgrades identically — the source shape does not change the semantics", async () => {
+            const caPath = await writePemFile("require-anchor.pem", INLINE_PEM);
+            const tlsOptions = await mapper.buildTlsOptions(
+                { mode: SslMode.Require, ca: { path: caPath } },
+                TARGET
+            );
+
+            expect(tlsOptions.rejectUnauthorized).toBe(true);
+            expect(tlsOptions.ca).toBe(INLINE_PEM);
+            expect(typeof tlsOptions.checkServerIdentity).toBe("function");
         });
 
         test("verify-ca verifies the chain but disarms the hostname-identity check", async () => {

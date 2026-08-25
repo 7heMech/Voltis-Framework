@@ -294,6 +294,34 @@ describe("DatabaseConfigValidator", () => {
             expect(() => validate(configWith({ ssl: { mode: "verify-full", ca: { pem: "PEM" } } })))
                 .not.toThrow();
         });
+
+        test("a client certificate without its key fails AT BOOT — a half-configured mTLS pair must never boot clean and fail at the first query", () => {
+            // Regression: the cert/key pairing used to be checked only by
+            // the TLS mapper at connect time, so under bootCheck 'off' a
+            // half-configured pair booted clean and surfaced as a
+            // ConnectionFailedError at the first physical connection.
+            const certOnlyFailure = captureInvalidError(configWith({
+                ssl: { mode: "verify-full", cert: { pem: "CERT" } },
+            }));
+
+            expect(certOnlyFailure.configKeyPath).toBe("database.connections.primary.ssl");
+            expect(certOnlyFailure.message).toContain("set both 'cert' and 'key', or neither");
+        });
+
+        test("a key without its certificate fails the same pairing rule — on a SIDE-level ssl block under its own key path", () => {
+            const keyOnlyFailure = captureInvalidError(configWith({
+                read: { host: "replica.internal", ssl: { mode: "require", key: { pem: "KEY" } } },
+            }));
+
+            expect(keyOnlyFailure.configKeyPath).toBe("database.connections.primary.read.ssl");
+            expect(keyOnlyFailure.message).toContain("set both 'cert' and 'key', or neither");
+        });
+
+        test("cert and key together pass the pairing rule", () => {
+            expect(() => validate(configWith({
+                ssl: { mode: "verify-full", cert: { pem: "CERT" }, key: { pem: "KEY" } },
+            }))).not.toThrow();
+        });
     });
 
     describe("merged pool numbers — validated post-merge, per side", () => {

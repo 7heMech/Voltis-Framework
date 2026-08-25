@@ -55,6 +55,8 @@ Database connection 'primary' (write) is UNENCRYPTED in production — configure
 
 The posture is visibility, never friction: an unencrypted production database is loudly visible on every boot, but the framework does not refuse to run — infrastructure where plaintext is legitimate (unix sockets, loopback, a private mesh that terminates TLS elsewhere) exists, and you know yours. See [TLS](./tls.md) for turning encryption on.
 
+A sibling boot warning holds the same visibility line from the other direction: when a configured ssl mode **promises certificate verification** on a runtime that cannot enforce it (the [Bun-on-Linux limitation](./tls.md#known-runtime-limitation--bun-on-linux)), boot warns on the `Database` channel naming every affected connection side — encrypted, but behaving as `require` until the runtime is fixed.
+
 ---
 
 ## Boot-check log lines

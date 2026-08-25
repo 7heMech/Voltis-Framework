@@ -246,6 +246,19 @@ export class DatabaseConfigValidator
         DatabaseConfigValidator.validateCertificateSource(sslConfiguration.ca, `${sslKeyPath}.ca`);
         DatabaseConfigValidator.validateCertificateSource(sslConfiguration.cert, `${sslKeyPath}.cert`);
         DatabaseConfigValidator.validateCertificateSource(sslConfiguration.key, `${sslKeyPath}.key`);
+
+        // Mutual TLS travels as a pair. Failing the boot here — rather
+        // than at the first physical connection — means a half-configured
+        // client certificate can never boot clean under bootCheck 'off'
+        // and then fail at the first query. The TLS mapper re-checks at
+        // connect time as defence in depth.
+        if ((sslConfiguration.cert === undefined) !== (sslConfiguration.key === undefined))
+        {
+            throw new DatabaseConfigInvalidError(
+                sslKeyPath,
+                "a client certificate and its key enable mutual TLS together — set both 'cert' and 'key', or neither."
+            );
+        }
     }
 
     private static validateCertificateSource(source: CertificateSource | undefined, sourceKeyPath: string): void

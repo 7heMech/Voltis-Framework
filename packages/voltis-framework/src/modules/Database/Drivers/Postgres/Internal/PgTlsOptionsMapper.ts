@@ -8,7 +8,14 @@ import type { ConnectionOptions } from "node:tls";
  * the pg client:
  *
  *   require     → encrypt, no certificate verification
- *                 (`rejectUnauthorized: false`)
+ *                 (`rejectUnauthorized: false`) — UNLESS a `ca` is
+ *                 configured, in which case the chain is verified
+ *                 exactly as under verify-ca. That is libpq's own
+ *                 documented behaviour for `sslmode=require` with a
+ *                 root CA file present, and it means an operator's
+ *                 trust anchor is never silently ignored (Node would
+ *                 otherwise accept the `ca` beside
+ *                 `rejectUnauthorized: false` and verify nothing).
  *   verify-ca   → verify the chain but NOT the hostname (Node
  *                 verifies hostnames by default, so the identity
  *                 check is explicitly disarmed)
@@ -18,7 +25,9 @@ import type { ConnectionOptions } from "node:tls";
  * PEM, never sniffed. A missing `ca` is legal for the verifying
  * modes — Node then verifies against the system trust store, which
  * is the right behaviour for managed providers on public CAs.
- * `cert` and `key` (mutual TLS) must travel together.
+ * `cert` and `key` (mutual TLS) must travel together — validated at
+ * boot by `DatabaseConfigValidator`, and re-checked here as defence
+ * in depth for targets that never passed boot validation.
  *
  * `disable` never reaches this mapper — the target resolver
  * normalises it (and `ssl: false`) to a null ssl on the target — so
@@ -47,11 +56,18 @@ export class PgTlsOptionsMapper
             );
         }
 
+        // libpq's `require` semantics: encrypt without verification —
+        // unless a root CA is present, which upgrades it to verify-ca
+        // ("verify the certificate in the same way as if verify-ca was
+        // specified"). A configured trust anchor is never a no-op.
+        const isRequireWithTrustAnchor =
+            sslConfiguration.mode === SslMode.Require && sslConfiguration.ca !== undefined;
+
         const tlsOptions: ConnectionOptions = {
-            rejectUnauthorized: sslConfiguration.mode !== SslMode.Require,
+            rejectUnauthorized: sslConfiguration.mode !== SslMode.Require || isRequireWithTrustAnchor,
         };
 
-        if (sslConfiguration.mode === SslMode.VerifyCa)
+        if (sslConfiguration.mode === SslMode.VerifyCa || isRequireWithTrustAnchor)
         {
             // Chain verification stays on; the hostname-identity check is
             // disarmed — that is precisely what separates verify-ca from

@@ -190,8 +190,11 @@ export type DatabasePoolConfig = {
 /**
  * TLS configuration in libpq vocabulary. Certificate
  * material is explicit path or inline PEM — never sniffed. A missing
- * `ca` on the verify modes verifies against the system trust store;
- * `cert` + `key` together enable mutual TLS.
+ * `ca` on the verify modes verifies against the system trust store; a
+ * PRESENT `ca` under `require` upgrades it to chain verification
+ * (verify-ca semantics — libpq's own `sslmode=require` + `sslrootcert`
+ * behaviour, so a trust anchor is never a silent no-op); `cert` +
+ * `key` together enable mutual TLS, validated as a pair at boot.
  */
 export type DatabaseSslConfig = {
     readonly mode: SslMode;

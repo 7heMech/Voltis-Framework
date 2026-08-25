@@ -24,13 +24,13 @@ ssl: { mode: 'verify-full', ca: { path: '/etc/ssl/db-ca.pem' } },   // encrypt +
 | Mode | Encrypted | Chain verified | Hostname verified |
 |---|---|---|---|
 | `'disable'` (or `ssl: false`) | — | — | — |
-| `'require'` | yes | no | no |
+| `'require'` | yes | no — **unless a `ca` is set** | no |
 | `'verify-ca'` | yes | yes | no |
 | `'verify-full'` | yes | yes | yes |
 
 What each step actually buys:
 
-- **`require`** defeats *passive* snooping only. The client encrypts to whoever answers — an active man-in-the-middle can present any certificate and read everything. Treat it as a transitional mode, not a destination.
+- **`require`** defeats *passive* snooping only. The client encrypts to whoever answers — an active man-in-the-middle can present any certificate and read everything. Treat it as a transitional mode, not a destination. One upgrade matches libpq exactly: **a `ca` configured under `require` turns chain verification on** (verify-ca semantics), the same behaviour libpq documents for `sslmode=require` with a root CA file — so a ported setup keeps verifying, and a configured trust anchor is never a silent no-op.
 - **`verify-ca`** proves the server's certificate chains to a CA you trust, but not that you reached the *right* server — any certificate from that CA passes. Its legitimate niche: certificates whose names don't match how you dial (common with IP-only internal setups).
 - **`verify-full`** proves both — the chain *and* that the certificate names the host you dialled. This is the mode that defeats an active attacker, and the one to deploy.
 
@@ -67,7 +67,7 @@ ssl: {
 },
 ```
 
-Setting one without the other is rejected at boot — half a client identity is a misconfiguration, not a mode.
+Setting one without the other is rejected at boot by the config validator (`DatabaseConfigInvalidError` naming the `ssl` block) — half a client identity is a misconfiguration, not a mode. The TLS layer re-checks the pairing at connect time as defence in depth.
 
 ---
 
@@ -91,6 +91,8 @@ A connection `url` may carry `?sslmode=require` (or any mode) — the **only** q
 > **On Linux, Bun 1.3.14 does not enforce certificate verification for upgraded sockets** — the connection style Postgres TLS uses. A wrong CA or a mismatched hostname connects where it should be refused, so on Linux the verify modes currently behave like `require` (encrypted, but not verified). macOS enforces verification correctly, and Voltis passes the correct options on every platform — the gap is the runtime's, tracked upstream as [oven-sh/bun#33846](https://github.com/oven-sh/bun/issues/33846).
 >
 > Until a Bun fix lands: still configure `verify-full` (your config is forward-correct, and other platforms enforce it), but on Linux do not let it stand in for network-level trust — keep the database on a private network, a VPC peering, or a unix socket as the compensating control.
+>
+> Voltis will not let this degrade silently: on an affected runtime, **boot logs a `Database`-channel warning** naming every configured connection side whose mode promises verification (`verify-ca`, `verify-full`, or `require` with a `ca`), stating that those connections are encrypted but behave as `require` until the runtime is fixed.
 
 ---
 
