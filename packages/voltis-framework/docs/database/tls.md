@@ -98,7 +98,7 @@ A connection `url` may carry `?sslmode=require` (or any mode) — the **only** q
 
 ## Related
 
-- [Configuration](./configuration.md) — where `ssl` sits in the config file, and the `DB_SSL_*` env vars awaiting wiring.
+- [Configuration](./configuration.md#environment-variables) — where `ssl` sits in the config file, and the `DB_SSL_*` env wiring with its fail-loud combinations.
 - [Read/write splitting](./read-write-splitting.md#per-side-credentials-and-tls) — per-side TLS, and the block-replacement granularity rule.
 - [Connections](./connections.md#session-establishment) — where TLS happens in a session's establishment order.
 - [Monitoring](./monitoring.md#the-production-plaintext-warning) — the `(unencrypted)` suffix and the production warning that point here.

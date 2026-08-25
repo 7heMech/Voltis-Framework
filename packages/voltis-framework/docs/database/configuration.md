@@ -13,6 +13,7 @@ A fresh `create-voltis` app ships this `config/database.ts` — the annotated fo
 ```typescript
 // config/database.ts
 import { env } from 'voltis/config';
+import { DatabaseSsl } from 'voltis/database';
 import type { DatabaseConfigShape } from 'voltis/database';
 
 export const databaseConfig: DatabaseConfigShape = {
@@ -61,7 +62,11 @@ export const databaseConfig: DatabaseConfigShape = {
             password: env<string | null>('DB_PASSWORD', null),
 
             /**
-             * TLS — libpq sslmode vocabulary. false for local dev.
+             * TLS — wired from the DB_SSL_* env vars: false (a plain
+             * dev connection) only when none of them are set, and a
+             * loud boot failure for any combination that would
+             * otherwise silently do nothing. A hand-written block works
+             * here too, in libpq sslmode vocabulary:
              *   { mode: 'require' }                — encrypt, no cert verification
              *   { mode: 'verify-ca',   ca: ... }   — verify the server cert against a CA
              *   { mode: 'verify-full', ca: ... }   — verify the cert AND the hostname
@@ -69,7 +74,7 @@ export const databaseConfig: DatabaseConfigShape = {
              *   ca: { path: '/etc/ssl/rds-ca.pem' }   or   ca: { pem: '-----BEGIN CERTIFICATE-----…' }
              * Client certificates (mutual TLS): cert: {...} and key: {...} in the same two forms.
              */
-            ssl: false,
+            ssl: DatabaseSsl.fromEnv(),
 
             /**
              * Pool tuning for this connection. Unit convention: operation
@@ -120,8 +125,10 @@ export const databaseConfig: DatabaseConfigShape = {
             statementTimeoutMs: null,            // null → no server-side statement timeout
         },
 
-        // Additional named connections as needed:
-        // analytics: { driver: 'postgres', ... },
+        // Additional named connections as needed. A custom prefix gives
+        // each one its own TLS variable family — declare the prefixed
+        // vars in env.schema.ts, mirroring the DB_SSL_* entries:
+        // analytics: { driver: 'postgres', ssl: DatabaseSsl.fromEnv('ANALYTICS_DB_SSL'), ... },
     },
 };
 ```
@@ -158,12 +165,12 @@ DB_SSL_MODE: {
     values: ['disable', 'require', 'verify-ca', 'verify-full'] as const,
     optional: true,
 },
-DB_SSL_CA:        { type: 'string', optional: true },
-DB_SSL_CA_PATH:   { type: 'string', optional: true },
-DB_SSL_CERT:      { type: 'string', optional: true },
-DB_SSL_CERT_PATH: { type: 'string', optional: true },
-DB_SSL_KEY:       { type: 'string', optional: true },
-DB_SSL_KEY_PATH:  { type: 'string', optional: true },
+DB_SSL_CA:        { type: 'string', optional: true, allowEmpty: false },
+DB_SSL_CA_PATH:   { type: 'string', optional: true, allowEmpty: false },
+DB_SSL_CERT:      { type: 'string', optional: true, allowEmpty: false },
+DB_SSL_CERT_PATH: { type: 'string', optional: true, allowEmpty: false },
+DB_SSL_KEY:       { type: 'string', optional: true, allowEmpty: false },
+DB_SSL_KEY_PATH:  { type: 'string', optional: true, allowEmpty: false },
 ```
 
 | Variable | Read by the shipped config as | Purpose |
@@ -174,19 +181,13 @@ DB_SSL_KEY_PATH:  { type: 'string', optional: true },
 | `DB_DATABASE` | `database` (default `voltis_dev`) | Database name. |
 | `DB_USERNAME` | `username` (default `voltis`) | Role to authenticate as. |
 | `DB_PASSWORD` | `password` (default `null`) | `null` means "no password" — trust and socket setups. |
-| `DB_SSL_MODE`, `DB_SSL_CA`, `DB_SSL_CA_PATH`, `DB_SSL_CERT`, `DB_SSL_CERT_PATH`, `DB_SSL_KEY`, `DB_SSL_KEY_PATH` | — (see note) | TLS mode and certificate material (inline PEM or `*_PATH` file paths) for the verifying modes and mutual TLS. |
+| `DB_SSL_MODE` | `ssl.mode` via `DatabaseSsl.fromEnv()` | TLS mode — `disable`, `require`, `verify-ca` or `verify-full`; enum-checked by the schema, so a typo fails env validation. Unset (with no material) → `ssl: false`, the plain dev connection. |
+| `DB_SSL_CA` / `DB_SSL_CA_PATH` | `ssl.ca` as `{ pem }` / `{ path }` | The CA for the verifying modes — inline PEM or a file path, one form only. |
+| `DB_SSL_CERT` / `DB_SSL_CERT_PATH`, `DB_SSL_KEY` / `DB_SSL_KEY_PATH` | `ssl.cert` / `ssl.key` in the same two forms | Client certificate and key for mutual TLS — the pair travels together. |
 
-> **The `DB_SSL_*` variables are declared but not yet wired.** The shipped config sets `ssl: false` (right for local dev); the schema entries exist so a production app can wire TLS from env without touching `env.schema.ts`. Wiring them is your step — for example:
+> **A `DB_SSL_*` combination that would silently do nothing fails the boot.** The shipped config's whole TLS wiring is one line — `ssl: DatabaseSsl.fromEnv()`, a framework helper importable from `voltis/database` and valid only inside config files. It refuses the two states the config tree cannot express, throwing `DatabaseEnvInvalidError` naming the offending variables: certificate material set while `DB_SSL_MODE` is unset or `disable` (the material would be ignored), and both the inline-PEM and `*_PATH` form of one material set (never guessed between). On top of that, the schema rejects an explicitly empty material value (`allowEmpty: false`) and an out-of-vocabulary mode, and [boot validation](#what-gets-validated-at-boot) enforces the structural rules — material shape, `cert` + `key` as a pair. A TLS knob you set is a TLS knob that took effect, or the boot tells you why not.
 >
-> ```typescript
-> // Illustrative — a production config/database.ts wiring TLS from env
-> ssl: {
->     mode: env<SslMode>('DB_SSL_MODE', SslMode.VerifyFull),
->     ca: { path: env<string>('DB_SSL_CA_PATH', '/etc/ssl/db-ca.pem') },
-> },
-> ```
->
-> `SslMode` is importable from `voltis/database`. See [TLS](./tls.md) for what each mode verifies and the full certificate-material forms.
+> The decision rule: **TLS from the conventional `DB_SSL_*` vars → the helper; TLS from anywhere else → write the block by hand.** Both are first-class — the helper just produces a value for the same `ssl` field, and the boot validator treats the two identically. Additional named connections get their own variable family via a prefix — `ssl: DatabaseSsl.fromEnv('ANALYTICS_DB_SSL')` reads `ANALYTICS_DB_SSL_MODE`, `ANALYTICS_DB_SSL_CA`, and so on. Declare the prefixed variables in `env.schema.ts` (mirroring the `DB_SSL_*` entries) — `env()` only sees declared variables, so an undeclared family reads as entirely unset. A prefix that cannot name environment variables (lowercase, empty, illegal characters) fails the boot at the call site. See [TLS](./tls.md) for what each mode verifies and the full certificate-material forms.
 
 ---
 
@@ -269,7 +270,8 @@ DB_URL=postgres://app_user:s3cret@db.internal:5432/app_production
 #DB_USERNAME=app_user
 #DB_PASSWORD=s3cret
 
-# TLS material for the verifying modes (wire these into config/database.ts):
+# TLS for the verifying modes — read by DatabaseSsl.fromEnv() in the
+# shipped config; a combination that would silently do nothing fails the boot:
 #DB_SSL_MODE=verify-full
 #DB_SSL_CA_PATH=/etc/ssl/rds-ca.pem
 ```

@@ -10,6 +10,7 @@ import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { DatabaseBootCheckFailedError } from "@voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
 import { DatabaseConfigMissingError } from "@voltis/modules/Database/Errors/DatabaseConfigMissingError";
+import { DatabaseEnvInvalidError } from "@voltis/modules/Database/Errors/DatabaseEnvInvalidError";
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
 import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
@@ -94,6 +95,18 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: DatabaseConfigMissingError,
         expectedCode: "database-config-missing",
         construct: (options) => new DatabaseConfigMissingError("database.default", options),
+    },
+    {
+        className: "DatabaseEnvInvalidError",
+        errorClass: DatabaseEnvInvalidError,
+        expectedCode: "database-env-invalid",
+        construct: (options) =>
+            new DatabaseEnvInvalidError(
+                "DB_SSL_CA_PATH",
+                "certificate material (DB_SSL_CA_PATH) is set while DB_SSL_MODE is unset — " +
+                "the material would silently do nothing.",
+                options
+            ),
     },
     {
         className: "DatabaseNotConfiguredError",
@@ -316,6 +329,23 @@ describe("Database module errors", () => {
             expect(error.missingKey).toBe("database.default");
             expect(error.message).toContain("'database.default' is not set");
             expect(error.message).toContain("packages/create-voltis/template/config/database.ts");
+        });
+    });
+
+    describe("DatabaseEnvInvalidError — an env combination that cannot take effect", () => {
+        test("carries the offending variable and steers to the environment, not config/database.ts", () => {
+            // The config sibling's message points at config/database.ts;
+            // an env-level failure pointing there would misdirect the
+            // fix, so this class steers to the environment instead.
+            const error = new DatabaseEnvInvalidError(
+                "DB_SSL_CA_PATH",
+                "certificate material (DB_SSL_CA_PATH) is set while DB_SSL_MODE is unset."
+            );
+
+            expect(error.variableName).toBe("DB_SSL_CA_PATH");
+            expect(error.message).toContain("Database env value 'DB_SSL_CA_PATH' is invalid");
+            expect(error.message).toContain("Fix it in your environment");
+            expect(error.message).not.toContain("config/database.ts");
         });
     });
 

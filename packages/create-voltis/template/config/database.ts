@@ -1,4 +1,5 @@
 import { env } from 'voltis/config';
+import { DatabaseSsl } from 'voltis/database';
 import type { DatabaseConfigShape } from 'voltis/database';
 
 export const databaseConfig: DatabaseConfigShape = {
@@ -47,7 +48,11 @@ export const databaseConfig: DatabaseConfigShape = {
             password: env<string | null>('DB_PASSWORD', null),
 
             /**
-             * TLS — libpq sslmode vocabulary. false for local dev.
+             * TLS — wired from the DB_SSL_* env vars: false (a plain
+             * dev connection) only when none of them are set, and a
+             * loud boot failure for any combination that would
+             * otherwise silently do nothing. A hand-written block works
+             * here too, in libpq sslmode vocabulary:
              *   { mode: 'require' }                — encrypt, no cert verification
              *   { mode: 'verify-ca',   ca: ... }   — verify the server cert against a CA
              *   { mode: 'verify-full', ca: ... }   — verify the cert AND the hostname
@@ -55,7 +60,7 @@ export const databaseConfig: DatabaseConfigShape = {
              *   ca: { path: '/etc/ssl/rds-ca.pem' }   or   ca: { pem: '-----BEGIN CERTIFICATE-----…' }
              * Client certificates (mutual TLS): cert: {...} and key: {...} in the same two forms.
              */
-            ssl: false,
+            ssl: DatabaseSsl.fromEnv(),
 
             /**
              * Pool tuning for this connection. Unit convention: operation
@@ -106,7 +111,9 @@ export const databaseConfig: DatabaseConfigShape = {
             statementTimeoutMs: null,            // null → no server-side statement timeout
         },
 
-        // Additional named connections as needed:
-        // analytics: { driver: 'postgres', ... },
+        // Additional named connections as needed. A custom prefix gives
+        // each one its own TLS variable family — declare the prefixed
+        // vars in env.schema.ts, mirroring the DB_SSL_* entries:
+        // analytics: { driver: 'postgres', ssl: DatabaseSsl.fromEnv('ANALYTICS_DB_SSL'), ... },
     },
 };

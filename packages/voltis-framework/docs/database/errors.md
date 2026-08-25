@@ -61,6 +61,24 @@ app's 'config/database.ts' and reboot.
 
 **Resolution:** the `configKeyPath` names the exact key — fix that value. Pool problems report on the *merged, per-side* path, e.g. `database.connections.primary.pool (read side).max`.
 
+### `DatabaseEnvInvalidError`
+
+| | |
+|---|---|
+| `code` | `"database-env-invalid"` |
+| Fields | `variableName: string` |
+| Fires when | `DatabaseSsl.fromEnv()` finds a `DB_SSL_*`-family combination (conventional or custom prefix) that cannot take effect — certificate material set while the mode variable is unset or `disable`, or both the inline-PEM and `*_PATH` form of one material set. Thrown while config files load, so the boot fails before anything connects. |
+
+```
+Database env value 'DB_SSL_CA_PATH' is invalid: certificate material
+(DB_SSL_CA_PATH) is set while DB_SSL_MODE is unset — the material would
+silently do nothing. Set DB_SSL_MODE to require, verify-ca or verify-full,
+or remove the material variables. Fix it in your environment (.env or the
+deploy platform) and reboot.
+```
+
+**Resolution:** the env sibling of `DatabaseConfigInvalidError` — the message steers to the environment, not `config/database.ts`, because that is where the fix lives. The refusal is the point: a TLS knob an operator sets either takes effect or fails the boot saying why not. See [Configuration — environment variables](./configuration.md#environment-variables).
+
 ### `DatabaseBootCheckFailedError`
 
 | | |
@@ -334,6 +352,7 @@ Prototype-chain dispatch means the one mapping receives every subclass — curre
 |---|---|
 | `DatabaseConfigMissingError` | `database-config-missing` |
 | `DatabaseConfigInvalidError` | `database-config-invalid` |
+| `DatabaseEnvInvalidError` | `database-env-invalid` |
 | `DatabaseBootCheckFailedError` | `database-boot-check-failed` |
 | `DatabaseNotConfiguredError` | `database-not-configured` |
 | `UnknownConnectionError` | `database-unknown-connection` |

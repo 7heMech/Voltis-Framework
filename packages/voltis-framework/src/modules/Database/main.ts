@@ -12,12 +12,18 @@ export { db } from "@voltis/modules/Database/Helpers/db";
 export { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 export { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 
+// Config-file helper — `ssl: DatabaseSsl.fromEnv()` wires the
+// conventional DB_SSL_* env vars, failing the boot on combinations
+// that would otherwise be silent no-ops. Config-load phase only.
+export { DatabaseSsl } from "@voltis/modules/Database/Config/DatabaseSsl";
+
 // Errors — `DatabaseError` is the family base; catching it via a
 // single `{ exceptions: [DatabaseError], handler: ... }` mapping on
 // `HttpKernel` covers every database failure mode.
 export { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 export { DatabaseConfigMissingError } from "@voltis/modules/Database/Errors/DatabaseConfigMissingError";
 export { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
+export { DatabaseEnvInvalidError } from "@voltis/modules/Database/Errors/DatabaseEnvInvalidError";
 export { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
 export { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
 export { DatabaseBootCheckFailedError } from "@voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
