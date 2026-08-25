@@ -26,7 +26,7 @@ Voltis is built as a modular TypeScript framework.
 
 ## The Utilities module (`voltis/utilities`)
 
-`src/modules/Utilities` is the single home for **userland-facing, module-agnostic value primitives** — small, composable classes that complement the framework without belonging to any specific module. Current inhabitants: `Result` (typed success/failure returns), `ByteSize` (IEC byte-count factory), `StringLeafWalker` (prototype-safe per-leaf string transform over nested structures), and `BracketKeyExpander` (bracket-notation key expansion into nested objects / arrays).
+`src/modules/Utilities` is the single home for **userland-facing, module-agnostic value primitives** — small, composable classes that complement the framework without belonging to any specific module. Current inhabitants: `Result` (typed success/failure returns), `ByteSize` (IEC byte-count factory), `StringLeafWalker` (prototype-safe per-leaf string transform over nested structures), `BracketKeyExpander` (bracket-notation key expansion into nested objects / arrays), `PromiseSettlement` (bounded waiting on a promise), and `PrototypeSafeJson` (prototype-safe JSON parsing and sanitising — the framework's one answer to JSON prototype pollution).
 
 When adding a small helper, ask once: **"should this live in Utilities?"** It belongs there only when ALL of these hold:
 

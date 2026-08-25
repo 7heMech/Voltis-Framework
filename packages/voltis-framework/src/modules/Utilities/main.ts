@@ -34,3 +34,15 @@ export {
     MaxNestingDepthExceededError,
     MaxFieldCountExceededError,
 } from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
+
+// `PrototypeSafeJson` — the one answer to JSON prototype pollution: `parse()` for untrusted text,
+// `sanitise()` for structures a library already parsed. Own `__proto__` / `constructor.prototype`
+// keys are rejected loudly by default, or stripped where stored data must stay readable.
+// See `docs/utilities/prototype-safe-json.md`.
+export { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
+export type {
+    DangerousKeyAction,
+    PrototypeSafeJsonOptions,
+} from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
+export { DangerousJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/DangerousJsonKeyError";
+export { UnremovableJsonKeyError } from "@voltis/modules/Utilities/PrototypeSafeJson/Errors/UnremovableJsonKeyError";

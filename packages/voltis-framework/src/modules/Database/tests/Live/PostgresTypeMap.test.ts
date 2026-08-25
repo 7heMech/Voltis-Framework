@@ -109,6 +109,36 @@ describe("the pinned type map over the real wire", () => {
         expect(result.rows[0]?.["labels"]).toEqual(["a", "b"]);
     });
 
+    liveTest("a planted prototype-pollution document is defanged on read — jsonb, json and jsonb[] all strip the vectors over the real wire", async () => {
+        // The document is authored server-side as a literal cast, so
+        // it reaches the parsers exactly as an attacker-stored row
+        // would. The sibling keys prove strip surgically removes the
+        // vectors and nothing else.
+        const result = await harness.adminExecute(
+            "select "
+            + `'{"__proto__": {"polluted": true}, "keep": 1}'::jsonb as stored_jsonb, `
+            + `'{"constructor": {"prototype": {"polluted": true}}, "keep": 2}'::json as stored_json, `
+            + `array['{"__proto__": {"polluted": true}, "keep": 3}'::jsonb] as stored_jsonb_array`
+        );
+        const row = result.rows[0] as Record<string, unknown>;
+
+        const storedJsonb = row["stored_jsonb"] as Record<string, unknown>;
+        const storedJson = row["stored_json"] as Record<string, unknown>;
+        const storedArrayElement = (row["stored_jsonb_array"] as Record<string, unknown>[])[0];
+
+        expect(Object.hasOwn(storedJsonb, "__proto__")).toBe(false);
+        expect(storedJsonb["keep"]).toBe(1);
+        expect(Object.hasOwn(storedJson, "constructor")).toBe(false);
+        expect(storedJson["keep"]).toBe(2);
+        expect(Object.hasOwn(storedArrayElement, "__proto__")).toBe(false);
+        expect(storedArrayElement["keep"]).toBe(3);
+
+        // The end-to-end point: merging what the driver returned can
+        // no longer pollute anything.
+        const merged = Object.assign({}, storedJsonb);
+        expect(Object.getPrototypeOf(merged)).toBe(Object.prototype);
+    });
+
     liveTest("an outgoing bigint parameter beyond 2^53 lands exactly and reads back as its string self", async () => {
         const inserted = await harness.adminExecute(
             "insert into voltis_live_types_probe (big_count) values ($1) returning big_count",

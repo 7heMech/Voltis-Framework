@@ -75,8 +75,10 @@ Voltis **pins its own parsers** for the precision-critical scalars rather than t
 | `float4`, `float8` | `number` | IEEE 754 is the honest form for floats. |
 | `numeric` / `decimal` | `string` | Arbitrary precision cannot survive `number`. |
 | `boolean` | `boolean` | |
-| `json`, `jsonb` | the parsed value | Objects, arrays, and scalars come back as themselves. |
+| `json`, `jsonb` | the parsed value | Objects, arrays, and scalars come back as themselves — **prototype-safe** (see below). |
 | `text`, `varchar`, `char(n)`, `uuid` | `string` | Identity — pinned so the contract is explicit. |
+
+> **json / jsonb reads are prototype-safe.** jsonb columns hold user-submitted documents by design, so every read — scalar `json` / `jsonb` and the elements of `json[]` / `jsonb[]` alike — runs through [`PrototypeSafeJson`](../utilities/prototype-safe-json.md) with the **strip** action: an own `__proto__` key, or a `constructor` key whose object value owns `prototype`, is removed before the value leaves the driver. A stored document containing one of those keys arrives without them (a deliberate, documented security normalisation — the removed shapes are pollution vectors, not usable data), and a planted document can never make its row unreadable or hand a later `Object.assign` / deep-merge something to detonate. Innocent shapes — a `"constructor"` string field, a standalone `"prototype"` key — pass untouched. The write side is unaffected: what you bind is what is stored.
 
 ### Delegated types (same contract, driver-parsed)
 

@@ -106,6 +106,61 @@ describe("PgTypeParsers", () => {
         test("invalid JSON throws the parse error — the server never sends it, so no repair layer exists", () => {
             expect(() => parsePinned(3802, "{oops")).toThrow(SyntaxError);
         });
+
+        test("prototype-pollution vectors are STRIPPED on both OIDs — an own __proto__ key never leaves the parser", () => {
+            // jsonb columns hold user-submitted documents by design, so
+            // a planted vector reaches this parser deliberately. Strip
+            // (not reject) keeps the stored row readable while leaving
+            // nothing for a later userland merge to detonate.
+            const jsonbDocument = parsePinned(
+                3802,
+                '{"__proto__": {"polluted": true}, "keep": 1, "nested": {"__proto__": {"x": 2}}}'
+            ) as Record<string, unknown>;
+            const jsonDocument = parsePinned(114, '{"__proto__": {"polluted": true}}') as Record<string, unknown>;
+
+            expect(Object.hasOwn(jsonbDocument, "__proto__")).toBe(false);
+            expect(Object.hasOwn(jsonbDocument["nested"] as object, "__proto__")).toBe(false);
+            expect(jsonbDocument["keep"]).toBe(1);
+            expect(Object.hasOwn(jsonDocument, "__proto__")).toBe(false);
+
+            const merged = Object.assign({}, jsonbDocument);
+            expect(Object.getPrototypeOf(merged)).toBe(Object.prototype);
+        });
+
+        test("the dangerous constructor shape is stripped, while an innocent constructor string survives", () => {
+            const document = parsePinned(
+                3802,
+                '{"constructor": {"prototype": {"polluted": true}}, "meta": {"constructor": "CalendarEvent"}}'
+            ) as Record<string, unknown>;
+
+            expect(Object.hasOwn(document, "constructor")).toBe(false);
+            expect((document["meta"] as Record<string, unknown>)["constructor"]).toBe("CalendarEvent");
+        });
+    });
+
+    describe("the JSON-carrying array OIDs (199 json[], 3807 jsonb[])", () => {
+        test("they are named for the adapter's sanitise wrap, and stay deliberately unpinned themselves", () => {
+            // The adapter composes pg's own array parsing with
+            // sanitiseParsedJson for exactly these OIDs — the set and
+            // the wrap are one contract, so drift in either direction
+            // fails here.
+            expect([...PgTypeParsers.JSON_ARRAY_OIDS].sort()).toEqual([199, 3807]);
+            expect(PgTypeParsers.pinnedTextParser(199)).toBe(null);
+            expect(PgTypeParsers.pinnedTextParser(3807)).toBe(null);
+        });
+
+        test("sanitiseParsedJson strips vectors from already-parsed array elements in place", () => {
+            const delegatedResult = JSON.parse(
+                '[{"__proto__": {"polluted": true}, "keep": true}, {"constructor": {"prototype": {}}}]'
+            ) as Record<string, unknown>[];
+
+            const sanitised = PgTypeParsers.sanitiseParsedJson(delegatedResult) as Record<string, unknown>[];
+
+            expect(sanitised).toBe(delegatedResult);
+            expect(Object.hasOwn(sanitised[0], "__proto__")).toBe(false);
+            expect(sanitised[0]["keep"]).toBe(true);
+            expect(Object.hasOwn(sanitised[1], "constructor")).toBe(false);
+        });
     });
 
     describe("text-family identity (25 text, 1043 varchar, 1042 bpchar, 2950 uuid)", () => {

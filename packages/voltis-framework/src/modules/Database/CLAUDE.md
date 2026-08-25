@@ -26,6 +26,7 @@ Pool/       ConnectionPool, PooledConnection, AcquireQueue
 
 - `DatabaseValue` deliberately excludes `undefined` — `null` is SQL NULL. Every path (named values, positional elements incl. holes, tagged interpolations) rejects `undefined` loudly with `SqlCompilationError`. Never soften this.
 - **Precision pins are contract**: `int8` and `numeric` arrive as strings; the pinned OID table in `PgTypeParsers` exists so a pg upgrade cannot silently change shapes. Temporal/bytea/array types deliberately delegate to pg's parsers — do not "complete" the pinned table without that trade-off in mind. Changes here must update `docs/database/values-and-types.md` and the type-map tests (unit + live).
+- **Every JSON path into a row is prototype-safe — never weaken it.** Scalar `json` / `jsonb` parse through `PrototypeSafeJson` (`voltis/utilities` — the framework's ONE pollution guard; new JSON boundaries adopt it, never bare `JSON.parse`) with the STRIP action, and the delegated `json[]` / `jsonb[]` parses are wrapped by the adapter via `PgTypeParsers.JSON_ARRAY_OIDS` + `sanitiseParsedJson`. Strip, not reject, is deliberate: a planted document must not make its row unreadable, and with the own `__proto__` / `constructor.prototype` keys removed there is nothing for a later userland merge to detonate. Pinned at utility, parser-unit, adapter-wiring, and live tiers.
 - Row generics are a typed lens, never validation — do not add runtime shape checking to the read path.
 
 ## Routing and sticky — the invariants

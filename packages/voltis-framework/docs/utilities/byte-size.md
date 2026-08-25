@@ -55,3 +55,4 @@ This is the same predicate the framework uses to validate `http.maxBodySize` at 
 - [BracketKeyExpander](./bracket-key-expander.md) — the sibling `voltis/utilities` primitive: expands flat bracket-notation keys into nested objects / arrays.
 - [PromiseSettlement](./promise-settlement.md) — the sibling `voltis/utilities` primitive: bounded waiting on a promise with leak-free timers.
 - [Configuration](../config/index.md) — `config/*.ts` files and the `env()` helper that `ByteSize` values typically sit alongside.
+- [PrototypeSafeJson](./prototype-safe-json.md) — the sibling boundary guard: prototype-safe JSON parsing and sanitising (own `__proto__` / `constructor.prototype` keys rejected or stripped).

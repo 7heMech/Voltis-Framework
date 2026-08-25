@@ -94,6 +94,43 @@ describe("PgClientAdapter — client configuration", () => {
         });
     });
 
+    describe("type-parser wiring — every JSON path into a row is prototype-safe", () => {
+        // The constructed client's TypeOverrides is where the adapter's
+        // getTypeParser closure lands — reading it back exercises the
+        // REAL wiring (pinned map, array wrap, registry fallback)
+        // without a socket, under the same one-adapter-knows-pg licence
+        // as the seams above.
+        function wiredTypeParser(oid: number): (rawValue: string) => unknown
+        {
+            const adapter = new PgClientAdapter(buildTarget(null), null, new PgErrorTranslator(), FAKE_TARGET_DESCRIPTION);
+            const client = (adapter as unknown as {
+                client: { _types: { getTypeParser: (oid: number, format: string) => (rawValue: string) => unknown } };
+            }).client;
+
+            return client._types.getTypeParser(oid, "text");
+        }
+
+        test("jsonb (3802) rides the pinned parser — a planted __proto__ key is stripped before the value leaves the driver", () => {
+            const parsed = wiredTypeParser(3802)('{"__proto__": {"polluted": true}, "keep": 1}') as Record<string, unknown>;
+
+            expect(Object.hasOwn(parsed, "__proto__")).toBe(false);
+            expect(parsed["keep"]).toBe(1);
+        });
+
+        test("jsonb[] (3807) delegates to pg's array parsing WITH the sanitise wrap — elements carry the same strip guarantee", () => {
+            // The raw text is the server's array-literal form: each
+            // element double-quoted with inner quotes escaped.
+            const rawArrayLiteral = String.raw`{"{\"__proto__\": {\"polluted\": true}, \"keep\": 1}","{\"clean\": true}"}`;
+
+            const parsed = wiredTypeParser(3807)(rawArrayLiteral) as Record<string, unknown>[];
+
+            expect(parsed).toHaveLength(2);
+            expect(Object.hasOwn(parsed[0], "__proto__")).toBe(false);
+            expect(parsed[0]["keep"]).toBe(1);
+            expect(parsed[1]).toEqual({ clean: true });
+        });
+    });
+
     describe("the connect timeout", () => {
         test("a target's connectTimeoutMs arms pg's own connect deadline — defence in depth under the pool's acquire race", () => {
             const adapter = new PgClientAdapter(

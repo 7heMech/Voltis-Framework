@@ -249,6 +249,20 @@ export class PgClientAdapter implements DriverConnection
                         {
                             return pinnedParser;
                         }
+
+                        // json[] / jsonb[] delegate their array parsing
+                        // to pg, whose per-element JSON.parse knows
+                        // nothing of pollution vectors — sanitise the
+                        // delegated result so every JSON path into a
+                        // row carries the same strip guarantee as the
+                        // scalar json / jsonb parsers.
+                        if (PgTypeParsers.JSON_ARRAY_OIDS.has(oid))
+                        {
+                            const delegatedParser = fallbackGetTypeParser(oid, format);
+
+                            return (rawValue: string) =>
+                                PgTypeParsers.sanitiseParsedJson(delegatedParser(rawValue));
+                        }
                     }
 
                     return fallbackGetTypeParser(oid, format);
