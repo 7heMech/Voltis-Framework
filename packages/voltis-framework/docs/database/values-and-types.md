@@ -18,15 +18,21 @@ export type DatabaseValue =
     | boolean
     | null
     | Date
+    | Instant
+    | LocalDate
+    | LocalDateTime
+    | LocalTime
     | Uint8Array
     | readonly DatabaseValue[]
     | { readonly [key: string]: DatabaseValue };
 ```
 
+The four datetime types are the framework's own immutable primitives from [`voltis/datetime`](../datetime/index.md) — matched to what each temporal column *means*, and the honest fix for a classic corruption class: a JS `Date` is an *instant*, so it can represent `timestamptz` but silently lies about the zone-free types (`date` read as local midnight shifts a day across deployments in different timezones).
+
 Two deliberate exclusions:
 
 - **`undefined` is not a value.** SQL has one absence, `NULL`, and `null` is its spelling. `undefined` is rejected at the type level *and* loudly at compile time on every path — a named value, a positional element (including array holes), a template interpolation — with `SqlCompilationError` telling you to use `null`. A silently-dropped `undefined` is how a `where` clause quietly stops filtering; Voltis refuses to guess.
-- **No driver-specific wrapper types.** Rows are plain data — strings, numbers, `Date`s, byte arrays, nested arrays and objects — with no ORM-ish behaviour attached.
+- **No driver-specific wrapper types.** Rows are plain values — strings, numbers, the immutable datetime primitives, byte arrays, nested arrays and objects — with no ORM-ish behaviour attached. The primitives are value types (`toJSON()` serialises them as their ISO forms), never live objects.
 
 ---
 
@@ -41,7 +47,8 @@ Each `DatabaseValue` shape has one wire meaning:
 | `bigint` | the exact integer — full precision, beyond 2⁵³ included |
 | `boolean` | `true` / `false` |
 | `null` | SQL `NULL` |
-| `Date` | the timestamp (for `timestamptz` / `timestamp` / `date` columns) |
+| `Instant` / `LocalDateTime` / `LocalDate` / `LocalTime` | **native temporal literals** (`2026-08-26T13:45:00.123Z`, `2026-08-26`, `13:45:00.123`) — never JSON; the driver serialises them before pg can mistake them for documents |
+| `Date` | the timestamp — still accepted for ecosystem interop, though no row ever carries one back |
 | `Uint8Array` | `bytea` bytes |
 | `readonly DatabaseValue[]` | **one Postgres array value** — a single bind, never expanded into an IN-list |
 | plain object | JSON (for `json` / `jsonb` columns) |
@@ -76,17 +83,23 @@ Voltis **pins its own parsers** for the precision-critical scalars rather than t
 | `numeric` / `decimal` | `string` | Arbitrary precision cannot survive `number`. |
 | `boolean` | `boolean` | |
 | `json`, `jsonb` | the parsed value | Objects, arrays, and scalars come back as themselves — **prototype-safe** (see below). |
+| `timestamptz` | `Instant` | An absolute point in time — the one temporal type a JS `Date` also represents honestly. |
+| `timestamp` | `LocalDateTime` | A zone-free wall datetime. Delegation used to interpret it in the **process-local** zone — a deployment-dependent reading. |
+| `date` | `LocalDate` | A calendar date. Delegation built a `Date` at local midnight, so non-UTC deployments read dates **a day off**. |
+| `time` | `LocalTime` | A wall time, millisecond precision. |
 | `text`, `varchar`, `char(n)`, `uuid` | `string` | Identity — pinned so the contract is explicit. |
 
 > **json / jsonb reads are prototype-safe.** jsonb columns hold user-submitted documents by design, so every read — scalar `json` / `jsonb` and the elements of `json[]` / `jsonb[]` alike — runs through [`PrototypeSafeJson`](../utilities/prototype-safe-json.md) with the **strip** action: an own `__proto__` key, or a `constructor` key whose object value owns `prototype`, is removed before the value leaves the driver. A stored document containing one of those keys arrives without them (a deliberate, documented security normalisation — the removed shapes are pollution vectors, not usable data), and a planted document can never make its row unreadable or hand a later `Object.assign` / deep-merge something to detonate. Innocent shapes — a `"constructor"` string field, a standalone `"prototype"` key — pass untouched. The write side is unaffected: what you bind is what is stored.
+
+> **Temporal reads are strict, and strictly honest.** Fractional seconds carry **millisecond** precision — Postgres microseconds truncate to the primitives' resolution (cast `::text` when full microseconds matter). Values the primitives cannot represent — `infinity` / `-infinity`, BC dates, and `time`'s `24:00:00` — **fail loud** with `UnrepresentableTemporalValueError` rather than being silently bent into a nearby value; the query rejects and the connection survives. The session pins `datestyle=ISO` at establishment so the text forms these parsers read are negotiated, never a server locale's. On the write side the primitives bind as **native temporal literals** — a `date` column stores a real date, never a JSON string.
 
 ### Delegated types (same contract, driver-parsed)
 
 | Postgres type | Arrives as | Note |
 |---|---|---|
-| `timestamptz`, `timestamp`, `date` | `Date` | The driver's timezone and edge-case handling is battle-tested; reimplementing it would only add risk. |
+| `timetz` | `string` | A time-of-day with an offset — a shape even Postgres's documentation discourages; no primitive represents it honestly, so it stays raw. |
 | `bytea` | `Uint8Array` | Concretely a Node `Buffer`, which **is** a `Uint8Array`. |
-| arrays (`int4[]`, `text[]`, …) | a JavaScript array | Element conversions follow the element type's own row above — `int8[]` is an array of *strings*. |
+| arrays (`int4[]`, `text[]`, …) | a JavaScript array | Element conversions follow the element type's own row above — `int8[]` is an array of *strings*, and the temporal arrays (`date[]`, `time[]`, `timestamp[]`, `timestamptz[]`) arrive as arrays of the same primitives as their scalars. |
 | `citext` | `string` | An extension type whose OID is assigned per database, so it cannot be pinned statically. |
 
 ### Why `int8` and `numeric` stay strings
@@ -120,12 +133,13 @@ Every read verb takes a row type parameter — a **typed lens, not validation**:
 
 ```typescript
 import { DB } from 'voltis/database';
+import type { Instant } from 'voltis/datetime';
 
 type UserRow = {
     id: string;          // bigserial → int8 → string, per the map above
     email: string;
     active: boolean;
-    last_seen_at: Date | null;
+    last_seen_at: Instant | null;  // timestamptz → Instant, per the map above
 };
 
 const users = await DB.select<UserRow>('select id, email, active, last_seen_at from users');
@@ -158,4 +172,5 @@ const note = await DB.scalar<string>('select body from notes limit 1');
 - [Running queries](./running-queries.md) — the verbs these values flow through, and the parameter-binding rules.
 - [Tagged templates](./tagged-templates.md) — the same value domain, bound per interpolation.
 - [Connections](./connections.md) — where `client_encoding=UTF8` is pinned, and the rest of session establishment.
-- [Errors](./errors.md) — `SqlCompilationError` for `undefined` values, `QueryExecutionError` for server-side rejections.
+- [Errors](./errors.md) — `SqlCompilationError` for `undefined` values, `QueryExecutionError` for server-side rejections, `UnrepresentableTemporalValueError` for temporal values outside the primitives' domain.
+- [DateTime](../datetime/index.md) — the datetime primitives themselves: construction, arithmetic, formatting, and the `Clock` facade.

@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
+import { Instant } from "@voltis/modules/DateTime/Instant";
+import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
+import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
 import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
@@ -80,9 +86,10 @@ describe("the pinned type map over the real wire", () => {
         expect(row["flag"]).toBe(true);
         expect(row["label"]).toBe("héllo 🙂");
         expect(row["external_id"]).toBe("a3f1c9e2-0000-4000-8000-000000000000");
-        expect(row["captured_at"]).toBeInstanceOf(Date);
-        expect((row["captured_at"] as Date).getTime()).toBe(sentAt.getTime());
-        expect(row["born_on"]).toBeInstanceOf(Date);
+        expect(row["captured_at"]).toBeInstanceOf(Instant);
+        expect((row["captured_at"] as Instant).toEpochMilliseconds()).toBe(sentAt.getTime());
+        expect(row["born_on"]).toBeInstanceOf(LocalDate);
+        expect((row["born_on"] as LocalDate).toIso()).toBe("2026-01-31");
         expect(row["document"]).toEqual(sentDocument);
         expect(row["payload"]).toBeInstanceOf(Uint8Array);
         expect(Array.from(row["payload"] as Uint8Array)).toEqual([1, 2, 254]);
@@ -221,5 +228,94 @@ describe("the pinned type map over the real wire", () => {
 
         const stillAlive = await harness.adminExecute("select 1 as still_alive");
         expect(stillAlive.rows[0]?.["still_alive"]).toBe(1);
+    });
+
+    liveTest("the session's datestyle is pinned to ISO — the temporal parsers' text forms are negotiated, never a server default", async () => {
+        const result = await harness.adminExecute("show datestyle");
+
+        expect(String(result.rows[0]?.["DateStyle"])).toContain("ISO");
+    });
+
+    liveTest("all four temporal primitives round-trip a real table — bound as native temporal literals, read back as themselves", async () => {
+        // The write side is the never-JSON guarantee: each primitive
+        // binds as its temporal literal and lands in a genuinely
+        // temporal column, proven by reading the stored value back
+        // with ::text casts alongside the primitive reads.
+        await harness.adminExecuteRaw(
+            "create table voltis_live_temporal_probe ("
+            + "id int primary key, held_at timestamptz, wall_at timestamp, on_day date, at_time time)"
+        );
+        await harness.adminExecute(
+            "insert into voltis_live_temporal_probe values ($1, $2, $3, $4, $5)",
+            [
+                1,
+                Instant.fromIso("2026-08-26T13:45:00.123Z"),
+                LocalDateTime.of(2026, 8, 26, 13, 45, 0, 123),
+                LocalDate.of(2026, 8, 26),
+                LocalTime.of(13, 45, 0, 123),
+            ]
+        );
+
+        const readBack = await harness.adminExecute(
+            "select held_at, wall_at, on_day, at_time, "
+            + "wall_at::text as wall_text, on_day::text as day_text "
+            + "from voltis_live_temporal_probe where id = 1"
+        );
+        const row = readBack.rows[0] as Record<string, unknown>;
+
+        expect(row["held_at"]).toBeInstanceOf(Instant);
+        expect((row["held_at"] as Instant).toEpochMilliseconds())
+            .toBe(Instant.fromIso("2026-08-26T13:45:00.123Z").toEpochMilliseconds());
+        expect(row["wall_at"]).toBeInstanceOf(LocalDateTime);
+        expect((row["wall_at"] as LocalDateTime).toIso({ precision: IsoPrecision.Milliseconds }))
+            .toBe("2026-08-26T13:45:00.123");
+        expect(row["on_day"]).toBeInstanceOf(LocalDate);
+        expect((row["on_day"] as LocalDate).toIso()).toBe("2026-08-26");
+        expect(row["at_time"]).toBeInstanceOf(LocalTime);
+        expect((row["at_time"] as LocalTime).toIso({ precision: IsoPrecision.Milliseconds })).toBe("13:45:00.123");
+
+        // The stored column values themselves are plain temporal text
+        // — no JSON quoting anywhere near them.
+        expect(row["wall_text"]).toBe("2026-08-26 13:45:00.123");
+        expect(row["day_text"]).toBe("2026-08-26");
+    });
+
+    liveTest("temporal arrays arrive as primitive elements over the real wire — date[] and time[]", async () => {
+        const result = await harness.adminExecute(
+            "select array['2026-08-26','2024-02-29']::date[] as days, "
+            + "array['13:45:00.123456']::time[] as times, "
+            + "array[null, '2026-08-26']::date[] as days_with_null"
+        );
+        const row = result.rows[0] as Record<string, unknown>;
+
+        expect((row["days"] as readonly LocalDate[])[0].toIso()).toBe("2026-08-26");
+        expect((row["days"] as readonly LocalDate[])[1].toIso()).toBe("2024-02-29");
+        expect((row["times"] as readonly LocalTime[])[0].toIso({ precision: IsoPrecision.Milliseconds }))
+            .toBe("13:45:00.123");
+        expect((row["days_with_null"] as readonly (LocalDate | null)[])[0]).toBe(null);
+    });
+
+    liveTest("infinity and BC values fail LOUD as UnrepresentableTemporalValueError — and the connection survives", async () => {
+        const infinityRejection = await harness.adminExecute("select 'infinity'::date as bad_day").then(
+            () => null,
+            (reason: unknown) => reason
+        );
+        const bcRejection = await harness.adminExecute("select '0043-01-01 BC'::date as bad_day").then(
+            () => null,
+            (reason: unknown) => reason
+        );
+
+        expect(infinityRejection).toBeInstanceOf(UnrepresentableTemporalValueError);
+        expect((infinityRejection as UnrepresentableTemporalValueError).postgresTypeName).toBe("date");
+        expect(bcRejection).toBeInstanceOf(UnrepresentableTemporalValueError);
+
+        const stillAlive = await harness.adminExecute("select 1 as still_alive");
+        expect(stillAlive.rows[0]?.["still_alive"]).toBe(1);
+    });
+
+    liveTest("timetz stays a delegated raw string — the documented shape for the type even Postgres discourages", async () => {
+        const result = await harness.adminExecute("select '13:45:00+02'::timetz as odd_time");
+
+        expect(typeof result.rows[0]?.["odd_time"]).toBe("string");
     });
 });

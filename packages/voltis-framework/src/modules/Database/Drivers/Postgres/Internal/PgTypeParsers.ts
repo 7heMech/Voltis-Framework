@@ -1,4 +1,9 @@
+import { Instant } from "@voltis/modules/DateTime/Instant";
+import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
 import { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
+import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 
 /**
@@ -22,23 +27,40 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  *     (`PrototypeSafeJson`), so a stored document can never hand a
  *     pollution vector to a later merge — and a planted one can never
  *     break reads, which is why the action is strip, not reject
+ *   - temporal types → the framework's own datetime primitives,
+ *     matched to what each column MEANS: `timestamptz` → `Instant`
+ *     (an absolute point in time), `timestamp` → `LocalDateTime`
+ *     (zone-free wall datetime), `date` → `LocalDate` (calendar
+ *     date), `time` → `LocalTime` (wall time). A JS `Date` is an
+ *     instant, so it is the honest form for none of the zone-free
+ *     three — pg's own delegation builds local-zone `Date`s, which is
+ *     the deployment-timezone day-off bug this pin closes. The text
+ *     forms rely on the session's pinned `datestyle=ISO` (see
+ *     `PgClientAdapter`); fractional seconds carry MILLISECOND
+ *     precision (Postgres microseconds truncate — the primitives'
+ *     resolution, documented in the type map); `infinity` /
+ *     `-infinity`, BC dates, and any other unrepresentable form fail
+ *     LOUD with `UnrepresentableTemporalValueError` — never a
+ *     silently bent value
  *   - `text` / `varchar` / `bpchar` / `uuid` → `string` (identity,
  *     pinned so the contract is explicit)
  *
  * Deliberately NOT pinned, with reasons:
- *   - temporal types (`timestamptz`, `timestamp`, `date`) delegate to
- *     pg's own parser — battle-tested timezone/BC handling that a
- *     reimplementation would only put at risk; the contract stays
- *     that they arrive as `Date`;
  *   - `bytea` delegates — pg returns a `Buffer`, which IS a
  *     `Uint8Array`, and its parser handles both server output formats
  *     (`hex` and the legacy `escape`);
  *   - array types delegate — pg's array parsers apply the matching
- *     element conversions themselves; the JSON-carrying array types
- *     (`json[]` / `jsonb[]`, whose delegated parse runs pg's own
- *     per-element `JSON.parse`) are named in `JSON_ARRAY_OIDS` so the
- *     adapter sanitises their parsed elements with the same strip
- *     action — no JSON path into a row escapes the guard;
+ *     element conversions themselves; two families are then CONVERTED
+ *     by the adapter so no read path escapes its scalar contract: the
+ *     JSON-carrying arrays (`json[]` / `jsonb[]`, named in
+ *     `JSON_ARRAY_OIDS`) are prototype-safe-stripped, and the
+ *     temporal arrays (`date[]` / `timestamp[]` / `timestamptz[]` /
+ *     `time[]`, named in `TEMPORAL_ARRAY_OIDS`) have their delegated
+ *     elements mapped onto the same datetime primitives as the
+ *     scalars (`convertTemporalArrayValue`);
+ *   - `timetz` stays delegated as its raw `string` — a time-of-day
+ *     with an offset is a shape even Postgres's documentation
+ *     discourages, and no primitive represents it honestly;
  *   - `citext` is an extension type whose OID is assigned per
  *     database, so it cannot be pinned statically (it arrives as
  *     `string` regardless).
@@ -70,6 +92,14 @@ export class PgTypeParsers
         [114, (rawValue: string): DatabaseValue => PgTypeParsers.parseJsonSafely(rawValue)],
         [3802, (rawValue: string): DatabaseValue => PgTypeParsers.parseJsonSafely(rawValue)],
 
+        // 1082 = date, 1083 = time, 1114 = timestamp, 1184 =
+        // timestamptz — the framework's datetime primitives (see the
+        // class docblock; unrepresentable values fail loud).
+        [1082, (rawValue: string): DatabaseValue => PgTypeParsers.parseDateColumn(rawValue)],
+        [1083, (rawValue: string): DatabaseValue => PgTypeParsers.parseTimeColumn(rawValue)],
+        [1114, (rawValue: string): DatabaseValue => PgTypeParsers.parseTimestampColumn(rawValue)],
+        [1184, (rawValue: string): DatabaseValue => PgTypeParsers.parseTimestamptzColumn(rawValue)],
+
         // 25 = text, 1043 = varchar, 1042 = bpchar, 2950 = uuid — identity.
         [25, (rawValue: string): DatabaseValue => rawValue],
         [1043, (rawValue: string): DatabaseValue => rawValue],
@@ -86,6 +116,17 @@ export class PgTypeParsers
      * json / jsonb path.
      */
     public static readonly JSON_ARRAY_OIDS: ReadonlySet<number> = new Set([199, 3807]);
+
+    /**
+     * The temporal array types — `1182 = date[]`, `1183 = time[]`,
+     * `1115 = timestamp[]`, `1185 = timestamptz[]`. Their delegated
+     * parse rides pg's registry (local-zone `Date` elements for the
+     * first three families, strings for `time[]`), so the adapter
+     * applies `convertTemporalArrayValue` to map every element onto
+     * the same datetime primitive as the scalar column — no temporal
+     * read path escapes the pinned contract.
+     */
+    public static readonly TEMPORAL_ARRAY_OIDS: ReadonlySet<number> = new Set([1182, 1183, 1115, 1185]);
 
     /**
      * The pinned text-format parser for an OID, or `null` when the
@@ -114,5 +155,171 @@ export class PgTypeParsers
     private static parseJsonSafely(rawValue: string): DatabaseValue
     {
         return PrototypeSafeJson.parse<DatabaseValue>(rawValue, { dangerousKeys: "strip" });
+    }
+
+    private static parseDateColumn(rawValue: string): DatabaseValue
+    {
+        PgTypeParsers.rejectTemporalSpecials("date", rawValue);
+
+        const parsed = LocalDate.tryParse(rawValue);
+
+        if (parsed.isError())
+        {
+            throw new UnrepresentableTemporalValueError("date", rawValue, { cause: parsed.error });
+        }
+
+        return parsed.value;
+    }
+
+    private static parseTimeColumn(rawValue: string): DatabaseValue
+    {
+        // No specials to reject: `time` has no infinity or BC form —
+        // but Postgres's legal `24:00:00` sits outside LocalTime's
+        // 0–23h domain and fails loud here like any other
+        // unrepresentable value.
+        const parsed = LocalTime.tryParse(rawValue);
+
+        if (parsed.isError())
+        {
+            throw new UnrepresentableTemporalValueError("time", rawValue, { cause: parsed.error });
+        }
+
+        return parsed.value;
+    }
+
+    private static parseTimestampColumn(rawValue: string): DatabaseValue
+    {
+        PgTypeParsers.rejectTemporalSpecials("timestamp", rawValue);
+
+        const parsed = LocalDateTime.tryParse(rawValue.replace(" ", "T"));
+
+        if (parsed.isError())
+        {
+            throw new UnrepresentableTemporalValueError("timestamp", rawValue, { cause: parsed.error });
+        }
+
+        return parsed.value;
+    }
+
+    private static parseTimestamptzColumn(rawValue: string): DatabaseValue
+    {
+        PgTypeParsers.rejectTemporalSpecials("timestamptz", rawValue);
+
+        const parsed = Instant.tryFromIso(PgTypeParsers.normaliseInstantText(rawValue));
+
+        if (parsed.isError())
+        {
+            throw new UnrepresentableTemporalValueError("timestamptz", rawValue, { cause: parsed.error });
+        }
+
+        return parsed.value;
+    }
+
+    /**
+     * Postgres emits ISO instants as `2026-08-26 13:45:00.123456+00`:
+     * a space separator, and a bare-hours offset when its minutes are
+     * zero. `Instant` parses the strict `T` / `±HH:MM` form, so both
+     * are normalised — pure text moves, never interpretation.
+     */
+    private static normaliseInstantText(rawValue: string): string
+    {
+        const isoSeparated = rawValue.replace(" ", "T");
+
+        return /[+-]\d{2}$/.test(isoSeparated) ? `${isoSeparated}:00` : isoSeparated;
+    }
+
+    /**
+     * `infinity` / `-infinity` and BC dates are real Postgres values
+     * with no representation in the datetime primitives (their domain
+     * starts at year 1). Rejected by exact shape BEFORE parsing, so
+     * the error names the special rather than a generic parse failure.
+     */
+    private static rejectTemporalSpecials(postgresTypeName: string, rawValue: string): void
+    {
+        if (rawValue === "infinity" || rawValue === "-infinity" || rawValue.endsWith(" BC"))
+        {
+            throw new UnrepresentableTemporalValueError(postgresTypeName, rawValue);
+        }
+    }
+
+    /**
+     * Maps a delegated temporal-array parse onto the pinned scalar
+     * contract, recursing into sub-arrays (Postgres arrays can be
+     * multi-dimensional) and preserving NULL elements. pg's delegated
+     * elements are local-zone `Date`s for the `Date`-family types —
+     * the LOCAL component reads below are the exact inverse of that
+     * construction, so the conversion is lossless in every process
+     * timezone — and `±Infinity` numbers for the `infinity` specials,
+     * which fail loud exactly like their scalar forms.
+     */
+    public static convertTemporalArrayValue(arrayOid: number, delegatedValue: unknown): DatabaseValue
+    {
+        if (delegatedValue === null)
+        {
+            return null;
+        }
+
+        if (Array.isArray(delegatedValue))
+        {
+            return delegatedValue.map(
+                (elementValue) => PgTypeParsers.convertTemporalArrayValue(arrayOid, elementValue)
+            );
+        }
+
+        return PgTypeParsers.convertTemporalArrayElement(arrayOid, delegatedValue);
+    }
+
+    private static convertTemporalArrayElement(arrayOid: number, elementValue: unknown): DatabaseValue
+    {
+        if (arrayOid === 1183)
+        {
+            // time[] elements delegate as identity strings — the
+            // scalar time parser owns the conversion and its failure
+            // shape.
+            if (typeof elementValue === "string")
+            {
+                return PgTypeParsers.parseTimeColumn(elementValue);
+            }
+
+            throw new UnrepresentableTemporalValueError("time[]", String(elementValue));
+        }
+
+        const postgresTypeName = arrayOid === 1182 ? "date[]" : arrayOid === 1115 ? "timestamp[]" : "timestamptz[]";
+
+        if (elementValue instanceof Date === false || Number.isNaN(elementValue.getTime()))
+        {
+            // pg hands the infinity specials over as ±Infinity numbers
+            // — and anything else non-Date is equally outside the
+            // pinned contract.
+            throw new UnrepresentableTemporalValueError(postgresTypeName, String(elementValue));
+        }
+
+        if (elementValue.getFullYear() < 1)
+        {
+            // A BC date reaches an array as a negative-year Date —
+            // rejected here so arrays refuse exactly what the scalar
+            // parsers refuse.
+            throw new UnrepresentableTemporalValueError(postgresTypeName, elementValue.toISOString());
+        }
+
+        if (arrayOid === 1182)
+        {
+            return LocalDate.of(elementValue.getFullYear(), elementValue.getMonth() + 1, elementValue.getDate());
+        }
+
+        if (arrayOid === 1115)
+        {
+            return LocalDateTime.of(
+                elementValue.getFullYear(),
+                elementValue.getMonth() + 1,
+                elementValue.getDate(),
+                elementValue.getHours(),
+                elementValue.getMinutes(),
+                elementValue.getSeconds(),
+                elementValue.getMilliseconds()
+            );
+        }
+
+        return Instant.fromDate(elementValue);
     }
 }

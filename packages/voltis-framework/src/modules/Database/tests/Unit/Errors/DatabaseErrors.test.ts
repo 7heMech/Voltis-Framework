@@ -19,6 +19,7 @@ import { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
 import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
+import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
 import type { PoolStats } from "@voltis/modules/Database/Types/PoolStats";
 
 const REDACTED_TARGET = "postgres://voltis:***@localhost:5432/voltis_dev";
@@ -158,6 +159,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: UnknownConnectionError,
         expectedCode: "database-unknown-connection",
         construct: (options) => new UnknownConnectionError("anlaytics", ["primary", "analytics"], options),
+    },
+    {
+        className: "UnrepresentableTemporalValueError",
+        errorClass: UnrepresentableTemporalValueError,
+        expectedCode: "database-temporal-unrepresentable",
+        construct: (options) => new UnrepresentableTemporalValueError("date", "infinity", options),
     },
 ];
 

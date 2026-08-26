@@ -2,8 +2,14 @@ import { Client, types as pgTypeRegistry } from "pg";
 import type { ClientConfig, CustomTypesConfig, QueryConfig } from "pg";
 import { PgTypeParsers } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgTypeParsers";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { ConnectionOptions } from "node:tls";
-import type { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import { Instant } from "@voltis/modules/DateTime/Instant";
+import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
+import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
 import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
 import type { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
@@ -23,7 +29,20 @@ import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/Re
  *     NOT on the pure-JS path (pg only sends it through its libpq
  *     branch), so UTF-8 is pinned through the startup `options`
  *     parameter (`-c client_encoding=UTF8`) — the encoding rule wants
- *     the negotiation explicit, never defaulted.
+ *     the negotiation explicit, never defaulted. `datestyle=ISO`
+ *     rides the same parameter: the pinned temporal parsers read ISO
+ *     text, so the session's output form is negotiated, never left to
+ *     the server's locale.
+ *   - `prepareValue` serialises UNKNOWN objects as `JSON.stringify`
+ *     (after honouring a `toPostgres()` method) — which, with
+ *     `toJSON()` on the datetime primitives, would bind a QUOTED
+ *     string into a temporal column. `serialiseBindParameters` maps
+ *     the primitives to native temporal literals before pg ever sees
+ *     them.
+ *   - a pinned type parser's throw is SAFE: `Query.handleDataRow`
+ *     catches it, cancels the query with that exact error, and the
+ *     connection survives — which is what lets the temporal parsers
+ *     fail loud on unrepresentable values.
  *   - the `types` client config is consulted per result field, which
  *     lets the pinned scalar map (`PgTypeParsers`) sit in front of
  *     pg's own registry with everything else delegating to it.
@@ -128,7 +147,7 @@ export class PgClientAdapter implements DriverConnection
         // hence the intersection type rather than a bare literal.)
         const extendedModeQuery: QueryConfig & { readonly queryMode: "extended" } = {
             text: statement.text,
-            values: [...statement.parameters],
+            values: PgClientAdapter.serialiseBindParameters(statement.parameters),
             queryMode: "extended",
         };
 
@@ -147,6 +166,15 @@ export class PgClientAdapter implements DriverConnection
         }
         catch (queryError)
         {
+            // A pinned type parser's own throw (an unrepresentable
+            // temporal value) is already the domain error — pg cancels
+            // the query with it verbatim and the connection survives;
+            // translating it again would bury it as a cause.
+            if (queryError instanceof DatabaseError)
+            {
+                throw queryError;
+            }
+
             throw this.errorTranslator.translateQueryFailure(queryError, statement, this.targetDescription);
         }
     }
@@ -159,12 +187,62 @@ export class PgClientAdapter implements DriverConnection
         }
         catch (queryError)
         {
+            // Same pass-through as execute(): a pinned parser's own
+            // domain error surfaces as itself.
+            if (queryError instanceof DatabaseError)
+            {
+                throw queryError;
+            }
+
             throw this.errorTranslator.translateQueryFailure(
                 queryError,
                 { text: sqlText, parameters: [] },
                 this.targetDescription
             );
         }
+    }
+
+    /**
+     * Serialises outgoing parameters into what the WIRE must carry.
+     * The framework's datetime primitives become native Postgres
+     * temporal literals via `toIso()` (`2026-08-26`, `13:45:00.123`,
+     * ISO instants) — never JSON: pg's `prepareValue` treats unknown
+     * objects as `JSON.stringify` fodder, and with `toJSON()` on the
+     * primitives that would bind a QUOTED string into a temporal
+     * column. Arrays recurse so primitive elements inside a bound
+     * Postgres array serialise identically. Everything else passes
+     * through untouched — including plain objects, whose JSON path is
+     * exactly right for `json` / `jsonb` binds (a primitive INSIDE
+     * one serialises to its ISO form via `toJSON()`, which is the
+     * honest JSON representation). Precision is explicit
+     * (milliseconds) so the wire form never varies with the
+     * `datetime.iso.precision` setting.
+     */
+    private static serialiseBindParameters(parameters: readonly DatabaseValue[]): unknown[]
+    {
+        return parameters.map((parameterValue) => PgClientAdapter.serialiseBindValue(parameterValue));
+    }
+
+    private static serialiseBindValue(parameterValue: DatabaseValue): unknown
+    {
+        if (parameterValue instanceof Instant
+            || parameterValue instanceof LocalDateTime
+            || parameterValue instanceof LocalTime)
+        {
+            return parameterValue.toIso({ precision: IsoPrecision.Milliseconds });
+        }
+
+        if (parameterValue instanceof LocalDate)
+        {
+            return parameterValue.toIso();
+        }
+
+        if (Array.isArray(parameterValue))
+        {
+            return parameterValue.map((elementValue) => PgClientAdapter.serialiseBindValue(elementValue));
+        }
+
+        return parameterValue;
     }
 
     /**
@@ -269,8 +347,13 @@ export class PgClientAdapter implements DriverConnection
             database: target.database,
             user: target.username,
             application_name: target.applicationName,
-            // The startup-packet UTF-8 pin — see the class docblock.
-            options: "-c client_encoding=UTF8",
+            // The startup-packet pins — see the class docblock. UTF-8
+            // per the encoding rule; datestyle=ISO because the pinned
+            // temporal parsers read ISO text forms, and a server
+            // defaulted to another datestyle (German, SQL) would emit
+            // forms they rightly refuse. Negotiated explicitly, never
+            // left to the server's locale.
+            options: "-c client_encoding=UTF8 -c datestyle=ISO",
             // The shape TypeOverrides consumes is `{ getTypeParser }`;
             // the cast bridges @types/pg's enum-bound declaration.
             types: {
@@ -297,6 +380,21 @@ export class PgClientAdapter implements DriverConnection
 
                             return (rawValue: string) =>
                                 PgTypeParsers.sanitiseParsedJson(delegatedParser(rawValue));
+                        }
+
+                        // Temporal arrays delegate the same way — pg's
+                        // array parser produces local-zone Dates (or
+                        // strings for time[]) — and the delegated
+                        // elements are then mapped onto the same
+                        // datetime primitives as the pinned scalars,
+                        // so no temporal read path escapes the
+                        // contract.
+                        if (PgTypeParsers.TEMPORAL_ARRAY_OIDS.has(oid))
+                        {
+                            const delegatedParser = fallbackGetTypeParser(oid, format);
+
+                            return (rawValue: string) =>
+                                PgTypeParsers.convertTemporalArrayValue(oid, delegatedParser(rawValue));
                         }
                     }
 

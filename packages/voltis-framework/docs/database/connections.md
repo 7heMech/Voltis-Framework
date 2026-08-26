@@ -82,7 +82,7 @@ Every physical connection is established the same way, in the same order:
 
 1. **TLS**, when the target's `ssl` says so — see [TLS](./tls.md).
 2. **Authentication** — password auth including SCRAM-SHA-256.
-3. **Startup parameters**, sent with the connection itself: `client_encoding=UTF8` — pinned explicitly on every session, never left to a server or locale default (see [Unicode and encoding](./values-and-types.md#unicode-and-encoding)) — plus `application_name`, and `statement_timeout` when configured.
+3. **Startup parameters**, sent with the connection itself: `client_encoding=UTF8` and `datestyle=ISO` — both pinned explicitly on every session, never left to a server or locale default (encoding per [Unicode and encoding](./values-and-types.md#unicode-and-encoding); datestyle because the pinned temporal parsers read ISO text forms) — plus `application_name`, and `statement_timeout` when configured.
 4. **`search_path`**, when configured — applied immediately after connect as a single `SET`, each schema name escaped, never spliced raw.
 
 If any step fails, the half-established session is **closed and the failure thrown** — the pool never receives a connection that only partly matches your config.

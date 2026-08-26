@@ -268,6 +268,24 @@ join books b on b.author_id = a.id. Alias the columns distinctly (e.g.
 
 **Resolution:** alias the duplicated columns distinctly (`a.id as author_id, b.id as book_id`). Only a duplicated **first** name fires this — a unique first column answers exactly, whatever collapses further right. Row reads are deliberately not guarded: `select a.*, b.*` is everyday join SQL, and the collapse there is a [documented edge](./running-queries.md#scalarsql-parameters).
 
+### `UnrepresentableTemporalValueError`
+
+| | |
+|---|---|
+| `code` | `"database-temporal-unrepresentable"` |
+| Fields | `postgresTypeName: string` |
+| Fires when | a temporal column value has no representation in the framework's datetime primitives — Postgres's `infinity` / `-infinity` specials, BC dates (the representable domain starts at year 1), or `time`'s legal `24:00:00`. Failing loud is the point: silently bending the value into a nearby representable one is exactly the corruption the [pinned type map](./values-and-types.md#the-postgres-type-map) exists to prevent. The query rejects; the connection survives. |
+
+```
+A Postgres 'date' value cannot be represented by the framework's datetime
+primitives: received 'infinity'. The representable domain starts at year 1
+and excludes the 'infinity' specials. Cast the column (for example ::text)
+to read the raw form, or constrain the stored data to the representable
+domain.
+```
+
+**Resolution:** cast the column to its raw text form (`::text`) where the special values are meaningful to you, or constrain the stored data. `infinity` bounds are often better expressed as `NULL` with an explicit meaning.
+
 ### `SqlCompilationError`
 
 | | |
@@ -364,6 +382,7 @@ Prototype-chain dispatch means the one mapping receives every subclass — curre
 | `QueryExecutionError` | `database-query-failed` |
 | `EmptyResultError` | `database-empty-result` |
 | `AmbiguousColumnError` | `database-ambiguous-column` |
+| `UnrepresentableTemporalValueError` | `database-temporal-unrepresentable` |
 | `SqlCompilationError` | `database-sql-compilation-failed` |
 
 ---

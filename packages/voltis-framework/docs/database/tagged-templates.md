@@ -23,7 +23,7 @@ Three kinds of interpolation are recognised structurally; **everything else is a
 
 | You interpolate | It becomes |
 |---|---|
-| Any `DatabaseValue` — string, number, bigint, boolean, `null`, `Date`, `Uint8Array`, plain object | A bound `$n` parameter. |
+| Any `DatabaseValue` — string, number, bigint, boolean, `null`, the datetime primitives (`Instant`, `LocalDate`, `LocalDateTime`, `LocalTime`), `Date`, `Uint8Array`, plain object | A bound `$n` parameter. |
 | An **array** | **One** bound Postgres array parameter — pair it with `any(...)`, it is never expanded into an IN-list. |
 | `identifier('column_name')` | An escaped identifier spliced into the text — never bound, never raw. |
 | Another (unconsumed) `sql` handle | Its text spliced inline, its binds renumbered into this statement. |

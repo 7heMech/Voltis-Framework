@@ -35,6 +35,7 @@ describe("voltis/database export surface", () => {
             "SqlCompilationError",
             "SslMode",
             "UnknownConnectionError",
+            "UnrepresentableTemporalValueError",
             "db",
         ]);
     });

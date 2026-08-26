@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
+import { Instant } from "@voltis/modules/DateTime/Instant";
+import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
+import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
 import { PgTypeParsers } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgTypeParsers";
+import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
 
 /**
  * Runs the pinned parser for an OID, failing loud when the OID is
@@ -19,13 +25,44 @@ function parsePinned(oid: number, rawValue: string): unknown
     return parser(rawValue);
 }
 
+function captureParseFailure(oid: number, rawValue: string): unknown
+{
+    try
+    {
+        parsePinned(oid, rawValue);
+    }
+    catch (thrown)
+    {
+        return thrown;
+    }
+
+    throw new Error(`expected OID ${oid} to reject '${rawValue}', but it parsed`);
+}
+
+function captureConversionFailure(arrayOid: number, delegatedValue: unknown): unknown
+{
+    try
+    {
+        PgTypeParsers.convertTemporalArrayValue(arrayOid, delegatedValue);
+    }
+    catch (thrown)
+    {
+        return thrown;
+    }
+
+    throw new Error(`expected the OID ${arrayOid} conversion to reject, but it returned`);
+}
+
 describe("PgTypeParsers", () => {
     describe("the pinned OID set — anti-vacuous both ways", () => {
         test("every pinned scalar OID actually has a parser", () => {
             // 16 boolean, 20 int8, 21 int2, 23 int4, 25 text,
             // 114 json, 700 float4, 701 float8, 1042 bpchar,
-            // 1043 varchar, 1700 numeric, 2950 uuid, 3802 jsonb.
-            const pinnedOids = [16, 20, 21, 23, 25, 114, 700, 701, 1042, 1043, 1700, 2950, 3802];
+            // 1043 varchar, 1082 date, 1083 time, 1114 timestamp,
+            // 1184 timestamptz, 1700 numeric, 2950 uuid, 3802 jsonb.
+            const pinnedOids = [
+                16, 20, 21, 23, 25, 114, 700, 701, 1042, 1043, 1082, 1083, 1114, 1184, 1700, 2950, 3802,
+            ];
 
             for (const pinnedOid of pinnedOids)
             {
@@ -34,17 +71,16 @@ describe("PgTypeParsers", () => {
         });
 
         test.each([
-            [1114, "timestamp"],
-            [1184, "timestamptz"],
-            [1082, "date"],
             [17, "bytea"],
             [1007, "int4[]"],
             [1016, "int8[]"],
+            [1266, "timetz"],
             [999_999, "an unknown extension OID"],
         ])("OID %d (%s) is deliberately unpinned — the map returns null and pg's own registry takes over", (oid) => {
-            // Temporal types, bytea and arrays delegate to pg's
-            // battle-tested parsers; the null here IS the delegation
-            // decision, not a gap.
+            // bytea and arrays delegate to pg's battle-tested parsers,
+            // and timetz stays a raw string (a time-of-day with an
+            // offset is a shape even Postgres's docs discourage); the
+            // null here IS the delegation decision, not a gap.
             expect(PgTypeParsers.pinnedTextParser(oid)).toBe(null);
         });
     });
@@ -172,6 +208,140 @@ describe("PgTypeParsers", () => {
             expect(parsePinned(1042, rawValue)).toBe(rawValue);
             expect(parsePinned(2950, "a3f1c9e2-0000-4000-8000-000000000000"))
                 .toBe("a3f1c9e2-0000-4000-8000-000000000000");
+        });
+    });
+
+    describe("temporal columns — the framework's datetime primitives (1082 date, 1083 time, 1114 timestamp, 1184 timestamptz)", () => {
+        // Regression: these OIDs once delegated to pg, whose parser
+        // builds a `Date` at PROCESS-LOCAL midnight for a date column
+        // (and interprets a zone-free timestamp in the local zone), so
+        // a non-UTC deployment read calendar dates a day off. The
+        // primitives carry each column's honest semantics with no
+        // timezone in the reading at all.
+
+        test("date (1082) → LocalDate — the calendar date, identical in every process timezone", () => {
+            const parsed = parsePinned(1082, "2026-08-26");
+
+            expect(parsed).toBeInstanceOf(LocalDate);
+            expect((parsed as LocalDate).toIso()).toBe("2026-08-26");
+        });
+
+        test("time (1083) → LocalTime, with Postgres microseconds truncating to the primitives' millisecond resolution", () => {
+            expect((parsePinned(1083, "13:45:00") as LocalTime).toIso({ precision: IsoPrecision.Milliseconds })).toBe("13:45:00.000");
+            expect((parsePinned(1083, "13:45:00.123456") as LocalTime).toIso({ precision: IsoPrecision.Milliseconds })).toBe("13:45:00.123");
+        });
+
+        test("timestamp (1114) → LocalDateTime — the zone-free wall datetime, space separator normalised", () => {
+            const parsed = parsePinned(1114, "2026-08-26 13:45:00.123456");
+
+            expect(parsed).toBeInstanceOf(LocalDateTime);
+            expect((parsed as LocalDateTime).toIso({ precision: IsoPrecision.Milliseconds })).toBe("2026-08-26T13:45:00.123");
+        });
+
+        test("timestamptz (1184) → Instant — bare-hour and minuted offsets both resolve to the same absolute time", () => {
+            const utcForm = parsePinned(1184, "2026-08-26 13:45:00+00") as Instant;
+            const indiaForm = parsePinned(1184, "2026-08-26 19:15:00+05:30") as Instant;
+            const pacificForm = parsePinned(1184, "2026-08-26 05:45:00-08") as Instant;
+
+            expect(utcForm).toBeInstanceOf(Instant);
+            expect(utcForm.toIso({ precision: IsoPrecision.Milliseconds })).toBe("2026-08-26T13:45:00.000Z");
+            expect(indiaForm.toIso({ precision: IsoPrecision.Milliseconds })).toBe("2026-08-26T13:45:00.000Z");
+            expect(pacificForm.toIso({ precision: IsoPrecision.Milliseconds })).toBe("2026-08-26T13:45:00.000Z");
+        });
+
+        test("infinity, -infinity and BC values fail LOUD with UnrepresentableTemporalValueError naming type and value", () => {
+            const infinityFailure = captureParseFailure(1082, "infinity");
+            const negativeInfinityFailure = captureParseFailure(1184, "-infinity");
+            const bcFailure = captureParseFailure(1114, "0043-01-01 00:00:00 BC");
+
+            expect(infinityFailure).toBeInstanceOf(UnrepresentableTemporalValueError);
+            expect((infinityFailure as UnrepresentableTemporalValueError).postgresTypeName).toBe("date");
+            expect((infinityFailure as UnrepresentableTemporalValueError).message).toContain("'infinity'");
+            expect(negativeInfinityFailure).toBeInstanceOf(UnrepresentableTemporalValueError);
+            expect(bcFailure).toBeInstanceOf(UnrepresentableTemporalValueError);
+            expect((bcFailure as UnrepresentableTemporalValueError).message).toContain("0043-01-01 00:00:00 BC");
+        });
+
+        test("Postgres's legal 24:00:00 time sits outside LocalTime's domain and fails loud rather than wrapping", () => {
+            const failure = captureParseFailure(1083, "24:00:00");
+
+            expect(failure).toBeInstanceOf(UnrepresentableTemporalValueError);
+            expect((failure as UnrepresentableTemporalValueError).postgresTypeName).toBe("time");
+        });
+    });
+
+    describe("temporal arrays — delegated elements mapped onto the same primitives", () => {
+        test("the temporal-array OID set names date[], time[], timestamp[] and timestamptz[] — all unpinned themselves", () => {
+            expect([...PgTypeParsers.TEMPORAL_ARRAY_OIDS].sort((a, b) => a - b)).toEqual([1115, 1182, 1183, 1185]);
+
+            for (const arrayOid of PgTypeParsers.TEMPORAL_ARRAY_OIDS)
+            {
+                expect(PgTypeParsers.pinnedTextParser(arrayOid)).toBe(null);
+            }
+        });
+
+        test("date[] elements — pg's local-midnight Dates — recover their calendar dates losslessly, nulls preserved", () => {
+            // The local component reads are the exact inverse of pg's
+            // `new Date(year, month - 1, day)` construction, so the
+            // conversion holds in every process timezone.
+            const converted = PgTypeParsers.convertTemporalArrayValue(
+                1182,
+                [new Date(2026, 7, 26), null, new Date(2024, 1, 29)]
+            ) as readonly (LocalDate | null)[];
+
+            expect(converted[0]?.toIso()).toBe("2026-08-26");
+            expect(converted[1]).toBe(null);
+            expect(converted[2]?.toIso()).toBe("2024-02-29");
+        });
+
+        test("timestamptz[] elements become Instants; timestamp[] elements recover their wall datetimes via local components", () => {
+            const instantElements = PgTypeParsers.convertTemporalArrayValue(
+                1185,
+                [new Date(Date.UTC(2026, 7, 26, 13, 45, 0, 123))]
+            ) as readonly Instant[];
+            const wallElements = PgTypeParsers.convertTemporalArrayValue(
+                1115,
+                [new Date(2026, 7, 26, 13, 45, 0, 123)]
+            ) as readonly LocalDateTime[];
+
+            expect(instantElements[0].toIso({ precision: IsoPrecision.Milliseconds })).toBe("2026-08-26T13:45:00.123Z");
+            expect(wallElements[0].toIso({ precision: IsoPrecision.Milliseconds })).toBe("2026-08-26T13:45:00.123");
+        });
+
+        test("time[] elements are delegated strings and share the scalar parser — including its failure shape", () => {
+            const converted = PgTypeParsers.convertTemporalArrayValue(1183, ["13:45:00.123456", null]) as readonly (LocalTime | null)[];
+
+            expect(converted[0]?.toIso({ precision: IsoPrecision.Milliseconds })).toBe("13:45:00.123");
+            expect(converted[1]).toBe(null);
+
+            expect(captureConversionFailure(1183, [new Date()])).toBeInstanceOf(UnrepresentableTemporalValueError);
+        });
+
+        test("multi-dimensional arrays recurse — nested sub-arrays convert element by element", () => {
+            const converted = PgTypeParsers.convertTemporalArrayValue(
+                1182,
+                [[new Date(2026, 7, 26)], [new Date(2026, 7, 27)]]
+            ) as readonly (readonly LocalDate[])[];
+
+            expect(converted[0][0].toIso()).toBe("2026-08-26");
+            expect(converted[1][0].toIso()).toBe("2026-08-27");
+        });
+
+        test("the infinity specials arrive as ±Infinity numbers and fail loud, exactly like their scalar forms", () => {
+            const failure = captureConversionFailure(1182, [Number.POSITIVE_INFINITY]);
+
+            expect(failure).toBeInstanceOf(UnrepresentableTemporalValueError);
+            expect((failure as UnrepresentableTemporalValueError).postgresTypeName).toBe("date[]");
+        });
+
+        test("a BC element — a negative-year Date — is refused, so arrays reject exactly what the scalar parsers reject", () => {
+            const bcDate = new Date(0);
+            bcDate.setFullYear(-42, 0, 1);
+
+            const failure = captureConversionFailure(1185, [bcDate]);
+
+            expect(failure).toBeInstanceOf(UnrepresentableTemporalValueError);
+            expect((failure as UnrepresentableTemporalValueError).postgresTypeName).toBe("timestamptz[]");
         });
     });
 });

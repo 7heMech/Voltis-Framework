@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
+import { Instant } from "@voltis/modules/DateTime/Instant";
+import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
+import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
 import { PgClientAdapter } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgClientAdapter";
 import { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
 import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/ResolvedConnectionTarget";
 
 const FAKE_TARGET_DESCRIPTION = "postgres://app_user:***@db.internal:5432/app";
@@ -167,6 +173,37 @@ describe("PgClientAdapter — client configuration", () => {
             expect(parsed[0]["keep"]).toBe(1);
             expect(parsed[1]).toEqual({ clean: true });
         });
+
+        test("date (1082) rides the pinned parser through the wiring — a LocalDate, in every process timezone", () => {
+            const parsed = wiredTypeParser(1082)("2026-08-26");
+
+            expect(parsed).toBeInstanceOf(LocalDate);
+            expect((parsed as LocalDate).toIso()).toBe("2026-08-26");
+        });
+
+        test("date[] (1182) delegates to pg's array parsing WITH the temporal wrap — elements become LocalDates, NULL preserved", () => {
+            // Regression: the delegated elements are pg's local-midnight
+            // Dates — exactly the deployment-timezone shape the scalar
+            // pin removed; the wrap maps them onto the same primitive so
+            // no temporal read path escapes the contract.
+            const parsed = wiredTypeParser(1182)("{2026-08-26,NULL,2024-02-29}") as readonly (LocalDate | null)[];
+
+            expect(parsed).toHaveLength(3);
+            expect(parsed[0]?.toIso()).toBe("2026-08-26");
+            expect(parsed[1]).toBe(null);
+            expect(parsed[2]?.toIso()).toBe("2024-02-29");
+        });
+
+        test("time[] (1183) delegates as strings and converts through the scalar parser — LocalTime elements", () => {
+            const parsed = wiredTypeParser(1183)("{13:45:00.123456}") as readonly LocalTime[];
+
+            expect(parsed[0]).toBeInstanceOf(LocalTime);
+            expect(parsed[0].toIso({ precision: IsoPrecision.Milliseconds })).toBe("13:45:00.123");
+        });
+
+        test("an infinity element inside date[] fails loud through the wiring — arrays refuse what scalars refuse", () => {
+            expect(() => wiredTypeParser(1182)("{infinity}")).toThrow(UnrepresentableTemporalValueError);
+        });
     });
 
     describe("the connect timeout", () => {
@@ -190,6 +227,63 @@ describe("PgClientAdapter — client configuration", () => {
             );
 
             expect(readArmedConnectTimeout(adapter)).toBe(0);
+        });
+    });
+
+    describe("the startup options pins", () => {
+        test("client_encoding=UTF8 and datestyle=ISO both travel in the startup options — negotiated, never left to the server", () => {
+            // datestyle matters because the pinned temporal parsers
+            // read ISO text forms; a server defaulted to another
+            // datestyle would emit forms they rightly refuse.
+            const adapter = new PgClientAdapter(
+                buildTarget(null),
+                null,
+                new PgErrorTranslator(),
+                FAKE_TARGET_DESCRIPTION
+            );
+            const connectionParameters = (adapter as unknown as {
+                client: { connectionParameters: { options: string } };
+            }).client.connectionParameters;
+
+            expect(connectionParameters.options).toBe("-c client_encoding=UTF8 -c datestyle=ISO");
+        });
+    });
+
+    describe("outgoing bind serialisation — datetime primitives become native temporal literals, never JSON", () => {
+        test("each primitive binds as its ISO text form, arrays recurse, and Date / plain objects pass through untouched", async () => {
+            // Regression: pg's prepareValue serialises unknown objects
+            // as JSON.stringify — with toJSON() on the primitives that
+            // would bind a QUOTED string into a temporal column. The
+            // adapter serialises them first; the plain object stays
+            // untouched because the JSON path is exactly right for
+            // json / jsonb binds.
+            const adapter = new PgClientAdapter(buildTarget(null), null, new PgErrorTranslator(), FAKE_TARGET_DESCRIPTION);
+            const capture = installQueryCapture(adapter);
+            const boundDate = new Date(Date.UTC(2026, 7, 26));
+            const boundDocument = { starts: LocalDate.of(2026, 8, 26) };
+
+            await adapter.execute({
+                text: "insert into events values ($1, $2, $3, $4, $5, $6, $7)",
+                parameters: [
+                    Instant.fromIso("2026-08-26T13:45:00.123Z"),
+                    LocalDate.of(2026, 8, 26),
+                    LocalDateTime.of(2026, 8, 26, 13, 45, 0, 123),
+                    LocalTime.of(13, 45, 0, 123),
+                    [LocalDate.of(2026, 8, 27), null],
+                    boundDate,
+                    boundDocument,
+                ],
+            });
+
+            const capturedQuery = capture.capturedQueryArguments[0] as { values: unknown[] };
+
+            expect(capturedQuery.values[0]).toBe("2026-08-26T13:45:00.123Z");
+            expect(capturedQuery.values[1]).toBe("2026-08-26");
+            expect(capturedQuery.values[2]).toBe("2026-08-26T13:45:00.123");
+            expect(capturedQuery.values[3]).toBe("13:45:00.123");
+            expect(capturedQuery.values[4]).toEqual(["2026-08-27", null]);
+            expect(capturedQuery.values[5]).toBe(boundDate);
+            expect(capturedQuery.values[6]).toBe(boundDocument);
         });
     });
 });
