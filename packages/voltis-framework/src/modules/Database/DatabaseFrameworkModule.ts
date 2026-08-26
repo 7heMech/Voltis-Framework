@@ -143,13 +143,21 @@ export class DatabaseFrameworkModule extends FrameworkModule
         }
 
         const databaseConfig = config.getOrFail<DatabaseConfigShape>("database");
+        const fallbackApplicationName = config.get<string>("app.name", FALLBACK_APPLICATION_NAME);
 
         DatabaseFrameworkModule.rejectDrainGraceOutsideShutdownCeiling(databaseConfig);
 
         // VOLT-448: a verify mode on a runtime that cannot enforce it
         // must not degrade silently — see TlsVerifyGapDetector, deleted
         // with the live tripwire when a Bun release closes the gap.
-        const verifyGapWarning = TlsVerifyGapDetector.composeWarning(databaseConfig, process.platform);
+        // Judged on the driver's own resolved targets, so a mode
+        // selected by a URL's ?sslmode is seen like any ssl block.
+        const verifyGapWarning = TlsVerifyGapDetector.composeWarning(
+            databaseConfig,
+            driver,
+            fallbackApplicationName,
+            process.platform
+        );
 
         if (verifyGapWarning !== null)
         {
@@ -159,7 +167,7 @@ export class DatabaseFrameworkModule extends FrameworkModule
         const checker = new DatabaseBootChecker({
             databaseConfig,
             driver,
-            fallbackApplicationName: config.get<string>("app.name", FALLBACK_APPLICATION_NAME),
+            fallbackApplicationName,
             isProductionEnvironment: config.get<string>("app.environment") === "production",
         });
 

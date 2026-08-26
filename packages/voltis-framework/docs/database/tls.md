@@ -92,7 +92,7 @@ A connection `url` may carry `?sslmode=require` (or any mode) — the **only** q
 >
 > Until a Bun fix lands: still configure `verify-full` (your config is forward-correct, and other platforms enforce it), but on Linux do not let it stand in for network-level trust — keep the database on a private network, a VPC peering, or a unix socket as the compensating control.
 >
-> Voltis will not let this degrade silently: on an affected runtime, **boot logs a `Database`-channel warning** naming every configured connection side whose mode promises verification (`verify-ca`, `verify-full`, or `require` with a `ca`), stating that those connections are encrypted but behave as `require` until the runtime is fixed.
+> Voltis will not let this degrade silently: on an affected runtime, **boot logs a `Database`-channel warning** naming every configured connection side whose mode promises verification (`verify-ca`, `verify-full`, or `require` with a `ca`), stating that those connections are encrypted but behave as `require` until the runtime is fixed. The advisory judges each side's **resolved** TLS — the same answer the session connects with — so a verify mode selected by a URL's `?sslmode` (a pasted `DB_URL` with `DB_SSL_*` untouched) is named exactly like one from an `ssl` block.
 
 ---
 
