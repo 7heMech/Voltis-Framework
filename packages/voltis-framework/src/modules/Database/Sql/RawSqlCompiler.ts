@@ -17,14 +17,32 @@ import type { NamedQueryParameters, QueryParameters } from "@voltis/modules/Data
  * Also owns the `…Returning` verbs' append rule
  * (`compileEnsuringReturningClause`): strip one trailing semicolon,
  * then — only when the statement has no TOP-LEVEL `returning` token of
- * its own — append `returning *` on a fresh line, so a trailing line
- * comment can never swallow it. A `returning` clause the caller wrote
- * is always respected (that is how columns are narrowed); a `returning`
- * inside a CTE body sits below the top level and never counts, so the
- * outer statement still receives the append it needs.
+ * its own AND its top-level command can carry one — append
+ * `returning *` on a fresh line, so a trailing line comment can never
+ * swallow it. A `returning` clause the caller wrote is always
+ * respected (that is how columns are narrowed); a `returning` inside a
+ * CTE body sits below the top level and never counts, so a CTE-wrapped
+ * write still receives the append it needs; and a SELECT-natured
+ * statement — including the `with ins as (insert … returning id)
+ * select * from ins` read-back idiom — is left untouched, because
+ * `select` cannot carry the clause and already returns its rows.
  */
 export class RawSqlCompiler
 {
+    /**
+     * The select-natured top-level commands: statements that return
+     * rows by their own nature and cannot carry a RETURNING clause.
+     * The append SKIPS these and applies to every other resolution —
+     * the returning-capable commands (insert / update / delete /
+     * merge), an operator word from a parenthesised set operation, or
+     * an unresolvable degenerate statement (`null`) — so a wrong guess
+     * fails LOUD at the server (42601) instead of silently handing an
+     * unread write back as zero rows. All three words are reserved in
+     * Postgres, so a resolved select-natured command is always the
+     * genuine keyword, never an identifier.
+     */
+    private static readonly SELECT_NATURED_COMMANDS: ReadonlySet<string> = new Set(["select", "values", "table"]);
+
     public constructor(private readonly dialect: SqlDialect) {}
 
     public compile(sql: string, parameters?: QueryParameters): CompiledStatement
@@ -56,7 +74,10 @@ export class RawSqlCompiler
     {
         const scanResult = new SqlLexer(sql).scan();
 
-        if (scanResult.hasTopLevelReturningToken)
+        const isSelectNatured = scanResult.topLevelCommandKeyword !== null
+            && RawSqlCompiler.SELECT_NATURED_COMMANDS.has(scanResult.topLevelCommandKeyword);
+
+        if (scanResult.hasTopLevelReturningToken || isSelectNatured)
         {
             return this.compile(sql, parameters);
         }

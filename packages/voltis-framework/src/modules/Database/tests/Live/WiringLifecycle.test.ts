@@ -247,6 +247,33 @@ describe("boot-wired database lifecycle against voltis_test", () => {
             expect(await DB.selectOne("select * from voltis_live_cte_target")).toEqual({ id: 7, note: "movable" });
         });
 
+        liveTest("the select-read-back CTE idiom executes and returns its rows — no returning is bolted onto the top-level select", async () => {
+            // Regression: the sibling data-modifying-CTE idiom — the
+            // one Postgres's own docs lead with. Its top-level command
+            // is a select, which cannot carry returning: while the
+            // append rule keyed on the token alone, this statement
+            // reached the server as `… select * from ins\nreturning *`
+            // and failed with 42601 instead of returning its rows.
+            await bootComposedApplication(singleEntryConfig({ applicationName: "voltis-live-wiring-cte-readback" }));
+
+            await DB.statement("create table voltis_live_cte_readback (id int primary key, note text not null)");
+
+            const insertedRows = await db().insertReturning(
+                "with ins as (insert into voltis_live_cte_readback (id, note) values (:id, :note) returning id) "
+                + "select * from ins",
+                { id: 1, note: "read back" }
+            );
+            const updateCount = await db().updateReturning<{ touched: string }>(
+                "with u as (update voltis_live_cte_readback set note = 'touched' where id = :id returning *) "
+                + "select count(*)::text as touched from u",
+                { id: 1 }
+            );
+
+            expect(insertedRows).toEqual([{ id: 1 }]);
+            expect(updateCount).toEqual([{ touched: "1" }]);
+            expect(await DB.scalar<string>("select note from voltis_live_cte_readback where id = 1")).toBe("touched");
+        });
+
         liveTest("a duplicated FIRST column is refused live — and row reads surface the documented last-occurrence collapse", async () => {
             await bootComposedApplication(singleEntryConfig({ applicationName: "voltis-live-wiring-ambiguous" }));
 

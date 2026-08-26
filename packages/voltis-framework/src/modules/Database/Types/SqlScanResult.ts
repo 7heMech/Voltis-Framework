@@ -37,6 +37,18 @@ export type SqlScanResult = {
      * follow it; `null` when the statement has no trailing semicolon.
      */
     readonly trailingSemicolonIndex: number | null;
+
+    /**
+     * The statement's top-level COMMAND keyword, lowercased — resolved
+     * through any leading `with …` chain (CTE names, column lists and
+     * SEARCH / CYCLE clauses are stepped over, so `with ins as (…)
+     * select * from ins` resolves to `select`). `null` when no command
+     * resolves (empty or comment-only text). The `…Returning` verbs'
+     * append rule reads it alongside `hasTopLevelReturningToken`: a
+     * select-natured statement cannot carry a RETURNING clause, so it
+     * never receives the append.
+     */
+    readonly topLevelCommandKeyword: string | null;
 };
 
 /** One `:name` occurrence: the name and its exact span in the scanned text. */

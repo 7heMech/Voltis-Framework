@@ -241,6 +241,92 @@ describe("SqlLexer", () => {
         });
     });
 
+    describe("top-level command keyword resolution", () => {
+        test("a plain statement's first word is its command — lowercased, whatever the source case", () => {
+            expect(scan("select * from t").topLevelCommandKeyword).toBe("select");
+            expect(scan("INSERT INTO t (a) VALUES (1)").topLevelCommandKeyword).toBe("insert");
+            expect(scan("update t set a = 1").topLevelCommandKeyword).toBe("update");
+            expect(scan("delete from t").topLevelCommandKeyword).toBe("delete");
+            expect(
+                scan("merge into t using s on t.id = s.id when matched then update set a = 1").topLevelCommandKeyword
+            ).toBe("merge");
+        });
+
+        test("leading whitespace and comments do not shift the command", () => {
+            expect(scan("  \n\t select 1").topLevelCommandKeyword).toBe("select");
+            expect(scan("-- lead\nselect 1").topLevelCommandKeyword).toBe("select");
+            expect(scan("/* lead */ select 1").topLevelCommandKeyword).toBe("select");
+        });
+
+        test("a with-chain resolves to the command AFTER the chain — the select-read-back idiom is a select", () => {
+            // Regression: while the command went unresolved, the
+            // …Returning append rule bolted `returning *` onto this
+            // idiom's top-level select — a clause select cannot carry
+            // (42601 at the server).
+            expect(
+                scan("with ins as (insert into t (a) values (1) returning id) select * from ins").topLevelCommandKeyword
+            ).toBe("select");
+        });
+
+        test("a with-chain topped by dml resolves to that dml — the CTE body's command never wins", () => {
+            expect(
+                scan("with moved as (delete from a returning *) insert into b select * from moved").topLevelCommandKeyword
+            ).toBe("insert");
+        });
+
+        test("multi-CTE chains step name by name to the command", () => {
+            expect(
+                scan("with a as (select 1), b as (select 2) update t set x = 1").topLevelCommandKeyword
+            ).toBe("update");
+        });
+
+        test("recursive, column lists, and NOT MATERIALIZED are chain scaffolding — stepped over", () => {
+            expect(scan("with recursive t as (select 1) select * from t").topLevelCommandKeyword).toBe("select");
+            expect(scan("with x (a, b) as (select 1, 2) select * from x").topLevelCommandKeyword).toBe("select");
+            expect(
+                scan("with x as not materialized (select 1) delete from t using x where t.id = x.id")
+                    .topLevelCommandKeyword
+            ).toBe("delete");
+        });
+
+        test("SEARCH and CYCLE clauses are stepped over — their column words are never the command", () => {
+            expect(
+                scan(
+                    "with recursive t as (select 1 union all select n + 1 from t) "
+                    + "search depth first by n set ordering select * from t"
+                ).topLevelCommandKeyword
+            ).toBe("select");
+            expect(
+                scan("with recursive t as (select 1) cycle n set is_cycle using path select * from t")
+                    .topLevelCommandKeyword
+            ).toBe("select");
+        });
+
+        test('a double-quoted CTE name fills the name slot — a chain named "select" still resolves to its real command', () => {
+            expect(scan('with "select" as (select 1) select * from "select"').topLevelCommandKeyword).toBe("select");
+            expect(
+                scan('with "select" as (select 1) insert into t select * from "select"').topLevelCommandKeyword
+            ).toBe("insert");
+        });
+
+        test("select-natured commands beyond select resolve as themselves — values and table", () => {
+            expect(scan("values (1), (2)").topLevelCommandKeyword).toBe("values");
+            expect(scan("table t").topLevelCommandKeyword).toBe("table");
+        });
+
+        test("a parenthesised set operation resolves to its operator word — the parens hide the select", () => {
+            // Documented: the append rule's polarity turns this into a
+            // loud server-side rejection, never a silent skip.
+            expect(scan("(select 1) union (select 2)").topLevelCommandKeyword).toBe("union");
+        });
+
+        test("empty and comment-only text resolve to null — there is no command", () => {
+            expect(scan("").topLevelCommandKeyword).toBe(null);
+            expect(scan("-- only a comment").topLevelCommandKeyword).toBe(null);
+            expect(scan("   \n\t ").topLevelCommandKeyword).toBe(null);
+        });
+    });
+
     describe("statement-separator detection", () => {
         test("a semicolon followed by another statement is a separator — the text is multi-statement", () => {
             expect(scan("select 1; select 2").hasStatementSeparator).toBe(true);

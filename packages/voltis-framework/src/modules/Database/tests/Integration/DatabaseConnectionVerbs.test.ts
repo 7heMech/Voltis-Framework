@@ -238,6 +238,23 @@ describe("DatabaseConnection verbs", () => {
             expect(await harness.connection.insertReturning("insert into users (name) values (:name)", { name: "Ada" }))
                 .toEqual([{ id: 7, name: "Ada" }]);
         });
+
+        test("the select-read-back CTE idiom passes through untouched and its rows come back — no returning is bolted onto a select", async () => {
+            // Regression: the depth-aware token check alone appended
+            // `returning *` to this idiom's top-level select — a
+            // clause select cannot carry. The command rule leaves the
+            // statement exactly as written.
+            const readBackSql = "with ins as (insert into users (name) values ('Ada') returning id) select * from ins";
+            const harness = buildVerbHarness();
+
+            await harness.connection.select("warm the pool");
+            harness.builtConnections[0].scriptResultFor("with ins as", { rows: [{ id: 7 }], affectedCount: 1 });
+
+            const returnedRows = await harness.connection.insertReturning(readBackSql);
+
+            expect(harness.builtConnections[0].executedStatements.at(-1)?.text).toBe(readBackSql);
+            expect(returnedRows).toEqual([{ id: 7 }]);
+        });
     });
 
     describe("release discipline", () => {

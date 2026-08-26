@@ -22,9 +22,11 @@ import type { NamedParameterOccurrence, SqlScanResult } from "@voltis/modules/Da
  * positional modes must not mix); whether a `returning` keyword token
  * appears at the TOP LEVEL — parenthesis depth zero, so a `returning`
  * inside a CTE body (always parenthesised) never masquerades as the
- * outer statement's clause (drives the `…Returning` verbs' append
- * rule); and the index of a trailing semicolon — one followed by
- * nothing but whitespace and comments.
+ * outer statement's clause; the statement's top-level COMMAND keyword,
+ * resolved through any leading `with …` chain (together these two
+ * drive the `…Returning` verbs' append rule); and the index of a
+ * trailing semicolon — one followed by nothing but whitespace and
+ * comments.
  *
  * One documented edge: an array slice with an identifier bound
  * (`arr[1:n]`) reads as the named parameter `:n` — write it spaced
@@ -43,6 +45,31 @@ export class SqlLexer
     private hasStatementSeparator = false;
     private trailingSemicolonIndex: number | null = null;
     private parenthesisDepth = 0;
+    private topLevelCommandKeyword: string | null = null;
+
+    /**
+     * Where the command-keyword resolution stands. Postgres fixes the
+     * with-chain's shape (`WITH [RECURSIVE] name [(cols)] AS [[NOT]
+     * MATERIALIZED] (body) [SEARCH … SET col] [CYCLE … USING col]
+     * [, …] <command>`), so a small state walk over depth-zero tokens
+     * lands on the command without parsing SQL. CTE names and clause
+     * columns are consumed by their states and can never be mistaken
+     * for the command — even one legally named `insert` (unreserved) —
+     * while `select` / `values` / `table` are reserved words Postgres
+     * refuses as unquoted identifiers, so a resolution to one of them
+     * is always genuine.
+     */
+    private commandTrackingState:
+        | "awaiting-first-word"
+        | "expect-cte-name"
+        | "expect-as"
+        | "expect-cte-body"
+        | "after-cte-body"
+        | "search-clause"
+        | "search-set-column"
+        | "cycle-clause"
+        | "cycle-using-column"
+        | "resolved" = "awaiting-first-word";
 
     public constructor(private readonly sqlText: string) {}
 
@@ -55,6 +82,8 @@ export class SqlLexer
         this.hasStatementSeparator = false;
         this.trailingSemicolonIndex = null;
         this.parenthesisDepth = 0;
+        this.topLevelCommandKeyword = null;
+        this.commandTrackingState = "awaiting-first-word";
 
         while (this.position < this.sqlText.length)
         {
@@ -69,6 +98,12 @@ export class SqlLexer
             else if (character === `"`)
             {
                 this.markMeaningfulContent();
+
+                if (this.parenthesisDepth === 0)
+                {
+                    this.trackTopLevelStructure("quoted-identifier");
+                }
+
                 this.skipQuotedRun(`"`, false);
             }
             else if (character === "-" && nextCharacter === "-")
@@ -99,7 +134,24 @@ export class SqlLexer
                 // server will reject — the scan must not let it push
                 // later genuinely-top-level tokens below the surface.
                 this.markMeaningfulContent();
+
+                if (this.parenthesisDepth === 1)
+                {
+                    this.trackTopLevelStructure("close-parenthesis");
+                }
+
                 this.parenthesisDepth = Math.max(0, this.parenthesisDepth - 1);
+                this.position += 1;
+            }
+            else if (character === ",")
+            {
+                this.markMeaningfulContent();
+
+                if (this.parenthesisDepth === 0)
+                {
+                    this.trackTopLevelStructure("comma");
+                }
+
                 this.position += 1;
             }
             else if (character === ";")
@@ -130,6 +182,7 @@ export class SqlLexer
             hasPositionalPlaceholder: this.hasPositionalPlaceholder,
             hasStatementSeparator: this.hasStatementSeparator,
             trailingSemicolonIndex: this.trailingSemicolonIndex,
+            topLevelCommandKeyword: this.topLevelCommandKeyword,
         };
     }
 
@@ -333,13 +386,19 @@ export class SqlLexer
         }
 
         const word = this.sqlText.slice(startIndex, this.position);
+        const lowercasedWord = word.toLowerCase();
 
         // Only a top-level `returning` is the outer statement's own
         // clause — inside parentheses it belongs to a CTE body (or
         // other subexpression) and must not suppress the outer append.
-        if (word.toLowerCase() === "returning" && this.parenthesisDepth === 0)
+        if (lowercasedWord === "returning" && this.parenthesisDepth === 0)
         {
             this.hasTopLevelReturningToken = true;
+        }
+
+        if (this.parenthesisDepth === 0)
+        {
+            this.trackTopLevelWord(lowercasedWord);
         }
 
         // A bare `e` / `E` immediately before a quote opens an escape
@@ -348,6 +407,147 @@ export class SqlLexer
         {
             this.skipQuotedRun("'", true);
         }
+    }
+
+    /**
+     * Advances the command resolution on a depth-zero word. The first
+     * word IS the command unless it opens a `with` chain; inside a
+     * chain, each state consumes exactly the words its grammar slot
+     * admits, so the first word reached in `after-cte-body` that is
+     * not a SEARCH / CYCLE clause opener is the chain's command.
+     */
+    private trackTopLevelWord(lowercasedWord: string): void
+    {
+        switch (this.commandTrackingState)
+        {
+            case "awaiting-first-word":
+                if (lowercasedWord === "with")
+                {
+                    this.commandTrackingState = "expect-cte-name";
+                    return;
+                }
+
+                this.resolveTopLevelCommand(lowercasedWord);
+                return;
+
+            case "expect-cte-name":
+                if (lowercasedWord === "recursive")
+                {
+                    return;
+                }
+
+                this.commandTrackingState = "expect-as";
+                return;
+
+            case "expect-as":
+                if (lowercasedWord === "as")
+                {
+                    this.commandTrackingState = "expect-cte-body";
+                }
+
+                return;
+
+            case "expect-cte-body":
+                // `not` / `materialized` sit between `as` and the body.
+                return;
+
+            case "after-cte-body":
+                if (lowercasedWord === "search")
+                {
+                    this.commandTrackingState = "search-clause";
+                    return;
+                }
+
+                if (lowercasedWord === "cycle")
+                {
+                    this.commandTrackingState = "cycle-clause";
+                    return;
+                }
+
+                this.resolveTopLevelCommand(lowercasedWord);
+                return;
+
+            case "search-clause":
+                if (lowercasedWord === "set")
+                {
+                    this.commandTrackingState = "search-set-column";
+                }
+
+                return;
+
+            case "search-set-column":
+                this.commandTrackingState = "after-cte-body";
+                return;
+
+            case "cycle-clause":
+                if (lowercasedWord === "using")
+                {
+                    this.commandTrackingState = "cycle-using-column";
+                }
+
+                return;
+
+            case "cycle-using-column":
+                this.commandTrackingState = "after-cte-body";
+                return;
+
+            case "resolved":
+                return;
+        }
+    }
+
+    /**
+     * Advances the command resolution on depth-zero structure: a
+     * closing parenthesis that returns to depth zero (a CTE body — or,
+     * in `expect-as`, the column list between name and `as`), a comma
+     * (the next CTE follows — but inside SEARCH / CYCLE column lists a
+     * comma continues the clause), or a double-quoted identifier (a
+     * quoted CTE name or clause column fills the same slot its
+     * unquoted form would).
+     */
+    private trackTopLevelStructure(event: "close-parenthesis" | "comma" | "quoted-identifier"): void
+    {
+        if (this.commandTrackingState === "resolved")
+        {
+            return;
+        }
+
+        if (event === "close-parenthesis")
+        {
+            if (this.commandTrackingState === "expect-cte-body")
+            {
+                this.commandTrackingState = "after-cte-body";
+            }
+
+            return;
+        }
+
+        if (event === "comma")
+        {
+            if (this.commandTrackingState === "after-cte-body")
+            {
+                this.commandTrackingState = "expect-cte-name";
+            }
+
+            return;
+        }
+
+        if (this.commandTrackingState === "expect-cte-name")
+        {
+            this.commandTrackingState = "expect-as";
+            return;
+        }
+
+        if (this.commandTrackingState === "search-set-column" || this.commandTrackingState === "cycle-using-column")
+        {
+            this.commandTrackingState = "after-cte-body";
+        }
+    }
+
+    private resolveTopLevelCommand(lowercasedWord: string): void
+    {
+        this.topLevelCommandKeyword = lowercasedWord;
+        this.commandTrackingState = "resolved";
     }
 
     private static isWhitespace(character: string): boolean

@@ -123,7 +123,23 @@ const archived = await DB.deleteReturning('delete from drafts where stale = true
 // → your own clause is respected: only `id` comes back
 ```
 
-The append rule, exactly: when the statement has **no top-level** `returning` clause of its own, `returning *` is appended on a fresh line (so a trailing `--` comment can never swallow it), after stripping **one** trailing semicolon. A `returning` you write yourself — any case — is respected; write `returning id, email` to narrow the columns. The check is a real lexical scan that tracks parenthesis depth, not a substring match: the word `returning` inside a string literal, a comment, or a quoted identifier does not count, and a CTE whose *inner* statement has a `returning` still gets the outer append it needs — `with moved as (delete … returning *) insert into b select * from moved` hands the inserted rows back, because the CTE body's `returning` sits below the top level and is never mistaken for the outer statement's clause.
+The append rule, exactly: `returning *` is appended on a fresh line (so a trailing `--` comment can never swallow it), after stripping **one** trailing semicolon — but only when **both** halves hold: the statement has **no top-level** `returning` clause of its own, **and** its top-level command is one that can carry the clause (`insert`, `update`, `delete`, `merge`). A `returning` you write yourself — any case — is respected; write `returning id, email` to narrow the columns. The check is a real lexical scan, not a substring match: it tracks parenthesis depth (the word `returning` inside a string literal, a comment, or a quoted identifier never counts) and resolves the top-level command through any leading `with …` chain — a CTE (**common table expression**), Postgres's syntax for naming a subquery and reading from it in the same statement. That makes **both** data-modifying-CTE idioms first-class:
+
+```typescript
+// The CTE body's returning sits below the top level, so the outer
+// INSERT still gains its own `returning *` — the inserted rows come back:
+const moved = await DB.insertReturning(
+    'with moved as (delete from old_rows where stale returning *) insert into archive select * from moved'
+);
+
+// The read-back idiom: the top-level command is a SELECT, which cannot
+// carry returning — the statement runs exactly as written and the
+// select hands the CTE's rows back:
+const created = await DB.insertReturning(
+    'with ins as (insert into users (email) values (:email) returning id) select * from ins',
+    { email: 'ada@example.com' }
+);
+```
 
 Why these exist as separate verbs: a `RETURNING` statement is a **write** that produces rows. Run it through `select()` on a split connection and it would route to a read replica — the `…Returning` verbs keep it correctly write-routed.
 

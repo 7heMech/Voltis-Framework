@@ -304,6 +304,57 @@ describe("RawSqlCompiler", () => {
             expect(statement.text).toBe(cteSql);
         });
 
+        test("the select-read-back CTE idiom is left untouched — a top-level select cannot carry returning", () => {
+            // Regression: when returning detection went depth-aware,
+            // this sibling idiom — the one Postgres's own docs lead
+            // with — lost its suppression: the CTE body's returning no
+            // longer counted, and the append bolted `returning *` onto
+            // the outer select (42601 at the server). The rule keys on
+            // the top-level COMMAND as well as the token: select-
+            // natured statements never receive the append.
+            const cteSql = "with ins as (insert into t (a) values (1) returning id) select * from ins";
+            const statement = compiler.compileEnsuringReturningClause(cteSql);
+
+            expect(statement.text).toBe(cteSql);
+        });
+
+        test("update- and delete-bodied CTEs read back with select are untouched — every dml flavour of the idiom", () => {
+            const updateShape = "with u as (update t set a = 1 returning *) select count(*) from u";
+            const deleteShape = "with d as (delete from t where id = 1 returning *) select * from d";
+
+            expect(compiler.compileEnsuringReturningClause(updateShape).text).toBe(updateShape);
+            expect(compiler.compileEnsuringReturningClause(deleteShape).text).toBe(deleteShape);
+        });
+
+        test("a select-topped statement with NO returning token anywhere is untouched — the command rule does the work, not token absence", () => {
+            const cteSql = "with recent as (select * from events) select count(*) from recent";
+            const statement = compiler.compileEnsuringReturningClause(cteSql);
+
+            expect(statement.text).toBe(cteSql);
+        });
+
+        test("plain select, values, and table statements are never appended to — select-natured commands return rows by nature", () => {
+            expect(compiler.compileEnsuringReturningClause("select * from t").text).toBe("select * from t");
+            expect(compiler.compileEnsuringReturningClause("values (1), (2)").text).toBe("values (1), (2)");
+            expect(compiler.compileEnsuringReturningClause("table t").text).toBe("table t");
+        });
+
+        test("merge is returning-capable — a merge without its own returning still gains the append", () => {
+            const mergeSql = "merge into t using s on t.id = s.id when matched then update set a = 1";
+            const statement = compiler.compileEnsuringReturningClause(mergeSql);
+
+            expect(statement.text).toBe(`${mergeSql}\nreturning *`);
+        });
+
+        test("an operator-topped or unresolvable statement still appends — a wrong guess fails loud at the server, never as a silent skip", () => {
+            // `(select 1) union (select 2)` resolves to the operator
+            // word `union`. Appending produces a server rejection that
+            // names the problem; skipping would hand a caller who
+            // mis-used a …Returning verb rows with no error at all.
+            expect(compiler.compileEnsuringReturningClause("(select 1) union (select 2)").text)
+                .toBe("(select 1) union (select 2)\nreturning *");
+        });
+
         test("quoted identifiers named returning do NOT suppress the append — identifiers are not keyword tokens", () => {
             const statement = compiler.compileEnsuringReturningClause(
                 'insert into "returning stuff" ("returning") values (1)'
