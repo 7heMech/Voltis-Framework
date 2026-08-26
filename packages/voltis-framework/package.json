@@ -21,7 +21,8 @@
   "module": "src/main.ts",
   "type": "module",
   "os": [
-    "linux"
+    "linux",
+    "darwin"
   ],
   "engines": {
     "bun": ">=1.3.14"
