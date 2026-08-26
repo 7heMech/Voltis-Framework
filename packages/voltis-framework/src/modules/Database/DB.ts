@@ -1,0 +1,162 @@
+import { getGlobalDatabaseManager, setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import type { ConnectionPoolStats } from "@voltis/modules/Database/Types/PoolStats";
+import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
+import type { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
+import type { QueryParameters } from "@voltis/modules/Database/Types/QueryParameters";
+import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
+
+/**
+ * Static facade for the database — the `DB.select(...)` /
+ * ``DB.sql`...` `` spelling of the same surface `db()` returns. Every
+ * static re-reads the bound `DatabaseManager` per call (never caching
+ * it) and delegates against the DEFAULT connection;
+ * `DB.connection("name")` reaches the others.
+ *
+ * This is a HYBRID facade: the facade and manager are process-wide
+ * singletons (pools honestly are), and everything per-invocation —
+ * the sticky read-your-writes flags — lives in the request scope's
+ * instance store, resolved per call by the routing layer. Nothing on
+ * the facade, the manager, or a connection carries request state, so
+ * cross-request leakage is impossible by construction.
+ *
+ * Bind happens once at boot inside `DatabaseFrameworkModule.register`;
+ * tests can rebind via `DB.bind(...)` to inject a stub manager.
+ * Userland may also constructor-inject `DatabaseConnection` (the
+ * default connection) or `DatabaseManager` — the facade and the
+ * injected instances share the same backing objects.
+ */
+export abstract class DB
+{
+    public static readonly displayName: string = "DB";
+
+    /** The default connection, or a named one. */
+    public static connection(connectionName?: string): DatabaseConnection
+    {
+        return getGlobalDatabaseManager().connection(connectionName);
+    }
+
+    /** The default connection's full surface, pinned to the read side. */
+    public static get read(): DatabaseConnection
+    {
+        return DB.connection().read;
+    }
+
+    /** The default connection's full surface, pinned to the write side. */
+    public static get write(): DatabaseConnection
+    {
+        return DB.connection().write;
+    }
+
+    public static async select<Row extends DatabaseRow = DatabaseRow>(
+        sql: string,
+        parameters?: QueryParameters
+    ): Promise<readonly Row[]>
+    {
+        return await DB.connection().select<Row>(sql, parameters);
+    }
+
+    public static async selectOne<Row extends DatabaseRow = DatabaseRow>(
+        sql: string,
+        parameters?: QueryParameters
+    ): Promise<Row | null>
+    {
+        return await DB.connection().selectOne<Row>(sql, parameters);
+    }
+
+    public static async scalar<Value extends DatabaseValue = DatabaseValue>(
+        sql: string,
+        parameters?: QueryParameters
+    ): Promise<Value>
+    {
+        return await DB.connection().scalar<Value>(sql, parameters);
+    }
+
+    public static async insert(sql: string, parameters?: QueryParameters): Promise<number>
+    {
+        return await DB.connection().insert(sql, parameters);
+    }
+
+    public static async update(sql: string, parameters?: QueryParameters): Promise<number>
+    {
+        return await DB.connection().update(sql, parameters);
+    }
+
+    public static async delete(sql: string, parameters?: QueryParameters): Promise<number>
+    {
+        return await DB.connection().delete(sql, parameters);
+    }
+
+    public static async insertReturning<Row extends DatabaseRow = DatabaseRow>(
+        sql: string,
+        parameters?: QueryParameters
+    ): Promise<readonly Row[]>
+    {
+        return await DB.connection().insertReturning<Row>(sql, parameters);
+    }
+
+    public static async updateReturning<Row extends DatabaseRow = DatabaseRow>(
+        sql: string,
+        parameters?: QueryParameters
+    ): Promise<readonly Row[]>
+    {
+        return await DB.connection().updateReturning<Row>(sql, parameters);
+    }
+
+    public static async deleteReturning<Row extends DatabaseRow = DatabaseRow>(
+        sql: string,
+        parameters?: QueryParameters
+    ): Promise<readonly Row[]>
+    {
+        return await DB.connection().deleteReturning<Row>(sql, parameters);
+    }
+
+    public static async statement(sql: string, parameters?: QueryParameters): Promise<number | null>
+    {
+        return await DB.connection().statement(sql, parameters);
+    }
+
+    public static async unsafeRaw(sql: string): Promise<void>
+    {
+        await DB.connection().unsafeRaw(sql);
+    }
+
+    /** Tagged-template SQL on the default connection: ``DB.sql`select …` ``. */
+    public static sql<Row extends DatabaseRow = DatabaseRow>(
+        strings: TemplateStringsArray,
+        ...values: readonly SqlInterpolation[]
+    ): PendingQuery<Row>
+    {
+        return DB.connection().sql<Row>(strings, ...values);
+    }
+
+    public static identifier(name: string): IdentifierFragment
+    {
+        return DB.connection().identifier(name);
+    }
+
+    public static stats(): ConnectionPoolStats
+    {
+        return DB.connection().stats();
+    }
+
+    /**
+     * Replace the bound manager. The DI-resolved `DatabaseManager` is
+     * a singleton — re-binding via this method affects the static
+     * facade and `db()` only, not previously-resolved injected
+     * references. Use primarily in tests to inject a stub manager.
+     */
+    public static bind(manager: DatabaseManager): void
+    {
+        setGlobalDatabaseManager(manager);
+    }
+
+    /** The currently bound `DatabaseManager` — the escape hatch. */
+    public static current(): DatabaseManager
+    {
+        return getGlobalDatabaseManager();
+    }
+}

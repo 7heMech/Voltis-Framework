@@ -1,16 +1,120 @@
 import { env } from 'voltis/config';
+import { DatabaseSsl } from 'voltis/database';
+import type { DatabaseConfigShape } from 'voltis/database';
 
-// TODO: finalise the connection shape once voltis/database lands and exposes its own types.
-export const databaseConfig = {
-    default: env<string>('DB_CONNECTION', 'postgres'),
+export const databaseConfig: DatabaseConfigShape = {
+    /**
+     * The connection used by db() / DB when no name is given.
+     * Set to null to declare "this app uses no database" — boot then shows
+     * "Database  not configured" and any db() use throws
+     * DatabaseNotConfiguredError.
+     */
+    default: 'primary',
+
+    /**
+     * Boot-time liveness check against every configured connection.
+     *   'off'     — no check
+     *   'warn'    — check, report in the boot output, continue on failure   (default)
+     *   'require' — check, fail the boot on failure (recommended in production)
+     */
+    bootCheck: 'warn',
+    bootCheckTimeoutMs: 3_000,
+
+    // Shutdown drain: how long in-flight queries get to finish before
+    // their connections are force-closed — ONE shared window, all pools
+    // draining concurrently. Clamped at shutdown to the budget remaining
+    // of app.shutdown.timeoutMs; setting it at or above that ceiling
+    // fails the boot. Omit for the framework default (5_000).
+    // shutdownDrainGraceMs: 5_000,
+
+    // Slow-query log: queries over the threshold warn on the Database
+    // channel with the statement text and parameter COUNT (values are
+    // never logged). Omit or set slowQueryMs: null to turn it off.
+    // logging: { slowQueryMs: 500 },
+
     connections: {
-        postgres: {
+        primary: {
             driver: 'postgres',
+
+            // Either a single URL (cloud-style; wins over the discrete
+            // fields below when set) …
+            url: env<string | null>('DB_URL', null),
+
+            // … or discrete fields (dev-style).
             host: env<string>('DB_HOST', 'localhost'),
             port: env<number>('DB_PORT', 5432),
-            database: env<string>('DB_DATABASE', ''),
-            username: env<string>('DB_USERNAME', ''),
-            password: env<string>('DB_PASSWORD', ''),
+            database: env<string>('DB_DATABASE', 'voltis_dev'),
+            username: env<string>('DB_USERNAME', 'voltis'),
+            password: env<string | null>('DB_PASSWORD', null),
+
+            /**
+             * TLS — wired from the DB_SSL_* env vars. Unset vars say
+             * NOTHING (a DB_URL's ?sslmode, if any, then decides),
+             * DB_SSL_MODE=disable is the explicit plaintext choice,
+             * and any combination that would otherwise silently do
+             * nothing fails the boot loudly. A hand-written block works
+             * here too, in libpq sslmode vocabulary:
+             *   { mode: 'require' }                — encrypt, no cert verification
+             *   { mode: 'verify-ca',   ca: ... }   — verify the server cert against a CA
+             *   { mode: 'verify-full', ca: ... }   — verify the cert AND the hostname
+             * Certificate material is an explicit path or inline PEM — never sniffed:
+             *   ca: { path: '/etc/ssl/rds-ca.pem' }   or   ca: { pem: '-----BEGIN CERTIFICATE-----…' }
+             * Client certificates (mutual TLS): cert: {...} and key: {...} in the same two forms.
+             */
+            ssl: DatabaseSsl.fromEnv(),
+
+            /**
+             * Pool tuning for this connection. Unit convention: operation
+             * TIMEOUTS are milliseconds (…Ms); connection AGES are seconds
+             * (…Seconds). A read/write split below gives each side its own
+             * pool of the same shape, overridable inside read/write.
+             */
+            pool: {
+                min: 0,                            // connections kept open when idle
+                max: 10,                           // hard ceiling for this pool (per side)
+                acquireTimeoutMs: 10_000,          // waiting callers fail loud after this
+                idleTimeoutSeconds: 60,            // idle beyond this → retired (respects min)
+                maxLifetimeSeconds: 1_800,         // retired at the next safe boundary after 30 min
+                validatePingAfterIdleSeconds: 60,  // ping-on-acquire when idle longer than this
+            },
+
+            /**
+             * Optional read/write split. Each side inherits every base field
+             * and may override any of them (including pool). Omit both for a
+             * single pool. hosts: several read replicas — one is picked at
+             * random per new physical connection.
+             */
+            // read: { hosts: ['replica-1.internal', 'replica-2.internal'] },
+            // write: { host: 'primary.internal' },
+
+            /**
+             * Sticky read-your-writes: once an HTTP request (or console
+             * command invocation) performs a write on this connection, its
+             * later read-routed queries stay on the write side — replication
+             * lag cannot lose your own writes. Ambient via the request scope;
+             * a no-op without an active frame or without a read side.
+             */
+            sticky: true,
+
+            /**
+             * Postgres session settings — applied to every physical
+             * connection this entry opens.
+             *   applicationName     what this app shows up as in pg_stat_activity
+             *                       and pg_stat_statements, so ops can see WHO
+             *                       holds each connection. null → app.name.
+             *   searchPath          Postgres schema resolution order (PATH, but
+             *                       for schemas) — only needed beyond public.
+             *   statementTimeoutMs  server-side kill switch for runaway queries
+             *                       on this connection's sessions.
+             */
+            applicationName: null,
+            searchPath: null,                    // e.g. ['app', 'public']
+            statementTimeoutMs: null,            // null → no server-side statement timeout
         },
+
+        // Additional named connections as needed. A custom prefix gives
+        // each one its own TLS variable family — declare the prefixed
+        // vars in env.schema.ts, mirroring the DB_SSL_* entries:
+        // analytics: { driver: 'postgres', ssl: DatabaseSsl.fromEnv('ANALYTICS_DB_SSL'), ... },
     },
 };

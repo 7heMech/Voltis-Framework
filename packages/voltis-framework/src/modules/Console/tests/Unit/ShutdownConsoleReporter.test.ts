@@ -6,6 +6,7 @@ import type { SpinnerHandle } from "@voltis/modules/Console/Io/Spinner";
 import type { OutputPreferences } from "@voltis/modules/Console/Io/OutputPreferences";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
 import { ShutdownConsoleReporter } from "@voltis/modules/Console/Rendering/ShutdownConsoleReporter";
+import type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/DatabaseShutdownReport";
 import type {
     ShutdownReport,
     ShutdownStepName,
@@ -77,7 +78,10 @@ function splitWrittenLines(text: string): readonly string[]
     return text.split("\n").filter((line) => line.length > 0);
 }
 
-function createReporter(verbosity: Verbosity = Verbosity.Normal): CapturedReporter
+function createReporter(
+    verbosity: Verbosity = Verbosity.Normal,
+    databaseShutdownReport: DatabaseShutdownReport | null = null
+): CapturedReporter
 {
     const captured = createCapturedStreams();
 
@@ -88,7 +92,10 @@ function createReporter(verbosity: Verbosity = Verbosity.Normal): CapturedReport
     };
 
     return {
-        reporter: new ShutdownConsoleReporter(new ConsoleIo(preferences, captured.streams)),
+        reporter: new ShutdownConsoleReporter(
+            new ConsoleIo(preferences, captured.streams),
+            () => databaseShutdownReport
+        ),
         stdoutText: captured.stdout,
         stderrText: captured.stderr,
         stdoutLines: () => splitWrittenLines(captured.stdout()),
@@ -114,6 +121,21 @@ function failedStep(step: ShutdownStepName, durationMs: number, detail: string |
         outcome: "failed",
         durationMs: durationMs,
         error: new Error(`${step} blew up`),
+    };
+}
+
+/**
+ * A drain report as `DatabaseManager.shutdown()` records it — one pool,
+ * no stragglers unless a case overrides the counts.
+ */
+function databaseDrainReport(overrides: Partial<DatabaseShutdownReport> = {}): DatabaseShutdownReport
+{
+    return {
+        drainedPoolCount: 1,
+        forceClosedCount: 0,
+        rejectedWaiterCount: 0,
+        durationMs: 3,
+        ...overrides,
     };
 }
 
@@ -285,6 +307,87 @@ describe("ShutdownConsoleReporter", () => {
         });
     });
 
+    describe("the database drain line", () => {
+        test("a drained pool earns its own tick between the callbacks and modules lines — the database teardown is first-class, not log-only", () => {
+            const captured = createReporter(Verbosity.Normal, databaseDrainReport());
+
+            captured.reporter.shutdownStarted();
+            captured.reporter.stepFinished(completedStep("http-drain", 412));
+            captured.reporter.stepFinished(completedStep("app-callbacks", 2));
+            captured.reporter.stepFinished(completedStep("userland-module-hooks", 1));
+            captured.reporter.stepFinished(completedStep("framework-module-hooks", 4));
+            captured.reporter.shutdownFinished(cleanReport(430));
+
+            // The drain runs inside the framework hooks pass, so its line
+            // sits directly above "Modules stopped" — the true timeline.
+            expect(captured.stdoutLines()).toEqual([
+                "  Shutting down — press Ctrl+C again to force quit",
+                "HTTP drained (412ms)",
+                "Shutdown callbacks complete (2ms)",
+                "Database drained (3ms) — 1 pool(s)",
+                "Modules stopped (5ms)",
+                "Shutdown complete in 430ms",
+            ]);
+        });
+
+        test("stays silent when the source has no report — hooks that never ran (or a reporter serving another channel) add no line", () => {
+            const captured = createReporter();
+
+            captured.reporter.stepFinished(completedStep("framework-module-hooks", 4));
+
+            expect(captured.stdoutLines()).toEqual(["Modules stopped (4ms)"]);
+            expect(captured.stdoutText()).not.toContain("Database");
+        });
+
+        test("stays silent when zero pools were drained — a configured-but-never-used database performed no teardown work", () => {
+            const captured = createReporter(Verbosity.Normal, databaseDrainReport({ drainedPoolCount: 0 }));
+
+            captured.reporter.stepFinished(completedStep("framework-module-hooks", 4));
+
+            expect(captured.stdoutLines()).toEqual(["Modules stopped (4ms)"]);
+            expect(captured.stdoutText()).not.toContain("Database");
+        });
+
+        test("force-closed connections and rejected waiters are named on the line when non-zero, in the pool's own vocabulary", () => {
+            const captured = createReporter(Verbosity.Normal, databaseDrainReport({
+                drainedPoolCount: 2,
+                forceClosedCount: 1,
+                rejectedWaiterCount: 3,
+                durationMs: 5_100,
+            }));
+
+            captured.reporter.stepFinished(completedStep("framework-module-hooks", 5_104));
+
+            expect(captured.stdoutLines()).toEqual([
+                "Database drained (5.1s) — 2 pool(s), 1 in-use connection(s) force-closed, 3 waiting caller(s) rejected",
+                "Modules stopped (5.1s)",
+            ]);
+        });
+
+        test("a failed framework pass still prints the drain line the report proves happened, beside the step's warning", () => {
+            const captured = createReporter(Verbosity.Normal, databaseDrainReport());
+
+            // The hooks continue past failures, so another module failing
+            // does not un-drain the pools — the tick and the warning are
+            // both true and both render.
+            captured.reporter.stepFinished(failedStep("framework-module-hooks", 6, "MailFrameworkModule"));
+
+            expect(captured.stdoutLines()).toEqual(["Database drained (3ms) — 1 pool(s)"]);
+            expect(captured.stderrLines()).toEqual([
+                "Shutdown step 'framework-module-hooks' (MailFrameworkModule) failed — continuing (details in the log)",
+            ]);
+        });
+
+        test("is silent under --quiet like the rest of the happy-path script", () => {
+            const captured = createReporter(Verbosity.Quiet, databaseDrainReport());
+
+            captured.reporter.stepFinished(completedStep("framework-module-hooks", 4));
+
+            expect(captured.stdoutText()).toBe("");
+            expect(captured.stderrText()).toBe("");
+        });
+    });
+
     describe("drain progress", () => {
         test("a zero in-flight count emits no progress output and claims no requests on the drained line", async () => {
             const captured = createReporter();
@@ -359,7 +462,7 @@ describe("ShutdownConsoleReporter", () => {
             };
 
             const spinnerSpy = spyOn(io, "spinner").mockResolvedValue(recordingHandle);
-            const reporter = new ShutdownConsoleReporter(io);
+            const reporter = new ShutdownConsoleReporter(io, () => null);
 
             reporter.drainProgress(3);
             // Let the async handle be adopted before the later ticks — the
@@ -392,7 +495,7 @@ describe("ShutdownConsoleReporter", () => {
             // Degradation resolves a plain handle, so a REJECTION here is a
             // genuine fault — it must reach the operator, not vanish.
             spyOn(io, "spinner").mockRejectedValue(new Error("spinner library import failed"));
-            const reporter = new ShutdownConsoleReporter(io);
+            const reporter = new ShutdownConsoleReporter(io, () => null);
 
             reporter.drainProgress(2);
             await flushPendingSpinnerWork();

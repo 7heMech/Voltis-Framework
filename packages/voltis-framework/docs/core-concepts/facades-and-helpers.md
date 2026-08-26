@@ -17,9 +17,10 @@ This page covers what ships built in, when to reach for one instead of construct
 | `hash()` / `Hash` | `voltis/hashing` | The `HashManager` — `Hash.make`, `Hash.verify`, `Hash.needsRehash`, … |
 | `lockbox()` / `Lockbox` | `voltis/encryption` | The `EncryptionManager` — `Lockbox.encrypt`, `Lockbox.decrypt`, `Lockbox.forPurpose`, … |
 | `clock()` / `now()` / `today()` / `Clock` | `voltis/datetime` | The bound `Clock` and its shortcuts — freezable in tests via `Clock.freeze(...)`. |
+| `db()` / `DB` | `voltis/database` | The default `DatabaseConnection` (or a named one via `db('analytics')`) — `DB.select`, `DB.sql`, `DB.stats`, … |
 | `v` | `voltis/validation` | The schema-building namespace — `v.string()`, `v.schema({ ... })`, … |
 
-A facade and its helper twin are two spellings of the same access: `Hash.make(input)` and `hash().make(input)` reach the same object. Pick whichever reads better at the call site — the framework pairs them deliberately (`Hash` ↔ `hash()`, `Lockbox` ↔ `lockbox()`, `Clock` ↔ `clock()`).
+A facade and its helper twin are two spellings of the same access: `Hash.make(input)` and `hash().make(input)` reach the same object. Pick whichever reads better at the call site — the framework pairs them deliberately (`Hash` ↔ `hash()`, `Lockbox` ↔ `lockbox()`, `Clock` ↔ `clock()`, `DB` ↔ `db()`).
 
 ## When to use one
 
@@ -298,7 +299,7 @@ The two reads differ deliberately: `RequestScope.hasActiveFrame()` reports wheth
 
 ### Hybrid facades — a singleton that consults the scope
 
-The two families compose. A database facade's connection pool is honestly process-wide (singleton), while its transaction state is per-request — so the singleton facade's *implementation* consults the scope and behaves per-request only when a live one is active:
+The two families compose, and the framework's own `DB` facade is the shipped example: its connection pools are honestly process-wide (singleton), while its [sticky read-your-writes](../database/read-write-splitting.md#sticky-read-your-writes) state is per-request — so the singleton facade's *implementation* consults the scope and behaves per-request only when a live one is active:
 
 ```ts
 // Illustrative — inside a singleton-backed service that adapts to the

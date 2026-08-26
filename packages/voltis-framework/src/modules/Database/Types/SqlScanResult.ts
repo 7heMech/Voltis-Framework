@@ -1,0 +1,63 @@
+/**
+ * What `SqlLexer.scan()` surfaces from one pass over a statement's
+ * text — everything the raw-SQL compiler needs to rewrite named
+ * parameters and apply the returning-append rule without ever
+ * misreading strings, comments, dollar-quotes, or casts.
+ */
+export type SqlScanResult = {
+    /** Every `:name` bind candidate, in text order. */
+    readonly namedParameters: readonly NamedParameterOccurrence[];
+
+    /**
+     * A `returning` keyword token exists at the TOP LEVEL — parenthesis
+     * depth zero, outside strings, comments, and quoted runs. A
+     * `returning` inside a CTE body (always parenthesised) or any other
+     * parenthesised subexpression does not count: it is not the outer
+     * statement's clause, so the `…Returning` verbs' append rule still
+     * owes that statement its `returning *`.
+     */
+    readonly hasTopLevelReturningToken: boolean;
+
+    /** A positional `$n` placeholder exists — named and positional modes must not mix. */
+    readonly hasPositionalPlaceholder: boolean;
+
+    /**
+     * A semicolon followed by meaningful content exists — the text
+     * carries more than one statement. `execute()`'s real single-
+     * statement enforcement is the SERVER's, via the pinned extended
+     * protocol; this flag lets the fake driver mirror that rejection
+     * so fake-based suites can never assert stacked behaviour that is
+     * impossible on Postgres. A trailing semicolon (content-free tail)
+     * is not a separator.
+     */
+    readonly hasStatementSeparator: boolean;
+
+    /**
+     * Index of the final semicolon when only whitespace and comments
+     * follow it; `null` when the statement has no trailing semicolon.
+     */
+    readonly trailingSemicolonIndex: number | null;
+
+    /**
+     * The statement's top-level COMMAND keyword, lowercased — resolved
+     * through any leading `with …` chain (CTE names, column lists and
+     * SEARCH / CYCLE clauses are stepped over, so `with ins as (…)
+     * select * from ins` resolves to `select`). `null` when no command
+     * resolves (empty or comment-only text). The `…Returning` verbs'
+     * append rule reads it alongside `hasTopLevelReturningToken`: a
+     * select-natured statement cannot carry a RETURNING clause, so it
+     * never receives the append.
+     */
+    readonly topLevelCommandKeyword: string | null;
+};
+
+/** One `:name` occurrence: the name and its exact span in the scanned text. */
+export type NamedParameterOccurrence = {
+    readonly name: string;
+
+    /** Index of the leading `:`. */
+    readonly startIndex: number;
+
+    /** Index one past the name's final character. */
+    readonly endIndex: number;
+};

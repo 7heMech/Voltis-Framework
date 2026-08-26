@@ -85,17 +85,17 @@ File log transports are never capped: the complete boot narrative always lands i
 
 ## Programmatic entry points
 
-The argv-aware entry (`main.ts` in your app, and the compiled bundle) is three calls on the `Application`:
+The argv-aware entry (`main.ts` in your app, and the compiled bundle) is **one call** on the `Application`:
 
 ```ts
-const consoleArgumentVector = argumentVector.length > 0 ? argumentVector : ['serve'];
+const app = createApplication(import.meta.dir);
 
-await app.bootForCommand(consoleArgumentVector);                  // boot + the log policy above
-const exitCode = await app.handleCommand(consoleArgumentVector);  // dispatch argv → exit code
-process.exit(exitCode);
+process.exit(await app.runFromCommandLine());
 ```
 
-`bootForCommand(argv)` is `boot()` plus the console log policy; plain HTTP entry points keep calling `boot()`. For invoking commands from *inside* the running app, see [`callCommand`](./commands.md#calling-commands-from-application-code).
+`runFromCommandLine(argv?)` owns the whole sequence — an empty argv dispatches `serve`; boot (with the log policy above); dispatch; the graceful shutdown; the exit code — so its ordering and failure semantics evolve as framework updates rather than as edits to every app's `main.ts`. The failure semantics it guarantees: a boot failure exits `1` (the fatal banner has already printed); a dispatch failure prints its message and *still runs the shutdown* — a failed command drains database pools and flushes the log transports carrying the failure's own log lines; a teardown failure exits non-zero even when the command succeeded. `serve` never settles the returned promise — its signal handlers own teardown and exit, so the `process.exit` only fires for one-shot commands.
+
+For embedders that need to interleave their own work between the stages, the granular calls stay public: `bootForCommand(argv)` (which is `boot()` plus the console log policy — plain HTTP entry points keep calling `boot()`), `handleCommand(argv)`, and `shutdown()`. `runFromCommandLine` is their blessed composition. For invoking commands from *inside* the running app, see [`callCommand`](./commands.md#calling-commands-from-application-code).
 
 ---
 

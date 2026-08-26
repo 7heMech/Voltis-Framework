@@ -4,6 +4,10 @@
 
 Use British English spelling in code (e.g. `colour`, `initialise`) except when interacting with external standards, protocols, APIs, or specifications. In those cases, always follow the official naming used by the standard (e.g. HTTP uses `Unauthorized`, not `Unauthorised`). Use British English in naming except where external standards, protocols, APIs, libraries, or specifications require official naming.
 
+## Configuration vocabulary
+
+When referring to a configurable or tunable value — in documentation, code comments, error messages, test names, and identifiers alike — use neutral, professional terms: **setting**, **option**, **parameter**, **control**, or **value**, picking whichever reads most precisely in context (a config field is a *setting*; a vendor-exposed capability is an *option*; a cryptographic work factor is a *parameter*). Never reach for informal hardware metaphors for tunable values: several double as slang in British English and read as crude or unprofessional, and plain terms age better and translate cleanly. When a specific value is meant, prefer its actual name (e.g. `pool.max`) over any generic label.
+
 ## If statement syntax
 
 Never write `elseif`. Always use `else if` as two separate words. The `else if` must appear on its own new line with its own brackets, never bundled on the same line as the closing brace of the preceding block:
@@ -110,6 +114,12 @@ The following rule files are automatically loaded and apply to all work in this 
 
 **Userland app structure** — MVC+DDD hybrid layout, module structure, dependency direction, and import aliases.
 @.claude/rules/voltis-userland-app-structure.md
+
+### Module-scoped rules
+
+Large framework modules additionally carry their own `CLAUDE.md` **inside the module directory** — deep, module-only conventions that load automatically when working on files in that subtree, deliberately NOT `@`-imported here so they cost nothing everywhere else. The rules above always apply in full; a module-scoped file only adds depth. Currently:
+
+- `packages/voltis-framework/src/modules/Database/CLAUDE.md` — Database module internals: layering and the `CompiledStatement` seam, routing/sticky invariants, redaction guarantees, pool and validation invariants, the two-suite testing architecture, and the VOLT-448 TLS tripwire.
 
 ## Behavioral Guidelines
 

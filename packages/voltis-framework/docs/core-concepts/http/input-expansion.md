@@ -117,7 +117,7 @@ export const httpConfig: HttpConfigShape = {
 | `maxDepth` | `16` | How deep a single key may nest (`a[b][c]…`), in path segments |
 | `maxFields` | `1000` | How many fields one body or query string may carry |
 
-These are tuning knobs, not deploy-time toggles, so there is **no env var** — set the numbers directly. The same configured limits apply to both the body and the query surface (the framework wires one expander into both).
+These are tuning settings, not deploy-time toggles, so there is **no env var** — set the numbers directly. The same configured limits apply to both the body and the query surface (the framework wires one expander into both).
 
 ---
 

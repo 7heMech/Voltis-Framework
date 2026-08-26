@@ -73,7 +73,7 @@ Lives in `DependencyResolver.ts`. When something asks the container to resolve `
 
     ```
     FrameworkInstanceRegistry      → pre-built singletons (HashManager, EncryptionManager, Logger, …)
-    FrameworkFactoryRegistrationBook → framework factories (DB connection, query builder, …)
+    FrameworkFactoryRegistrationBook → framework factories (the lazy DatabaseConnection, request-scoped services, …)
     BindingRegistry                → userland container.bind(Interface, Concrete) calls
     Dependency map fallback         → AST-driven recursive instantiation
     ```
@@ -104,12 +104,15 @@ container.registerFrameworkSingleton(HashManager, manager, "HashManager");
 
 ### 2. `FrameworkFactoryRegistrationBook` — framework factories
 
-Used when a framework service needs to be constructed lazily or per-request:
+Used when a framework service needs to be constructed lazily or per-request.
+The Database module's registration of the default connection is the shipped
+example — lazy, so an app with `default: null` only fails at resolve time,
+never at register time:
 
 ```ts
 container.registerFrameworkSingletonFactory(
     DatabaseConnection,
-    async (context) => new DatabaseConnection(await context.resolve(ConfigRepository)),
+    () => databaseManager.connection(),
     "DatabaseConnection"
 );
 ```

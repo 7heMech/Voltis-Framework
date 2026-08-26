@@ -83,7 +83,7 @@ describe("ScryptDriver", () => {
 
         test("returns true when stored uses a smaller blockSize (`r`) than current — secondary memory-hardness lever, must trigger rehash", async () => {
             // scrypt's working memory is `128 * N * r * p` bytes — `r`
-            // is an independent security knob, so a stored hash with
+            // is an independent security parameter, so a stored hash with
             // `r=8` against a current driver configured at `r=16` must
             // be flagged for upgrade. Pre-fix, this branch of
             // `ScryptDriver.needsRehash` was entirely uncovered.

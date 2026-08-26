@@ -112,7 +112,7 @@ describe("Hashing module errors", () => {
             const error = new CalibrationFailedError(150, 32);
             expect(error.targetMs).toBe(150);
             expect(error.maxMemoryMb).toBe(32);
-            // The message must surface both knobs so the developer
+            // The message must surface both settings so the developer
             // knows which lever to pull.
             expect(error.message).toContain("150ms");
             expect(error.message).toContain("32 MiB");

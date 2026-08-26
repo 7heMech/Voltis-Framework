@@ -29,7 +29,7 @@ export class HashingConfigBelowMinimumError extends HashingError
 
     /**
      * The full config key path (e.g. `"hashing.pbkdf2.iterations"`).
-     * Surfaced as a property so handlers can branch on which knob
+     * Surfaced as a property so handlers can branch on which setting
      * tripped the validator without parsing the message.
      */
     public readonly key: string;

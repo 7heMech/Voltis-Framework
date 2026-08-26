@@ -1,4 +1,5 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBudget";
 
 /**
  * Base class for framework modules that expose injectable services to userland.
@@ -112,8 +113,16 @@ export abstract class FrameworkModule
      * freely — and the Logging module must never close the logger here.
      * Default is a no-op; like `boot()`, every framework module declares an
      * explicit override so the seam stays visible.
+     *
+     * `shutdownBudget` is the run's live remaining allowance of the
+     * overall shutdown ceiling (`app.shutdown.timeoutMs`). A hook that
+     * WAITS on anything — a drain grace, a worker join — must size its
+     * wait against `remainingMs()` so it can never be the step the
+     * watchdog names; a hook that only releases resources ignores it.
+     * Optional because direct callers (tests) may shut a module down
+     * with no shutdown run in flight.
      */
-    public shutdown(_container: ServiceContainer): void | Promise<void>
+    public shutdown(_container: ServiceContainer, _shutdownBudget?: ShutdownBudget): void | Promise<void>
     {
         // Default: no teardown work needed.
     }

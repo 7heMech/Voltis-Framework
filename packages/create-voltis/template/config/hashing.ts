@@ -33,13 +33,13 @@ export const hashingConfig: HashingConfigShape = {
         memoryCost: 65536,
 
         // Time cost (iterations). Combined with `memoryCost` this is
-        // the primary work-factor knob.
+        // the primary work-factor setting.
         timeCost: 3,
 
         // Parallelism (`p`) is intentionally not exposed in config —
         // Bun's password API does not surface the option and pins it
         // at 1 internally. The driver will be re-wired when Bun
-        // exposes the knob.
+        // exposes the option.
 
         // Optional per-host calibration. When enabled, the framework
         // benchmarks Argon2id at boot and replaces the static

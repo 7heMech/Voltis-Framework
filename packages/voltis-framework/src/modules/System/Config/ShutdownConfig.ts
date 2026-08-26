@@ -46,7 +46,7 @@ export type ResolvedShutdownConfig = {
  * Default HTTP drain window — one shared budget for ALL in-flight
  * requests to finish, generous enough for slow-but-live requests and
  * uploads while leaving the bulk of the overall ceiling for module hooks
- * (a future database pool drain) and the logger flush.
+ * (the database pool drain) and the logger flush.
  */
 export const DEFAULT_HTTP_DRAIN_TIMEOUT_MS: number = 10_000;
 

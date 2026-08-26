@@ -18,7 +18,9 @@ import { SubprocessApp } from "../Support/SubprocessApp";
  *
  * - The console transport routes WARN and above to stderr and everything
  *   below to stdout, so each line is asserted against the stream it genuinely
- *   lands on ("Application shutting down..." is a WARN, hence stderr).
+ *   lands on ("Application shutting down..." announces at WARN when a LIVE
+ *   server is being stopped — this fixture serves, so stderr — while a
+ *   never-served process announces the same line at info).
  * - The fixture attaches no shutdown observer, so the framework's own
  *   fallback stderr diagnostics are what these tests see. The console
  *   reporter's output script is pinned at the unit tier.
@@ -45,7 +47,7 @@ const PROCESS_TEST_TIMEOUT_MS = 30_000;
 /**
  * Compose the signal-shutdown app and spawn it with only the overrides a
  * test explicitly sets. `SubprocessApp` spawns hermetically — an ambient env
- * var in the runner's shell never reaches the child — so every unset knob
+ * var in the runner's shell never reaches the child — so every unset setting
  * resolves to the composed app's own `env.schema.ts` default, no per-test
  * pinning needed.
  */
@@ -125,7 +127,8 @@ describe("Signal-driven graceful shutdown of a spawned application process", () 
                 expect(exit.signalCode).toBeNull();
 
                 expect(app.standardOutput).toContain("Received SIGTERM; beginning graceful shutdown");
-                // WARN and above go to stderr — see the file docblock.
+                // Stopping a LIVE server announces at WARN, hence stderr —
+                // see the file docblock.
                 expect(app.standardError).toContain("Application shutting down...");
                 expect(app.standardOutput).toContain("Graceful shutdown steps complete — closing the logger.");
                 expect(app.standardError).not.toContain("Forced exit");

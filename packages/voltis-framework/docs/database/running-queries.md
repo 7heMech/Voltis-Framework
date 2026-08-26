@@ -1,0 +1,249 @@
+# Running queries
+
+The query verbs are the module's direct-SQL surface: you write the SQL, Voltis binds the parameters, routes the statement to the right connection side, and hands back honestly-typed results. This is a deliberate, permanent layer — full control over the statement text, with none of the string-splicing risk.
+
+Every verb takes the statement text and an optional parameters argument. Named parameters (`:name` + an object) are the house style; positional (`$1` + an array) is fully supported. Either way, **values always travel as bound parameters** — they are never spliced into the SQL text.
+
+---
+
+## The three surfaces
+
+The same verbs exist in three places, backed by the same objects:
+
+```typescript
+import { DB, db } from 'voltis/database';
+
+// The static facade — reads cleanly anywhere.
+const users = await DB.select('select * from users where active = :active', { active: true });
+
+// The function helper — the same call on the default connection,
+// or a named one: db('analytics').
+const sameUsers = await db().select('select * from users where active = :active', { active: true });
+```
+
+```typescript
+// Illustrative — constructor injection, when a class prefers explicit DI.
+import { DatabaseConnection, type DatabaseRow } from 'voltis/database';
+
+export class UserDirectory
+{
+    public constructor(private readonly database: DatabaseConnection)
+    {
+    }
+
+    public async activeUsers(): Promise<readonly DatabaseRow[]>
+    {
+        return this.database.select('select * from users where active = :active', { active: true });
+    }
+}
+```
+
+An injected `DatabaseConnection` is the default connection; inject `DatabaseManager` when a class needs named ones. All three surfaces share one backing instance per connection, so behaviour is identical — see [Facades & helpers](../core-concepts/facades-and-helpers.md#when-to-use-one) for the general guidance on choosing.
+
+---
+
+## Reads
+
+Read verbs route to the read side when the connection declares one, and to the single pool otherwise. See [Read/write splitting](./read-write-splitting.md).
+
+### `select(sql, parameters?)`
+
+Rows back, always an array:
+
+```typescript
+const rows = await DB.select('select id, email from users where created_at > :since', { since });
+// → readonly DatabaseRow[] — [] when nothing matches
+```
+
+### `selectOne(sql, parameters?)`
+
+The first row, or `null` — never a throw:
+
+```typescript
+const user = await DB.selectOne('select * from users where id = :id', { id: 42 });
+
+if (user === null)
+{
+    // No such user — a legitimate outcome, typed as such.
+}
+```
+
+### `scalar(sql, parameters?)`
+
+The first column of the first row — for counts, existence checks, single settings:
+
+```typescript
+const total = await DB.scalar<number>('select count(*)::int from users');
+// → 12
+```
+
+`scalar()` **throws `EmptyResultError`** when the query produces no rows (and equally over a row with no columns) — a single value was promised, and none exists. A read that may legitimately match nothing belongs on `selectOne()`. A genuine SQL `NULL` in the cell is a value, not an absence: it comes back as `null` without throwing.
+
+"First column" means the statement's **own projection order**, read from the server's column metadata — so a projection whose names are integer-like (`select "2024", "2023" from totals`) still yields the `"2024"` cell, even though JavaScript object keys enumerate those ascending. And the promise is enforced: when the first column's **name recurs** in the projection (`select a.id, b.id …`), `scalar()` throws [`AmbiguousColumnError`](./errors.md#ambiguouscolumnerror) rather than answer with the wrong cell — duplicate names collapse to one key per row object (the last occurrence wins), so the first column's value is unrecoverable by the time the driver has built the row. Alias distinctly instead: `select a.id as author_id, b.id as book_id`.
+
+Row reads (`select()`, `selectOne()`) deliberately carry no such guard — `select a.*, b.*` is everyday join SQL, harmless when you read distinct keys. There the collapse is simply an edge to know: one `id` key per row, the last occurrence — alias distinctly whenever the difference matters.
+
+The `::int` cast above matters: `count(*)` is a Postgres `int8`, which arrives as a **string** by design. See [Values and types](./values-and-types.md#the-postgres-type-map).
+
+---
+
+## Writes
+
+Write verbs route to the write side — always.
+
+### `insert(sql, parameters?)` / `update(sql, parameters?)` / `delete(sql, parameters?)`
+
+Each returns the server-reported affected row count:
+
+```typescript
+const created = await DB.insert('insert into users (email) values (:email)', { email });
+// → 1
+
+const renamed = await DB.update('update users set name = :name where id = :id', { name, id });
+// → however many rows matched
+
+const removed = await DB.delete('delete from sessions where expires_at < now()');
+// → 0 is a genuine "nothing to delete"
+```
+
+A genuine `INSERT` / `UPDATE` / `DELETE` always carries a server count. If you run a statement class that reports no count through these verbs, they return `0` to keep their numeric contract — `statement()` below is the surface that distinguishes "zero rows" from "no count reported".
+
+### `insertReturning(sql, parameters?)` / `updateReturning(sql, parameters?)` / `deleteReturning(sql, parameters?)`
+
+Rows back from a write — Postgres's `RETURNING` made first-class:
+
+```typescript
+const [created] = await DB.insertReturning(
+    'insert into users (email) values (:email)',
+    { email: 'ada@example.com' }
+);
+// → { id: "1", email: "ada@example.com", … } — `returning *` appended for you
+
+const archived = await DB.deleteReturning('delete from drafts where stale = true returning id');
+// → your own clause is respected: only `id` comes back
+```
+
+The append rule, exactly: `returning *` is appended on a fresh line (so a trailing `--` comment can never swallow it), after stripping **one** trailing semicolon — but only when **both** halves hold: the statement has **no top-level** `returning` clause of its own, **and** its top-level command is one that can carry the clause (`insert`, `update`, `delete`, `merge`). A `returning` you write yourself — any case — is respected; write `returning id, email` to narrow the columns. The check is a real lexical scan, not a substring match: it tracks parenthesis depth (the word `returning` inside a string literal, a comment, or a quoted identifier never counts) and resolves the top-level command through any leading `with …` chain — a CTE (**common table expression**), Postgres's syntax for naming a subquery and reading from it in the same statement. That makes **both** data-modifying-CTE idioms first-class:
+
+```typescript
+// The CTE body's returning sits below the top level, so the outer
+// INSERT still gains its own `returning *` — the inserted rows come back:
+const moved = await DB.insertReturning(
+    'with moved as (delete from old_rows where stale returning *) insert into archive select * from moved'
+);
+
+// The read-back idiom: the top-level command is a SELECT, which cannot
+// carry returning — the statement runs exactly as written and the
+// select hands the CTE's rows back:
+const created = await DB.insertReturning(
+    'with ins as (insert into users (email) values (:email) returning id) select * from ins',
+    { email: 'ada@example.com' }
+);
+```
+
+Why these exist as separate verbs: a `RETURNING` statement is a **write** that produces rows. Run it through `select()` on a split connection and it would route to a read replica — the `…Returning` verbs keep it correctly write-routed.
+
+---
+
+## Parameters
+
+### Named parameters — the house style
+
+`:name` placeholders bind from an object:
+
+```typescript
+await DB.select(
+    'select * from orders where tenant_id = :tenantId and status = :status',
+    { tenantId: 7, status: 'open' }
+);
+```
+
+The rules, all enforced at compile time (before anything reaches the server), each failing with `SqlCompilationError`:
+
+- **A repeated `:name` binds once.** `where tenant_id = :tenantId and parent_tenant = :tenantId` compiles to one `$1` used twice — the value travels a single time.
+- **Every placeholder must have a key.** An unmatched `:name` fails, listing the keys you *did* provide — key names only, never values.
+- **Every key must have a placeholder.** An unused key fails too: a silently-ignored parameter is almost always a typo'd placeholder.
+- **`undefined` is not a value.** Use `null` for SQL `NULL`; an `undefined` named value fails loudly. See [Values and types](./values-and-types.md#the-value-domain).
+
+### Positional parameters
+
+`$1`-style placeholders bind from an array, and the statement text passes through verbatim:
+
+```typescript
+await DB.select('select * from orders where tenant_id = $1 and status = $2', [7, 'open']);
+```
+
+An `undefined` element — including the hole in `[1, , 3]` — fails loudly, naming the position.
+
+### One mode per statement
+
+The parameters argument's shape picks the mode: an array is positional, an object is named. A statement that mixes `$n` placeholders with named mode fails with `SqlCompilationError` — pass an array to bind positionally, or use only `:name` placeholders with an object. With no parameters argument at all, the text passes through verbatim and binds nothing (a literal `:name` in such a statement is left alone).
+
+### What counts as a `:name` placeholder
+
+The compiler runs a real SQL scan, not a regex over raw text. A `:name` is only a placeholder in live SQL — never inside:
+
+- string literals (`'…'`, including `E'…'` escapes and `$$dollar-quoted$$` strings),
+- `--` line comments and `/* … */` block comments (nested included),
+- double-quoted identifiers.
+
+`::` is always the cast operator — `:status::text` reads as the `:status` parameter cast to `text`, and a cast never creates a phantom parameter. A placeholder name starts with an ASCII letter or underscore, followed by letters, digits, and underscores.
+
+**One documented edge:** Postgres's array-slice syntax collides with the placeholder grammar — in `arr[1:n]`, the `:n` reads as a named parameter. Write the slice spaced (`arr[1 : n]`), or use positional mode for that statement.
+
+**No `?` placeholders — deliberate.** `?` is a real Postgres operator (jsonb key-existence, among others), so rewriting `?` to `$n` is inherently ambiguous. Voltis never rewrites it: use `:name` or `$n`.
+
+---
+
+## Everything else — `statement(sql, parameters?)`
+
+DDL, maintenance, and any statement that isn't a read or a counted write:
+
+```typescript
+await DB.statement('create index concurrently idx_orders_status on orders (status)');
+// → null — this statement class reports no count
+
+await DB.statement('update orders set status = :to where status = :from', { to: 'open', from: 'new' });
+// → the count, when the server reports one; 0 is a genuine zero
+```
+
+`statement()` returns `number | null` and keeps the distinction honest: `number` means the server reported an affected count (`0` is a genuine zero), `null` means this statement class reports no count at all. Absence never encodes meaning — `0` and "not reported" are different answers.
+
+---
+
+## The escape hatch — `unsafeRaw(sql)`
+
+Executes text **verbatim**, with **no parameter binding**, multi-statement scripts allowed:
+
+```typescript
+await DB.unsafeRaw(`
+    create table import_staging (payload jsonb);
+    truncate import_staging;
+`);
+```
+
+The name is the warning: anything interpolated into this string is your injection surface. It exists for the places binding cannot go — multi-statement setup scripts, maintenance blocks — and returns `void`: no rows, no count. It routes to the write side, and a pinned view's pin still applies.
+
+It is also the **only multi-statement surface**. Every other verb — and the `sql` tag — runs the extended query protocol, pinned per statement (zero-parameter statements included), so stacked `a; b` text through them fails loud with [`QueryExecutionError`](./errors.md#queryexecutionerror): the server refuses multiple commands in a prepared statement and executes **neither**. A trailing semicolon is fine — only genuine stacking is refused. That containment is deliberate defence in depth: even a hand-built string that should have used binds cannot smuggle a second statement through the single-statement verbs. One logging consequence of the same property: a slow `unsafeRaw` reports its duration with the statement text [withheld from the log](./monitoring.md#slow-query-logging) — the text is the one place this path can carry live values.
+
+---
+
+## Other connections
+
+Every verb so far ran on the default connection. Named connections get the identical surface:
+
+```typescript
+const events = await db('analytics').select('select * from events where day = :day', { day });
+```
+
+Connections are constructed lazily and cached by name; naming one that isn't configured throws `UnknownConnectionError` listing the names that are. See [Connections](./connections.md) for the full story — including using named entries under a `default: null` config.
+
+---
+
+## Related
+
+- [Tagged templates](./tagged-templates.md) — the `sql` tag: the same execution path with interpolation-based binding and a lazy, composable handle.
+- [Values and types](./values-and-types.md) — what the bound values may be, and exactly what each Postgres type arrives back as.
+- [Read/write splitting](./read-write-splitting.md) — how the verbs' read/write nature becomes a routing decision, and how to pin it.
+- [Connections](./connections.md) — named connections, lazy construction, and what a connection actually is.
+- [Errors](./errors.md#query-time-errors) — `QueryExecutionError`, `EmptyResultError`, `SqlCompilationError`, and the redaction guarantees.

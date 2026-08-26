@@ -1,0 +1,347 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+
+import { DB } from "@voltis/modules/Database/DB";
+import { DatabaseBootCheckFailedError } from "@voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
+import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
+import { DatabaseConfigMissingError } from "@voltis/modules/Database/Errors/DatabaseConfigMissingError";
+import { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import { DatabaseFrameworkModule } from "@voltis/modules/Database/DatabaseFrameworkModule";
+import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
+import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
+import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { hasGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import {
+    clearGlobalConfigState,
+    installTestConfigRepository,
+} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+
+// The boot checker reports through the Database log channel; without
+// a bound logger every boot() case would fail on the missing global.
+// A capturing logger (re-installed per case — the afterEach globals
+// sweep resets it) keeps that reporting off the runner's output.
+let capturedLogs: { restore: () => void };
+
+beforeEach(() =>
+{
+    capturedLogs = installCapturingLogger();
+});
+
+const NO_DATABASE_CONFIG: DatabaseConfigShape = {
+    default: null,
+    bootCheck: "off",
+    connections: {},
+};
+
+/**
+ * A connection entry whose target is a refused socket: port 1 on
+ * loopback answers with an immediate ECONNREFUSED, so unreachable
+ * boots are proven with the REAL driver in milliseconds and no
+ * server. (The module constructs its own PostgresDriver internally —
+ * the refused port is the sanctioned unreachable lever at this seam.)
+ */
+const REFUSED_PORT_CONFIG: DatabaseConfigShape = {
+    default: "primary",
+    bootCheck: "warn",
+    connections: {
+        primary: {
+            driver: "postgres",
+            host: "127.0.0.1",
+            port: 1,
+            database: "never_reachable",
+            username: "nobody",
+        },
+    },
+};
+
+function installDatabaseConfig(databaseConfig: DatabaseConfigShape): void
+{
+    const repository = installTestConfigRepository();
+    repository.set("database", databaseConfig);
+}
+
+function registeredModule(databaseConfig: DatabaseConfigShape): {
+    module: DatabaseFrameworkModule;
+    container: ServiceContainer;
+}
+{
+    installDatabaseConfig(databaseConfig);
+
+    const module = new DatabaseFrameworkModule();
+    const container = createTestServiceContainer();
+    module.register(container);
+
+    return { module, container };
+}
+
+function captureRegisterError(databaseTreeValue?: unknown): unknown
+{
+    const repository = installTestConfigRepository();
+
+    if (databaseTreeValue !== undefined)
+    {
+        repository.set("database", databaseTreeValue);
+    }
+
+    try
+    {
+        new DatabaseFrameworkModule().register(createTestServiceContainer());
+    }
+    catch (thrown)
+    {
+        return thrown;
+    }
+
+    throw new Error("expected register() to throw, but it completed");
+}
+
+describe("DatabaseFrameworkModule integration", () => {
+    afterEach(() =>
+    {
+        capturedLogs.restore();
+        clearGlobalConfigState();
+        resetFrameworkGlobals();
+    });
+
+    describe("register() — required keys fail loud, in declaration order", () => {
+        test("a wholly absent database.* tree names database.default — the missing config/database.ts case", () => {
+            const error = captureRegisterError();
+
+            expect(error).toBeInstanceOf(DatabaseConfigMissingError);
+            expect((error as DatabaseConfigMissingError).missingKey).toBe("database.default");
+            expect((error as Error).message).toContain("config/database.ts");
+        });
+
+        test("each later required key is validated individually", () => {
+            const missingConnections = captureRegisterError({ default: null });
+            expect(missingConnections).toBeInstanceOf(DatabaseConfigMissingError);
+            expect((missingConnections as DatabaseConfigMissingError).missingKey).toBe("database.connections");
+
+            const missingBootCheck = captureRegisterError({ default: null, connections: {} });
+            expect(missingBootCheck).toBeInstanceOf(DatabaseConfigMissingError);
+            expect((missingBootCheck as DatabaseConfigMissingError).missingKey).toBe("database.bootCheck");
+        });
+
+        test("a present-but-invalid tree propagates the validator's DatabaseConfigInvalidError", () => {
+            const error = captureRegisterError({
+                default: "primary",
+                bootCheck: "warn",
+                connections: {
+                    primary: { driver: "mysql" as never, host: "h", database: "d", username: "u" },
+                },
+            });
+
+            expect(error).toBeInstanceOf(DatabaseConfigInvalidError);
+            expect((error as Error).message).toContain("'postgres' is the only supported driver");
+        });
+    });
+
+    describe("register() — the wired surfaces", () => {
+        test("success binds the global accessor, so DB.* and db() reach the same manager the container holds", async () => {
+            const { container } = registeredModule(NO_DATABASE_CONFIG);
+
+            expect(hasGlobalDatabaseManager()).toBe(true);
+
+            const resolvedManager = await container.resolve(DatabaseManager);
+            expect(DB.current()).toBe(resolvedManager);
+        });
+
+        test("DatabaseManager resolves as a singleton — the same instance every time", async () => {
+            const { container } = registeredModule(NO_DATABASE_CONFIG);
+
+            expect(await container.resolve(DatabaseManager)).toBe(await container.resolve(DatabaseManager));
+        });
+
+        test("the DatabaseConnection factory is LAZY — under default: null it throws at RESOLVE time, not register time", async () => {
+            const { container } = registeredModule(NO_DATABASE_CONFIG);
+
+            // register() completed — the no-database state is legal.
+            // Asking for the default connection is what contradicts it.
+            await expect(container.resolve(DatabaseConnection)).rejects.toBeInstanceOf(DatabaseNotConfiguredError);
+        });
+
+        test("with a default configured, the resolved DatabaseConnection IS the manager's cached default", async () => {
+            const { container } = registeredModule(REFUSED_PORT_CONFIG);
+
+            const resolvedConnection = await container.resolve(DatabaseConnection);
+            const manager = await container.resolve(DatabaseManager);
+
+            expect(resolvedConnection).toBe(manager.connection());
+        });
+
+        test("DatabaseRequestState is request-scoped — memoised within a store, distinct across stores", async () => {
+            const { container } = registeredModule(NO_DATABASE_CONFIG);
+
+            const firstFrameStore = new RequestScopedInstanceStore();
+            const secondFrameStore = new RequestScopedInstanceStore();
+
+            const firstInstance = await container.resolve(DatabaseRequestState, firstFrameStore);
+            const repeatInstance = await container.resolve(DatabaseRequestState, firstFrameStore);
+            const otherFrameInstance = await container.resolve(DatabaseRequestState, secondFrameStore);
+
+            expect(repeatInstance).toBe(firstInstance);
+            expect(otherFrameInstance).not.toBe(firstInstance);
+        });
+    });
+
+    describe("boot() — the liveness check per mode", () => {
+        test("warn mode continues past a refused target and records the unreachable outcome on the manager", async () => {
+            const { module, container } = registeredModule(REFUSED_PORT_CONFIG);
+
+            await module.boot(container);
+
+            const manager = await container.resolve(DatabaseManager);
+            const report = manager.bootCheckReport();
+
+            expect(report?.kind).toBe("checked");
+
+            const outcome = report?.kind === "checked" ? report.outcomes[0] : null;
+            expect(outcome).toMatchObject({ connectionName: "primary", status: "unreachable" });
+        });
+
+        test("require mode promotes the same unreachable target to a boot-aborting DatabaseBootCheckFailedError", async () => {
+            const { module, container } = registeredModule({ ...REFUSED_PORT_CONFIG, bootCheck: "require" });
+
+            let observedFailure: unknown = null;
+
+            try
+            {
+                await module.boot(container);
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            expect(observedFailure).toBeInstanceOf(DatabaseBootCheckFailedError);
+            expect((observedFailure as DatabaseBootCheckFailedError).connectionName).toBe("primary");
+            expect((observedFailure as Error).message).toContain("'database.bootCheck' is \"require\"");
+        });
+
+        test("off mode records check-off without opening a socket", async () => {
+            const { module, container } = registeredModule({ ...REFUSED_PORT_CONFIG, bootCheck: "off" });
+
+            await module.boot(container);
+
+            const manager = await container.resolve(DatabaseManager);
+            expect(manager.bootCheckReport()).toEqual({ kind: "check-off", connectionNames: ["primary"] });
+        });
+    });
+
+    describe("boot() — the drain grace versus the shutdown ceiling", () => {
+        // The cross-namespace half of the drain-grace validation: an
+        // EXPLICIT database.shutdownDrainGraceMs that cannot fit inside
+        // app.shutdown.timeoutMs fails the boot; the framework DEFAULT
+        // never does — a default may not brick a boot because another
+        // namespace was legally tuned down (the drain-time clamp
+        // absorbs that combination instead).
+
+        function registeredModuleWithShutdownCeiling(
+            databaseConfig: DatabaseConfigShape,
+            shutdownTimeoutMs?: number
+        ): { module: DatabaseFrameworkModule; container: ServiceContainer }
+        {
+            const repository = installTestConfigRepository();
+            repository.set("database", databaseConfig);
+
+            if (shutdownTimeoutMs !== undefined)
+            {
+                repository.set("app", { shutdown: { timeoutMs: shutdownTimeoutMs } });
+            }
+
+            const module = new DatabaseFrameworkModule();
+            const container = createTestServiceContainer();
+            module.register(container);
+
+            return { module, container };
+        }
+
+        test("an explicit grace AT the configured ceiling fails the boot naming both keys", async () => {
+            const { module, container } = registeredModuleWithShutdownCeiling(
+                { ...NO_DATABASE_CONFIG, shutdownDrainGraceMs: 8_000 },
+                8_000
+            );
+
+            let observedFailure: unknown = null;
+
+            try
+            {
+                await module.boot(container);
+            }
+            catch (bootFailure)
+            {
+                observedFailure = bootFailure;
+            }
+
+            expect(observedFailure).toBeInstanceOf(DatabaseConfigInvalidError);
+            const configFailure = observedFailure as DatabaseConfigInvalidError;
+            expect(configFailure.configKeyPath).toBe("database.shutdownDrainGraceMs");
+            expect(configFailure.message).toContain("app.shutdown.timeoutMs (8000)");
+            expect(configFailure.message).toContain("Lower the grace, or raise the ceiling");
+        });
+
+        test("an explicit grace at the DEFAULT ceiling fails the same way when app.shutdown is untouched", async () => {
+            const { module, container } = registeredModuleWithShutdownCeiling(
+                { ...NO_DATABASE_CONFIG, shutdownDrainGraceMs: 30_000 }
+            );
+
+            await expect(module.boot(container)).rejects.toBeInstanceOf(DatabaseConfigInvalidError);
+        });
+
+        test("an explicit grace inside the ceiling boots clean", async () => {
+            const { module, container } = registeredModuleWithShutdownCeiling(
+                { ...NO_DATABASE_CONFIG, shutdownDrainGraceMs: 5_000 },
+                20_000
+            );
+
+            await module.boot(container);
+        });
+
+        test("the framework DEFAULT grace never fails this check — a tuned-down ceiling boots clean without the setting", async () => {
+            // Default grace (5000) exceeds this ceiling (3000), but the
+            // config never SET a grace — the runtime clamp owns this
+            // combination, never a boot failure.
+            const { module, container } = registeredModuleWithShutdownCeiling(NO_DATABASE_CONFIG, 3_000);
+
+            await module.boot(container);
+        });
+    });
+
+    describe("lifecycle guards", () => {
+        test("when register() failed, boot() and shutdown() are clean no-ops — the boot is already aborting", async () => {
+            installTestConfigRepository();
+
+            const module = new DatabaseFrameworkModule();
+            const container = createTestServiceContainer();
+
+            expect(() => module.register(container)).toThrow(DatabaseConfigMissingError);
+
+            await module.boot(container);
+            await module.shutdown(container);
+        });
+
+        test("shutdown() drains through the manager and leaves an honest report", async () => {
+            const { module, container } = registeredModule(NO_DATABASE_CONFIG);
+
+            await module.shutdown(container);
+
+            const manager = await container.resolve(DatabaseManager);
+            expect(manager.shutdownReport()).toMatchObject({
+                drainedPoolCount: 0,
+                forceClosedCount: 0,
+                rejectedWaiterCount: 0,
+            });
+        });
+    });
+
+    describe("minification safety", () => {
+        test("the module carries its displayName for shutdown diagnostics", () => {
+            expect(DatabaseFrameworkModule.displayName).toBe("DatabaseFrameworkModule");
+        });
+    });
+});

@@ -1,5 +1,6 @@
 import type { Logger } from "@voltis/modules/Logging/Logger";
 import type { ResolvedShutdownConfig } from "@voltis/modules/System/Config/ShutdownConfig";
+import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBudget";
 import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
 import type {
     ModuleShutdownFailure,
@@ -22,6 +23,12 @@ export type ShutdownCoordinatorOptions = {
     readonly observers: readonly ShutdownObserver[];
     /** Flips `Application.running` false once the HTTP drain completes. */
     readonly markHttpStopped: () => void;
+    /**
+     * Whether this sequence is stopping an application that was actually
+     * serving (`Application.run()` bound the listener). Decides the
+     * announcement's log level — see {@link ShutdownCoordinator.run}.
+     */
+    readonly isStoppingLiveServer: boolean;
 };
 
 /**
@@ -83,6 +90,7 @@ export class ShutdownCoordinator
     private readonly timings: ResolvedShutdownConfig;
     private readonly observers: readonly ShutdownObserver[];
     private readonly markHttpStopped: () => void;
+    private readonly isStoppingLiveServer: boolean;
 
     private readonly stepRecords: ShutdownStepRecord[] = [];
     // The step (and finer-grained unit) the sequence is currently inside —
@@ -106,6 +114,7 @@ export class ShutdownCoordinator
         this.timings = options.timings;
         this.observers = options.observers;
         this.markHttpStopped = options.markHttpStopped;
+        this.isStoppingLiveServer = options.isStoppingLiveServer;
     }
 
     public async run(): Promise<ShutdownReport>
@@ -113,9 +122,32 @@ export class ShutdownCoordinator
         const startedAt = performance.now();
 
         this.notifyObservers((observer) => observer.shutdownStarted());
-        this.logger.channel("Application").warn("Application shutting down...");
 
-        const raceOutcome = await this.raceAgainstWatchdog(this.runSequence());
+        // Stopping a LIVE server announces at warn — an operationally
+        // significant event that belongs in warn-filtered production logs.
+        // A process that never served (a one-shot console command's
+        // teardown, an in-process caller closing up) announces at info:
+        // that teardown is routine housekeeping, and the console channel's
+        // one-shot WARN floor keeps the line off command output. Failures
+        // in the sequence itself log at error regardless.
+        if (this.isStoppingLiveServer)
+        {
+            this.logger.channel("Application").warn("Application shutting down...");
+        }
+        else
+        {
+            this.logger.channel("Application").info("Application shutting down...");
+        }
+
+        // The budget hands module hooks a live read of what is left of
+        // the watchdog's window, so a hook that waits (the database
+        // drain grace) can size its wait to fit instead of blowing the
+        // ceiling it cannot see.
+        const shutdownBudget: ShutdownBudget = {
+            remainingMs: (): number => Math.max(0, this.timings.timeoutMs - (performance.now() - startedAt)),
+        };
+
+        const raceOutcome = await this.raceAgainstWatchdog(this.runSequence(shutdownBudget));
 
         if (raceOutcome === "timed-out")
         {
@@ -125,7 +157,7 @@ export class ShutdownCoordinator
         return this.concludeSettled(startedAt);
     }
 
-    private async runSequence(): Promise<void>
+    private async runSequence(shutdownBudget: ShutdownBudget): Promise<void>
     {
         await this.runStep("http-drain", () => this.drainHttp());
         await this.runStep("app-callbacks", () => this.runShutdownCallbacks());
@@ -134,7 +166,7 @@ export class ShutdownCoordinator
         // module teardown (module shutdown() hooks may prove sufficient;
         // decide when the Jobs module is designed).
         await this.runStep("userland-module-hooks", () => this.runUserlandModuleHooks());
-        await this.runStep("framework-module-hooks", () => this.runFrameworkModuleHooks());
+        await this.runStep("framework-module-hooks", () => this.runFrameworkModuleHooks(shutdownBudget));
         await this.runStep("container-dispose", () => this.disposeContainer());
         await this.runStep("logger-close", () => this.closeLogger());
     }
@@ -287,7 +319,7 @@ export class ShutdownCoordinator
         return this.concludeModuleHookPass("Userland", failures);
     }
 
-    private async runFrameworkModuleHooks(): Promise<StepWorkResult>
+    private async runFrameworkModuleHooks(shutdownBudget: ShutdownBudget): Promise<StepWorkResult>
     {
         if (this.kernel === null)
         {
@@ -297,7 +329,7 @@ export class ShutdownCoordinator
         const failures = await this.kernel.shutdownFrameworkModules((moduleName) =>
         {
             this.currentDetail = moduleName;
-        });
+        }, shutdownBudget);
 
         return this.concludeModuleHookPass("Framework", failures);
     }

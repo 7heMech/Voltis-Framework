@@ -167,7 +167,7 @@ A detached child's terminal is nobody's terminal, so its output model changes de
 - **At least one file-backed transport is required.** A config whose only transports are consoles would leave the detached child logging to nothing at all once the console is suppressed — so the boot fails loudly instead, and `server:start` surfaces the error (with the fix spelled out) in your terminal and exits `1`. A detached server with nowhere to log is a misconfiguration, not a mode; add a `file` or `rotating-file` transport, or serve in the foreground.
 - **`storage/logs/server-console.log` is the safety net**, not a log file. The child's raw stdout/stderr are redirected there to catch the output that *cannot* go through the logger: fatal boot errors that strike before file logging is configured, and the few deliberately-raw lines the shutdown sequence writes after the logger has closed. On a healthy run it stays empty — content in it is always worth reading, and it is what `server:start` tails into your terminal when a boot fails. It is append-only and never rotated.
 
-Nothing else changes: the graceful-shutdown machinery, the request pipeline, and every config knob behave identically to a foreground `serve`.
+Nothing else changes: the graceful-shutdown machinery, the request pipeline, and every config setting behave identically to a foreground `serve`.
 
 ## Exit codes
 
@@ -189,7 +189,7 @@ Nothing else changes: the graceful-shutdown machinery, the request pipeline, and
 ## Related
 
 - [Serve and production](./serve-and-production.md) — the foreground `voltis serve`, the bootless vs application dispatch tiers, and running commands from a compiled bundle.
-- [Graceful shutdown](../system/shutdown.md) — the full teardown sequence `server:stop`'s SIGTERM triggers, and the `app.shutdown.*` knobs its default wait is derived from.
+- [Graceful shutdown](../system/shutdown.md) — the full teardown sequence `server:stop`'s SIGTERM triggers, and the `app.shutdown.*` settings its default wait is derived from.
 - [Production builds](../deployment/production-builds.md) — `voltis build` and the `dist/main.compiled.js` bundle that `--dist` spawns.
 - [Config and env in production](../deployment/config-and-env-in-production.md) — what must be deployed beside the bundle, and the writable-`storage/` requirement.
 - [HTTP server](../servers/http.md) — the listener the detached instance binds, and `app.hostname` / `app.port`.

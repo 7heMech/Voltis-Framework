@@ -6,24 +6,11 @@ import { createApplication } from "./bootstrap/App";
 // console channel — the same single-entry shape a create-voltis app ships.
 // (The import above is relative rather than `@bootstrap/...` because the
 // fixture is composed into a temp directory where no tsconfig alias exists.)
+//
+// runFromCommandLine owns boot, dispatch and the graceful shutdown, and a
+// failed boot exits non-zero — so a broken fixture surfaces to the
+// `server:start` launcher as a dead child, never as a silently detached
+// process.
 const application = createApplication(import.meta.dir);
 
-try
-{
-    const argumentVector = process.argv.slice(2);
-    const consoleArgumentVector = argumentVector.length > 0 ? argumentVector : ["serve"];
-
-    await application.bootForCommand(consoleArgumentVector);
-
-    const exitCode = await application.handleCommand(consoleArgumentVector);
-
-    process.exit(exitCode);
-}
-catch
-{
-    // The framework has already printed its fatal banner via
-    // FatalBootErrorReporter — exit non-zero so a failed boot surfaces to
-    // the `server:start` launcher as a dead child, never as a silently
-    // detached process.
-    process.exit(1);
-}
+process.exit(await application.runFromCommandLine());

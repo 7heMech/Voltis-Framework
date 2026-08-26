@@ -1,0 +1,54 @@
+/**
+ * Opt-in gates for the LIVE database test tier — the cases under
+ * `Database/tests/Live/` that talk to a real PostgreSQL server (the
+ * suite-owned `voltis_test` database) instead of the fake driver.
+ *
+ * The live tier is deliberately OUTSIDE the default suites: it is not
+ * part of `test:all`, it never rides the `VOLTIS_TEST_SLOW` gate, and
+ * it does not run in CI (a CI Postgres service is a recorded
+ * follow-up). It runs when a developer opens the gate explicitly:
+ *
+ *     bun run test:database:live         # gate open, cleanup on
+ *     bun run test:database:live:keep    # gate open, leftovers kept
+ *
+ * `keepLiveDatabaseState()` reads the keep flag: when true, the
+ * harness skips its end-of-run cleanup so the tables a run created
+ * stay inspectable in `voltis_test`. The NEXT gated run self-heals
+ * regardless — every harness start pre-cleans the database before
+ * touching it — so keeping state can never fail a later run.
+ *
+ * Pattern of use inside a live test file (BOTH layers are required —
+ * Bun runs a file's hooks even when every case in it is skip-marked):
+ *
+ * ```ts
+ * const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
+ * const harness = new LiveDatabaseHarness();
+ *
+ * beforeAll(async () => {
+ *     if (liveDatabaseTestsEnabled() === false) { return; }
+ *     await harness.start();
+ * });
+ *
+ * afterAll(async () => {
+ *     await harness.stop();   // guaranteed no-op when never started
+ * });
+ * ```
+ *
+ * Direct `process.env` access here is intentional — this lives in the
+ * test scaffolding layer, which sits outside the framework's
+ * validated-env contract (`env.schema.ts` / `env()` / `config()`
+ * govern *application* env access, not test infrastructure).
+ */
+export function liveDatabaseTestsEnabled(): boolean
+{
+    return process.env["VOLTIS_TEST_DATABASE_LIVE"] === "true";
+}
+
+/**
+ * Whether the harness should keep this run's tables and schemas for
+ * inspection instead of cleaning `voltis_test` up on `stop()`.
+ */
+export function keepLiveDatabaseState(): boolean
+{
+    return process.env["VOLTIS_TEST_DATABASE_KEEP"] === "true";
+}

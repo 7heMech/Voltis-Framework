@@ -61,7 +61,7 @@ export type HttpSecurityHeadersConfigShape = {
      * Enable it once HTTPS is genuinely in place by setting the options
      * object — `hsts: {}` takes the standard policy (one year,
      * `includeSubDomains`); see {@link HttpSecurityHeadersHstsConfigShape}
-     * for the knobs and the cross-subdomain reach of `includeSubDomains`.
+     * for the settings and the cross-subdomain reach of `includeSubDomains`.
      * When enabled the header is emitted ONLY on responses to secure
      * requests (`request.secure()`); behind a TLS-terminating proxy this
      * requires `trustedProxies` so `X-Forwarded-Proto` is honoured, and

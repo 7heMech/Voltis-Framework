@@ -1,0 +1,132 @@
+# Pooling
+
+Every connection side owns a **framework-managed pool** of physical connections: bounded by `max`, healed at the checkout boundary, swept by a background reaper, and drained gracefully at shutdown. You never manage a physical connection yourself — a verb acquires one, runs, and releases it in a `finally`, failure included.
+
+The design stance throughout: **heal at the boundaries, never mid-flight**. A dead or expired connection is destroyed when it is *handed out* or *handed back* — an in-flight query is never interrupted by pool housekeeping.
+
+---
+
+## The pool model
+
+- **One pool per side.** An unsplit entry has one pool; a split entry has one for each side, independently sized.
+- **Nothing opens eagerly.** The first query on a side opens its first connection. `min` is a *maintained floor after first use*, not a boot-time warm-up — a configured-but-unused pool stays at zero sockets. See [Lazy construction](./connections.md#lazy-construction--configured-is-free-used-is-real).
+- **Warm reuse is LIFO.** An acquire prefers the most-recently-released connection — the warmest one — leaving the cold tail to age out via the reaper.
+- **Waiting is FIFO.** When the pool is at `max` and nothing is idle, callers queue in arrival order.
+
+---
+
+## The settings
+
+Six per-pool settings, all optional — each omitted setting falls back to the framework default. The unit convention: operation **timeouts** are milliseconds (`…Ms`); connection **ages** are seconds (`…Seconds`).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `min` | `0` | Connections kept open when idle — the floor the reaper maintains after first use. |
+| `max` | `10` | Hard ceiling of physical connections (per side). |
+| `acquireTimeoutMs` | `10_000` | The full ceiling on one acquire — one deadline minted at entry that the idle walk's validation pings, any connection opened on the caller's behalf, *and* the FIFO wait all spend from. |
+| `idleTimeoutSeconds` | `60` | Idle beyond this → retired by the reaper, respecting `min`. |
+| `maxLifetimeSeconds` | `1_800` | Retired at the next safe boundary after this age — never mid-query. |
+| `validatePingAfterIdleSeconds` | `60` | An acquire pays a validation ping when the connection sat idle longer than this. |
+
+Values layer per setting: the framework defaults, then the entry's `pool`, then the side's `pool` — so a side overriding only `max` keeps the entry's other numbers. The merged result is validated at boot, per side, on paths like `database.connections.primary.pool (read side).max` — see [Configuration](./configuration.md#what-gets-validated-at-boot).
+
+---
+
+## The acquire flow
+
+Every acquire walks the same sequence, spending from **one deadline** minted at entry — `acquireTimeoutMs` bounds the whole walk, never each step separately:
+
+1. **Heal the idle head.** A dead connection (the server closed it, the socket dropped) or one past `maxLifetimeSeconds` is destroyed on the spot, and the walk continues — this checkout-boundary healing is how the pool recovers from server restarts and failovers without a single query being interrupted.
+2. **Hand out warm, verify cold.** A recently-used connection is handed out as-is — no per-acquire overhead. One idle longer than `validatePingAfterIdleSeconds` first pays a lightweight ping, **raced against the acquire's remaining window**: a ping that fails *or* cannot answer in time is a failed validation — the connection is destroyed, the failure is reported to maintenance logging, and the walk continues. The race matters because the very socket state the ping exists to catch (a NAT idle eviction, a peer reset, a laptop waking) is one where the probe would otherwise block on TCP retransmission for minutes — it can cost the caller at most the acquire window, never more.
+3. **Create under `max`.** Nothing idle and room to grow → a fresh physical connection is opened (and a full [session establishment](./connections.md#session-establishment) runs). The creation races the caller's `acquireTimeoutMs` window — an unreachable host fails the acquire loud at the deadline, never at the operating system's connect timeout minutes later.
+4. **Queue at `max`.** The caller waits FIFO for the next release. A waiter later served by a *replacement creation* (after an eviction freed capacity) keeps its original deadline — the creation races the remainder of the same window, never a fresh one.
+5. **Fail loud at the deadline.** A caller still waiting after `acquireTimeoutMs` rejects with `ConnectionAcquireTimeoutError`, whose message embeds the live pool snapshot:
+
+```
+Acquiring a connection from the 'primary' (write) pool timed out after 10000ms —
+10/10 connections in use, 0 creating, 3 callers waiting. Raise pool.max,
+reduce query time, or check for connection leaks.
+```
+
+The waiting count includes the caller that just timed out — a sole waiter reads `1 callers waiting`, which is the honest picture of the moment the deadline passed. The `creating` count is the other tell: `0/10 connections in use, 1 creating` means the pool was not busy at all — a connection *establishment* stalled, so look at reachability, not capacity.
+
+A connection that finishes opening *after* its caller gave up is not wasted: it serves the next queued waiter, else parks idle for the next acquire — and after a shutdown drain it is closed, never leaked. So `createdTotal` can tick shortly after a timeout, with the new connection appearing under `idle`.
+
+---
+
+## Release
+
+Release is automatic (the verbs release in a `finally` — a *failing* query still returns its connection) and idempotent. On the way back in:
+
+- A connection that died or passed its lifetime mid-use is **destroyed**, and when callers are waiting, a replacement creation starts immediately — attributed to the head waiter: its success resolves that waiter, and a creation *failure* rejects that waiter rather than vanishing into a log.
+- A healthy connection goes straight to the head waiter, or back to idle.
+
+A query failure alone does not cost the connection: an SQL error leaves the physical connection healthy and reusable — only *connection-class* failures (the server vanished mid-query) mark it dead, in which case release destroys it and the next acquire gets a fresh one. See [Errors](./errors.md) for the two failure classes.
+
+---
+
+## The reaper
+
+Each pool runs one background sweep on a 10-second interval, started at first use:
+
+- **Idle retirement.** Connections idle beyond `idleTimeoutSeconds` are retired, oldest first, stopping at `min`.
+- **Unconditional retirement.** Dead or lifetime-expired idle connections are retired regardless of `min` —
+- **Backfill.** — and the pool is then refilled to `min`, so the floor holds with *healthy* connections.
+- **Failures are reported, never swallowed.** A backfill creation failure or a close failure is logged as a warning on the `Database` channel; the sweep carries on and retries at the next tick.
+
+The reaper's timer is **unref'd**: it never holds the process open. A one-shot console command that used the database still exits naturally the moment its work (and the [shutdown drain](#the-shutdown-drain)) is done.
+
+---
+
+## `stats()`
+
+`db().stats()` (and `DB.stats()`) returns one live snapshot per side — `{ write, read }`, with `read: null` on an unsplit entry:
+
+| Field | Kind | Meaning |
+|---|---|---|
+| `size` | gauge | Physical connections the pool currently owns — always exactly `idle + inUse + checkingOut`. |
+| `idle` | gauge | Open and waiting for work. |
+| `inUse` | gauge | Checked out to a running query right now. |
+| `checkingOut` | gauge | Claimed by an acquire whose boundary checks (the validation ping) are still running — a brief window, but still owned and counted against `max`. |
+| `creating` | gauge | Connection establishments in flight. Not yet owned (no socket exists until the connect settles), but already claiming capacity against `max`. |
+| `waiting` | gauge | Callers queued for a connection right now. |
+| `acquiredTotal` | counter | Successful acquires handed to callers, over the pool's lifetime. |
+| `createdTotal` | counter | Physical connections ever opened. |
+| `evictedTotal` | counter | Connections destroyed by pool *policy* — death, a failed validation ping, idle or lifetime retirement. |
+
+Reading them together tells the sizing story: `waiting > 0` with `size === max` means the ceiling is the constraint; a climbing `evictedTotal` with steady traffic points at server-side kills or an aggressive `maxLifetimeSeconds`. Shutdown closes are deliberate teardown, not evictions — a drain leaves `evictedTotal` untouched.
+
+---
+
+## The shutdown drain
+
+When the application shuts down — a `SIGTERM` to a serving process, or a one-shot command finishing — the Database module's shutdown hook drains **every pool of every connection the app actually reached for**, all pools **concurrently**:
+
+1. **Waiting callers are rejected** with `PoolClosedError` — shutdown does not serve a queue.
+2. **Idle connections close immediately.**
+3. **Outstanding connections get a grace window** — `shutdownDrainGraceMs`, default 5 seconds; ONE shared window for every pool and every connection collectively, so the total drain time is one window regardless of pool count — to finish and come home: connections running queries, and any an acquire had claimed but not yet been handed. The drain completes *early* the moment the last one settles.
+4. **Survivors are force-closed** when the window expires — and counted, never hidden.
+
+The grace can never blow the overall shutdown ceiling, twice over: setting `shutdownDrainGraceMs` at or above `app.shutdown.timeoutMs` **fails the boot** (a grace the ceiling could never honour), and at drain time the effective window is **clamped to the budget actually remaining** — the HTTP drain and earlier hooks may have spent most of it — with a `Database`-channel warning naming both numbers when the clamp bites. The database drain is never the step the shutdown watchdog names.
+
+After the drain, the database layer is terminal twice over: an acquire through an already-held connection object rejects with `PoolClosedError`, and requesting any connection — a name never used before shutdown included — rejects at the door with `DatabaseClosedError`, so late work cannot conjure a fresh, never-drained pool on the way down. The drain is idempotent, and pools that were never used cost nothing — no connection was ever opened to close.
+
+The results surface in two places. The serve shutdown narrative gives the drain its own line:
+
+```
+✔ Database drained (3ms) — 1 pool(s)
+```
+
+— with honest suffixes when the close was not clean (`, 1 in-use connection(s) force-closed, 2 waiting caller(s) rejected`), and a per-pool warning on the `Database` log channel naming any pool that turned callers away. Programmatically, `DB.current().shutdownReport()` returns the same totals: `{ drainedPoolCount, forceClosedCount, rejectedWaiterCount, durationMs }`.
+
+The drain runs inside the framework's ordered shutdown sequence — after the HTTP drain and your `onShutdown` callbacks, so app-level cleanup can still use the database on its way out. See [Graceful shutdown](../system/shutdown.md) for the whole sequence and its time budget.
+
+---
+
+## Related
+
+- [Connections](./connections.md) — what each pooled connection is: session establishment and settings.
+- [Configuration](./configuration.md) — where the settings live, and the post-merge boot validation.
+- [Read/write splitting](./read-write-splitting.md) — why a side owns a pool, and per-side pool sizing.
+- [Monitoring](./monitoring.md) — `stats()` as a monitoring surface, and the maintenance warnings' log channel.
+- [Graceful shutdown](../system/shutdown.md) — the sequence the drain runs inside.

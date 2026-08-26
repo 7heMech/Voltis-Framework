@@ -1,4 +1,5 @@
 import { ConsoleFrameworkModule } from "@voltis/modules/Console/ConsoleFrameworkModule";
+import { DatabaseFrameworkModule } from "@voltis/modules/Database/DatabaseFrameworkModule";
 import { DateTimeFrameworkModule } from "@voltis/modules/DateTime/DateTimeFrameworkModule";
 import { EncryptionFrameworkModule } from "@voltis/modules/Encryption/EncryptionFrameworkModule";
 import { HashingFrameworkModule } from "@voltis/modules/Hashing/HashingFrameworkModule";
@@ -52,7 +53,7 @@ export const frameworkModules: readonly FrameworkModule[] = [
     new HashingFrameworkModule(),
     new EncryptionFrameworkModule(),
     new ConsoleFrameworkModule(),
-    // TODO: new DatabaseFrameworkModule(),
+    new DatabaseFrameworkModule(),
     // TODO: new MailFrameworkModule(),
     // TODO: new QueueFrameworkModule(),
     //       (queue workers drain via its shutdown() hook — reverse order

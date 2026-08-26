@@ -115,7 +115,7 @@ Validation is fail-loud at boot. A present value must be a safe integer of milli
 ### Tuning guidance
 
 - **Keep your orchestrator's grace period above `timeoutMs`.** Under Kubernetes, `terminationGracePeriodSeconds` (default 30s) is the time between `SIGTERM` and `SIGKILL`. If it is at or below your `timeoutMs`, the orchestrator kills the process before the framework's own watchdog can conclude, log, and exit — you lose the diagnosis. Set the grace period comfortably above `timeoutMs` (for the defaults: 35–40s), or lower `timeoutMs`.
-- **The drain window shares the ceiling.** Everything after the drain — your hooks, a future database pool drain, the logger flush — runs inside `timeoutMs - httpDrainTimeoutMs` in the worst case. The defaults leave 20 seconds for teardown after a fully-consumed drain; keep that headroom in mind when raising the drain window.
+- **The drain window shares the ceiling.** Everything after the drain — your hooks, the database pool drain, the logger flush — runs inside `timeoutMs - httpDrainTimeoutMs` in the worst case. The defaults leave 20 seconds for teardown after a fully-consumed drain; keep that headroom in mind when raising the drain window.
 - **`httpDrainTimeoutMs: 0` is for tests and emergency restarts,** where terminating in-flight work immediately is acceptable. Production deployments should give real traffic a real window.
 
 ## Module `shutdown()` hooks
@@ -152,7 +152,7 @@ The contract:
 - **Continue-on-error.** A throwing hook is logged (`error` level, naming the module), recorded in the report, and the remaining modules still tear down. The failure surfaces at the end as a `ShutdownStepFailedError`.
 - **Typical work:** closing client connections, flushing buffers, stopping background timers or pollers, releasing file handles.
 
-Framework modules have the same hook, run after userland's in their own reverse order. Today they are explicit no-ops — placeholders for the resources future modules will own (the Database module's connection-pool drain is the designed first occupant). The one deliberate exception: the Logging module's hook never closes the logger — the coordinator owns the logger's lifecycle as the sequence's final step, because "last among module hooks" is not "last overall".
+Framework modules have the same hook, run after userland's in their own reverse order. Most are explicit no-ops today — placeholders for the resources future modules will own — with the Database module's hook as the first real occupant: it drains every instantiated connection pool concurrently, sizing the drain's in-use grace to what remains of the shutdown ceiling when its turn comes — the coordinator hands every framework hook that live budget — and gives the drain its own line in the shutdown narrative (see [the shutdown drain](../database/pooling.md#the-shutdown-drain)). The one deliberate exception: the Logging module's hook never closes the logger — the coordinator owns the logger's lifecycle as the sequence's final step, because "last among module hooks" is not "last overall".
 
 ## One-off cleanup: `app.onShutdown()`
 
@@ -174,7 +174,7 @@ export function createApplication(basePath: string)
 }
 ```
 
-- Callbacks run in **registration order**, as step 2 — after the HTTP drain, **before** any module hook. That ordering is deliberate: teardown mirrors boot, and app-level cleanup may still need everything the modules are about to tear down (a callback flushing work will need the database pool a future `DatabaseFrameworkModule.shutdown()` closes).
+- Callbacks run in **registration order**, as step 2 — after the HTTP drain, **before** any module hook. That ordering is deliberate: teardown mirrors boot, and app-level cleanup may still need everything the modules are about to tear down (a callback flushing work can still use the database pools that `DatabaseFrameworkModule.shutdown()` is about to drain).
 - `onShutdown` is fluent (returns the application) and accepts sync or async callbacks.
 - A throwing callback is logged, recorded, and does not stop the remaining callbacks or steps.
 - Registration is allowed any time **before** shutdown begins — including from a module's `boot()` via the `app()` helper. Registering after shutdown has started throws.

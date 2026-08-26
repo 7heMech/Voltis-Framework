@@ -21,7 +21,8 @@
   "module": "src/main.ts",
   "type": "module",
   "os": [
-    "linux"
+    "linux",
+    "darwin"
   ],
   "engines": {
     "bun": ">=1.3.14"
@@ -62,6 +63,9 @@
     "test:hashing": "bun test src/modules/Hashing/tests/",
     "test:hashing:slow": "VOLTIS_TEST_SLOW=true bun test src/modules/Hashing/tests/",
     "test:encryption": "bun test src/modules/Encryption/tests/",
+    "test:database": "bun test src/modules/Database/tests/",
+    "test:database:live": "VOLTIS_TEST_DATABASE_LIVE=true bun test src/modules/Database/tests/Live/",
+    "test:database:live:keep": "VOLTIS_TEST_DATABASE_LIVE=true VOLTIS_TEST_DATABASE_KEEP=true bun test src/modules/Database/tests/Live/",
     "test:feature:all": "bun test ./tests/Feature",
     "test:feature:all:slow": "VOLTIS_TEST_SLOW=true bun test ./tests/Feature"
   },
@@ -82,13 +86,15 @@
     "listr2": "^10.2.2",
     "luxon": "^3.7.2",
     "ora": "^9.4.1",
+    "pg": "^8.23.0",
     "typescript": "^6.0.0"
   },
   "devDependencies": {
     "@types/bun": "1.3.14",
     "@types/cli-progress": "^3.11.6",
     "@types/figlet": "^1.7.0",
-    "@types/luxon": "^3.7.1"
+    "@types/luxon": "^3.7.1",
+    "@types/pg": "^8.23.1"
   },
   "peerDependencies": {}
 }

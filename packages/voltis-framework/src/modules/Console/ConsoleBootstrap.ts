@@ -28,6 +28,12 @@ export type ConsoleBootstrapOptions = {
 type BootableApplication = {
     bootForCommand(argumentVector: readonly string[]): Promise<void>;
     handleCommand(argumentVector: readonly string[]): Promise<number>;
+    /**
+     * The graceful-shutdown sequence — the bootstrap awaits settlement
+     * only, so the report's shape stays the app's own business (the
+     * imported app may even be another framework copy's `Application`).
+     */
+    shutdown(): Promise<unknown>;
 };
 
 /**
@@ -196,9 +202,11 @@ export class ConsoleBootstrap
             return ExitCode.Failure;
         }
 
+        let exitCode: number;
+
         try
         {
-            return await application.handleCommand(options.argumentVector);
+            exitCode = await application.handleCommand(options.argumentVector);
         }
         catch (dispatchSetupError)
         {
@@ -212,8 +220,38 @@ export class ConsoleBootstrap
                 dispatchSetupError instanceof Error ? dispatchSetupError.message : String(dispatchSetupError)
             ));
 
+            exitCode = ExitCode.Failure;
+        }
+
+        // One-shot commands settle above (`serve` never does — its signal
+        // handlers own teardown and process exit, so this line is
+        // unreachable for a serving process). Run the graceful shutdown
+        // before handing the exit code back: module shutdown() hooks fire
+        // (database pools drain), transports close, and the entry's
+        // process.exit() becomes a backstop rather than the thing that
+        // severs live sockets.
+        try
+        {
+            await application.shutdown();
+        }
+        catch (shutdownError)
+        {
+            // The coordinator has already logged the failing step; the
+            // render here names the teardown failure on the terminal, and
+            // the run exits non-zero per the shutdown contract (0 on
+            // resolution, 1 on rejection) even when the command itself
+            // succeeded — a command that cannot tear down cleanly is not a
+            // clean run.
+            const io = this.createIo(flags);
+
+            io.error(ControlCharacterSanitiser.sanitiseMultiline(
+                shutdownError instanceof Error ? shutdownError.message : String(shutdownError)
+            ));
+
             return ExitCode.Failure;
         }
+
+        return exitCode;
     }
 
     private async isVoltisProject(currentWorkingDirectory: string): Promise<boolean>

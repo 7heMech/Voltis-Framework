@@ -35,7 +35,7 @@ export const hashingConfig: HashingConfigShape = {
         memoryCost: 65536,
 
         // Time cost (iterations). Default 3; combined with
-        // `memoryCost` this is the primary work-factor knob.
+        // `memoryCost` this is the primary work-factor setting.
         timeCost: 3,
 
         // Parallelism (`p`) is deliberately not exposed here —
@@ -44,7 +44,7 @@ export const hashingConfig: HashingConfigShape = {
         // would ship inert. The driver pins it internally and
         // `inspect()` still reports the real `p` from the stored
         // PHC string. The field will be reintroduced when Bun
-        // exposes the knob; see Argon2idDriver class JSDoc.
+        // exposes the option; see Argon2idDriver class JSDoc.
 
         // Optional per-host calibration. When `enabled`, the framework
         // benchmarks Argon2id at boot and replaces `memoryCost` /

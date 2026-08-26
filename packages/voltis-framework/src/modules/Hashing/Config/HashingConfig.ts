@@ -58,7 +58,7 @@ export type Argon2idConfig = {
 
     /**
      * Argon2id time cost — number of iterations. Default `3`. Combined
-     * with `memoryCost`, this is the primary work-factor knob.
+     * with `memoryCost`, this is the primary work-factor setting.
      */
     readonly timeCost: number;
 

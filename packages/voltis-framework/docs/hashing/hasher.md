@@ -171,7 +171,7 @@ key256.type;              // "secret"
 key256.symmetricKeySize;  // 32 (bytes)
 ```
 
-`KeyObject` carries typed metadata (`type`, `asymmetricKeyType`, `symmetricKeySize`) that `Buffer` does not. It is also `structuredClone`-able for transfer between worker threads (Bun ≥ 1.2.11). Starting with `KeyObject` for HMAC keys now keeps Voltis aligned with how cryptographic material should be handled when the future Encryption module lands.
+`KeyObject` carries typed metadata (`type`, `asymmetricKeyType`, `symmetricKeySize`) that `Buffer` does not. It is also `structuredClone`-able for transfer between worker threads (Bun ≥ 1.2.11). Starting with `KeyObject` for HMAC keys keeps Voltis aligned with how cryptographic material is handled framework-wide — the [Encryption module](../encryption/index.md) follows the same discipline.
 
 For ad-hoc HMAC use a raw string or Buffer key is fine; `generateHmacKey` is the right primitive for keys you'll persist or pass through DI.
 

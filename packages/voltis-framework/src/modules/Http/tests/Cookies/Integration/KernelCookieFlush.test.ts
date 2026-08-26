@@ -46,7 +46,7 @@ function createKernelWithCookieManager(router: Router, cookieManager: CookieMana
 
 /**
  * A manager identical to the plaintext fallback in every respect EXCEPT the two
- * knobs a given failure case needs. Built directly via the constructor because
+ * settings a given failure case needs. Built directly via the constructor because
  * `CookieManager.fromConfig` forces `cryptoEnabled: true` (which would require a
  * booted encryption module), whereas these flush-failure paths fail on
  * validation / size before any crypto is reached.

@@ -384,7 +384,7 @@ export class Instant
      * the DateTime plan. Default thresholds and styles match the
      * common "5 minutes ago" / "in 3 hours" vocabulary; see
      * {@link HumanRelativeOptions} for `style`, `capUnit`, and
-     * `justNowThresholdSeconds` knobs.
+     * `justNowThresholdSeconds` settings.
      *
      * Examples (long style, default):
      *

@@ -158,7 +158,7 @@ scrypt's `N` (cost) is implicitly bounded by the existing `log2N ≤ 31` check; 
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `hashing.default`                                           | Picks the algorithm `Hash.make()` produces. `Hash.needsRehash()` also flags every stored hash from a different algorithm for upgrade. |
 | `hashing.pepper`                                            | Applied via HMAC-SHA512 to every plaintext before any driver runs. Empty string disables the layer. |
-| `hashing.argon2id.{memoryCost,timeCost}`                    | Work-factor knobs for Argon2id `Hash.make()`.                                                   |
+| `hashing.argon2id.{memoryCost,timeCost}`                    | Work-factor settings for Argon2id `Hash.make()`.                                                   |
 | `hashing.argon2id.calibrate.{enabled,targetMs,maxMemoryMb}` | Controls the opt-in per-host Argon2id calibration loop that runs on boot.                       |
 | `hashing.bcrypt.rounds`                                     | bcrypt cost factor. Each `+1` doubles work.                                                     |
 | `hashing.scrypt.{cost,blockSize,parallelisation,keyLength}` | scrypt parameters (`N`, `r`, `p`, derived key length).                                          |

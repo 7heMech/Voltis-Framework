@@ -1,0 +1,373 @@
+import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { SqlLexer } from "@voltis/modules/Database/Sql/SqlLexer";
+import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
+import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
+
+export type FakeDriverConnectionOptions = {
+    /** Rendered into rejection messages; defaults to a fake redacted form. */
+    readonly targetDescription?: string;
+
+    /** What `isEncrypted()` reports. Defaults to `false` (plaintext). */
+    readonly encrypted?: boolean;
+
+    /**
+     * Artificial settle delay applied to `execute()` and
+     * `executeRaw()` after the dead/closed guards — the lever
+     * slow-query tests use to make a fake statement measurably slow.
+     */
+    readonly executeLatencyMs?: number;
+};
+
+/**
+ * The scripting input: `columnNames` may be omitted, in which case it
+ * is derived from the first row's keys IN AUTHORING ORDER. That
+ * derivation is right for ordinary named columns but wrong for
+ * integer-like ones (`Object.keys` reorders them ascending) — a test
+ * probing column-order behaviour must script `columnNames` explicitly.
+ */
+export type ScriptableQueryResult = {
+    readonly rows: readonly DatabaseRow[];
+    readonly affectedCount: number | null;
+    readonly columnNames?: readonly string[];
+};
+
+type ScriptedOutcome =
+    | { readonly kind: "result"; readonly result: DriverQueryResult }
+    | { readonly kind: "failure"; readonly error: Error }
+    | { readonly kind: "parameter-echo"; readonly columnName: string };
+
+type ScriptedRule = {
+    readonly textFragment: string;
+    readonly outcome: ScriptedOutcome;
+};
+
+/**
+ * A scripted, in-memory `DriverConnection` — the driver-free seam the
+ * fast suites run on. Statements are matched by text fragment against
+ * scripted results or failures (first match wins, in scripting
+ * order), with a configurable default for everything unscripted.
+ *
+ * Lifecycle semantics deliberately mirror the real adapter, because
+ * the driver-connection contract suite runs the SAME cases over both:
+ * death announces at most once and late listeners hear it
+ * immediately; a dead or deliberately closed connection rejects all
+ * work with `ConnectionLostError` and never reconnects; `close()` is
+ * settle-safe on any state and never announces a death.
+ *
+ * Recording is ATTEMPT-based: `executedStatements`, `executedRawTexts`
+ * and `pingCount` grow on every call, including calls that reject for
+ * a dead or closed state — so tests can assert both what ran and what
+ * was wrongly attempted.
+ */
+export class FakeDriverConnection implements DriverConnection
+{
+    private readonly targetDescription: string;
+    private readonly encrypted: boolean;
+    private readonly executeLatencyMs: number;
+
+    private readonly scriptedRules: ScriptedRule[] = [];
+    private defaultResult: DriverQueryResult = { rows: [], affectedCount: null, columnNames: [] };
+    private pingFailure: Error | null = null;
+    private closeFailure: Error | null = null;
+
+    private readonly statementLog: CompiledStatement[] = [];
+    private readonly rawTextLog: string[] = [];
+    private pingAttempts = 0;
+    private closeCalls = 0;
+
+    private readonly deathListeners: Array<(error: DatabaseError) => void> = [];
+    private announcedDeath: DatabaseError | null = null;
+    private isClosedDeliberately = false;
+
+    public constructor(options: FakeDriverConnectionOptions = {})
+    {
+        this.targetDescription = options.targetDescription ?? "postgres://fake:***@fake-host:5432/fake_database";
+        this.encrypted = options.encrypted ?? false;
+        this.executeLatencyMs = options.executeLatencyMs ?? 0;
+    }
+
+    /** Every `execute()` attempt, in call order — rejected attempts included. */
+    public get executedStatements(): readonly CompiledStatement[]
+    {
+        return this.statementLog;
+    }
+
+    /** Every `executeRaw()` attempt, in call order — rejected attempts included. */
+    public get executedRawTexts(): readonly string[]
+    {
+        return this.rawTextLog;
+    }
+
+    public get pingCount(): number
+    {
+        return this.pingAttempts;
+    }
+
+    public get closeCount(): number
+    {
+        return this.closeCalls;
+    }
+
+    /** The announced death, `null` while the connection is alive. */
+    public get announcedDeathError(): DatabaseError | null
+    {
+        return this.announcedDeath;
+    }
+
+    /** Script a result for every statement whose text contains the fragment. */
+    public scriptResultFor(textFragment: string, result: ScriptableQueryResult): this
+    {
+        this.scriptedRules.push({
+            textFragment,
+            outcome: { kind: "result", result: FakeDriverConnection.completeScriptedResult(result) },
+        });
+
+        return this;
+    }
+
+    /** Script a rejection for every statement whose text contains the fragment. */
+    public scriptFailureFor(textFragment: string, error: Error): this
+    {
+        this.scriptedRules.push({ textFragment, outcome: { kind: "failure", error } });
+
+        return this;
+    }
+
+    /**
+     * Script a PARAMETER ECHO for every statement whose text contains
+     * the fragment: the result carries one row with `columnName`
+     * holding the statement's FIRST bound parameter (the live
+     * counterpart is `select $1::text as echoed`). This is the one
+     * scripted outcome that reads `statement.parameters`, so the
+     * driver-connection contract can prove bound values genuinely
+     * travel — on the fake exactly as on the real driver.
+     */
+    public scriptParameterEchoFor(textFragment: string, columnName: string = "echoed"): this
+    {
+        this.scriptedRules.push({ textFragment, outcome: { kind: "parameter-echo", columnName } });
+
+        return this;
+    }
+
+    /** The result every unscripted statement resolves with. */
+    public scriptDefaultResult(result: ScriptableQueryResult): this
+    {
+        this.defaultResult = FakeDriverConnection.completeScriptedResult(result);
+
+        return this;
+    }
+
+    /** Make every later `ping()` reject with this error; `null` restores success. */
+    public scriptPingFailure(error: Error | null): this
+    {
+        this.pingFailure = error;
+
+        return this;
+    }
+
+    /**
+     * Make every later `close()` reject with this error; `null`
+     * restores success. A failed close still counts the attempt AND
+     * still marks the connection closed — mirroring the real adapter,
+     * where pg's `Client.end()` flags the client not-queryable
+     * synchronously at entry, so once close() has been CALLED every
+     * later query rejects whether the close promise settled or
+     * rejected. A fake that stayed queryable after a failed close
+     * would let suites depend on a state the real driver never has.
+     */
+    public scriptCloseFailure(error: Error | null): this
+    {
+        this.closeFailure = error;
+
+        return this;
+    }
+
+    /**
+     * Announce the death of this connection — the fake's stand-in for
+     * a killed backend or dropped socket. At most one announcement
+     * ever happens; later calls are ignored.
+     */
+    public simulateDeath(error?: DatabaseError): void
+    {
+        if (this.announcedDeath !== null)
+        {
+            return;
+        }
+
+        this.announcedDeath = error
+            ?? new ConnectionLostError(this.targetDescription, "the fake connection was killed");
+
+        for (const notifyDeath of this.deathListeners)
+        {
+            notifyDeath(this.announcedDeath);
+        }
+
+        this.deathListeners.length = 0;
+    }
+
+    public async execute(statement: CompiledStatement): Promise<DriverQueryResult>
+    {
+        this.statementLog.push(statement);
+        this.rejectWhenUnusable();
+        await this.applyExecuteLatency();
+        this.rejectStackedStatements(statement);
+
+        const matchedRule = this.scriptedRules.find((rule) => statement.text.includes(rule.textFragment));
+
+        if (matchedRule === undefined)
+        {
+            return this.defaultResult;
+        }
+
+        if (matchedRule.outcome.kind === "failure")
+        {
+            throw matchedRule.outcome.error;
+        }
+
+        if (matchedRule.outcome.kind === "parameter-echo")
+        {
+            const echoColumnName = matchedRule.outcome.columnName;
+
+            return {
+                rows: [{ [echoColumnName]: statement.parameters.at(0) ?? null }],
+                affectedCount: null,
+                columnNames: [echoColumnName],
+            };
+        }
+
+        return matchedRule.outcome.result;
+    }
+
+    /**
+     * Mirrors the real driver's pinned extended protocol: Postgres
+     * rejects stacked text in `execute()` at the server (SQLSTATE
+     * 42601), before any statement runs — so the fake must too, ahead
+     * of script matching, or fake-based suites could assert stacked
+     * behaviour that is impossible live. `executeRaw` stays the one
+     * multi-statement surface, exactly as on the real driver.
+     */
+    private rejectStackedStatements(statement: CompiledStatement): void
+    {
+        if (new SqlLexer(statement.text).scan().hasStatementSeparator === false)
+        {
+            return;
+        }
+
+        throw new QueryExecutionError(
+            "cannot insert multiple commands into a prepared statement",
+            { sqlState: "42601", sql: statement.text, parameterCount: statement.parameters.length }
+        );
+    }
+
+    public async executeRaw(sqlText: string): Promise<void>
+    {
+        this.rawTextLog.push(sqlText);
+        this.rejectWhenUnusable();
+        await this.applyExecuteLatency();
+
+        const matchedRule = this.scriptedRules.find((rule) => sqlText.includes(rule.textFragment));
+
+        if (matchedRule !== undefined && matchedRule.outcome.kind === "failure")
+        {
+            throw matchedRule.outcome.error;
+        }
+    }
+
+    public async ping(): Promise<void>
+    {
+        this.pingAttempts += 1;
+        this.rejectWhenUnusable();
+
+        if (this.pingFailure !== null)
+        {
+            throw this.pingFailure;
+        }
+    }
+
+    public onDeath(notifyDeath: (error: DatabaseError) => void): void
+    {
+        if (this.announcedDeath !== null)
+        {
+            notifyDeath(this.announcedDeath);
+
+            return;
+        }
+
+        this.deathListeners.push(notifyDeath);
+    }
+
+    public isEncrypted(): boolean
+    {
+        return this.encrypted;
+    }
+
+    public async close(): Promise<void>
+    {
+        this.closeCalls += 1;
+
+        // Closed BEFORE the failure check: calling close() is what makes
+        // the real client not-queryable (pg flags it synchronously at
+        // entry), so the fake is terminal from this line on even when
+        // the teardown itself rejects below.
+        this.isClosedDeliberately = true;
+
+        if (this.closeFailure !== null)
+        {
+            throw this.closeFailure;
+        }
+    }
+
+    /**
+     * The real adapter rejects work on a closed or dead client with a
+     * connection-loss translation; the fake mirrors that with a fresh
+     * error per attempt, the announced death riding in `cause` when
+     * one exists.
+     */
+    private rejectWhenUnusable(): void
+    {
+        if (this.isClosedDeliberately)
+        {
+            throw new ConnectionLostError(
+                this.targetDescription,
+                "the fake connection was closed and is not queryable"
+            );
+        }
+
+        if (this.announcedDeath !== null)
+        {
+            throw new ConnectionLostError(
+                this.targetDescription,
+                "the fake connection has died and is not queryable",
+                { cause: this.announcedDeath }
+            );
+        }
+    }
+
+    private async applyExecuteLatency(): Promise<void>
+    {
+        if (this.executeLatencyMs > 0)
+        {
+            await Bun.sleep(this.executeLatencyMs);
+        }
+    }
+
+    /**
+     * Fills a scripted result's omitted `columnNames` from the first
+     * row's keys in authoring order — see {@link ScriptableQueryResult}
+     * for why order-probing tests must script them explicitly.
+     */
+    private static completeScriptedResult(result: ScriptableQueryResult): DriverQueryResult
+    {
+        const firstRow = result.rows.at(0);
+
+        return {
+            rows: result.rows,
+            affectedCount: result.affectedCount,
+            columnNames: result.columnNames ?? (firstRow === undefined ? [] : Object.keys(firstRow)),
+        };
+    }
+}

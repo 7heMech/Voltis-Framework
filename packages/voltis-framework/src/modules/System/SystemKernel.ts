@@ -22,6 +22,7 @@ import type { HttpServerStopOptions } from "@voltis/modules/Server/HttpServer";
 import type { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
 import { Application } from "@voltis/modules/System/Application";
 import type { ModuleShutdownFailure } from "@voltis/modules/System/Shutdown/ShutdownReport";
+import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBudget";
 import type { CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 import { getCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 import { CompiledDependencyMapHydrator } from "@voltis/modules/System/CompiledDependencyMapHydrator";
@@ -309,12 +310,16 @@ export class SystemKernel
 
     /**
      * Run every framework module's `shutdown()` hook in reverse
-     * registration order (Console first, Logging last) — after the
-     * userland pass, so app modules could still use framework services
-     * during their own teardown. Continue-on-error like the userland pass.
+     * registration order — the most recently registered module tears
+     * down first, so Logging (registered first) always closes last —
+     * after the userland pass, so app modules could still use framework
+     * services during their own teardown. Continue-on-error like the
+     * userland pass. Each hook receives the run's live shutdown budget
+     * so a waiting hook can size its wait to what actually remains.
      */
     public async shutdownFrameworkModules(
-        onModuleHook: (moduleName: string) => void
+        onModuleHook: (moduleName: string) => void,
+        shutdownBudget?: ShutdownBudget
     ): Promise<readonly ModuleShutdownFailure[]>
     {
         const failures: ModuleShutdownFailure[] = [];
@@ -326,7 +331,7 @@ export class SystemKernel
 
             try
             {
-                await frameworkModule.shutdown(this.serviceContainer);
+                await frameworkModule.shutdown(this.serviceContainer, shutdownBudget);
             }
             catch (error)
             {

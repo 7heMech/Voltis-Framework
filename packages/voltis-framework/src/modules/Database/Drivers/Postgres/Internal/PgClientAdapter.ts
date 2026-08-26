@@ -1,0 +1,432 @@
+import { Client, types as pgTypeRegistry } from "pg";
+import type { ClientConfig, CustomTypesConfig, QueryConfig } from "pg";
+import { PgTypeParsers } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgTypeParsers";
+import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { ConnectionOptions } from "node:tls";
+import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import { Instant } from "@voltis/modules/DateTime/Instant";
+import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
+import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
+import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
+import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
+import type { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
+import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/ResolvedConnectionTarget";
+
+/**
+ * THE ONE FILE in the framework that imports pg. The entire pg
+ * dependency is contained behind this adapter — the same containment
+ * the DateTime module applies to luxon: one adapter file, Voltis
+ * types on every other surface, translated errors with the original
+ * attached as `cause`.
+ *
+ * pg facts this adapter builds on, verified against pg 8.23.0:
+ *
+ *   - `application_name` and `statement_timeout` travel in the
+ *     STARTUP packet via the client config. `client_encoding` does
+ *     NOT on the pure-JS path (pg only sends it through its libpq
+ *     branch), so UTF-8 is pinned through the startup `options`
+ *     parameter (`-c client_encoding=UTF8`) — the encoding rule wants
+ *     the negotiation explicit, never defaulted. `datestyle=ISO`
+ *     rides the same parameter: the pinned temporal parsers read ISO
+ *     text, so the session's output form is negotiated, never left to
+ *     the server's locale.
+ *   - `prepareValue` serialises UNKNOWN objects as `JSON.stringify`
+ *     (after honouring a `toPostgres()` method) — which, with
+ *     `toJSON()` on the datetime primitives, would bind a QUOTED
+ *     string into a temporal column. `serialiseBindParameters` maps
+ *     the primitives to native temporal literals before pg ever sees
+ *     them.
+ *   - a pinned type parser's throw is SAFE: `Query.handleDataRow`
+ *     catches it, cancels the query with that exact error, and the
+ *     connection survives — which is what lets the temporal parsers
+ *     fail loud on unrepresentable values.
+ *   - the `types` client config is consulted per result field, which
+ *     lets the pinned scalar map (`PgTypeParsers`) sit in front of
+ *     pg's own registry with everything else delegating to it.
+ *   - pg's `prepareValue` already converts any `ArrayBuffer` view
+ *     (`Uint8Array` included) to a `Buffer`, a `bigint` to its
+ *     decimal string, a `Date` to a timestamp literal, arrays to
+ *     array literals, and plain objects to JSON — so parameters in
+ *     the `DatabaseValue` domain need no pre-conversion here.
+ *   - SASL channel binding (SCRAM-SHA-256-PLUS) IS supported by pg
+ *     8.23 behind its opt-in `enableChannelBinding` client flag,
+ *     preferred automatically when the server offers it over TLS. No
+ *     config setting exposes it yet, so it stays off — standard SCRAM
+ *     over verified TLS is the supported production path.
+ *   - protocol selection is PER QUERY: `Query.requiresPreparation()`
+ *     falls back to `values.length > 0`, so zero-parameter text takes
+ *     the simple protocol unless `queryMode: 'extended'` pins it —
+ *     which `execute()` does, for every statement. The simple protocol
+ *     permits statement stacking and returns an array of results for
+ *     multi-statement text; only `executeRaw` accepts that trade,
+ *     deliberately.
+ *   - the client emits `error` for socket failures outside a query
+ *     and `end` whenever the connection closes; connect-time
+ *     failures reject the connect promise instead of emitting.
+ *   - a per-query `query_timeout` is honoured
+ *     (`config.query_timeout || connectionParameters.query_timeout`):
+ *     at expiry pg rejects the query, and destroys the stream when
+ *     the query was already sent — which is what lets `ping()` bound
+ *     a probe wedged on a half-open socket.
+ */
+export class PgClientAdapter implements DriverConnection
+{
+    private readonly client: Client;
+    private readonly deathListeners: Array<(error: DatabaseError) => void> = [];
+    private announcedDeath: DatabaseError | null = null;
+    private isClosingDeliberately = false;
+
+    /**
+     * The ping's defence-in-depth read timeout — `connectTimeoutMs`
+     * reused, so proving a session alive gets the same budget as
+     * establishing one, and the backstop exists exactly when the
+     * connect backstop does. `null` (no configured connect timeout)
+     * omits it, as `connectionTimeoutMillis` is omitted.
+     */
+    private readonly pingQueryTimeoutMs: number | null;
+
+    public constructor(
+        target: ResolvedConnectionTarget,
+        tlsOptions: ConnectionOptions | null,
+        private readonly errorTranslator: PgErrorTranslator,
+        private readonly targetDescription: string
+    )
+    {
+        this.client = new Client(PgClientAdapter.buildClientConfiguration(target, tlsOptions));
+        this.pingQueryTimeoutMs = target.connectTimeoutMs;
+    }
+
+    /**
+     * Opens the physical connection. Failures reject as
+     * `ConnectionFailedError`; the death listeners attach only once
+     * the session is live, because connect-time failures surface here
+     * rather than as a death.
+     */
+    public async connect(): Promise<void>
+    {
+        try
+        {
+            await this.client.connect();
+        }
+        catch (connectError)
+        {
+            throw this.errorTranslator.translateConnectFailure(connectError, this.targetDescription);
+        }
+
+        this.client.on("error", (socketError) =>
+        {
+            this.announceDeath(socketError);
+        });
+
+        this.client.on("end", () =>
+        {
+            if (this.isClosingDeliberately === false)
+            {
+                this.announceDeath(new Error("the server closed the connection unexpectedly"));
+            }
+        });
+    }
+
+    public async execute(statement: CompiledStatement): Promise<DriverQueryResult>
+    {
+        // `queryMode` pins the EXTENDED query protocol for every
+        // statement. Without it, pg's per-query heuristic
+        // (`Query.requiresPreparation()`) routes zero-parameter text
+        // down the SIMPLE protocol — where the server permits
+        // statement stacking (`a; b` both execute) and answers
+        // multi-statement text with an ARRAY of results whose `rows`
+        // this adapter would misread. Extended keeps the documented
+        // contract mechanical: one statement per execute, parameters
+        // bound server-side, stacked text rejected by the server
+        // itself (SQLSTATE 42601). `executeRaw` below stays the one
+        // deliberate simple-protocol, multi-statement surface.
+        // (`@types/pg` 8.23 has not caught up with the runtime option,
+        // hence the intersection type rather than a bare literal.)
+        const extendedModeQuery: QueryConfig & { readonly queryMode: "extended" } = {
+            text: statement.text,
+            values: PgClientAdapter.serialiseBindParameters(statement.parameters),
+            queryMode: "extended",
+        };
+
+        try
+        {
+            const result = await this.client.query(extendedModeQuery);
+
+            return {
+                rows: result.rows,
+                affectedCount: result.rowCount,
+                // The RowDescription's own order — the honest "first
+                // column", immune to object-key enumeration reordering
+                // integer-like names.
+                columnNames: result.fields.map((field) => field.name),
+            };
+        }
+        catch (queryError)
+        {
+            // A pinned type parser's own throw (an unrepresentable
+            // temporal value) is already the domain error — pg cancels
+            // the query with it verbatim and the connection survives;
+            // translating it again would bury it as a cause.
+            if (queryError instanceof DatabaseError)
+            {
+                throw queryError;
+            }
+
+            throw this.errorTranslator.translateQueryFailure(queryError, statement, this.targetDescription);
+        }
+    }
+
+    public async executeRaw(sqlText: string): Promise<void>
+    {
+        try
+        {
+            await this.client.query(sqlText);
+        }
+        catch (queryError)
+        {
+            // Same pass-through as execute(): a pinned parser's own
+            // domain error surfaces as itself.
+            if (queryError instanceof DatabaseError)
+            {
+                throw queryError;
+            }
+
+            throw this.errorTranslator.translateQueryFailure(
+                queryError,
+                { text: sqlText, parameters: [] },
+                this.targetDescription
+            );
+        }
+    }
+
+    /**
+     * Serialises outgoing parameters into what the WIRE must carry.
+     * The framework's datetime primitives become native Postgres
+     * temporal literals via `toIso()` (`2026-08-26`, `13:45:00.123`,
+     * ISO instants) — never JSON: pg's `prepareValue` treats unknown
+     * objects as `JSON.stringify` fodder, and with `toJSON()` on the
+     * primitives that would bind a QUOTED string into a temporal
+     * column. Arrays recurse so primitive elements inside a bound
+     * Postgres array serialise identically. Everything else passes
+     * through untouched — including plain objects, whose JSON path is
+     * exactly right for `json` / `jsonb` binds (a primitive INSIDE
+     * one serialises to its ISO form via `toJSON()`, which is the
+     * honest JSON representation). Precision is explicit
+     * (milliseconds) so the wire form never varies with the
+     * `datetime.iso.precision` setting.
+     */
+    private static serialiseBindParameters(parameters: readonly DatabaseValue[]): unknown[]
+    {
+        return parameters.map((parameterValue) => PgClientAdapter.serialiseBindValue(parameterValue));
+    }
+
+    private static serialiseBindValue(parameterValue: DatabaseValue): unknown
+    {
+        if (parameterValue instanceof Instant
+            || parameterValue instanceof LocalDateTime
+            || parameterValue instanceof LocalTime)
+        {
+            return parameterValue.toIso({ precision: IsoPrecision.Milliseconds });
+        }
+
+        if (parameterValue instanceof LocalDate)
+        {
+            return parameterValue.toIso();
+        }
+
+        if (Array.isArray(parameterValue))
+        {
+            return parameterValue.map((elementValue) => PgClientAdapter.serialiseBindValue(elementValue));
+        }
+
+        return parameterValue;
+    }
+
+    /**
+     * The liveness probe. A ping targets exactly the socket state
+     * (peer reset, NAT idle eviction) where the write blocks on TCP
+     * retransmission for minutes, so it carries a per-query
+     * `query_timeout` as defence in depth beneath the pool's
+     * acquire-window race — pg rejects the query at the deadline and
+     * destroys an already-sent query's stream, so the wedge always
+     * surfaces as a rejection. `execute()` deliberately carries no
+     * such client-side timeout: bounding real queries is the
+     * server-side `statement_timeout` setting's job.
+     */
+    public async ping(): Promise<void>
+    {
+        // @types/pg 8.23.1 does not declare the per-query
+        // `query_timeout` field the runtime honours
+        // (`config.query_timeout || connectionParameters.query_timeout`
+        // in client.js), hence the honest intersection — same shape as
+        // execute()'s `queryMode` pin.
+        const pingQuery: QueryConfig & { readonly query_timeout?: number } = this.pingQueryTimeoutMs === null
+            ? { text: "select 1" }
+            : { text: "select 1", query_timeout: this.pingQueryTimeoutMs };
+
+        try
+        {
+            await this.client.query(pingQuery);
+        }
+        catch (pingError)
+        {
+            throw this.errorTranslator.translateQueryFailure(
+                pingError,
+                { text: "select 1", parameters: [] },
+                this.targetDescription
+            );
+        }
+    }
+
+    public onDeath(notifyDeath: (error: DatabaseError) => void): void
+    {
+        if (this.announcedDeath !== null)
+        {
+            notifyDeath(this.announcedDeath);
+            return;
+        }
+
+        this.deathListeners.push(notifyDeath);
+    }
+
+    public isEncrypted(): boolean
+    {
+        // pg keeps its socket on the private `connection.stream`; an
+        // encrypted link is a TLSSocket whose `encrypted` flag is true.
+        // Reading a pg-private seam is exactly what this adapter exists
+        // to contain.
+        const socketStream = (this.client as unknown as {
+            connection?: { stream?: { encrypted?: boolean } };
+        }).connection?.stream;
+
+        return socketStream?.encrypted === true;
+    }
+
+    public async close(): Promise<void>
+    {
+        this.isClosingDeliberately = true;
+        await this.client.end();
+    }
+
+    private announceDeath(rawError: unknown): void
+    {
+        if (this.announcedDeath !== null)
+        {
+            return;
+        }
+
+        this.announcedDeath = this.errorTranslator.translateDeath(rawError, this.targetDescription);
+
+        for (const notifyDeath of this.deathListeners)
+        {
+            notifyDeath(this.announcedDeath);
+        }
+
+        this.deathListeners.length = 0;
+    }
+
+    private static buildClientConfiguration(
+        target: ResolvedConnectionTarget,
+        tlsOptions: ConnectionOptions | null
+    ): ClientConfig
+    {
+        // @types/pg types the registry lookup against its own TypeId
+        // enum overloads; the runtime accepts any OID. One contained
+        // widening keeps the call sites clean.
+        const fallbackGetTypeParser = pgTypeRegistry.getTypeParser as unknown as (
+            oid: number,
+            format?: string
+        ) => (rawValue: string) => unknown;
+
+        const clientConfiguration: ClientConfig = {
+            host: target.host,
+            port: target.port,
+            database: target.database,
+            user: target.username,
+            application_name: target.applicationName,
+            // The startup-packet pins — see the class docblock. UTF-8
+            // per the encoding rule; datestyle=ISO because the pinned
+            // temporal parsers read ISO text forms, and a server
+            // defaulted to another datestyle (German, SQL) would emit
+            // forms they rightly refuse. Negotiated explicitly, never
+            // left to the server's locale.
+            options: "-c client_encoding=UTF8 -c datestyle=ISO",
+            // The shape TypeOverrides consumes is `{ getTypeParser }`;
+            // the cast bridges @types/pg's enum-bound declaration.
+            types: {
+                getTypeParser: (oid: number, format?: string) =>
+                {
+                    if (format === undefined || format === "text")
+                    {
+                        const pinnedParser = PgTypeParsers.pinnedTextParser(oid);
+
+                        if (pinnedParser !== null)
+                        {
+                            return pinnedParser;
+                        }
+
+                        // json[] / jsonb[] delegate their array parsing
+                        // to pg, whose per-element JSON.parse knows
+                        // nothing of pollution vectors — sanitise the
+                        // delegated result so every JSON path into a
+                        // row carries the same strip guarantee as the
+                        // scalar json / jsonb parsers.
+                        if (PgTypeParsers.JSON_ARRAY_OIDS.has(oid))
+                        {
+                            const delegatedParser = fallbackGetTypeParser(oid, format);
+
+                            return (rawValue: string) =>
+                                PgTypeParsers.sanitiseParsedJson(delegatedParser(rawValue));
+                        }
+
+                        // Temporal arrays delegate the same way — pg's
+                        // array parser produces local-zone Dates (or
+                        // strings for time[]) — and the delegated
+                        // elements are then mapped onto the same
+                        // datetime primitives as the pinned scalars,
+                        // so no temporal read path escapes the
+                        // contract.
+                        if (PgTypeParsers.TEMPORAL_ARRAY_OIDS.has(oid))
+                        {
+                            const delegatedParser = fallbackGetTypeParser(oid, format);
+
+                            return (rawValue: string) =>
+                                PgTypeParsers.convertTemporalArrayValue(oid, delegatedParser(rawValue));
+                        }
+                    }
+
+                    return fallbackGetTypeParser(oid, format);
+                },
+            } as unknown as CustomTypesConfig,
+        };
+
+        if (target.password !== null)
+        {
+            clientConfiguration.password = target.password;
+        }
+
+        if (target.statementTimeoutMs !== null)
+        {
+            clientConfiguration.statement_timeout = target.statementTimeoutMs;
+        }
+
+        // Defence in depth under the pool's own acquire race: pg's
+        // default is 0 (no timeout), which leaves a stalled handshake
+        // running to the OS TCP timeout in the background even after
+        // the caller that wanted it has failed loud.
+        if (target.connectTimeoutMs !== null)
+        {
+            clientConfiguration.connectionTimeoutMillis = target.connectTimeoutMs;
+        }
+
+        if (tlsOptions !== null)
+        {
+            clientConfiguration.ssl = tlsOptions;
+        }
+
+        return clientConfiguration;
+    }
+}

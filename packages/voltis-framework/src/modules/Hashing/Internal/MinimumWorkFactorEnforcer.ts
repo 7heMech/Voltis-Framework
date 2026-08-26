@@ -5,7 +5,7 @@ import type { Pbkdf2Digest } from "@voltis/modules/Hashing/Types/Pbkdf2Digest";
 
 /**
  * Enforces minimum work-factor parameters for the three drivers that
- * accept a numeric "make it stronger" knob — PBKDF2 (iterations,
+ * accept a numeric "make it stronger" setting — PBKDF2 (iterations,
  * digest-specific), bcrypt (rounds), and scrypt (cost / `N`).
  *
  * Argon2id is deliberately excluded: it has its own per-host

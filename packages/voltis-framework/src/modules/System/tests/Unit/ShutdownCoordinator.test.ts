@@ -18,6 +18,7 @@ import type {
 } from "@voltis/modules/System/Shutdown/ShutdownReport";
 import { ShutdownStepFailedError } from "@voltis/modules/System/Shutdown/ShutdownStepFailedError";
 import { ShutdownTimedOutError } from "@voltis/modules/System/Shutdown/ShutdownTimedOutError";
+import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBudget";
 import type { SystemKernel } from "@voltis/modules/System/SystemKernel";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import {
@@ -119,6 +120,9 @@ class FakeSystemKernel
 {
     public readonly stopOptionsSeen: HttpServerStopOptions[] = [];
 
+    /** What the framework-hook pass received — null until it runs. */
+    public receivedShutdownBudget: ShutdownBudget | null = null;
+
     private readonly recorder: ShutdownEventRecorder;
     private readonly behaviour: FakeKernelBehaviour;
 
@@ -165,10 +169,12 @@ class FakeSystemKernel
     }
 
     public async shutdownFrameworkModules(
-        onModuleHook: (moduleName: string) => void
+        onModuleHook: (moduleName: string) => void,
+        shutdownBudget?: ShutdownBudget
     ): Promise<readonly ModuleShutdownFailure[]>
     {
         this.recorder.record("kernel.shutdownFrameworkModules");
+        this.receivedShutdownBudget = shutdownBudget ?? null;
 
         if (this.behaviour.frameworkPass === undefined)
         {
@@ -191,6 +197,8 @@ class FakeLogger
     public closeCallCount: number = 0;
     /** Every narration line the coordinator wrote through this logger. */
     public readonly loggedMessages: string[] = [];
+    /** The same lines tagged with their level, as `"level: message"`. */
+    public readonly levelledMessages: string[] = [];
 
     private readonly recorder: ShutdownEventRecorder;
     private readonly onClose: (() => Promise<void>) | null;
@@ -208,16 +216,20 @@ class FakeLogger
      */
     public channel(_channelName: string): Record<"debug" | "info" | "warn" | "error", (message: string) => void>
     {
-        const recordMessage = (message: string): void =>
+        const recordAtLevel = (level: "debug" | "info" | "warn" | "error") =>
         {
-            this.loggedMessages.push(message);
+            return (message: string): void =>
+            {
+                this.loggedMessages.push(message);
+                this.levelledMessages.push(`${level}: ${message}`);
+            };
         };
 
         return {
-            debug: recordMessage,
-            info: recordMessage,
-            warn: recordMessage,
-            error: recordMessage,
+            debug: recordAtLevel("debug"),
+            info: recordAtLevel("info"),
+            warn: recordAtLevel("warn"),
+            error: recordAtLevel("error"),
         };
     }
 
@@ -412,6 +424,7 @@ type CoordinatorSetup = {
     readonly timings?: ResolvedShutdownConfig;
     readonly observers?: readonly ShutdownObserver[];
     readonly markHttpStopped?: () => void;
+    readonly isStoppingLiveServer?: boolean;
 };
 
 function createCoordinator(setup: CoordinatorSetup): ShutdownCoordinator
@@ -426,6 +439,9 @@ function createCoordinator(setup: CoordinatorSetup): ShutdownCoordinator
         {
             setup.recorder.record("markHttpStopped");
         }),
+        // Most cases exercise teardown mechanics where the announcement
+        // level is irrelevant; the announcement-level describe overrides.
+        isStoppingLiveServer: setup.isStoppingLiveServer ?? false,
     });
 }
 
@@ -539,6 +555,37 @@ describe("ShutdownCoordinator", () => {
         capturedLogging.restore();
     });
 
+    describe("the shutdown announcement level", () => {
+        test("stopping a live server announces at warn — operationally significant, visible in warn-filtered production logs", async () => {
+            const logger = new FakeLogger(recorder);
+            const coordinator = createCoordinator({
+                recorder: recorder,
+                kernel: new FakeSystemKernel(recorder),
+                logger: logger,
+                isStoppingLiveServer: true,
+            });
+
+            await coordinator.run();
+
+            expect(logger.levelledMessages).toContain("warn: Application shutting down...");
+        });
+
+        test("a process that never served announces at info — a one-shot command's teardown is housekeeping, kept below the console channel's WARN floor", async () => {
+            const logger = new FakeLogger(recorder);
+            const coordinator = createCoordinator({
+                recorder: recorder,
+                kernel: new FakeSystemKernel(recorder),
+                logger: logger,
+                isStoppingLiveServer: false,
+            });
+
+            await coordinator.run();
+
+            expect(logger.levelledMessages).toContain("info: Application shutting down...");
+            expect(logger.levelledMessages).not.toContain("warn: Application shutting down...");
+        });
+    });
+
     describe("phase order", () => {
         test("runs the six phases in the documented order: HTTP drain, app callbacks, userland hooks, framework hooks, container dispose, logger close", async () => {
             const kernel = new FakeSystemKernel(recorder);
@@ -588,6 +635,28 @@ describe("ShutdownCoordinator", () => {
             expect(recorder.positionOf("kernel.shutdownUserlandModules")).toBeLessThan(
                 recorder.positionOf("kernel.shutdownFrameworkModules")
             );
+        });
+
+        test("the framework-hook pass receives the run's LIVE shutdown budget — remaining time within the ceiling, shrinking as the run spends it", async () => {
+            // A hook that waits (the database drain grace) sizes its
+            // wait against remainingMs(); the coordinator must hand it
+            // a live read of the watchdog window, not a snapshot.
+            const kernel = new FakeSystemKernel(recorder);
+            const coordinator = createCoordinator({
+                recorder: recorder,
+                kernel: kernel,
+                logger: new FakeLogger(recorder),
+                timings: { httpDrainTimeoutMs: 5, timeoutMs: 9_000 },
+            });
+
+            await coordinator.run();
+
+            const receivedBudget = kernel.receivedShutdownBudget;
+            expect(receivedBudget).not.toBe(null);
+
+            const remainingMs = receivedBudget?.remainingMs() ?? -1;
+            expect(remainingMs).toBeGreaterThan(0);
+            expect(remainingMs).toBeLessThanOrEqual(9_000);
         });
 
         test("closes the logger last of all — every earlier phase still had a working logger", async () => {

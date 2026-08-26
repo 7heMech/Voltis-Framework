@@ -20,6 +20,7 @@
 - [ ] `bun run test:e2e:build` — e2e build smoke test
 - [ ] `bun run test:feature:all` — feature test suite
   - [ ] `bun run test:feature:all:slow` — the slow-gated feature cases
+- [ ] `bun run test:database:live` — the live database tier against the dev container's `voltis_test` (manual, run from the host or inside the container when the PR touches `src/modules/Database/`; not in CI until VOLT-447)
 
 <!-- voltis-pr-commands:start -->
 > **Available PR commands**

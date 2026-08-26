@@ -158,6 +158,22 @@ This documentation covers how to use the framework, understand its architecture,
 
 ---
 
+## Database
+
+- [Overview](./database/index.md) — the SQL foundation: the three access surfaces (`DB`, `db()`, injected `DatabaseConnection`), direct SQL with bound parameters, and how the module fits together
+- [Configuration](./database/configuration.md) — `config/database.ts` annotated, the `DB_*` env vars, required keys, the explicit no-database state, URL vs discrete targets, and everything validated at boot
+- [Running queries](./database/running-queries.md) — the query verbs on all three surfaces, named and positional parameters, count semantics, `…Returning`, `statement()`, and the `unsafeRaw` escape hatch
+- [Values and types](./database/values-and-types.md) — the honest value domain, the pinned Postgres type map (`int8` and `numeric` arrive as strings), typing rows, and the UTF-8 contract
+- [Tagged templates](./database/tagged-templates.md) — the `sql` tag: every interpolation a bound parameter, `identifier()` for dynamic names, the lazy single-flight handle, and fragment composition
+- [Connections](./database/connections.md) — entry → sides → pools → sessions, named connections, lazy construction, session establishment and settings, and credential redaction
+- [Read/write splitting](./database/read-write-splitting.md) — declaring sides, replica fan-out, the routing priority, pinned views, and sticky read-your-writes
+- [Pooling](./database/pooling.md) — the pool model and its settings, the acquire flow and checkout healing, the reaper, `stats()`, and the graceful shutdown drain
+- [Monitoring](./database/monitoring.md) — the boot health check and its modes, the serve startup box, the production plaintext warning, slow-query logging, and the `Database` channel
+- [TLS](./database/tls.md) — the `sslmode` ladder from `require` to `verify-full`, certificate material, mutual TLS, URL precedence, and the current Bun-on-Linux verification caveat
+- [Errors](./database/errors.md) — the `DatabaseError` family grouped by lifecycle, stable codes, literal messages, the catch-all handler pattern, and the redaction guarantees
+
+---
+
 ## Utilities
 
 - [Result](./utilities/result.md) — Rust-inspired `Result<OkType, ErrorType>` for functions where failure is part of the API surface (opt-in, complements the exception system)
@@ -165,6 +181,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [StringLeafWalker](./utilities/string-leaf-walker.md) — applies a per-leaf function to every string in a nested plain-object / array structure (`StringLeafWalker.walk(value, leaf => …)`); prototype-pollution safe, skips File / Date, the primitive behind the built-in input transforms
 - [BracketKeyExpander](./utilities/bracket-key-expander.md) — expands flat bracket-notation keys (`user[name]`, `tags[]`) into nested objects / arrays (`BracketKeyExpander.expand(entries)`); prototype-pollution safe, dense index-ordered arrays, two DoS limits, the engine behind HTTP input expansion
 - [PromiseSettlement](./utilities/promise-settlement.md) — bounded waiting on a promise (`settledWithin` / `fulfilledWithin`) with leak-free timers, an explicit choice of what a rejection means, and fail-loud window validation
+- [PrototypeSafeJson](./utilities/prototype-safe-json.md) — the one answer to JSON prototype pollution: `parse()` for untrusted text, `sanitise()` for already-parsed structures; own `__proto__` / `constructor.prototype` keys rejected loudly or stripped, the guard behind the database's json / jsonb reads
 
 ---
 
@@ -179,7 +196,7 @@ This documentation covers how to use the framework, understand its architecture,
 
 - [Application boot](./system/application-boot.md) — the full ordered walkthrough from `new Application()` to a server accepting traffic: the constructor, `boot()`, the system-kernel module and container assembly, and `run()`
 - [Kernels](./system/kernels.md) — userland kernel definitions (`HttpKernel`, `JobKernel`, `ConsoleKernel`), the `kernels` constructor option on `App`, and how userland declarations flow into the runtime kernels at boot
-- [Graceful shutdown](./system/shutdown.md) — the full teardown lifecycle: the six-step sequence, the stream-aware HTTP drain, the two tuning knobs and their watchdog, module `shutdown()` hooks, `app.onShutdown()` callbacks, progress observers, exit codes, and embedded use
+- [Graceful shutdown](./system/shutdown.md) — the full teardown lifecycle: the six-step sequence, the stream-aware HTTP drain, the two tuning settings and their watchdog, module `shutdown()` hooks, `app.onShutdown()` callbacks, progress observers, exit codes, and embedded use
 
 ---
 

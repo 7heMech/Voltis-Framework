@@ -16,6 +16,8 @@ import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ConsoleConfigShape } from "@voltis/modules/Console/Config/ConsoleConfig";
 import { ConsoleBootLoggingPolicy } from "@voltis/modules/Console/ConsoleBootLoggingPolicy";
 import { ConsoleKernel } from "@voltis/modules/Console/ConsoleKernel";
+import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
+import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import type { ConsoleExceptionHandlerMapping } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
 import { CommandManifest } from "@voltis/modules/Console/Manifest/CommandManifest";
 import { CommandManifestCompiler } from "@voltis/modules/Console/Manifest/CommandManifestCompiler";
@@ -490,9 +492,12 @@ export class Application
      * commands never bind the HTTP socket.
      *
      * Long-running commands (`serve`) keep the returned promise pending
-     * for the lifetime of the process, so `process.exit(await
-     * app.handleCommand(argv))` in an entry file is safe for every
-     * command shape.
+     * for the lifetime of the process, so entry files can follow the
+     * settled command with `await app.shutdown()` and then
+     * `process.exit(exitCode)` — the close runs only for one-shot
+     * commands, and a caller that dispatches in-process (a test, an
+     * embedder) owns calling {@link shutdown} the same way once it is
+     * done with the application.
      */
     public async handleCommand(argumentVector: readonly string[]): Promise<number>
     {
@@ -579,6 +584,110 @@ export class Application
         }
 
         await this.boot();
+    }
+
+    /**
+     * THE canonical process entry: owns the whole command-line
+     * sequence — boot, dispatch, graceful shutdown — and returns the
+     * process exit code, so an app's `main.ts` collapses to
+     * `process.exit(await app.runFromCommandLine())` and the sequence's
+     * ordering and failure semantics can evolve as framework updates
+     * rather than as edits to every app's entry file.
+     *
+     * The contract, stage by stage:
+     *   - An empty argv dispatches `serve` — one entry for every
+     *     channel. `serve` never settles the returned promise (its
+     *     signal handlers own teardown and process exit), so the
+     *     `process.exit` wrapping this only ever fires for one-shot
+     *     commands.
+     *   - A boot failure returns `ExitCode.Failure` with nothing to
+     *     tear down. `boot()` renders the fatal banner via
+     *     `FatalBootErrorReporter` for failures inside its lifecycle
+     *     and marks them reported; anything unmarked (booting an
+     *     already-booted application) is printed here directly — exit
+     *     code 1 never leaves stderr empty.
+     *   - A dispatch failure after a successful boot (a
+     *     command-manifest authoring error — the kernel guards its own
+     *     pipeline) prints the curated message and still FALLS THROUGH
+     *     to the shutdown: a failed command must still drain database
+     *     pools and flush the log transports carrying the failure's own
+     *     log lines.
+     *   - A teardown failure returns `ExitCode.Failure` even when the
+     *     command succeeded — a run that cannot tear down cleanly is
+     *     not a clean run. The coordinator has already logged the
+     *     failing step.
+     *
+     * The granular calls (`bootForCommand` / `handleCommand` /
+     * `shutdown`) stay public for embedders that need to interleave
+     * their own work; this method is their blessed composition.
+     * (`ConsoleBootstrap` mirrors the same sequence for the
+     * `bun voltis` path — deliberately separately, because it drives
+     * the app through a cross-version structural interface that cannot
+     * assume this method exists.)
+     */
+    public async runFromCommandLine(
+        argumentVector: readonly string[] = process.argv.slice(2)
+    ): Promise<number>
+    {
+        const consoleArgumentVector = argumentVector.length > 0 ? argumentVector : ["serve"];
+
+        try
+        {
+            await this.bootForCommand(consoleArgumentVector);
+        }
+        catch (bootError)
+        {
+            // Mechanical, never assumed: boot()'s catch renders the
+            // fatal banner and MARKS the error it rendered. Anything
+            // unmarked — booting an already-booted application, or any
+            // future throw before the banner path — is printed here,
+            // so an exit code of 1 can never leave stderr empty.
+            if (this.fatalBootErrorReporter.hasReported(bootError) === false)
+            {
+                console.error(ControlCharacterSanitiser.sanitiseMultiline(
+                    bootError instanceof Error ? bootError.message : String(bootError)
+                ));
+            }
+
+            return ExitCode.Failure;
+        }
+
+        let exitCode: number;
+
+        try
+        {
+            exitCode = await this.handleCommand(consoleArgumentVector);
+        }
+        catch (dispatchError)
+        {
+            // console.error rather than the logger, mirroring
+            // FatalBootErrorReporter: the message must reach the
+            // terminal regardless of the one-shot console log floor.
+            console.error(ControlCharacterSanitiser.sanitiseMultiline(
+                dispatchError instanceof Error ? dispatchError.message : String(dispatchError)
+            ));
+
+            exitCode = ExitCode.Failure;
+        }
+
+        try
+        {
+            await this.shutdown();
+        }
+        catch (shutdownError)
+        {
+            // The coordinator has already logged the failing step; the
+            // terminal render names the teardown failure where the
+            // operator is looking, and the run exits non-zero even when
+            // the command itself succeeded.
+            console.error(ControlCharacterSanitiser.sanitiseMultiline(
+                shutdownError instanceof Error ? shutdownError.message : String(shutdownError)
+            ));
+
+            return ExitCode.Failure;
+        }
+
+        return exitCode;
     }
 
     public async boot(): Promise<void>
@@ -769,9 +878,11 @@ export class Application
      * rejection.
      *
      * Idempotent: concurrent and repeated calls coalesce onto one
-     * sequence. The shutdown line is logged at `warn` (not `fatal`):
-     * graceful shutdown is an expected operator action, not an
-     * unrecoverable failure.
+     * sequence. The shutdown announcement is logged at `warn` when the
+     * application was actually serving (stopping a live server is
+     * operationally significant) and at `info` otherwise — a one-shot
+     * console command's teardown is routine housekeeping, and the
+     * console channel's WARN floor keeps it off command output.
      */
     public async shutdown(): Promise<ShutdownReport>
     {
@@ -797,6 +908,9 @@ export class Application
             {
                 this.running = false;
             },
+            // Read before the sequence flips it: a serving app announces
+            // its shutdown at warn, a never-served process at info.
+            isStoppingLiveServer: this.running,
         });
 
         this.activeShutdown = shutdownCoordinator.run();

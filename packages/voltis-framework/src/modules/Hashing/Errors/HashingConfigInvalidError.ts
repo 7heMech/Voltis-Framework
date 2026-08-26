@@ -32,7 +32,7 @@ export class HashingConfigInvalidError extends HashingError
 
     /**
      * The full config key path (e.g. `"hashing.scrypt.cost"`).
-     * Surfaced as a property so handlers can branch on which knob
+     * Surfaced as a property so handlers can branch on which setting
      * tripped the validator without parsing the message.
      */
     public readonly key: string;

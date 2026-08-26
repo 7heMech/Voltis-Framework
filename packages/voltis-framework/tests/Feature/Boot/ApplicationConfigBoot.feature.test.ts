@@ -5,6 +5,8 @@ import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { ConsoleConfigMissingError } from "@voltis/modules/Console/Config/ConsoleConfigMissingError";
+import { DatabaseBootCheckFailedError } from "@voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
+import { DatabaseConfigMissingError } from "@voltis/modules/Database/Errors/DatabaseConfigMissingError";
 import { DateTimeConfigMissingError } from "@voltis/modules/DateTime/Errors/DateTimeConfigMissingError";
 import { EncryptionConfigMissingError } from "@voltis/modules/Encryption/Errors/EncryptionConfigMissingError";
 import { HashingConfigMissingError } from "@voltis/modules/Hashing/Errors/HashingConfigMissingError";
@@ -19,6 +21,7 @@ import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/Midd
 import { Application } from "@voltis/modules/System/main";
 import { app } from "@voltis/modules/System/Helpers/app";
 import { ConfigBootAppFixture } from "../Support/ConfigBootAppFixture";
+import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 import { ConfigModule as RegisterVisibilityConfigModule } from "../fixtures/config-boot/application-boot-register-visibility/modules/Config/ConfigModule";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
@@ -512,6 +515,20 @@ describe("Application boot (config, feature)", () => {
             expect((error as Error).message).toContain("console.ansi");
         });
 
+        test("missing config/database.ts → DatabaseConfigMissingError naming the absent database.default key (no silent no-database assumption)", async () => {
+            // DatabaseFrameworkModule.register() loops REQUIRED_DATABASE_CONFIG_KEYS
+            // and throws on the first absent key — database.default. An app
+            // that genuinely uses no database still declares that explicitly
+            // (default: null in config/database.ts); a missing FILE is a
+            // deployment error, and the missingKey field pins which validator
+            // path fired rather than merely that boot threw.
+            const error = await captureBootErrorWithoutConfigFile("database.ts");
+
+            expect(error).toBeInstanceOf(DatabaseConfigMissingError);
+            expect((error as DatabaseConfigMissingError).missingKey).toBe("database.default");
+            expect((error as Error).message).toContain("config/database.ts");
+        });
+
         test("config/cors.ts stays required even when CORS is configured programmatically via app.cors() — the has(\"cors\") guard runs before the corsConfigured short-circuit", async () => {
             // Pins the documented invariant that config/cors.ts is part of
             // the config contract regardless of how the policy is supplied.
@@ -562,6 +579,50 @@ describe("Application boot (config, feature)", () => {
             expect(capturedError).toBeInstanceOf(AppConfigMissingError);
             expect((capturedError as AppConfigMissingError).missingKey).toBe("app.port");
             expect((capturedError as Error).message).toContain("app.port");
+        });
+    });
+
+    describe("database boot check under require — reachability promoted to a boot failure", () => {
+        test("bootCheck \"require\" with an unreachable target aborts the real boot with DatabaseBootCheckFailedError naming the connection", async () => {
+            // The composed override points `primary` at a refused
+            // loopback port (port 1 — immediate ECONNREFUSED), so the
+            // full boot pipeline — config load, every module's
+            // register(), then the Database module's boot-time
+            // liveness gate — aborts deterministically with no server
+            // and no timeout wait. Warn-mode continuation is
+            // deliberately NOT re-proven here: the module integration
+            // tier owns it; this case exists because only a real
+            // Application.boot() proves the require-mode abort
+            // actually stops a boot.
+            const applicationRoot = await FeatureFixtureComposer.compose("minimal-app", {
+                "config/database.ts": {
+                    copyFrom: FeatureFixtureComposer.overridePath("config-boot", "database-require-refused-port.ts"),
+                },
+            });
+
+            const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
+            const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => undefined);
+
+            let capturedError: unknown = null;
+
+            try
+            {
+                const application = new Application({ basePath: applicationRoot });
+                await application.boot();
+            }
+            catch (error)
+            {
+                capturedError = error;
+            }
+            finally
+            {
+                consoleErrorSpy.mockRestore();
+                consoleLogSpy.mockRestore();
+            }
+
+            expect(capturedError).toBeInstanceOf(DatabaseBootCheckFailedError);
+            expect((capturedError as DatabaseBootCheckFailedError).connectionName).toBe("primary");
+            expect((capturedError as Error).message).toContain("'database.bootCheck' is \"require\"");
         });
     });
 });

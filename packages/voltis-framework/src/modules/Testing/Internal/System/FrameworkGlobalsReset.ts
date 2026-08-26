@@ -1,4 +1,5 @@
 import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { resetGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
 import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
 import { resetGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
@@ -12,8 +13,9 @@ import { resetGlobalValidationConfig } from "@voltis/modules/Validation/Internal
 
 /**
  * Reset every framework global a real `Application` boot mutates — the
- * config tree, logger, hash / encryption managers, clock, validation
- * registries, the global Application, and compiled-artefact state —
+ * config tree, logger, hash / encryption / database managers, clock,
+ * validation registries, the global Application, and compiled-artefact
+ * state —
  * returning the process to a clean slate. Safe to call when nothing was
  * set: every reset is a no-op against an empty slot.
  *
@@ -33,6 +35,7 @@ export function resetFrameworkGlobals(): void
     resetGlobalLogger();
     resetGlobalHashManager();
     resetGlobalEncryptionManager();
+    resetGlobalDatabaseManager();
     resetBoundClock();
     resetGlobalRuleRegistry();
     resetGlobalNamedRuleResolver();

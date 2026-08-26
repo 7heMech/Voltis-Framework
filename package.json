@@ -23,6 +23,9 @@
         "test:logging": "cd packages/voltis-framework && bun test ./src/modules/Logging/tests",
         "test:hashing": "cd packages/voltis-framework && bun test ./src/modules/Hashing/tests",
         "test:hashing:slow": "cd packages/voltis-framework && VOLTIS_TEST_SLOW=true bun test ./src/modules/Hashing/tests",
+        "test:database": "cd packages/voltis-framework && bun test ./src/modules/Database/tests",
+        "test:database:live": "cd packages/voltis-framework && VOLTIS_TEST_DATABASE_LIVE=true bun test ./src/modules/Database/tests/Live",
+        "test:database:live:keep": "cd packages/voltis-framework && VOLTIS_TEST_DATABASE_LIVE=true VOLTIS_TEST_DATABASE_KEEP=true bun test ./src/modules/Database/tests/Live",
         "test:e2e:build": "cd apps/example-app && bun run test:e2e:build",
         "test:feature:all": "cd packages/voltis-framework && bun test ./tests/Feature",
         "test:feature:all:slow": "cd packages/voltis-framework && VOLTIS_TEST_SLOW=true bun test ./tests/Feature"
