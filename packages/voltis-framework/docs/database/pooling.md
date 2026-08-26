@@ -23,7 +23,7 @@ Six per-pool settings, all optional — each omitted setting falls back to the f
 |---|---|---|
 | `min` | `0` | Connections kept open when idle — the floor the reaper maintains after first use. |
 | `max` | `10` | Hard ceiling of physical connections (per side). |
-| `acquireTimeoutMs` | `10_000` | The full ceiling on one acquire — the FIFO wait *and* any connection opened on the caller's behalf both count against it. |
+| `acquireTimeoutMs` | `10_000` | The full ceiling on one acquire — one deadline minted at entry that the idle walk's validation pings, any connection opened on the caller's behalf, *and* the FIFO wait all spend from. |
 | `idleTimeoutSeconds` | `60` | Idle beyond this → retired by the reaper, respecting `min`. |
 | `maxLifetimeSeconds` | `1_800` | Retired at the next safe boundary after this age — never mid-query. |
 | `validatePingAfterIdleSeconds` | `60` | An acquire pays a validation ping when the connection sat idle longer than this. |
@@ -34,10 +34,10 @@ Values layer per setting: the framework defaults, then the entry's `pool`, then 
 
 ## The acquire flow
 
-Every acquire walks the same sequence:
+Every acquire walks the same sequence, spending from **one deadline** minted at entry — `acquireTimeoutMs` bounds the whole walk, never each step separately:
 
 1. **Heal the idle head.** A dead connection (the server closed it, the socket dropped) or one past `maxLifetimeSeconds` is destroyed on the spot, and the walk continues — this checkout-boundary healing is how the pool recovers from server restarts and failovers without a single query being interrupted.
-2. **Hand out warm, verify cold.** A recently-used connection is handed out as-is — no per-acquire overhead. One idle longer than `validatePingAfterIdleSeconds` first pays a lightweight ping; if the ping fails, the connection is destroyed, the failure is reported to maintenance logging, and the walk continues.
+2. **Hand out warm, verify cold.** A recently-used connection is handed out as-is — no per-acquire overhead. One idle longer than `validatePingAfterIdleSeconds` first pays a lightweight ping, **raced against the acquire's remaining window**: a ping that fails *or* cannot answer in time is a failed validation — the connection is destroyed, the failure is reported to maintenance logging, and the walk continues. The race matters because the very socket state the ping exists to catch (a NAT idle eviction, a peer reset, a laptop waking) is one where the probe would otherwise block on TCP retransmission for minutes — it can cost the caller at most the acquire window, never more.
 3. **Create under `max`.** Nothing idle and room to grow → a fresh physical connection is opened (and a full [session establishment](./connections.md#session-establishment) runs). The creation races the caller's `acquireTimeoutMs` window — an unreachable host fails the acquire loud at the deadline, never at the operating system's connect timeout minutes later.
 4. **Queue at `max`.** The caller waits FIFO for the next release. A waiter later served by a *replacement creation* (after an eviction freed capacity) keeps its original deadline — the creation races the remainder of the same window, never a fresh one.
 5. **Fail loud at the deadline.** A caller still waiting after `acquireTimeoutMs` rejects with `ConnectionAcquireTimeoutError`, whose message embeds the live pool snapshot:

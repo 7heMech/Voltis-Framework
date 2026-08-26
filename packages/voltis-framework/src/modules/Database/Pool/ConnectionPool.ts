@@ -62,11 +62,16 @@ export type ConnectionPoolOptions = {
  * teardown or hand-off, so two paths racing over the same connection
  * can never both act on it.
  *
- * `acquireTimeoutMs` is the real ceiling on one acquire: queue waits
- * are timer-bounded, and any connection establishment performed on a
- * caller's behalf races the caller's remaining window. A creation that
- * outlives its caller settles in the background — the late connection
- * serves the next waiter, parks idle, or (after a drain) is closed.
+ * `acquireTimeoutMs` is the real ceiling on one acquire: ONE deadline
+ * is minted at `acquire()` entry and every stage spends from it. The
+ * idle walk's validation pings race the remaining window (a ping that
+ * loses the race is a failed validation — the probe is still wedged on
+ * the socket, so the candidate is destroyed), queue waits are bounded
+ * by the remainder, and any connection establishment performed on a
+ * caller's behalf races what is left. Work that outlives its caller
+ * settles in the background: a late creation serves the next waiter,
+ * parks idle, or (after a drain) is closed; an abandoned ping's
+ * eventual outcome is absorbed, never floated unhandled.
  *
  * Failures with no waiting caller — reaper backfill creations, close
  * failures during retirement, creations that outlived their caller —
@@ -119,9 +124,10 @@ export class ConnectionPool
     /**
      * Checkout: a healthy idle connection if one survives the
      * boundary checks (death, lifetime, validation ping), else a
-     * fresh connection under `max` — its creation bounded by
-     * `acquireTimeoutMs` — else a FIFO wait bounded by the same
-     * window.
+     * fresh connection under `max`, else a FIFO wait — all bounded
+     * together by ONE deadline minted at entry: pings, creation, and
+     * the wait spend from the same `acquireTimeoutMs` window, never
+     * each from a fresh one.
      */
     public async acquire(): Promise<PooledConnection>
     {
@@ -133,7 +139,9 @@ export class ConnectionPool
         this.hasServedFirstUse = true;
         this.startReaperIfNotRunning();
 
-        const reusableConnection = await this.takeHealthyIdleConnection();
+        const deadlineAtMonotonicMs = this.monotonicNowMs() + this.poolConfig.acquireTimeoutMs;
+
+        const reusableConnection = await this.takeHealthyIdleConnection(deadlineAtMonotonicMs);
 
         if (reusableConnection !== null)
         {
@@ -152,7 +160,7 @@ export class ConnectionPool
 
         if (this.currentSize() + this.creatingCount < this.poolConfig.max)
         {
-            return await this.createConnectionForCaller();
+            return await this.createConnectionForCaller(deadlineAtMonotonicMs);
         }
 
         // At `max` with nothing reusable to hand out: the caller parks
@@ -161,16 +169,26 @@ export class ConnectionPool
         // frees capacity next settles them — `release()` hands over a
         // healthy returning connection, or the post-eviction
         // replacement creation resolves/rejects the waiter it is
-        // attributed to. If neither arrives within `acquireTimeoutMs`,
-        // the queue's own timer rejects with
+        // attributed to. If neither arrives before the acquire's
+        // deadline, the queue's own timer rejects with
         // `ConnectionAcquireTimeoutError` instead of waiting forever.
+        // The wait is bounded by the window's REMAINDER — the idle
+        // walk above already spent from it — and a spent window fails
+        // now, exactly as the timer would.
+        const remainingWaitMs = deadlineAtMonotonicMs - this.monotonicNowMs();
+
+        if (remainingWaitMs <= 0)
+        {
+            throw this.buildAcquireTimeoutError();
+        }
+
         return await new Promise<PooledConnection>((resolveAcquire, rejectAcquire) =>
         {
             this.acquireQueue.enqueue(
                 { resolveAcquire, rejectAcquire },
                 {
-                    timeoutMs: this.poolConfig.acquireTimeoutMs,
-                    deadlineAtMonotonicMs: this.monotonicNowMs() + this.poolConfig.acquireTimeoutMs,
+                    timeoutMs: remainingWaitMs,
+                    deadlineAtMonotonicMs,
                 },
                 () => this.buildAcquireTimeoutError()
             );
@@ -322,15 +340,23 @@ export class ConnectionPool
      * boundary checks run, so a concurrent acquire can neither
      * under-read `size` past `max` nor take the same candidate. Dead
      * and lifetime-expired candidates are destroyed and the walk
-     * continues; a long-idle one must survive a validation ping to be
-     * handed out.
+     * continues; a long-idle one must survive a validation ping —
+     * raced against the acquire's remaining window — to be handed
+     * out.
+     *
+     * When the window is already spent at a candidate that needs a
+     * ping, the walk stops: the LIFO order means every deeper
+     * candidate has idled even longer and needs a ping too, so there
+     * is nothing left the spent window could hand out. The unprobed
+     * candidate is innocent — it returns to the idle set — and the
+     * acquire fails exactly as the queue timer would.
      *
      * A drain landing while a candidate is out on its ping is
      * honoured on resume: whoever still owns the candidate — this
      * walk, or the drain's force-close after grace expiry — tears it
      * down exactly once, and the caller fails with `PoolClosedError`.
      */
-    private async takeHealthyIdleConnection(): Promise<PooledConnection | null>
+    private async takeHealthyIdleConnection(deadlineAtMonotonicMs: number): Promise<PooledConnection | null>
     {
         let candidate = this.idleConnections.pop();
 
@@ -364,7 +390,16 @@ export class ConnectionPool
             // still reads healthy and only a round-trip can tell.
             if (candidate.idleSeconds(nowMonotonicMs) > this.poolConfig.validatePingAfterIdleSeconds)
             {
-                const hasSurvivedPing = await this.validateWithPing(candidate);
+                const remainingBudgetMs = deadlineAtMonotonicMs - nowMonotonicMs;
+
+                if (remainingBudgetMs <= 0)
+                {
+                    this.checkingOutConnections.delete(candidate);
+                    this.idleConnections.push(candidate);
+                    throw this.buildAcquireTimeoutError();
+                }
+
+                const hasSurvivedPing = await this.validateWithPingWithinBudget(candidate, remainingBudgetMs);
 
                 if (this.hasBeenDrained)
                 {
@@ -406,16 +441,45 @@ export class ConnectionPool
     }
 
     /**
-     * The half-open-socket probe. A failed ping is expected pool
-     * maintenance (the connection gets destroyed), but the failure
-     * itself is still reported — a pattern of ping deaths is
-     * actionable operations signal.
+     * The half-open-socket probe, raced against the acquire's
+     * remaining window. The trigger condition (peer reset, NAT or
+     * firewall idle eviction, laptop sleep) is exactly the one where
+     * the probe's write blocks on TCP retransmission until the OS
+     * gives up — minutes — so an unbounded await here would wedge the
+     * acquire far past `acquireTimeoutMs` while the candidate sits in
+     * `checkingOutConnections`, permanently consuming a slot against
+     * `max`. A ping that loses the race is a failed validation like
+     * any other: `false` back to the walk, which destroys the
+     * candidate — the probe is still wedged on its socket, so the
+     * connection cannot be handed out or returned to idle.
+     *
+     * A failed ping is expected pool maintenance, but every failure —
+     * fast rejection or lost race — is still reported: a pattern of
+     * ping deaths is actionable operations signal.
      */
-    private async validateWithPing(candidate: PooledConnection): Promise<boolean>
+    private async validateWithPingWithinBudget(candidate: PooledConnection, budgetMs: number): Promise<boolean>
     {
+        const pingPromise = candidate.driverConnection.ping();
+        let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+
         try
         {
-            await candidate.driverConnection.ping();
+            await Promise.race([
+                pingPromise,
+                new Promise<never>((_neverResolves, rejectAtDeadline) =>
+                {
+                    deadlineTimer = setTimeout(() =>
+                    {
+                        this.absorbPingSettlingLate(pingPromise);
+                        rejectAtDeadline(new Error(
+                            `The validation ping on a long-idle connection from the ` +
+                            `'${this.connectionName}' (${this.side}) pool did not settle within the ` +
+                            `acquire's remaining ${Math.ceil(budgetMs)}ms window — the socket is ` +
+                            `presumed half-open and the candidate is destroyed.`
+                        ));
+                    }, budgetMs);
+                }),
+            ]);
 
             return true;
         }
@@ -425,6 +489,26 @@ export class ConnectionPool
 
             return false;
         }
+        finally
+        {
+            clearTimeout(deadlineTimer);
+        }
+    }
+
+    /**
+     * Adopts a ping whose race was lost. Its eventual rejection is
+     * reported — it names WHY the socket wedged (a reset, the OS
+     * retransmission timeout), which the deadline that abandoned it
+     * could not know. A late success needs no action: the candidate
+     * was already destroyed as unvalidatable, and success is the one
+     * settlement the runtime never reports as unhandled.
+     */
+    private absorbPingSettlingLate(pingPromise: Promise<void>): void
+    {
+        void pingPromise.catch((lateFailure: unknown) =>
+        {
+            this.reportMaintenanceFailure(lateFailure);
+        });
     }
 
     private handOutConnection(connection: PooledConnection): PooledConnection
@@ -437,9 +521,12 @@ export class ConnectionPool
         return connection;
     }
 
-    private async createConnectionForCaller(): Promise<PooledConnection>
+    private async createConnectionForCaller(deadlineAtMonotonicMs: number): Promise<PooledConnection>
     {
-        const newConnection = await this.createConnectionWithinBudget(this.poolConfig.acquireTimeoutMs);
+        // The idle walk already spent from the acquire's window, so
+        // the creation races the REMAINDER — never a fresh window.
+        const remainingBudgetMs = deadlineAtMonotonicMs - this.monotonicNowMs();
+        const newConnection = await this.createConnectionWithinBudget(remainingBudgetMs);
 
         if (this.hasBeenDrained)
         {

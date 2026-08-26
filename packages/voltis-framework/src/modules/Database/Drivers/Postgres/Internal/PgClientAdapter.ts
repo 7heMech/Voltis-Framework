@@ -47,6 +47,11 @@ import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/Re
  *   - the client emits `error` for socket failures outside a query
  *     and `end` whenever the connection closes; connect-time
  *     failures reject the connect promise instead of emitting.
+ *   - a per-query `query_timeout` is honoured
+ *     (`config.query_timeout || connectionParameters.query_timeout`):
+ *     at expiry pg rejects the query, and destroys the stream when
+ *     the query was already sent — which is what lets `ping()` bound
+ *     a probe wedged on a half-open socket.
  */
 export class PgClientAdapter implements DriverConnection
 {
@@ -54,6 +59,15 @@ export class PgClientAdapter implements DriverConnection
     private readonly deathListeners: Array<(error: DatabaseError) => void> = [];
     private announcedDeath: DatabaseError | null = null;
     private isClosingDeliberately = false;
+
+    /**
+     * The ping's defence-in-depth read timeout — `connectTimeoutMs`
+     * reused, so proving a session alive gets the same budget as
+     * establishing one, and the backstop exists exactly when the
+     * connect backstop does. `null` (no configured connect timeout)
+     * omits it, as `connectionTimeoutMillis` is omitted.
+     */
+    private readonly pingQueryTimeoutMs: number | null;
 
     public constructor(
         target: ResolvedConnectionTarget,
@@ -63,6 +77,7 @@ export class PgClientAdapter implements DriverConnection
     )
     {
         this.client = new Client(PgClientAdapter.buildClientConfiguration(target, tlsOptions));
+        this.pingQueryTimeoutMs = target.connectTimeoutMs;
     }
 
     /**
@@ -152,11 +167,31 @@ export class PgClientAdapter implements DriverConnection
         }
     }
 
+    /**
+     * The liveness probe. A ping targets exactly the socket state
+     * (peer reset, NAT idle eviction) where the write blocks on TCP
+     * retransmission for minutes, so it carries a per-query
+     * `query_timeout` as defence in depth beneath the pool's
+     * acquire-window race — pg rejects the query at the deadline and
+     * destroys an already-sent query's stream, so the wedge always
+     * surfaces as a rejection. `execute()` deliberately carries no
+     * such client-side timeout: bounding real queries is the
+     * server-side `statement_timeout` setting's job.
+     */
     public async ping(): Promise<void>
     {
+        // @types/pg 8.23.1 does not declare the per-query
+        // `query_timeout` field the runtime honours
+        // (`config.query_timeout || connectionParameters.query_timeout`
+        // in client.js), hence the honest intersection — same shape as
+        // execute()'s `queryMode` pin.
+        const pingQuery: QueryConfig & { readonly query_timeout?: number } = this.pingQueryTimeoutMs === null
+            ? { text: "select 1" }
+            : { text: "select 1", query_timeout: this.pingQueryTimeoutMs };
+
         try
         {
-            await this.client.query("select 1");
+            await this.client.query(pingQuery);
         }
         catch (pingError)
         {

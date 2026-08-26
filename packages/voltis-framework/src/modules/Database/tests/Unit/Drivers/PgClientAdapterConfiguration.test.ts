@@ -94,6 +94,44 @@ describe("PgClientAdapter — client configuration", () => {
         });
     });
 
+    describe("the validation ping's read timeout", () => {
+        // A ping probes exactly the socket state (peer reset, NAT idle
+        // eviction) where the write blocks on TCP retransmission for
+        // minutes. The pool bounds the wait with its acquire-window
+        // race; the per-query `query_timeout` here is the defence in
+        // depth beneath it — pg rejects at the deadline and destroys an
+        // already-sent query's stream — mirroring how
+        // `connectionTimeoutMillis` sits beneath the creation race.
+
+        test("ping() carries a per-query query_timeout equal to connectTimeoutMs — proving a session alive gets the same budget as establishing one", async () => {
+            const adapter = new PgClientAdapter(buildTarget(5_000), null, new PgErrorTranslator(), FAKE_TARGET_DESCRIPTION);
+            const capture = installQueryCapture(adapter);
+
+            await adapter.ping();
+
+            expect(capture.capturedQueryArguments).toEqual([{ text: "select 1", query_timeout: 5_000 }]);
+        });
+
+        test("a null connectTimeoutMs omits the ping's query_timeout — the backstop exists exactly when the connect backstop does", async () => {
+            const adapter = new PgClientAdapter(buildTarget(null), null, new PgErrorTranslator(), FAKE_TARGET_DESCRIPTION);
+            const capture = installQueryCapture(adapter);
+
+            await adapter.ping();
+
+            expect(capture.capturedQueryArguments).toEqual([{ text: "select 1" }]);
+            expect(Object.hasOwn(capture.capturedQueryArguments[0] as object, "query_timeout")).toBe(false);
+        });
+
+        test("execute() carries NO client-side query_timeout — bounding real queries is the server-side statement_timeout setting's job", async () => {
+            const adapter = new PgClientAdapter(buildTarget(5_000), null, new PgErrorTranslator(), FAKE_TARGET_DESCRIPTION);
+            const capture = installQueryCapture(adapter);
+
+            await adapter.execute({ text: "select 1 as probe", parameters: [] });
+
+            expect(Object.hasOwn(capture.capturedQueryArguments[0] as object, "query_timeout")).toBe(false);
+        });
+    });
+
     describe("type-parser wiring — every JSON path into a row is prototype-safe", () => {
         // The constructed client's TypeOverrides is where the adapter's
         // getTypeParser closure lands — reading it back exercises the

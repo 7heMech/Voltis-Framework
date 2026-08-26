@@ -748,6 +748,166 @@ describe("ConnectionPool — lifecycle", () => {
         });
     });
 
+    describe("the validation ping races the acquire window", () => {
+        // Regression: the checkout validation ping was an unbounded
+        // await — on a half-open socket (NAT idle eviction, peer
+        // reset, laptop sleep) the probe blocks on TCP retransmission
+        // until the OS gives up, wedging the acquire for minutes past
+        // `acquireTimeoutMs` while the candidate consumed a slot
+        // against `max`. The ping now races the acquire's remaining
+        // window, the same shape as creations.
+
+        test("a wedged ping is a failed validation: the candidate is destroyed at the deadline and the caller gets a fresh connection", async () => {
+            let currentMonotonicMs = 0;
+            const gated = gatedPingConnection();
+            let creationCalls = 0;
+            const factory: ConnectionFactory = async (): Promise<DriverConnection> =>
+            {
+                creationCalls += 1;
+
+                return creationCalls === 1 ? gated.connection : new FakeDriverConnection();
+            };
+            const { pool, maintenanceFailures } = buildPool(
+                { validatePingAfterIdleSeconds: 60, acquireTimeoutMs: 40 },
+                factory,
+                { monotonicNowMs: (): number => currentMonotonicMs }
+            );
+
+            const seededConnection = await pool.acquire();
+            await pool.release(seededConnection);
+            currentMonotonicMs += 61_000;
+
+            // The gate never opens — the probe wedges exactly as one
+            // written into a half-open socket does. The race expires,
+            // the candidate is destroyed, and the walk falls through to
+            // a fresh creation: the acquire SETTLES instead of
+            // stalling.
+            const acquiredConnection = await pool.acquire();
+
+            expect(creationCalls).toBe(2);
+            expect(pool.stats()).toMatchObject({ size: 1, inUse: 1, checkingOut: 0, evictedTotal: 1 });
+            expect(gated.underlying.closeCount).toBe(1);
+            expect(maintenanceFailures).toHaveLength(1);
+            expect(String(maintenanceFailures[0])).toContain("did not settle within the acquire's remaining");
+
+            // The abandoned probe is absorbed, never floated: when the
+            // wedge finally settles (rejecting — its socket was torn
+            // down), the rejection lands in the maintenance report, not
+            // as an unhandled rejection.
+            gated.openPingGate();
+            await Bun.sleep(0);
+            expect(maintenanceFailures).toHaveLength(2);
+
+            await pool.release(acquiredConnection);
+        });
+
+        test("a spent window at a deeper long-idle candidate stops the walk: the unprobed candidate returns to idle and the acquire times out", async () => {
+            let currentMonotonicMs = 0;
+            const gated = gatedPingConnection();
+            const innocentUnderlying = new FakeDriverConnection();
+            let creationCalls = 0;
+            const factory: ConnectionFactory = async (): Promise<DriverConnection> =>
+            {
+                creationCalls += 1;
+
+                return creationCalls === 1 ? innocentUnderlying : gated.connection;
+            };
+            const { pool } = buildPool(
+                { validatePingAfterIdleSeconds: 60, acquireTimeoutMs: 40 },
+                factory,
+                { monotonicNowMs: (): number => currentMonotonicMs }
+            );
+
+            // Two idle candidates. The walk pops most-recent-first, so
+            // the gated connection (released second) is probed first and
+            // the innocent one sits deeper — where every candidate has
+            // idled even longer.
+            const firstConnection = await pool.acquire();
+            const secondConnection = await pool.acquire();
+            await pool.release(firstConnection);
+            await pool.release(secondConnection);
+            currentMonotonicMs += 61_000;
+
+            const walkingAcquire = observeAcquire(pool.acquire());
+            await Bun.sleep(0);
+
+            // While the first candidate's ping is parked, the clock
+            // passes the acquire's deadline — so when the race expires
+            // and the walk reaches the deeper candidate, the window is
+            // spent.
+            currentMonotonicMs += 41;
+            await Bun.sleep(60);
+
+            expect(walkingAcquire.outcome()).toBe("rejected");
+            expect(walkingAcquire.rejection()).toBeInstanceOf(ConnectionAcquireTimeoutError);
+
+            // The wedged candidate was destroyed; the unprobed one was
+            // neither probed nor destroyed — it is back in the idle set
+            // for the next caller.
+            expect(pool.stats()).toMatchObject({ idle: 1, checkingOut: 0, evictedTotal: 1 });
+            expect(innocentUnderlying.pingCount).toBe(0);
+        });
+
+        test("after the walk spends part of the window, a creation races the REMAINDER — never a fresh acquireTimeoutMs", async () => {
+            let currentMonotonicMs = 0;
+            const underlying = new FakeDriverConnection();
+            let creationCalls = 0;
+
+            // The failing ping advances the shared clock by 60 of the
+            // acquire's 100ms — the creation that follows must race the
+            // remaining 40, so a creation taking a real 60ms loses.
+            // Under a fresh-window regression it would win with time to
+            // spare.
+            const clockSpendingPingConnection: DriverConnection = {
+                execute: (statement) => underlying.execute(statement),
+                executeRaw: (sqlText) => underlying.executeRaw(sqlText),
+                ping: async (): Promise<void> =>
+                {
+                    currentMonotonicMs += 60;
+                    throw new Error("connection reset by peer");
+                },
+                onDeath: (notifyDeath): void =>
+                {
+                    underlying.onDeath(notifyDeath);
+                },
+                isEncrypted: () => underlying.isEncrypted(),
+                close: () => underlying.close(),
+            };
+            const factory: ConnectionFactory = async (): Promise<DriverConnection> =>
+            {
+                creationCalls += 1;
+
+                if (creationCalls === 1)
+                {
+                    return clockSpendingPingConnection;
+                }
+
+                await Bun.sleep(60);
+
+                return new FakeDriverConnection();
+            };
+            const { pool, maintenanceFailures } = buildPool(
+                { validatePingAfterIdleSeconds: 60, acquireTimeoutMs: 100 },
+                factory,
+                { monotonicNowMs: (): number => currentMonotonicMs }
+            );
+
+            const seededConnection = await pool.acquire();
+            await pool.release(seededConnection);
+            currentMonotonicMs += 61_000;
+
+            const timedOutRejection = await captureRejection(() => pool.acquire());
+
+            expect(timedOutRejection).toBeInstanceOf(ConnectionAcquireTimeoutError);
+            expect(maintenanceFailures.some((failure) => String(failure).includes("connection reset by peer"))).toBe(true);
+
+            // The late creation is absorbed, never leaked: once it
+            // settles it parks idle for the next caller.
+            await Bun.sleep(40);
+            expect(pool.stats()).toMatchObject({ idle: 1, evictedTotal: 1 });
+        });
+    });
+
     describe("creation bounded by the acquire window", () => {
         // Regression: the `size < max` path used to run the driver
         // connect with NO deadline anywhere in the chain, so a caller
