@@ -119,10 +119,17 @@ export type ConnectionSideConfig = {
     readonly password?: string | null;
 
     /**
-     * TLS in libpq `sslmode` vocabulary. `false` is the dev shorthand
-     * for plaintext (equivalent to `{ mode: "disable" }`).
+     * TLS in libpq `sslmode` vocabulary. Three-way on purpose:
+     * absent / `undefined` says NOTHING — a `url`'s `?sslmode`, if
+     * any, decides; `false` is the explicit plaintext statement
+     * (equivalent to `{ mode: "disable" }`) and outranks the URL like
+     * any other explicit value; a block turns TLS on.
+     * `DatabaseSsl.fromEnv()` returns exactly these three, so an
+     * unset `DB_SSL_*` family never masquerades as an explicit off.
+     * Explicit `undefined` is admitted so that helper's unset return
+     * assigns cleanly under `exactOptionalPropertyTypes`.
      */
-    readonly ssl?: DatabaseSslConfig | false;
+    readonly ssl?: DatabaseSslConfig | false | undefined;
 
     /** Pool tuning for this side's pool. Omitted fields use the framework defaults. */
     readonly pool?: DatabasePoolConfig;

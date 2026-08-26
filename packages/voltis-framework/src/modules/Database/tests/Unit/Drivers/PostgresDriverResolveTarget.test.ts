@@ -213,6 +213,11 @@ describe("PostgresDriver.resolveTarget", () => {
         });
 
         test("an explicit ssl block beats the URL sslmode in both directions", () => {
+            // `ssl: false` here is a genuine operator statement — a
+            // hand-written value, or `DatabaseSsl.fromEnv()` under an
+            // explicit DB_SSL_MODE=disable. An UNSET family never
+            // produces it (fromEnv maps unset to undefined), so this
+            // precedence only ever fires on a real decision.
             const explicitOff = resolveWith({ url: "postgres://u@h/db?sslmode=require", ssl: false });
             const explicitOn = resolveWith({
                 url: "postgres://u@h/db?sslmode=disable",
@@ -221,6 +226,20 @@ describe("PostgresDriver.resolveTarget", () => {
 
             expect(explicitOff.ssl).toBe(null);
             expect(explicitOn.ssl).toEqual({ mode: SslMode.VerifyFull });
+        });
+
+        test("an undefined ssl — the unset DB_SSL_* family's shape — falls through to the URL sslmode", () => {
+            // Regression: the shipped config puts `url: env('DB_URL',
+            // null)` beside `ssl: DatabaseSsl.fromEnv()`, and an unset
+            // family once arrived here as `ssl: false` — an explicit
+            // off that outranked the URL, so a pasted
+            // `?sslmode=require` resolved to a PLAINTEXT target. An
+            // unset family now yields `undefined`, and the URL's
+            // setting takes effect.
+            expect(resolveWith({ url: "postgres://u@h/db?sslmode=require", ssl: undefined }).ssl)
+                .toEqual({ mode: SslMode.Require });
+            expect(resolveWith({ url: "postgres://u@h/db?sslmode=verify-full", ssl: undefined }).ssl)
+                .toEqual({ mode: SslMode.VerifyFull });
         });
 
         test("the two plaintext shorthands normalise identically on the discrete path", () => {

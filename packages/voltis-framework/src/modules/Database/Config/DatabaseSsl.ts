@@ -20,6 +20,16 @@ import type { SslMode } from "@voltis/modules/Database/Types/SslMode";
  * entries) — `env()` only sees declared variables, so an undeclared
  * family would read as entirely unset.
  *
+ * The return distinguishes "said nothing" from "said no": an entirely
+ * unset family maps to `undefined` — the `ssl` key is simply absent,
+ * so a `url`'s `?sslmode` (the ordinary managed-Postgres shape) still
+ * takes effect — while an explicit `DB_SSL_MODE=disable` maps to
+ * `false`, the operator's own "no TLS", which outranks the URL like
+ * any other explicit `ssl` value. Conflating the two is the defect
+ * this contract closes: an unset environment must never become an
+ * explicit off that silently downgrades a TLS-requesting URL to
+ * plaintext.
+ *
  * A TLS setting an operator supplies must take effect, so
  * the two combinations the config tree cannot express fail the boot
  * with `DatabaseEnvInvalidError` instead of silently doing nothing:
@@ -53,7 +63,7 @@ export abstract class DatabaseSsl
         "_KEY_PATH",
     ];
 
-    public static fromEnv(variablePrefix: string = "DB_SSL"): DatabaseSslConfig | false
+    public static fromEnv(variablePrefix: string = "DB_SSL"): DatabaseSslConfig | false | undefined
     {
         DatabaseSsl.rejectMalformedPrefix(variablePrefix);
 
@@ -63,7 +73,11 @@ export abstract class DatabaseSsl
         {
             DatabaseSsl.rejectOrphanedMaterial(variablePrefix, mode);
 
-            return mode === null ? false : { mode: mode };
+            // Unset is not a decision: `undefined` leaves the `ssl`
+            // key absent, so a url's `?sslmode` still takes effect.
+            // `disable` IS one: `false` is the explicit off, and
+            // outranks the URL like any other explicit `ssl` value.
+            return mode === null ? undefined : false;
         }
 
         const ca = DatabaseSsl.certificateMaterial(`${variablePrefix}_CA`, `${variablePrefix}_CA_PATH`);

@@ -17,7 +17,10 @@ import type { DatabaseSslConfig } from "@voltis/modules/Database/Config/Database
  * validated env — the same gate a `config/database.ts` call runs
  * behind, so the phase contract is exercised, not bypassed.
  */
-function fromEnvWith(validatedEnv: Record<string, unknown>, variablePrefix?: string): DatabaseSslConfig | false
+function fromEnvWith(
+    validatedEnv: Record<string, unknown>,
+    variablePrefix?: string
+): DatabaseSslConfig | false | undefined
 {
     setGlobalValidatedEnv(validatedEnv);
     startConfigFileLoadingPhase();
@@ -52,16 +55,26 @@ afterEach(() => {
 
 describe("DatabaseSsl.fromEnv()", () => {
     describe("the honest mappings", () => {
-        test("nothing set → false, the plain dev connection", () => {
-            expect(fromEnvWith({})).toBe(false);
+        test("nothing set → undefined: an unset family said NOTHING, so a url's ?sslmode still decides", () => {
+            // Regression: an entirely unset family once mapped to
+            // `false` — an EXPLICIT off downstream, where any
+            // non-undefined `ssl` outranks the URL. The ordinary
+            // managed-Postgres shape (DB_URL pasted with
+            // ?sslmode=require, DB_SSL_MODE never touched) then
+            // resolved to a PLAINTEXT target, carrying credentials and
+            // rows in the clear against any server that allows it.
+            expect(fromEnvWith({})).toBeUndefined();
         });
 
         test("a bare encrypting mode maps alone — no material keys appear", () => {
             expect(fromEnvWith({ DB_SSL_MODE: "require" })).toEqual({ mode: "require" });
         });
 
-        test("an explicit 'disable' is preserved as the operator's statement, not collapsed to false", () => {
-            expect(fromEnvWith({ DB_SSL_MODE: "disable" })).toEqual({ mode: "disable" });
+        test("an explicit 'disable' → false: the operator's own no, distinct from an unset family's undefined", () => {
+            // `false` is the one value where TLS-off outranks a url's
+            // ?sslmode — legitimately, because the operator actually
+            // said it.
+            expect(fromEnvWith({ DB_SSL_MODE: "disable" })).toBe(false);
         });
 
         test("CA material maps to its declared form — path stays a path, pem stays a pem", () => {
@@ -166,10 +179,11 @@ describe("DatabaseSsl.fromEnv()", () => {
 
         test("families are isolated — the default prefix never reads another family's variables", () => {
             // Two connections, two families: analytics TLS being fully
-            // configured must not leak into the default DB_SSL family.
+            // configured must not leak into the default DB_SSL family,
+            // which stays exactly what it is — unset, i.e. undefined.
             expect(
                 fromEnvWith({ ANALYTICS_DB_SSL_MODE: "require", ANALYTICS_DB_SSL_CA_PATH: "/etc/ssl/ca.pem" })
-            ).toBe(false);
+            ).toBeUndefined();
         });
 
         test("the fail-loud refusals name the PREFIXED variables — the operator fixes the family that is actually wrong", () => {

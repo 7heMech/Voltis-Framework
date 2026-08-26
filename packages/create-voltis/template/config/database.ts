@@ -48,10 +48,11 @@ export const databaseConfig: DatabaseConfigShape = {
             password: env<string | null>('DB_PASSWORD', null),
 
             /**
-             * TLS — wired from the DB_SSL_* env vars: false (a plain
-             * dev connection) only when none of them are set, and a
-             * loud boot failure for any combination that would
-             * otherwise silently do nothing. A hand-written block works
+             * TLS — wired from the DB_SSL_* env vars. Unset vars say
+             * NOTHING (a DB_URL's ?sslmode, if any, then decides),
+             * DB_SSL_MODE=disable is the explicit plaintext choice,
+             * and any combination that would otherwise silently do
+             * nothing fails the boot loudly. A hand-written block works
              * here too, in libpq sslmode vocabulary:
              *   { mode: 'require' }                — encrypt, no cert verification
              *   { mode: 'verify-ca',   ca: ... }   — verify the server cert against a CA

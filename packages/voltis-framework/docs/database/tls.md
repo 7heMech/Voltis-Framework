@@ -73,7 +73,7 @@ Setting one without the other is rejected at boot by the config validator (`Data
 
 ## URLs and `sslmode`
 
-A connection `url` may carry `?sslmode=require` (or any mode) — the **only** query parameter a URL accepts; anything else fails the boot loudly rather than being silently dropped. Precedence is simple: an explicit `ssl` block on the entry or side **wins over** the URL's `sslmode`. Certificate material never travels in a URL — a URL can select a verifying mode, but the `ca` / `cert` / `key` still come from the config block.
+A connection `url` may carry `?sslmode=require` (or any mode) — the **only** query parameter a URL accepts; anything else fails the boot loudly rather than being silently dropped. Precedence is simple: an explicit `ssl` value on the entry or side **wins over** the URL's `sslmode`, and `ssl: false` counts as explicit — hand-written, or produced by `DatabaseSsl.fromEnv()` under `DB_SSL_MODE=disable`. An **unset** `DB_SSL_*` family is not explicit: `fromEnv()` leaves the `ssl` key absent, so the URL's `sslmode` takes effect — pasting a provider's `?sslmode=require` URL encrypts without touching a single `DB_SSL_*` variable. Certificate material never travels in a URL — a URL can select a verifying mode, but the `ca` / `cert` / `key` still come from the config block.
 
 ---
 
