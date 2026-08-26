@@ -77,6 +77,53 @@ describe("runFromCommandLine — the consolidated entry sequence", () => {
         expect(shutdownProbe.hasFinished()).toBe(true);
     });
 
+    test("booting an already-booted application exits Failure WITH the error on stderr — a failing exit is never silent", async () => {
+        // Regression: the boot-stage catch assumed the fatal banner
+        // had already printed, but boot()'s already-booted guard
+        // throws before the banner path — that shape exited 1 with
+        // EMPTY stderr. The reporter now marks what it rendered, and
+        // anything unmarked is printed by the catch itself.
+        const application = new Application({ basePath: minimalAppPath() });
+        FeatureApp.adopt(application, "minimal-app");
+        await application.boot();
+
+        const errorSpy = spyOn(console, "error").mockImplementation((): void => {});
+
+        try
+        {
+            const exitCode = await application.runFromCommandLine(["fixture:one-shot"]);
+
+            expect(exitCode).toBe(ExitCode.Failure);
+
+            const stderrLines = errorSpy.mock.calls.map((call) => String(call[0]));
+            expect(stderrLines.some((line) => line.includes("already been booted"))).toBe(true);
+        }
+        finally
+        {
+            errorSpy.mockRestore();
+        }
+    });
+
+    test("a genuine boot failure renders exactly ONE fatal banner — the stderr fallback never duplicates the reporter's render", async () => {
+        const application = new Application({ basePath: "/nonexistent-voltis-app-path" });
+        const errorSpy = spyOn(console, "error").mockImplementation((): void => {});
+
+        try
+        {
+            const exitCode = await application.runFromCommandLine(["fixture:one-shot"]);
+
+            expect(exitCode).toBe(ExitCode.Failure);
+
+            const stderrText = errorSpy.mock.calls.map((call) => String(call[0])).join("\n");
+            expect(stderrText).toContain("Fatal error during application boot");
+            expect(stderrText.split("Fatal error during").length - 1).toBe(1);
+        }
+        finally
+        {
+            errorSpy.mockRestore();
+        }
+    });
+
     test("an EMPTY argv dispatches serve — the one-entry-for-every-channel default lives in the framework, not in main.ts", async () => {
         class RecordingDispatchApplication extends Application
         {

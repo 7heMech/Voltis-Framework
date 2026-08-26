@@ -19,8 +19,24 @@
  */
 export class FatalBootErrorReporter
 {
+    /**
+     * The errors this reporter has rendered, so exit paths can treat
+     * "the banner already printed" as a mechanical fact instead of an
+     * assumption. A WeakSet: entries die with their errors, and only
+     * object errors can be tracked — a thrown primitive is never
+     * marked, so a catch-side fallback prints it (the safe direction:
+     * a primitive the reporter DID render prints twice rather than a
+     * failure exiting with empty stderr).
+     */
+    private readonly reportedErrors = new WeakSet<object>();
+
     public report(phase: string, error: unknown): void
     {
+        if (typeof error === "object" && error !== null)
+        {
+            this.reportedErrors.add(error);
+        }
+
         const message = this.extractMessage(error);
         const stackTrace = this.extractStackTrace(error);
 
@@ -42,6 +58,12 @@ export class FatalBootErrorReporter
 
         console.error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
         console.error("");
+    }
+
+    /** Whether {@link report} has rendered the banner for this exact error. */
+    public hasReported(error: unknown): boolean
+    {
+        return typeof error === "object" && error !== null && this.reportedErrors.has(error);
     }
 
     private extractMessage(error: unknown): string

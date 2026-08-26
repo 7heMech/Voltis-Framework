@@ -601,8 +601,11 @@ export class Application
      *     `process.exit` wrapping this only ever fires for one-shot
      *     commands.
      *   - A boot failure returns `ExitCode.Failure` with nothing to
-     *     tear down — `boot()` has already rendered the fatal banner
-     *     via `FatalBootErrorReporter`.
+     *     tear down. `boot()` renders the fatal banner via
+     *     `FatalBootErrorReporter` for failures inside its lifecycle
+     *     and marks them reported; anything unmarked (booting an
+     *     already-booted application) is printed here directly — exit
+     *     code 1 never leaves stderr empty.
      *   - A dispatch failure after a successful boot (a
      *     command-manifest authoring error — the kernel guards its own
      *     pipeline) prints the curated message and still FALLS THROUGH
@@ -632,11 +635,20 @@ export class Application
         {
             await this.bootForCommand(consoleArgumentVector);
         }
-        catch
+        catch (bootError)
         {
-            // Surfaced as the exit code: boot() has already rendered the
-            // fatal banner via FatalBootErrorReporter — a second render
-            // here would only duplicate it.
+            // Mechanical, never assumed: boot()'s catch renders the
+            // fatal banner and MARKS the error it rendered. Anything
+            // unmarked — booting an already-booted application, or any
+            // future throw before the banner path — is printed here,
+            // so an exit code of 1 can never leave stderr empty.
+            if (this.fatalBootErrorReporter.hasReported(bootError) === false)
+            {
+                console.error(ControlCharacterSanitiser.sanitiseMultiline(
+                    bootError instanceof Error ? bootError.message : String(bootError)
+                ));
+            }
+
             return ExitCode.Failure;
         }
 
