@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
 import { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
 import { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
 import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
@@ -13,11 +14,16 @@ import { DatabaseConfigMissingError } from "@voltis/modules/Database/Errors/Data
 import { DatabaseEnvInvalidError } from "@voltis/modules/Database/Errors/DatabaseEnvInvalidError";
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
+import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
 import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
 import { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
+import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
+import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
+import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
 import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
 import type { PoolStats } from "@voltis/modules/Database/Types/PoolStats";
@@ -145,6 +151,28 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
             ),
     },
     {
+        className: "DeadlockDetectedError",
+        errorClass: DeadlockDetectedError,
+        expectedCode: "database-deadlock-detected",
+        construct: (options) =>
+            new DeadlockDetectedError(
+                "deadlock detected",
+                { sqlState: "40P01", sql: "update accounts set balance = balance - $1 where id = $2", parameterCount: 2 },
+                options
+            ),
+    },
+    {
+        className: "SerializationFailureError",
+        errorClass: SerializationFailureError,
+        expectedCode: "database-serialization-failure",
+        construct: (options) =>
+            new SerializationFailureError(
+                "could not serialize access due to read/write dependencies among transactions",
+                { sqlState: "40001", sql: "update stock set quantity = quantity - $1 where sku = $2", parameterCount: 2 },
+                options
+            ),
+    },
+    {
         className: "SqlCompilationError",
         errorClass: SqlCompilationError,
         expectedCode: "database-sql-compilation-failed",
@@ -153,6 +181,34 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
                 parameterName: "missing",
                 cause: options?.cause,
             }),
+    },
+    {
+        className: "TransactionAbortedError",
+        errorClass: TransactionAbortedError,
+        expectedCode: "database-transaction-aborted",
+        construct: (options) => new TransactionAbortedError("primary", options),
+    },
+    {
+        className: "TransactionSettledError",
+        errorClass: TransactionSettledError,
+        expectedCode: "database-transaction-settled",
+        construct: (options) => new TransactionSettledError("primary", "committed", options),
+    },
+    {
+        className: "TransactionOptionsInvalidError",
+        errorClass: TransactionOptionsInvalidError,
+        expectedCode: "database-transaction-options-invalid",
+        construct: (options) =>
+            new TransactionOptionsInvalidError("Transaction option 'retries' must be a non-negative safe integer.", {
+                optionName: "retries",
+                cause: options?.cause,
+            }),
+    },
+    {
+        className: "AfterCommitHookError",
+        errorClass: AfterCommitHookError,
+        expectedCode: "database-after-commit-hook-failed",
+        construct: (options) => new AfterCommitHookError("primary", 1, options),
     },
     {
         className: "UnknownConnectionError",

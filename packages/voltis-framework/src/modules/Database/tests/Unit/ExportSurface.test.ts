@@ -12,6 +12,8 @@ describe("voltis/database export surface", () => {
         // VALUE the barrel ships. A new export is a public-API
         // decision and must be made here deliberately.
         expect(Object.keys(databaseBarrel).sort()).toEqual([
+            "AfterCommitHookError",
+            "AfterCommitHookFailureMode",
             "AmbiguousColumnError",
             "BootCheckMode",
             "ConnectionAcquireTimeoutError",
@@ -29,11 +31,17 @@ describe("voltis/database export surface", () => {
             "DatabaseManager",
             "DatabaseNotConfiguredError",
             "DatabaseSsl",
+            "DeadlockDetectedError",
             "EmptyResultError",
+            "IsolationLevel",
             "PoolClosedError",
             "QueryExecutionError",
+            "SerializationFailureError",
             "SqlCompilationError",
             "SslMode",
+            "TransactionAbortedError",
+            "TransactionOptionsInvalidError",
+            "TransactionSettledError",
             "UnknownConnectionError",
             "UnrepresentableTemporalValueError",
             "db",
@@ -52,7 +60,7 @@ describe("voltis/database export surface", () => {
         expect(new databaseBarrel.DatabaseNotConfiguredError()).toBeInstanceOf(databaseBarrel.DatabaseError);
     });
 
-    test("the three as-const unions ship with their exact members", () => {
+    test("the five as-const unions ship with their exact members", () => {
         expect(databaseBarrel.BootCheckMode).toEqual({ Off: "off", Warn: "warn", Require: "require" });
         expect(databaseBarrel.SslMode).toEqual({
             Disable: "disable",
@@ -61,6 +69,12 @@ describe("voltis/database export surface", () => {
             VerifyFull: "verify-full",
         });
         expect(databaseBarrel.ConnectionSide).toEqual({ Read: "read", Write: "write" });
+        expect(databaseBarrel.IsolationLevel).toEqual({
+            ReadCommitted: "read committed",
+            RepeatableRead: "repeatable read",
+            Serializable: "serializable",
+        });
+        expect(databaseBarrel.AfterCommitHookFailureMode).toEqual({ Log: "log", Throw: "throw" });
     });
 
     test("the tagged-template types are nameable from the barrel — and stay type-only, with no constructor leak", () => {

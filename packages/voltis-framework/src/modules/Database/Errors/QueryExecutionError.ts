@@ -25,7 +25,10 @@ export class QueryExecutionError extends DatabaseError
 {
     public static override readonly displayName: string = "QueryExecutionError";
 
-    public override readonly code = "database-query-failed" as const;
+    // Declared `string`, not the literal, so the typed SQLSTATE
+    // subclasses (`DeadlockDetectedError`, …) can declare their own
+    // code literals — `DatabaseError`'s contract is `string` either way.
+    public override readonly code: string = "database-query-failed";
     public readonly sqlState: string | null;
     public readonly sql: string;
     public readonly parameterCount: number;
@@ -36,16 +39,28 @@ export class QueryExecutionError extends DatabaseError
         options?: { cause?: unknown }
     )
     {
-        super(
-            `Database query failed` +
-            `${details.sqlState === null ? "" : ` (SQLSTATE ${details.sqlState})`}: ` +
-            `${serverMessage} — statement: ${details.sql} — parameters: ` +
-            `${details.parameterCount} (values withheld by Voltis).`,
-            options
-        );
+        super(QueryExecutionError.composeFailureMessage("Database query failed", serverMessage, details), options);
         this.name = "QueryExecutionError";
         this.sqlState = details.sqlState;
         this.sql = details.sql;
         this.parameterCount = details.parameterCount;
+    }
+
+    /**
+     * The family message template, shared with the typed SQLSTATE
+     * subclasses so a condition-naming label can never drift from the
+     * redaction contract — statement text plus parameter COUNT, and
+     * the "(values withheld by Voltis)" conduct claim.
+     */
+    protected static composeFailureMessage(
+        failureLabel: string,
+        serverMessage: string,
+        details: { readonly sqlState: string | null; readonly sql: string; readonly parameterCount: number }
+    ): string
+    {
+        return failureLabel +
+            `${details.sqlState === null ? "" : ` (SQLSTATE ${details.sqlState})`}: ` +
+            `${serverMessage} — statement: ${details.sql} — parameters: ` +
+            `${details.parameterCount} (values withheld by Voltis).`;
     }
 }

@@ -33,16 +33,28 @@ export { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/C
 export { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
 export { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
 export { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+export { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
+export { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 export { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
 export { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
 export { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
 export { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
+export { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
+export { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
+export { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
+export { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
 
 // `as const` unions — the value reference and the type alias share
 // one name, so a single import binds both.
 export { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 export { SslMode } from "@voltis/modules/Database/Types/SslMode";
 export { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+export { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
+export { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
+
+// Transaction options — TYPE-ONLY: userland annotates and passes
+// plain object literals; the runner validates them at the call site.
+export type { TransactionOptions, ManualTransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
 
 // Tagged-template surface — TYPE-ONLY on purpose: userland can name
 // what `sql` returns (`PendingQuery<Row>`), what `identifier()`
