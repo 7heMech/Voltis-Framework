@@ -1,6 +1,8 @@
 import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 
 /**
@@ -92,15 +94,29 @@ export class PgErrorTranslator
             );
         }
 
-        return new QueryExecutionError(
-            PgErrorTranslator.readFailureDetail(error) ?? "the server reported no message",
-            {
-                sqlState: PgErrorTranslator.readSqlState(error),
-                sql: statement.text,
-                parameterCount: statement.parameters.length,
-            },
-            { cause: error }
-        );
+        const serverMessage = PgErrorTranslator.readFailureDetail(error) ?? "the server reported no message";
+        const failureDetails = {
+            sqlState: PgErrorTranslator.readSqlState(error),
+            sql: statement.text,
+            parameterCount: statement.parameters.length,
+        };
+
+        // The retryable class-40 pair get their typed identity here —
+        // one terminal rung on the SQLSTATE alone, consistent with the
+        // evidence ladder (message text never steers). `40003`
+        // (statement_completion_unknown) stays deliberately untyped:
+        // completion is UNKNOWN, so re-running it is never safe.
+        if (failureDetails.sqlState === "40P01")
+        {
+            return new DeadlockDetectedError(serverMessage, failureDetails, { cause: error });
+        }
+
+        if (failureDetails.sqlState === "40001")
+        {
+            return new SerializationFailureError(serverMessage, failureDetails, { cause: error });
+        }
+
+        return new QueryExecutionError(serverMessage, failureDetails, { cause: error });
     }
 
     public translateDeath(error: unknown, targetDescription: string): ConnectionLostError
