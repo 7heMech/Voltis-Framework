@@ -66,6 +66,10 @@ Some docs are load-bearing: the deploy-contract fail-loud table, the reserved-ch
 
 When a change legitimately moves a pinned behaviour, update the pin to the new *intended* behaviour — assertion, test title, and rationale comments together (a green test with a false title is still wrong). Never delete coverage, soften an assertion, or skip a test to get green; test names/comments must stay durable (no references to this plan, review, or conversation).
 
+## 16. Database module surface pins and containment scans
+
+`src/modules/Database/tests/Unit/` pins the module's surface mechanically, and several pins are **scans**, so a change trips them without naming any test: `DBFacade.test.ts` auto-enumerates `DatabaseConnection.prototype` against the `DB` statics both ways (a public method must land on BOTH classes in one change; new private prototype methods join `INTERNAL_PROTOTYPE_MEMBER_NAMES`; helper statics on `DB` are rejected by the inverse sweep); `ExportSurface.test.ts` pins the sorted value-export list, the as-const unions member-for-member (a test title counts them), type-only absence assertions, and an internals deny-list; `DatabaseErrors.test.ts` directory-scans `Errors/*.ts` against its catalogue (filename must equal className); `ShippedConfigParity.test.ts` byte-compares template ↔ example-app `config/database.ts`, so shipped-config edits must be byte-identical in both files; `TargetRedactionContainment.test.ts` greps raw file text **comment-blind** for `.password` / `ResolvedConnectionTarget` / `postgres://${` across non-test Database source, so even docblocks must avoid those substrings. Separately, the PR template mandates `bun run test:database:live` for any PR touching the module — a plan's verification cadence must run it even when no live tests change.
+
 ---
 
 ## How to extend this map
