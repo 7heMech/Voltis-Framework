@@ -2,6 +2,8 @@ import { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragm
 import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
 import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
+import type { BatchStatement } from "@voltis/modules/Database/Types/BatchStatement";
+import type { BatchStatementResult } from "@voltis/modules/Database/Types/BatchStatementResult";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
@@ -213,6 +215,44 @@ export class DatabaseTransaction
     public identifier(name: string): IdentifierFragment
     {
         return new IdentifierFragment(name);
+    }
+
+    /**
+     * Run a LIST of single statements inside this transaction, as a
+     * savepoint scope — the batch keeps its all-or-nothing promise
+     * even mid-transaction: if any statement fails, the whole list
+     * rolls back to the savepoint and the transaction carries on
+     * healthy. Each statement carries its own bound parameters and
+     * runs single-statement through the extended protocol; results
+     * come back per statement, in order. No options parameter BY
+     * DESIGN — a savepoint scope cannot retry or change the
+     * transaction's modes, so what cannot be honoured cannot be
+     * asked for.
+     */
+    public async batch(statements: readonly BatchStatement[]): Promise<readonly BatchStatementResult[]>
+    {
+        if (statements.length === 0)
+        {
+            return [];
+        }
+
+        const compiledStatements = statements.map(
+            ([sql, parameters]) => this.rawCompiler.compile(sql, parameters)
+        );
+
+        return await this.savepoint(async () =>
+        {
+            const statementResults: BatchStatementResult[] = [];
+
+            for (const compiledStatement of compiledStatements)
+            {
+                const result = await this.executeUserStatement(compiledStatement);
+
+                statementResults.push({ rows: result.rows, affectedCount: result.affectedCount });
+            }
+
+            return statementResults;
+        });
     }
 
     /**

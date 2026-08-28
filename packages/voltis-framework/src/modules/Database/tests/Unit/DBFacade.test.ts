@@ -63,6 +63,9 @@ const INTERNAL_PROTOTYPE_MEMBER_NAMES: ReadonlySet<string> = new Set([
     "runWriteReturningRows",
     "runRouted",
     "runOnSide",
+    "runStatementsSequentially",
+    "runNonAtomicBatch",
+    "assertNoTransactionOptionsOnNonAtomicBatch",
     "poolForSide",
     "reportSlowQueryIfOverThreshold",
 ]);

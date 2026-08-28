@@ -63,6 +63,13 @@ export type { TransactionOptions, ManualTransactionOptions } from "@voltis/modul
 export type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 export type { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
 
+// Batch surface — TYPE-ONLY: the statement-list replacement for
+// stacked SQL scripts (`db().batch([...])`); every entry binds its
+// own parameters and runs single-statement by protocol.
+export type { BatchStatement } from "@voltis/modules/Database/Types/BatchStatement";
+export type { BatchOptions } from "@voltis/modules/Database/Types/BatchOptions";
+export type { BatchStatementResult } from "@voltis/modules/Database/Types/BatchStatementResult";
+
 // Tagged-template surface — TYPE-ONLY on purpose: userland can name
 // what `sql` returns (`PendingQuery<Row>`), what `identifier()`
 // returns, and what an interpolation accepts, without gaining the

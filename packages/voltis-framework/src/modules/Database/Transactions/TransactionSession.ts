@@ -525,7 +525,10 @@ export class TransactionSession
      */
     private reportPinOverrideIfAny(context: TransactionStatementContext): void
     {
-        if (context.overriddenPinnedSide === null)
+        // A pin that AGREES with the transaction's own side was not
+        // overridden — a read-pinned statement inside a read-side
+        // transaction is exactly where its pin sent it.
+        if (context.overriddenPinnedSide === null || context.overriddenPinnedSide === this.side)
         {
             return;
         }

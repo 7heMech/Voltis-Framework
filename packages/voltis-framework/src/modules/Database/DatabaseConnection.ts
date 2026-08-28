@@ -5,8 +5,12 @@ import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
 import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
 import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
+import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { BatchOptions } from "@voltis/modules/Database/Types/BatchOptions";
+import type { BatchStatement } from "@voltis/modules/Database/Types/BatchStatement";
+import type { BatchStatementResult } from "@voltis/modules/Database/Types/BatchStatementResult";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 import type { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
@@ -342,6 +346,51 @@ export class DatabaseConnection
         return await this.transactionRunner.beginManualTransaction(options, this.pinnedSide);
     }
 
+    /**
+     * Run a LIST of single statements — each with its own bound
+     * parameters, each through the extended protocol — in order: the
+     * safe replacement for a stacked SQL script. Atomic by default
+     * (the whole list is one transaction, and every transaction
+     * option applies — a batch is pure statements with no callback to
+     * re-run, so `retries` is always safe on one); inside an active
+     * transaction an atomic batch composes as a savepoint scope.
+     * `atomic: false` is for statements Postgres refuses inside a
+     * transaction block (`create index concurrently`, `vacuum`, …):
+     * the list runs sequentially on ONE held connection (a temp-table
+     * script keeps its session), stops at the first failure, and
+     * everything before the failure stays applied. The whole list
+     * compiles BEFORE any socket is touched, and the results come
+     * back per statement, in order.
+     */
+    public async batch(
+        statements: readonly BatchStatement[],
+        options?: BatchOptions
+    ): Promise<readonly BatchStatementResult[]>
+    {
+        if (statements.length === 0)
+        {
+            return [];
+        }
+
+        const compiledStatements = statements.map(
+            ([sql, parameters]) => this.rawCompiler.compile(sql, parameters)
+        );
+
+        if (options?.atomic === false)
+        {
+            this.assertNoTransactionOptionsOnNonAtomicBatch(options);
+
+            return await this.runNonAtomicBatch(compiledStatements);
+        }
+
+        const { atomic: _atomicFlagAlreadyHandled, ...transactionOptions } = options ?? {};
+
+        return await this.transaction(
+            async () => await this.runStatementsSequentially(compiledStatements),
+            transactionOptions
+        );
+    }
+
     /** Live pool counters — one snapshot per side. */
     public stats(): ConnectionPoolStats
     {
@@ -441,6 +490,121 @@ export class DatabaseConnection
                 performance.now() - startedAtMs
             );
             await pool.release(pooledConnection);
+        }
+    }
+
+    /** The atomic batch path — inside the transaction, every statement is claimed ambiently. */
+    private async runStatementsSequentially(
+        compiledStatements: readonly CompiledStatement[]
+    ): Promise<readonly BatchStatementResult[]>
+    {
+        const statementResults: BatchStatementResult[] = [];
+
+        for (const compiledStatement of compiledStatements)
+        {
+            const result = await this.runRouted(ConnectionSide.Write, compiledStatement);
+
+            statementResults.push({ rows: result.rows, affectedCount: result.affectedCount });
+        }
+
+        return statementResults;
+    }
+
+    /**
+     * The `atomic: false` path. One connection is held for the whole
+     * list — a temp-table script must keep its session — and each
+     * statement still runs single-statement through the extended
+     * protocol with its own binds and slow-query reporting. The first
+     * failure stops the list; everything before it is already applied
+     * (that is what non-atomic means), and the thrown error's own
+     * statement text identifies where it stopped. Inside an active
+     * transaction "non-atomic" has no meaning of its own: the
+     * statements join the transaction like every ambient statement,
+     * and atomicity is the transaction's.
+     */
+    private async runNonAtomicBatch(
+        compiledStatements: readonly CompiledStatement[]
+    ): Promise<readonly BatchStatementResult[]>
+    {
+        const ambientSession = TransactionScope.activeSessionFor(this.connectionName);
+
+        if (ambientSession !== null)
+        {
+            return await this.runStatementsSequentially(compiledStatements);
+        }
+
+        const side = await this.router.resolveSideForOperation(ConnectionSide.Write, this.pinnedSide);
+        const pool = this.poolForSide(side);
+        const pooledConnection = await pool.acquire();
+        const statementResults: BatchStatementResult[] = [];
+
+        try
+        {
+            for (const compiledStatement of compiledStatements)
+            {
+                const startedAtMs = performance.now();
+
+                try
+                {
+                    const result = await pooledConnection.driverConnection.execute(compiledStatement);
+
+                    statementResults.push({ rows: result.rows, affectedCount: result.affectedCount });
+                }
+                catch (statementFailure)
+                {
+                    DatabaseConnection.markDeadOnConnectionLoss(pooledConnection, statementFailure);
+                    throw statementFailure;
+                }
+                finally
+                {
+                    this.reportSlowQueryIfOverThreshold(
+                        {
+                            sqlForLog: compiledStatement.text,
+                            parameterCount: compiledStatement.parameters.length,
+                        },
+                        side,
+                        performance.now() - startedAtMs
+                    );
+                }
+            }
+        }
+        finally
+        {
+            await pool.release(pooledConnection);
+        }
+
+        return statementResults;
+    }
+
+    /**
+     * `atomic: false` means NO transaction, so a transaction option
+     * beside it would be a silently defeated intent — the family the
+     * module always refuses loudly instead.
+     */
+    private assertNoTransactionOptionsOnNonAtomicBatch(options: BatchOptions): void
+    {
+        const transactionOptionNames = [
+            "isolation",
+            "readOnly",
+            "deferrable",
+            "retries",
+            "statementTimeoutMs",
+            "lockTimeoutMs",
+            "idleInTransactionTimeoutMs",
+            "afterCommitHookFailure",
+        ] as const;
+
+        for (const optionName of transactionOptionNames)
+        {
+            if (options[optionName] !== undefined)
+            {
+                throw new TransactionOptionsInvalidError(
+                    `Batch option '${optionName}' requires a transaction — it cannot combine with ` +
+                    `atomic: false. Run the batch atomically (the default), or drop the option: without ` +
+                    `a transaction there is no span for it to apply to.`,
+                    { optionName }
+                );
+            }
         }
     }
 
