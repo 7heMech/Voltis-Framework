@@ -91,10 +91,11 @@ read: {
 
 Every operation resolves to a side by the first rule that applies:
 
-1. **An explicit pin wins** — `db().read.…` and `db().write.…` override everything below.
-2. **Write-natured operations go to the write side** — `insert` / `update` / `delete`, the `…Returning` verbs, `statement()`, `unsafeRaw()`, and **every tagged-template statement** (templates are never parsed to guess intent).
-3. **Sticky read-your-writes** — a read-natured operation, inside a request that has already run a **write-natured** operation on this connection (rule 2's set — tagged templates included), goes to the **write** side.
-4. **Otherwise, reads go to the read side.**
+1. **An active transaction claims everything** — inside a `db().transaction(...)` callback, every statement on this connection runs on the transaction's one connection, an **explicit pin included**: a pinned read escaping to a replica mid-transaction would return data that ignores the transaction's own uncommitted writes, so it joins the transaction instead. The override is announced — the first overridden pin in a transaction logs a warning on the `Database` channel (later ones at debug). A genuine mid-transaction replica read stays expressible with a second connection entry pointing at the replica.
+2. **An explicit pin wins** — `db().read.…` and `db().write.…` override everything below.
+3. **Write-natured operations go to the write side** — `insert` / `update` / `delete`, the `…Returning` verbs, `statement()`, `unsafeRaw()`, and **every tagged-template statement** (templates are never parsed to guess intent). A transaction's `BEGIN` routes by its mode — write-natured unless `readOnly: true` — and flags sticky when it lands on the write side, like any write.
+4. **Sticky read-your-writes** — a read-natured operation, inside a request that has already run a **write-natured** operation on this connection (the same write-natured set as above — tagged templates included), goes to the **write** side.
+5. **Otherwise, reads go to the read side.**
 
 With no read side declared, there is nothing to route between — everything runs on the entry's single pool, and every rule above is a no-op.
 
@@ -140,7 +141,7 @@ Replication lag is real: commit an order on the primary, redirect, and the follo
 
 - **Scope: one invocation.** The flag lives in the ambient request scope — one HTTP request, or one console command invocation. It is not a process-wide mode and never leaks between concurrent requests.
 - **Recorded on the write *attempt*.** The flag is set as the write routes, before it executes — so even a write that then *fails* flags the invocation, which is the safe direction: the transaction may have made progress, and your next read should look at the primary.
-- **"Write" means rule 2's write-natured set — tagged templates included.** An unpinned `` sql`select …` `` flags the invocation even though its text only read, because [templates are never parsed](#tagged-templates-route-write); `db().read.sql` is the opt-out that neither leaves the replica nor flags.
+- **"Write" means the routing rules' write-natured set — tagged templates included.** An unpinned `` sql`select …` `` flags the invocation even though its text only read, because [templates are never parsed](#tagged-templates-route-write); `db().read.sql` is the opt-out that neither leaves the replica nor flags.
 - **A fresh invocation starts clean.** The next request routes its reads to the replicas again.
 - **Frameless code is a no-op.** Outside any request or command frame (a standalone script, boot-time code), there is no invocation to scope the flag to — reads simply follow the rules above.
 - **Pins beat sticky, both ways.** `db().read.…` after a write still reads the replica — the pin is you saying "lag is fine here". And a write you pin to the read side does not flag stickiness.
@@ -175,4 +176,4 @@ In-process, `db().stats()` reports the two pools separately — `{ write, read }
 - [Connections](./connections.md) — what a side's pool actually opens, and the per-side session settings.
 - [Pooling](./pooling.md) — each side's pool: sizing, healing, and the drain.
 - [Tagged templates](./tagged-templates.md) — the `sql` tag whose write-routing this page explains.
-- [Running queries](./running-queries.md) — the verbs whose names drive rule 2.
+- [Running queries](./running-queries.md) — the verbs whose names declare the write-or-read nature the routing rules act on.

@@ -1,7 +1,7 @@
 import type { Router } from 'voltis/http';
 import { Clock } from 'voltis/datetime';
 import { HttpGroup } from 'voltis/http';
-import { DB, db } from 'voltis/database';
+import { DB, IsolationLevel, QueryExecutionError, db } from 'voltis/database';
 
 /**
  * Routes showcasing the database surface, split by HTTP semantics:
@@ -15,6 +15,10 @@ import { DB, db } from 'voltis/database';
  *   named parameters against a scratch table (rows are left in place;
  *   inspect them with psql, or clear up with `bun voltis db:demo`,
  *   which drops its own scratch table the same way).
+ * - `POST /database/transaction` is the transactions tour — commit on
+ *   return, rollback on throw, a savepoint() recovery, and a
+ *   retries-enabled serialisable transaction, each reporting what it
+ *   proved.
  * - `GET /database/wiring` is the socket-free sibling: it reports
  *   what boot already assembled — the configured connection names,
  *   the boot check's verdict and the pool counters — so the database
@@ -75,6 +79,105 @@ export function registerDatabaseDemoRoutes(router: Router): void
                 poolStats: DB.stats(),
             });
         }).name('database.insert');
+
+        // The transactions tour, on POST — every demonstration here
+        // mutates. Four proofs in one response:
+        //
+        //   curl -X POST http://localhost:8080/database/transaction
+        group.post('/transaction', async (context) =>
+        {
+            await db().statement(
+                'create table if not exists voltis_scratch_demo '
+                + '(id serial primary key, note text not null, created_at timestamptz not null default now())'
+            );
+
+            // 1. COMMIT — the callback's return value passes through.
+            //    Ambient participation: db() inside the callback joins
+            //    the SAME transaction as the trx handle, no threading.
+            const committedRow = await db().transaction(async (trx) =>
+            {
+                const [insertedRow] = await trx.sql<{ id: number; note: string }>`
+                    insert into voltis_scratch_demo (note)
+                    values (${'committed inside db().transaction()'})
+                    returning id, note
+                `;
+
+                return insertedRow;
+            });
+
+            // 2. ROLLBACK — a throw undoes everything inside the span;
+            //    the count below proves the row never survived.
+            let rollbackMessage = '';
+            try
+            {
+                await db().transaction(async () =>
+                {
+                    await db().insert(
+                        'insert into voltis_scratch_demo (note) values (:note)',
+                        { note: 'this row rolls back' }
+                    );
+                    throw new Error('demo rollback — nothing above survives');
+                });
+            }
+            catch (thrown)
+            {
+                rollbackMessage = thrown instanceof Error ? thrown.message : String(thrown);
+            }
+            const rolledBackRowCount = await db().scalar<string>(
+                "select count(*) from voltis_scratch_demo where note = 'this row rolls back'"
+            );
+
+            // 3. savepoint() — the sanctioned catch-and-continue: the
+            //    inner failure costs exactly the inner work, and the
+            //    outer transaction commits healthy around it.
+            const savepointReport = await db().transaction(async (trx) =>
+            {
+                await trx.insert(
+                    'insert into voltis_scratch_demo (note) values (:note)',
+                    { note: 'outer work survives the savepoint recovery' }
+                );
+
+                let innerFailureSqlState = 'none';
+                try
+                {
+                    await trx.savepoint(async () =>
+                    {
+                        await trx.statement('select 1/0');
+                    });
+                }
+                catch (savepointFailure)
+                {
+                    innerFailureSqlState = savepointFailure instanceof QueryExecutionError
+                        ? String(savepointFailure.sqlState)
+                        : 'unexpected failure class';
+                }
+
+                await trx.insert(
+                    'insert into voltis_scratch_demo (note) values (:note)',
+                    { note: 'inserted after the savepoint rolled back' }
+                );
+
+                return { innerFailureSqlState: innerFailureSqlState };
+            });
+
+            // 4. The retries option — a serialisable transaction with
+            //    automatic class-40 re-runs armed. Conflict-free here,
+            //    so zero retries are consumed; the value proves the
+            //    option path (validation, retry loop, typed-error
+            //    dispatch) end to end.
+            const retriedValue = await db().transaction(
+                async (trx) => await trx.scalar<string>("select 'serialisable with retries armed'"),
+                { isolation: IsolationLevel.Serializable, retries: 3 }
+            );
+
+            return context.response.json({
+                committed: committedRow,
+                rollback: { message: rollbackMessage, survivingRows: Number(rolledBackRowCount) },
+                savepoint: savepointReport,
+                retriesArmed: retriedValue,
+                poolStats: DB.stats(),
+            });
+        }).name('database.transaction');
 
         // Opens NO socket: every value here was assembled during boot.
         // That makes it the surface the minified build smoke test

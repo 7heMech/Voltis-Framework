@@ -1,14 +1,15 @@
 import { defineSignature } from 'voltis/console';
-import { db } from 'voltis/database';
+import { QueryExecutionError, db } from 'voltis/database';
 import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';
 
 /**
  * Showcase for the database surface from the console channel — the
  * same db() helper the HTTP routes use, running inside the command's
  * own request scope. One demo per verb family: a scalar read, DDL via
- * statement(), a named-parameter insert, a tagged-template read, and
- * the pool statistics; the command's scratch table is dropped on the
- * way out so the demo leaves only its output.
+ * statement(), a named-parameter insert, a tagged-template read, a
+ * transaction whose savepoint() recovers from a deliberate failure,
+ * and the pool statistics; the command's scratch table is dropped on
+ * the way out so the demo leaves only its output.
  *
  * (This app's dev config is a single pool, so sticky read-your-writes
  * has nothing to route between here — it becomes observable once a
@@ -21,7 +22,7 @@ export class DatabaseDemoCommand extends ConsoleCommand
     public static readonly signature = defineSignature('db:demo');
 
     public static readonly description =
-        'Showcase the database surface: verbs, tagged templates, named parameters and pool stats.';
+        'Showcase the database surface: verbs, tagged templates, transactions and pool stats.';
 
     public async handle(): Promise<number>
     {
@@ -50,6 +51,37 @@ export class DatabaseDemoCommand extends ConsoleCommand
             this.io.line(`  #${row.id} — ${this.io.sanitise(row.label)}`);
         }
 
+        this.io.newline();
+
+        // Transactions on the console channel: commit on return,
+        // ambient participation for db() inside the callback, and a
+        // savepoint() scope recovering from a deliberate failure while
+        // the outer transaction stays healthy.
+        const savepointRecovered = await db().transaction(async (trx) =>
+        {
+            await trx.insert(
+                'insert into voltis_scratch_demo_command (label) values (:label)',
+                { label: 'inserted inside a committed transaction' }
+            );
+
+            let recoveredFromInnerFailure = false;
+            try
+            {
+                await trx.savepoint(async () =>
+                {
+                    await trx.statement('select 1/0');
+                });
+            }
+            catch (savepointFailure)
+            {
+                recoveredFromInnerFailure = savepointFailure instanceof QueryExecutionError;
+            }
+
+            return recoveredFromInnerFailure;
+        });
+        this.io.info(
+            `Transaction committed; savepoint() recovered from a deliberate inner failure: ${savepointRecovered}.`
+        );
         this.io.newline();
 
         const droppedCount = await db().statement('drop table voltis_scratch_demo_command');

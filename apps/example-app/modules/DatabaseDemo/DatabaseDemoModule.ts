@@ -6,9 +6,11 @@ import { registerDatabaseDemoRoutes } from '@modules/DatabaseDemo/Interface/Rout
 /**
  * Showcase module for the framework's database surface — the db()
  * helper and DB facade, tagged-template SQL, named parameters,
- * RETURNING verbs, and pool statistics, over both channels: HTTP
- * routes (a read-only `GET /database` tour, the write demo on
- * `POST /database`) and a console command (`bun voltis db:demo`).
+ * RETURNING verbs, transactions, and pool statistics, over both
+ * channels: HTTP routes (a read-only `GET /database` tour, the write
+ * demo on `POST /database`, the transactions tour on
+ * `POST /database/transaction`) and a console command
+ * (`bun voltis db:demo`).
  *
  * It is deliberately Interface-only: it has no domain of its own and
  * exists purely to demonstrate how a real app talks to its database.

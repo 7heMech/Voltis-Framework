@@ -234,6 +234,41 @@ constraint "users_email_key" — statement: insert into users (email) values ($1
 
 **Resolution:** `sqlState` is the branch point — Postgres SQLSTATE codes are stable and documented (`23505` unique violation, `57014` statement-timeout cancellation, …); the server's message plus the statement text localise the fault. The raw driver error rides `cause`. The suffix states Voltis's own conduct: no bound value is ever appended — but the server's message before it may quote one for input-syntax errors, per the [family caveat](#errors) above.
 
+### `DeadlockDetectedError`
+
+| | |
+|---|---|
+| `code` | `"database-deadlock-detected"` |
+| Extends | `QueryExecutionError` — same fields (`sqlState`, `sql`, `parameterCount`), plus typed identity |
+| Fires when | SQLSTATE `40P01`: the server broke a lock cycle by aborting this transaction as the victim. Can hit a bare statement too — two concurrent `UPDATE`s are enough. |
+
+```
+Database deadlock detected (SQLSTATE 40P01): deadlock detected — statement:
+update accounts set balance = balance - $1 where id = $2 — parameters: 2
+(values withheld by Voltis). Safe to retry: a re-run of the whole transaction
+usually succeeds — the 'retries' transaction option automates it.
+```
+
+**Resolution:** retryable by design — Postgres expects the victim to re-run. Arm the `retries` transaction option (or `database.transactions.defaultRetries`) and the framework re-runs the whole callback from a fresh `BEGIN` with jittered backoff. Existing `instanceof QueryExecutionError` handling keeps matching — the subclass adds identity, not a fork.
+
+### `SerializationFailureError`
+
+| | |
+|---|---|
+| `code` | `"database-serialization-failure"` |
+| Extends | `QueryExecutionError` — same fields (`sqlState`, `sql`, `parameterCount`), plus typed identity |
+| Fires when | SQLSTATE `40001`: under repeatable-read or serialisable isolation, committing this transaction would have broken snapshot or serial-order guarantees — SSI can raise it as late as `COMMIT`. |
+
+```
+Database serialisation failure (SQLSTATE 40001): could not serialize access due
+to read/write dependencies among transactions — statement: update stock set
+quantity = quantity - $1 where sku = $2 — parameters: 2 (values withheld by
+Voltis). Safe to retry: a re-run against a fresh snapshot usually succeeds —
+the 'retries' transaction option automates it.
+```
+
+**Resolution:** the price of optimistic serialisability, not a bug — the loser re-runs against a fresh snapshot and usually wins. Arm `retries` and serialisable isolation becomes a one-option correctness story.
+
 ### `EmptyResultError`
 
 | | |
@@ -300,6 +335,83 @@ Keys provided: tenantid, status.
 ```
 
 **Resolution:** always a call-site bug, and the message names the offending parameter or construct — key *names* only, never values. See [the parameter rules](./running-queries.md#parameters).
+
+---
+
+## Transaction errors
+
+Thrown by the transaction machinery itself, client-side — never translated from the server. Postgres's raw `25P02 in_failed_sql_transaction` never surfaces through the managed path; the typed errors below carry the honest story instead.
+
+### `TransactionAbortedError`
+
+| | |
+|---|---|
+| `code` | `"database-transaction-aborted"` |
+| Fields | `connectionName: string` |
+| Fires when | A transaction handle is used again after an earlier statement failure aborted the transaction — the classic "catch it and carry on" mistake. The ORIGINAL failure rides `cause`. Also thrown by `commit()` on an aborted manual handle, and by a `savepoint()` scope whose work swallowed its own failure. |
+
+```
+The transaction on connection 'primary' is aborted — an earlier statement
+failed (attached as cause), and no further statements can run until it rolls
+back. Let the failure propagate out of the callback (the transaction rolls
+back automatically), or wrap fallible steps in trx.savepoint(...) so a failure
+rolls back to the savepoint and the transaction carries on.
+```
+
+**Resolution:** the message teaches both remedies — let the callback throw, or structure the fallible step as a `trx.savepoint(...)` scope. Read `cause` for what actually failed.
+
+### `TransactionSettledError`
+
+| | |
+|---|---|
+| `code` | `"database-transaction-settled"` |
+| Fields | `connectionName: string`, `settledOutcome: "committed" \| "rolled back"` |
+| Fires when | Work reaches a handle after its transaction settled — a lazy tagged query consumed after the callback returned, a statement on a spent handle, or a second `commit()` / `rollback()` on a manual handle. |
+
+```
+The transaction on connection 'primary' has already settled — it committed.
+A transaction handle is single-use: its connection returned to the pool at
+settlement, so work reaching the handle now never touches the database. Open
+a new transaction for further statements.
+```
+
+**Resolution:** consume lazy queries inside the callback, and settle a manual handle exactly once (`try` / `finally`). `settledOutcome` says how the handle ended.
+
+### `TransactionOptionsInvalidError`
+
+| | |
+|---|---|
+| `code` | `"database-transaction-options-invalid"` |
+| Fields | `optionName: string \| null` — `null` when the failure names no single option (a combination or context misuse) |
+| Fires when | A transaction is asked for with options the runner refuses, before any socket is touched: a value outside its domain, `deferrable` without serialisable + read-only, a read-pinned `transaction()` without `readOnly: true`, a nested `transaction()` whose options contradict the transaction it joins (an explicit `retries` on a nested scope included), or `beginTransaction()` while a transaction is already active on the connection. |
+
+```
+'retries' is only honoured on the outermost transaction — remove it from this
+nested transaction() call and set the retry policy on the outermost call or
+via 'database.transactions.defaultRetries'; if this scope is a deliberate
+partial-failure boundary, write it as trx.savepoint(...), which carries no
+options at all.
+```
+
+**Resolution:** every message teaches its own fix; `optionName` carries the offender structurally for programmatic handling.
+
+### `AfterCommitHookError`
+
+| | |
+|---|---|
+| `code` | `"database-after-commit-hook-failed"` |
+| Fields | `connectionName: string`, `hookPosition: number` (1-based, registration order) |
+| Fires when | An `afterCommit` hook fails under the opt-in `afterCommitHookFailure: "throw"` policy. Under the default `"log"` policy this class is never thrown — failing hooks are logged at error level and the queue continues. |
+
+```
+An afterCommit hook (position 2) on connection 'primary' failed — the
+transaction had already COMMITTED, so the database changes are durable and
+only the hook's side effects are in doubt (failure attached as cause). Hooks
+after it were not run. Thrown because 'afterCommitHookFailure' is "throw";
+the default "log" mode reports hook failures at error level instead.
+```
+
+**Resolution:** the commit STOOD — treat this as a follow-up failure, not a transaction failure. The hook's own error rides `cause`; hooks after the failing one did not run under `"throw"`.
 
 ---
 
@@ -380,10 +492,16 @@ Prototype-chain dispatch means the one mapping receives every subclass — curre
 | `PoolClosedError` | `database-pool-closed` |
 | `DatabaseClosedError` | `database-closed` |
 | `QueryExecutionError` | `database-query-failed` |
+| `DeadlockDetectedError` | `database-deadlock-detected` |
+| `SerializationFailureError` | `database-serialization-failure` |
 | `EmptyResultError` | `database-empty-result` |
 | `AmbiguousColumnError` | `database-ambiguous-column` |
 | `UnrepresentableTemporalValueError` | `database-temporal-unrepresentable` |
 | `SqlCompilationError` | `database-sql-compilation-failed` |
+| `TransactionAbortedError` | `database-transaction-aborted` |
+| `TransactionSettledError` | `database-transaction-settled` |
+| `TransactionOptionsInvalidError` | `database-transaction-options-invalid` |
+| `AfterCommitHookError` | `database-after-commit-hook-failed` |
 
 ---
 
