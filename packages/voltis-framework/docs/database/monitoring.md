@@ -87,13 +87,45 @@ Every query — verbs, tagged templates, `unsafeRaw`, failures included — is t
 Slow query on 'primary' (write): 743ms (threshold 500ms).
 ```
 
-with a context object carrying `connection`, `side`, `durationMs`, `sql` (the compiled statement text), and `parameterCount`. **Parameter values are never logged** — they carry PII, tokens, and passwords; the statement text plus the count is the redaction line the whole module holds. A slow `unsafeRaw` goes one step further: its `sql` context reads `[unsafeRaw statement — text withheld from logs]`, because on that one path the interpolated values *are* the text. See [Errors](./errors.md) for how the same line is drawn on error messages (and its one server-side caveat).
+with a context object carrying `connection`, `side`, `durationMs`, `sql` (the compiled statement text), and `parameterCount` — plus `inTransaction: true` when the statement ran inside a transaction, so a slow statement is attributable to its span at a glance. Statements inside a [`batch()`](./batch.md) are bound like any other and log identically. **Parameter values are never logged** — they carry PII, tokens, and passwords; the statement text plus the count is the redaction line the whole module holds. A slow `unsafeRaw` goes one step further: its `sql` context reads `[unsafeRaw statement — text withheld from logs]`, because on that one path the interpolated values *are* the text. See [Errors](./errors.md) for how the same line is drawn on error messages (and its one server-side caveat).
+
+---
+
+## Transaction signals
+
+Everything a [transaction](./transactions.md) does is observable on the `Database` channel, at levels chosen so the routine stays quiet and the noteworthy surfaces.
+
+**Slow transactions** — the span-level sibling of the slow-query warning, enabled by its own threshold:
+
+```typescript
+// config/database.ts
+logging: { slowQueryMs: 500, slowTransactionMs: 2_000 },
+```
+
+A transaction whose begin-to-settlement span exceeds the threshold warns:
+
+```
+Slow transaction on 'primary' (write): 2841ms (threshold 2000ms).
+```
+
+with `connection`, `side`, `durationMs`, `statementCount`, and `retryCount` — and **never any statement text**: a span-level signal identifies the pool-hogging transaction; the per-statement warning above is where text belongs. A long transaction holds its pooled connection and its locks for the whole span, so this is the "who is hogging the pool" signal.
+
+**Lifecycle lines at debug** — for tracing a transaction's shape in development (file transports and `-vv` see them; the routine stays out of production noise): `BEGIN` (connection, side, isolation, read-only mode, attempt), savepoint entry and release (name, depth), settlement (outcome, statement count, span), and each retry (which typed error, the chosen backoff, the attempt numbers).
+
+**Warnings that report a problem being handled:**
+
+- **A pinned statement overridden by a transaction** — the first explicit pin that disagrees with the active transaction's side warns (with the statement text and parameter count, so the call site is findable; a slow-path `unsafeRaw` has its text withheld here exactly as in the slow-query log), and later overrides in the same transaction log at debug so a loop cannot flood the channel. A pin that agrees with the transaction's side reports nothing.
+- **A leaked manual handle** — a `beginTransaction()` handle still open when its request settles is rolled back, and the warning names the connection and how long the handle was open. A leak is a bug being reported.
+- **Retry exhaustion and abandonment** — giving up after the configured attempts (connection, attempt count, time spent), or abandoning a retry because a different failure arrived.
+- **The commit ambiguity** — a `COMMIT` interrupted by connection loss warns that the outcome is unknown; see [the transactions page](./transactions.md#commit-rollback-and-the-one-genuine-ambiguity) for why nothing retries or fires hooks there.
+
+**Hook failures at error level** — under the default `"log"` policy, each failing `afterCommit` hook is logged at **error** with the connection, the hook's position in registration order, and the failure; `afterRollback` hook failures log the same way. The transaction's own outcome is never changed by a hook's failure.
 
 ---
 
 ## The `Database` log channel
 
-`Database` is a reserved framework channel — everything operational rides it: boot-check outcomes, the production plaintext warning, slow queries, pool-maintenance failures (a reaper backfill that could not create, a validation ping that found a corpse), and shutdown-drain stragglers. Filter or route it like any channel — see [Logging](../logging/index.md). Being reserved, a userland app cannot register its own channel under the same name.
+`Database` is a reserved framework channel — everything operational rides it: boot-check outcomes, the production plaintext warning, slow queries and slow transactions, the transaction lifecycle and retry lines, leaked-handle and hook-failure reports, pool-maintenance failures (a reaper backfill that could not create, a validation ping that found a corpse), and shutdown-drain stragglers. Filter or route it like any channel — see [Logging](../logging/index.md). Being reserved, a userland app cannot register its own channel under the same name.
 
 ---
 
@@ -121,7 +153,8 @@ const drain = DB.current().shutdownReport();   // totals once a shutdown has run
 
 ## Related
 
-- [Configuration](./configuration.md) — the `bootCheck` / `bootCheckTimeoutMs` / `logging.slowQueryMs` keys, and shape validation vs reachability.
+- [Configuration](./configuration.md) — the `bootCheck` / `bootCheckTimeoutMs` keys, both logging thresholds, the `transactions` settings, and shape validation vs reachability.
+- [Transactions](./transactions.md) — the machinery behind every signal in the transaction section: settlement, retry, hooks, and the leak net.
 - [TLS](./tls.md) — answering the `(unencrypted)` suffix: modes, certificates, and the production posture.
 - [Pooling](./pooling.md) — `stats()` in depth, maintenance warnings, and the shutdown drain's narrative line.
 - [Errors](./errors.md) — `DatabaseBootCheckFailedError` and the family-wide redaction guarantees.

@@ -34,17 +34,48 @@ export const databaseConfig: DatabaseConfigShape = {
     bootCheck: 'warn',
     bootCheckTimeoutMs: 3_000,
 
-    // Shutdown drain: how long in-flight queries get to finish before
-    // their connections are force-closed — ONE shared window, all pools
-    // draining concurrently. Clamped at shutdown to the budget remaining
-    // of app.shutdown.timeoutMs; setting it at or above that ceiling
-    // fails the boot. Omit for the framework default (5_000).
-    // shutdownDrainGraceMs: 5_000,
+    /**
+     * Shutdown drain: how long in-flight queries get to finish before
+     * their connections are force-closed — ONE shared window, all pools
+     * draining concurrently. Clamped at shutdown to the budget remaining
+     * of app.shutdown.timeoutMs; setting it at or above that ceiling
+     * fails the boot.
+     */
+    shutdownDrainGraceMs: 5_000,
 
-    // Slow-query log: queries over the threshold warn on the Database
-    // channel with the statement text and parameter COUNT (values are
-    // never logged). Omit or set slowQueryMs: null to turn it off.
-    // logging: { slowQueryMs: 500 },
+    /**
+     * Slow-statement observability on the Database channel. Queries over
+     * slowQueryMs warn with the statement text and parameter COUNT (values
+     * are never logged, and a slow unsafeRaw withholds its text entirely);
+     * transactions over slowTransactionMs warn with the span, statement
+     * count and retry count — never any statement text. null → that
+     * signal off.
+     */
+    logging: {
+        slowQueryMs: null,              // e.g. 500
+        slowTransactionMs: null,        // e.g. 2_000
+    },
+
+    /**
+     * Transaction defaults behind db().transaction(...) — every per-call
+     * option overrides its setting here.
+     */
+    transactions: {
+        // Automatic re-runs on deadlock / serialisation failure, outermost
+        // transactions only. Enable once side effects live in afterCommit
+        // hooks — that is what makes re-running safe.
+        defaultRetries: 0,              // e.g. 3
+
+        // The server terminates a session idle inside a transaction this
+        // long (the pool heals from it) — the deep safety net for leaked
+        // beginTransaction() handles. null → off.
+        idleInTransactionTimeoutMs: null,   // e.g. 60_000
+
+        // 'log' — a failing afterCommit hook is logged at error level and
+        // the remaining hooks still run (the commit already stood).
+        // 'throw' — stop at the first failure, surface AfterCommitHookError.
+        afterCommitHookFailure: 'log',
+    },
 
     connections: {
         primary: {
@@ -248,12 +279,13 @@ The session settings — `applicationName`, `searchPath`, `statementTimeoutMs` �
 
 1. **Required keys present** — `database.default`, `database.connections`, `database.bootCheck`, each missing one throwing `DatabaseConfigMissingError(key)`.
 2. **`database.default` is honest** — `null`, or a non-empty string naming a configured entry. Naming an unknown entry fails, with the configured names listed in the error.
-3. **`database.bootCheck` is a legal mode** (`"off"` | `"warn"` | `"require"`), and `bootCheckTimeoutMs` / `logging.slowQueryMs`, when set, are positive integers. `shutdownDrainGraceMs`, when set, is a non-negative integer (`0` = force-close immediately at shutdown) — and the module's `boot()` hook additionally rejects an explicit value at or above `app.shutdown.timeoutMs`, a grace the shutdown ceiling could never honour.
-4. **Every connection entry is structurally sound** — `driver` is exactly `'postgres'`; `sticky`, when set, is a boolean; a declared `read` / `write` side is a non-empty object (an empty side declares nothing); `read.hosts`, when set, is a non-empty list of non-empty strings and does not combine with a read-side `host` or with a `url` anywhere on the **merged** read side — a base-level `url` counts, since it would win target resolution and leave the replicas never contacted (clear it for reads with `read: { url: null, hosts: [...] }`); the same rule guards every **side-declared identity field** (`host` / `port` / `database` / `username` / `password`) on either side — an override a winning url would silently discard fails loud under its own key path instead; every `ssl` block (entry-level and per side) has a legal `mode`, certificate material shaped as exactly one of `{ path }` or `{ pem }` (non-empty), and a client certificate paired with its key — `cert` and `key` both set, or neither.
-5. **The merged pool numbers are validated per side, post-merge** — so a side override cannot smuggle in a value the entry-level check never saw. `min` and the idle/ping ages must be non-negative integers; `max`, `acquireTimeoutMs`, and `maxLifetimeSeconds` positive integers; `min` may not exceed `max`. The offending key is reported on its resolved path, e.g. `database.connections.primary.pool (read side).max`.
-6. **A socket-free dry run of target resolution, per configured side.** The driver resolves each side's target as a pure computation — no socket — so a malformed URL, an out-of-range port, a bad `statementTimeoutMs`, an unusable `searchPath` entry, or a NUL character in the `database` / `username` / `applicationName` (the values that land verbatim in Postgres's NUL-terminated startup packet, where an embedded NUL would inject startup parameters) fails the boot with the driver's own error naming the connection and problem, rather than surfacing at the first physical connection.
+3. **`database.bootCheck` is a legal mode** (`"off"` | `"warn"` | `"require"`), and `bootCheckTimeoutMs` / `logging.slowQueryMs` / `logging.slowTransactionMs`, when set to a number, are positive integers (the two logging thresholds also accept `null` — that signal off). `shutdownDrainGraceMs`, when set, is a non-negative integer (`0` = force-close immediately at shutdown) — and the module's `boot()` hook additionally rejects an explicit value at or above `app.shutdown.timeoutMs`, a grace the shutdown ceiling could never honour.
+4. **The `transactions` settings are in their honest domains** — `defaultRetries`, when set, a non-negative integer (`0` = retry off); `idleInTransactionTimeoutMs`, when set, a positive integer or `null` (off — a config `0` would be a second spelling of `null`, so only the per-call transaction option carries Postgres's `0` = "disabled" meaning); `afterCommitHookFailure`, when set, `"log"` or `"throw"`.
+5. **Every connection entry is structurally sound** — `driver` is exactly `'postgres'`; `sticky`, when set, is a boolean; a declared `read` / `write` side is a non-empty object (an empty side declares nothing); `read.hosts`, when set, is a non-empty list of non-empty strings and does not combine with a read-side `host` or with a `url` anywhere on the **merged** read side — a base-level `url` counts, since it would win target resolution and leave the replicas never contacted (clear it for reads with `read: { url: null, hosts: [...] }`); the same rule guards every **side-declared identity field** (`host` / `port` / `database` / `username` / `password`) on either side — an override a winning url would silently discard fails loud under its own key path instead; every `ssl` block (entry-level and per side) has a legal `mode`, certificate material shaped as exactly one of `{ path }` or `{ pem }` (non-empty), and a client certificate paired with its key — `cert` and `key` both set, or neither.
+6. **The merged pool numbers are validated per side, post-merge** — so a side override cannot smuggle in a value the entry-level check never saw. `min` and the idle/ping ages must be non-negative integers; `max`, `acquireTimeoutMs`, and `maxLifetimeSeconds` positive integers; `min` may not exceed `max`. The offending key is reported on its resolved path, e.g. `database.connections.primary.pool (read side).max`.
+7. **A socket-free dry run of target resolution, per configured side.** The driver resolves each side's target as a pure computation — no socket — so a malformed URL, an out-of-range port, a bad `statementTimeoutMs`, an unusable `searchPath` entry, or a NUL character in the `database` / `username` / `applicationName` (the values that land verbatim in Postgres's NUL-terminated startup packet, where an embedded NUL would inject startup parameters) fails the boot with the driver's own error naming the connection and problem, rather than surfacing at the first physical connection.
 
-Steps 2–5 throw `DatabaseConfigInvalidError` with the offending `configKeyPath`; step 6 surfaces the driver's own resolution error — a `ConnectionFailedError` naming the connection entry and side plus the problem (`the connection URL is malformed`, and so on), never echoing the URL or password itself. Reachability is deliberately **not** checked here — that is the boot health check's job, and its strictness is your `bootCheck` policy. See [Monitoring](./monitoring.md).
+The shape checks throw `DatabaseConfigInvalidError` with the offending `configKeyPath`; the target dry run surfaces the driver's own resolution error — a `ConnectionFailedError` naming the connection entry and side plus the problem (`the connection URL is malformed`, and so on), never echoing the URL or password itself. Reachability is deliberately **not** checked here — that is the boot health check's job, and its strictness is your `bootCheck` policy. See [Monitoring](./monitoring.md).
 
 ---
 
@@ -287,5 +319,6 @@ For the production posture — TLS verification, `bootCheck: 'require'`, secret 
 - [Read/write splitting](./read-write-splitting.md) — the `read` / `write` sides, replica hosts, and sticky read-your-writes.
 - [Pooling](./pooling.md) — what each pool setting does, and how per-side overrides layer over the entry and the defaults.
 - [TLS](./tls.md) — the `ssl` modes, certificate material, and URL `sslmode` precedence.
-- [Monitoring](./monitoring.md) — the `bootCheck` modes in operation and slow-query logging.
+- [Transactions](./transactions.md) — what the `transactions` settings govern: the retry default, the idle-in-transaction deep net, and the hook-failure policy.
+- [Monitoring](./monitoring.md) — the `bootCheck` modes in operation, slow-query and slow-transaction logging, and the transaction signals.
 - [Errors](./errors.md) — `DatabaseConfigMissingError`, `DatabaseConfigInvalidError`, and the rest of the family.
