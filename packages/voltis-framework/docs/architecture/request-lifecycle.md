@@ -148,6 +148,11 @@ The request-scoped instance store opened in step 1 is the lifetime boundary for
 request-scoped services: each request gets its own instances, and they are
 disposed when the request settles. This is why request-scoped state never bleeds
 between concurrent requests, and why the settle in step 10 runs on every path.
+Disposal is also the framework's per-request **teardown seam**: a service can
+register a disposal listener on its store, and the kernel's settle runs every
+listener exactly once — the mechanism behind the database module's
+leaked-transaction net, which rolls back any manual transaction handle still
+open when its request ends.
 
 The kernel also publishes the store **ambiently** for the whole dispatch: it
 wraps every request in a request-scope frame (`AsyncLocalStorage`) carrying the

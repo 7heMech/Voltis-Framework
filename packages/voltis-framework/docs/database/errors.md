@@ -340,7 +340,7 @@ Keys provided: tenantid, status.
 
 ## Transaction errors
 
-Thrown by the transaction machinery itself, client-side — never translated from the server. Postgres's raw `25P02 in_failed_sql_transaction` never surfaces through the managed path; the typed errors below carry the honest story instead.
+Thrown by the transaction machinery itself, client-side — never translated from the server. Postgres's raw `25P02 in_failed_sql_transaction` never surfaces through the managed path; the typed errors below carry the honest story instead. The machinery they guard — settlement, savepoints, hooks, the leak net — lives on [Transactions](./transactions.md).
 
 ### `TransactionAbortedError`
 
@@ -507,6 +507,7 @@ Prototype-chain dispatch means the one mapping receives every subclass — curre
 
 ## Related
 
+- [Transactions](./transactions.md) — the aborted-state story behind `TransactionAbortedError`, settlement behind `TransactionSettledError`, and the retry policy the class-40 pair feeds.
 - [Running queries](./running-queries.md#parameters) — the compile-time rules behind `SqlCompilationError`, and the verbs behind `EmptyResultError` and `AmbiguousColumnError`.
 - [Pooling](./pooling.md) — the acquire flow behind `ConnectionAcquireTimeoutError`, and the drain behind `PoolClosedError`.
 - [Monitoring](./monitoring.md#the-boot-health-check) — the check behind `DatabaseBootCheckFailedError`.

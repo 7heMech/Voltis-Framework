@@ -172,6 +172,7 @@ In-process, `db().stats()` reports the two pools separately — `{ write, read }
 
 ## Related
 
+- [Transactions](./transactions.md) — the owner of the routing priority's top rung: why an active transaction claims every statement, pins included.
 - [Configuration](./configuration.md) — where sides are declared, and the boot validation that keeps them honest.
 - [Connections](./connections.md) — what a side's pool actually opens, and the per-side session settings.
 - [Pooling](./pooling.md) — each side's pool: sizing, healing, and the drain.

@@ -128,5 +128,6 @@ The drain runs inside the framework's ordered shutdown sequence — after the HT
 - [Connections](./connections.md) — what each pooled connection is: session establishment and settings.
 - [Configuration](./configuration.md) — where the settings live, and the post-merge boot validation.
 - [Read/write splitting](./read-write-splitting.md) — why a side owns a pool, and per-side pool sizing.
+- [Transactions](./transactions.md) — the deliberate long holds this page names: the transaction span, the batch list, and the manual handle with its leak net.
 - [Monitoring](./monitoring.md) — `stats()` as a monitoring surface, and the maintenance warnings' log channel.
 - [Graceful shutdown](../system/shutdown.md) — the sequence the drain runs inside.
