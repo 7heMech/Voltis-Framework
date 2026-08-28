@@ -1,3 +1,4 @@
+import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
 import { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
@@ -8,6 +9,7 @@ import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
 import { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
 import { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
 import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
+import { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
 import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { BootCheckReport } from "@voltis/modules/Database/Types/BootCheckReport";
@@ -264,14 +266,39 @@ export class DatabaseManager
         const readPool = hasReadSide ? this.buildPoolForSide(connectionName, entry, ConnectionSide.Read) : null;
 
         const dialect = new PostgresDialect();
+        const router = new ReadWriteRouter(connectionName, hasReadSide, entry.sticky ?? true, this.container);
+        const rawCompiler = new RawSqlCompiler(dialect);
+        const taggedCompiler = new TaggedSqlCompiler(dialect);
+        const transactionsConfig = this.databaseConfig.transactions;
+
+        // One runner per connection entry — the transaction choke
+        // point, sharing the connection's own pools, router, and
+        // compilers so a transaction handle and the plain surface are
+        // the same machinery down to the instance.
+        const transactionRunner = new TransactionRunner({
+            connectionName,
+            writePool,
+            readPool,
+            router,
+            dialect,
+            rawCompiler,
+            taggedCompiler,
+            container: this.container,
+            defaultRetries: transactionsConfig?.defaultRetries ?? 0,
+            configuredIdleInTransactionTimeoutMs: transactionsConfig?.idleInTransactionTimeoutMs ?? null,
+            defaultAfterCommitHookFailureMode: transactionsConfig?.afterCommitHookFailure ?? AfterCommitHookFailureMode.Log,
+            slowQueryThresholdMs: this.databaseConfig.logging?.slowQueryMs ?? null,
+            slowTransactionThresholdMs: this.databaseConfig.logging?.slowTransactionMs ?? null,
+        });
 
         return new DatabaseConnection({
             connectionName,
             writePool,
             readPool,
-            router: new ReadWriteRouter(connectionName, hasReadSide, entry.sticky ?? true, this.container),
-            rawCompiler: new RawSqlCompiler(dialect),
-            taggedCompiler: new TaggedSqlCompiler(dialect),
+            router,
+            rawCompiler,
+            taggedCompiler,
+            transactionRunner,
             slowQueryThresholdMs: this.databaseConfig.logging?.slowQueryMs ?? null,
             pinnedSide: null,
         });

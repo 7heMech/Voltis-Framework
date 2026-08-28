@@ -1,3 +1,4 @@
+import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
 import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
@@ -34,6 +35,7 @@ export class DatabaseConfigValidator
         DatabaseConfigValidator.validateDefault(databaseConfig, configuredConnectionNames);
         DatabaseConfigValidator.validateBootCheck(databaseConfig);
         DatabaseConfigValidator.validateLogging(databaseConfig);
+        DatabaseConfigValidator.validateTransactions(databaseConfig);
 
         for (const connectionName of configuredConnectionNames)
         {
@@ -120,15 +122,69 @@ export class DatabaseConfigValidator
 
     private static validateLogging(databaseConfig: DatabaseConfigShape): void
     {
-        if (databaseConfig.logging === undefined || databaseConfig.logging.slowQueryMs === null)
+        if (databaseConfig.logging === undefined)
         {
             return;
         }
 
-        DatabaseConfigValidator.requirePositiveSafeInteger(
-            databaseConfig.logging.slowQueryMs,
-            "database.logging.slowQueryMs"
-        );
+        // Each key gets its own guard — a null (off) slowQueryMs must
+        // not skip validating its siblings.
+        if (databaseConfig.logging.slowQueryMs !== null)
+        {
+            DatabaseConfigValidator.requirePositiveSafeInteger(
+                databaseConfig.logging.slowQueryMs,
+                "database.logging.slowQueryMs"
+            );
+        }
+
+        if (databaseConfig.logging.slowTransactionMs !== undefined && databaseConfig.logging.slowTransactionMs !== null)
+        {
+            DatabaseConfigValidator.requirePositiveSafeInteger(
+                databaseConfig.logging.slowTransactionMs,
+                "database.logging.slowTransactionMs"
+            );
+        }
+    }
+
+    private static validateTransactions(databaseConfig: DatabaseConfigShape): void
+    {
+        const transactionsConfig = databaseConfig.transactions;
+
+        if (transactionsConfig === undefined)
+        {
+            return;
+        }
+
+        // Zero is legal — retry deliberately off.
+        if (transactionsConfig.defaultRetries !== undefined)
+        {
+            DatabaseConfigValidator.requireNonNegativeSafeInteger(
+                transactionsConfig.defaultRetries,
+                "database.transactions.defaultRetries"
+            );
+        }
+
+        // A config-level 0 would be a second spelling of null-off, so
+        // the domain here is positive-or-null; the PER-CALL option
+        // keeps 0 as Postgres's "disabled for this transaction".
+        if (transactionsConfig.idleInTransactionTimeoutMs !== undefined && transactionsConfig.idleInTransactionTimeoutMs !== null)
+        {
+            DatabaseConfigValidator.requirePositiveSafeInteger(
+                transactionsConfig.idleInTransactionTimeoutMs,
+                "database.transactions.idleInTransactionTimeoutMs"
+            );
+        }
+
+        if (
+            transactionsConfig.afterCommitHookFailure !== undefined
+            && Object.values(AfterCommitHookFailureMode).includes(transactionsConfig.afterCommitHookFailure) === false
+        )
+        {
+            throw new DatabaseConfigInvalidError(
+                "database.transactions.afterCommitHookFailure",
+                `received '${String(transactionsConfig.afterCommitHookFailure)}' — use "log" or "throw".`
+            );
+        }
     }
 
     private static validateConnectionEntry(entry: DatabaseConnectionConfig, entryKeyPath: string): void

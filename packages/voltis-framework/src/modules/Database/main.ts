@@ -56,6 +56,13 @@ export { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/After
 // plain object literals; the runner validates them at the call site.
 export type { TransactionOptions, ManualTransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
 
+// Transaction handles — TYPE-ONLY on purpose: userland names what a
+// callback receives (`(trx: DatabaseTransaction) => …`) and what
+// `beginTransaction()` returns, without gaining the constructors —
+// handles always come from the runner, never from `new`.
+export type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
+export type { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
+
 // Tagged-template surface — TYPE-ONLY on purpose: userland can name
 // what `sql` returns (`PendingQuery<Row>`), what `identifier()`
 // returns, and what an interpolation accepts, without gaining the
@@ -86,4 +93,5 @@ export type {
     DatabaseSslConfig,
     CertificateSource,
     DatabaseLoggingConfig,
+    DatabaseTransactionsConfig,
 } from "@voltis/modules/Database/Config/DatabaseConfig";

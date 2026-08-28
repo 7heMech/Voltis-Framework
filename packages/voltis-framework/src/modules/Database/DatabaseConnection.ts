@@ -5,8 +5,13 @@ import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
 import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
 import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
+import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
+import type { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
+import type { ManualTransactionOptions, TransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
+import type { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
 import type { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
 import type { ConnectionPoolStats } from "@voltis/modules/Database/Types/PoolStats";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
@@ -25,6 +30,7 @@ type DatabaseConnectionDependencies = {
     readonly router: ReadWriteRouter;
     readonly rawCompiler: RawSqlCompiler;
     readonly taggedCompiler: TaggedSqlCompiler;
+    readonly transactionRunner: TransactionRunner;
     readonly slowQueryThresholdMs: number | null;
     readonly pinnedSide: ConnectionSide | null;
 };
@@ -39,12 +45,18 @@ type DatabaseConnectionDependencies = {
  * what makes injection impossible by construction; `unsafeRaw()` is
  * the one deliberately unbound escape hatch, named to scare.
  *
- * Routing: read-natured verbs go to the read pool when the entry
- * declares one, write-natured verbs and tagged templates to the write
- * pool, `read` / `write` pinned views win over everything, and sticky
- * read-your-writes keeps an invocation's reads on the write side once
- * it has written (see `ReadWriteRouter`). An entry with no read/write
- * split owns a single pool, reported as the write side.
+ * Routing: an ACTIVE AMBIENT TRANSACTION on this connection outranks
+ * everything — statements inside a `transaction()` callback's async
+ * graph run on the transaction's one connection, an explicit pin
+ * included (announced by a warn-once report: a pinned read escaping
+ * to a replica mid-transaction would miss the transaction's own
+ * writes). Below that rung the order is unchanged: read-natured
+ * verbs go to the read pool when the entry declares one,
+ * write-natured verbs and tagged templates to the write pool,
+ * `read` / `write` pinned views win, and sticky read-your-writes
+ * keeps an invocation's reads on the write side once it has written
+ * (see `ReadWriteRouter`). An entry with no read/write split owns a
+ * single pool, reported as the write side.
  *
  * Instances are process-wide singletons sharing their pools; nothing
  * per-request lives on them. The pinned views returned by `read` /
@@ -68,6 +80,7 @@ export class DatabaseConnection
     private readonly router: ReadWriteRouter;
     private readonly rawCompiler: RawSqlCompiler;
     private readonly taggedCompiler: TaggedSqlCompiler;
+    private readonly transactionRunner: TransactionRunner;
     private readonly slowQueryThresholdMs: number | null;
     private readonly pinnedSide: ConnectionSide | null;
 
@@ -82,6 +95,7 @@ export class DatabaseConnection
         this.router = dependencies.router;
         this.rawCompiler = dependencies.rawCompiler;
         this.taggedCompiler = dependencies.taggedCompiler;
+        this.transactionRunner = dependencies.transactionRunner;
         this.slowQueryThresholdMs = dependencies.slowQueryThresholdMs;
         this.pinnedSide = dependencies.pinnedSide;
     }
@@ -223,6 +237,15 @@ export class DatabaseConnection
      */
     public async unsafeRaw(sql: string): Promise<void>
     {
+        const ambientSession = TransactionScope.activeSessionFor(this.connectionName);
+
+        if (ambientSession !== null)
+        {
+            await ambientSession.executeRawStatement(sql, { overriddenPinnedSide: this.pinnedSide });
+
+            return;
+        }
+
         const side = await this.router.resolveSideForOperation(ConnectionSide.Write, this.pinnedSide);
         const pool = this.poolForSide(side);
         const pooledConnection = await pool.acquire();
@@ -279,6 +302,46 @@ export class DatabaseConnection
         return new IdentifierFragment(name);
     }
 
+    /**
+     * Run `callback` inside ONE database transaction on this
+     * connection: one pooled connection for the whole span, `COMMIT`
+     * when the callback returns (its value passes through), `ROLLBACK`
+     * when it throws (the error propagates unchanged). Inside the
+     * callback, `db()`, `DB.*`, and injected connections JOIN the
+     * transaction ambiently — no handle threading — and a nested
+     * `transaction()` on the same connection composes as a savepoint
+     * scope. The options exploit Postgres directly: `isolation` up to
+     * serialisable (real SSI), `readOnly` (server-enforced),
+     * `deferrable`, transaction-scoped timeouts, and `retries`, which
+     * re-runs the whole callback on a class-40 failure (deadlock /
+     * serialisation failure) with jittered backoff — side effects
+     * belong in `afterCommit` hooks, which is what makes retry safe.
+     * A read-pinned view requires `readOnly: true`.
+     */
+    public async transaction<ReturnType>(
+        callback: (transaction: DatabaseTransaction) => Promise<ReturnType>,
+        options?: TransactionOptions
+    ): Promise<ReturnType>
+    {
+        return await this.transactionRunner.runCallbackTransaction(callback, options, this.pinnedSide);
+    }
+
+    /**
+     * The manual escape hatch: `BEGIN` now, hand back a handle whose
+     * settlement is caller-owned — `commit()` / `rollback()`, exactly
+     * once, every path through user code in `try` / `finally`. Not
+     * ambient (statements participate only through the handle),
+     * refused while a transaction is already active on this
+     * connection, and a handle still open when its request settles is
+     * rolled back by the leak net with a warning. Reach for
+     * `transaction()` first — this shape exists for flows the
+     * callback genuinely cannot express.
+     */
+    public async beginTransaction(options?: ManualTransactionOptions): Promise<ManualDatabaseTransaction>
+    {
+        return await this.transactionRunner.beginManualTransaction(options, this.pinnedSide);
+    }
+
     /** Live pool counters — one snapshot per side. */
     public stats(): ConnectionPoolStats
     {
@@ -297,6 +360,7 @@ export class DatabaseConnection
             router: this.router,
             rawCompiler: this.rawCompiler,
             taggedCompiler: this.taggedCompiler,
+            transactionRunner: this.transactionRunner,
             slowQueryThresholdMs: this.slowQueryThresholdMs,
             pinnedSide: side,
         });
@@ -327,6 +391,25 @@ export class DatabaseConnection
 
     private async runRouted(naturalSide: ConnectionSide, statement: CompiledStatement): Promise<DriverQueryResult>
     {
+        // The routing priority's top rung: an active ambient
+        // transaction on this connection claims the statement outright.
+        // The router is never consulted (BEGIN already flagged sticky),
+        // and an explicit pin is overridden with the session's
+        // warn-once report — escaping mid-transaction would read data
+        // that ignores the transaction's own writes.
+        const ambientSession = TransactionScope.activeSessionFor(this.connectionName);
+
+        if (ambientSession !== null)
+        {
+            return await ambientSession.executeStatement(statement, {
+                sqlForLog: statement.text,
+                parameterCount: statement.parameters.length,
+                overriddenPinnedSide: this.pinnedSide,
+                guard: "guarded",
+                countsTowardStatementTotal: true,
+            });
+        }
+
         const side = await this.router.resolveSideForOperation(naturalSide, this.pinnedSide);
 
         return await this.runOnSide(side, statement);

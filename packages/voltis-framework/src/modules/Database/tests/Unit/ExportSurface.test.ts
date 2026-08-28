@@ -4,7 +4,13 @@ import * as databaseBarrel from "@voltis/modules/Database/main";
 import { DB } from "@voltis/modules/Database/DB";
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import { db } from "@voltis/modules/Database/Helpers/db";
-import type { IdentifierFragment, PendingQuery, SqlInterpolation } from "@voltis/modules/Database/main";
+import type {
+    DatabaseTransaction,
+    IdentifierFragment,
+    ManualDatabaseTransaction,
+    PendingQuery,
+    SqlInterpolation,
+} from "@voltis/modules/Database/main";
 
 describe("voltis/database export surface", () => {
     test("the runtime surface is EXACTLY the deliberate public API — additions and leaks both fail here", () => {
@@ -101,6 +107,23 @@ describe("voltis/database export surface", () => {
         expect("SqlInterpolation" in databaseBarrel).toBe(false);
     });
 
+    test("the transaction handle types are nameable from the barrel — and stay type-only, with no constructor leak", () => {
+        // Compile-time half (held by `bun run typecheck`): a signature
+        // can name what a transaction callback receives and what
+        // beginTransaction() returns.
+        const readHandleConnection = (transaction: DatabaseTransaction): string => transaction.connectionName;
+        const readSettlement = (manualTransaction: ManualDatabaseTransaction): boolean => manualTransaction.isSettled;
+
+        expect(readHandleConnection).toBeInstanceOf(Function);
+        expect(readSettlement).toBeInstanceOf(Function);
+
+        // Runtime half: handles always come from the runner — a
+        // userland-constructed handle would carry a session-less shell
+        // the runner never drives, so the constructors never ship.
+        expect("DatabaseTransaction" in databaseBarrel).toBe(false);
+        expect("ManualDatabaseTransaction" in databaseBarrel).toBe(false);
+    });
+
     test("internals stay internal — drivers, pools, compilers, the accessor and the framework module never leak", () => {
         for (const internalName of [
             "PostgresDriver",
@@ -121,6 +144,9 @@ describe("voltis/database export surface", () => {
             "DatabaseBootChecker",
             "DatabaseConfigValidator",
             "ConnectionSideConfigMerger",
+            "TransactionRunner",
+            "TransactionSession",
+            "TransactionScope",
         ])
         {
             expect(internalName in databaseBarrel).toBe(false);

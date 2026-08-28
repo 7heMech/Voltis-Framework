@@ -3,8 +3,11 @@ import type { ConnectionPoolStats } from "@voltis/modules/Database/Types/PoolSta
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
+import type { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
+import type { ManualTransactionOptions, TransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
 import type { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 import type { QueryParameters } from "@voltis/modules/Database/Types/QueryParameters";
 import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
@@ -136,6 +139,28 @@ export abstract class DB
     public static identifier(name: string): IdentifierFragment
     {
         return DB.connection().identifier(name);
+    }
+
+    /**
+     * One database transaction on the default connection — commit on
+     * return, rollback on throw, ambient inside the callback. See
+     * `DatabaseConnection.transaction` for the full contract.
+     */
+    public static async transaction<ReturnType>(
+        callback: (transaction: DatabaseTransaction) => Promise<ReturnType>,
+        options?: TransactionOptions
+    ): Promise<ReturnType>
+    {
+        return await DB.connection().transaction<ReturnType>(callback, options);
+    }
+
+    /**
+     * The manual escape hatch on the default connection — see
+     * `DatabaseConnection.beginTransaction` for the full contract.
+     */
+    public static async beginTransaction(options?: ManualTransactionOptions): Promise<ManualDatabaseTransaction>
+    {
+        return await DB.connection().beginTransaction(options);
     }
 
     public static stats(): ConnectionPoolStats

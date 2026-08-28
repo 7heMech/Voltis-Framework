@@ -5,11 +5,16 @@ Deep rules for working inside `src/modules/Database/` (and code that builds on i
 ## Layering — everything stands on the IR
 
 ```
-Sql/        compilers (RawSqlCompiler, TaggedSqlCompiler, SqlLexer, dialects)
-Drivers/    DatabaseDriver / DriverConnection contracts + Postgres implementation
-Pool/       ConnectionPool, PooledConnection, AcquireQueue
-(root)      DatabaseManager, DatabaseConnection, DB, Internal/ wiring
+Sql/           compilers (RawSqlCompiler, TaggedSqlCompiler, SqlLexer, dialects — incl. the transaction-control vocabulary)
+Drivers/       DatabaseDriver / DriverConnection contracts + Postgres implementation
+Pool/          ConnectionPool, PooledConnection, AcquireQueue
+Transactions/  TransactionRunner (THE control-verb choke point), TransactionSession (the internal
+               state machine), DatabaseTransaction / ManualDatabaseTransaction (userland handles),
+               TransactionScope (the ambient ALS carrier)
+(root)         DatabaseManager, DatabaseConnection, DB, Internal/ wiring
 ```
+
+- **`Transactions/` discipline**: `TransactionRunner` is the ONLY composer and sender of `BEGIN` / `SAVEPOINT` / `COMMIT` / `ROLLBACK` (the VOLT-459 event seam — never add a second site); transaction SQL is ordinary `CompiledStatement`s through the existing `execute()`, so drivers know nothing about transactions. `TransactionSession` owns the live state (serialised statement queue, aborted/settled guards, hooks) precisely so the exported handle types stay pure userland surface — runner-facing internals never land on `DatabaseTransaction`. A settle path must never return a possibly-in-transaction connection to the pool: any failed terminal statement marks the connection dead before release.
 
 - **The `Sql/` layer is pure** — input → `CompiledStatement` (`{ text, parameters }`), no I/O, no framework state. `PendingQuery` executes only through the executor callback injected by `DatabaseConnection`; never give the Sql layer a pool or driver reference.
 - **`CompiledStatement` is the seam every later phase builds on.** The query builder emits it; transactions run it; nothing bypasses it to hand raw strings to a driver (the one exception, `unsafeRaw`, goes through `executeRaw` deliberately and is named for it).
@@ -31,7 +36,7 @@ Pool/       ConnectionPool, PooledConnection, AcquireQueue
 
 ## Routing and sticky — the invariants
 
-- Priority is fixed: **explicit pin > operation's write nature > sticky > read**. New operations slot into this list; they do not reorder it.
+- Priority is fixed: **active ambient transaction > explicit pin > operation's write nature > sticky > read**. New operations slot into this list; they do not reorder it. The top rung is the one deliberate inversion of "explicit pin wins": a pinned read escaping to a replica mid-transaction would silently return data that ignores the transaction's own writes, so it JOINS the transaction instead — announced by a warn-once-per-transaction report (further overrides at debug), never a hard failure, because `.read`-using repository methods must stay composable into transactions. Both consultation sites (`runRouted`, `unsafeRaw`) check `TransactionScope.activeSessionFor` first and skip the router entirely when a session claims the statement — sticky was already flagged at `BEGIN`.
 - **Tagged templates are never parsed to guess intent** — every tagged statement is write-natured, zero interpolations included, and being write-natured it also FLAGS sticky when it routes to the write side: one unpinned `` sql`select …` `` moves the invocation's later plain reads onto the primary. Deliberate, documented (read-write-splitting.md + tagged-templates.md) and pinned in the routing integration suite — never "fix" it by not flagging templates. The `read` pin is the sanctioned opt-down and opts out of the flag too. Do not add SQL-text sniffing to routing, ever.
 - Sticky flags **at routing time, on the write attempt** — and only when `naturalSide === Write && chosenSide === Write` (a write pinned to read does not flag; a failing write still does — the safe direction). Per connection name, per request-scope frame; frameless is a designed no-op. State lives in `DatabaseRequestState` resolved through the active frame's store — never on the singleton connection objects.
 - Pinned views (`read` / `write`) are memoised and share pools/router/state with their parent — a view is a pin, never a second connection.
@@ -46,7 +51,7 @@ Pool/       ConnectionPool, PooledConnection, AcquireQueue
 ## Redaction — security invariants (never weaken)
 
 - **VOLTIS never adds parameter VALUES** to any error message, log message, or log context — statement text + parameter COUNT only. (`UnrepresentableTemporalValueError`'s capped echo of the offending temporal text is a RESULT value from a temporal OID — a bounded server-formatted vocabulary, not a bound parameter — and does not weaken this invariant; its docblock carries the reasoning.) The one documented, pinned exception is not Voltis's conduct: the server's PRIMARY message is embedded verbatim in `QueryExecutionError`, and for the 22xxx input-syntax family Postgres quotes the offending bound value in it (docs, both docblocks and the `(values withheld by Voltis)` suffix are scoped to this — do not "restore" the old absolute claim, and do not try to sanitise server text: it is localised and quoting patterns are not parseable).
-- **A slow `unsafeRaw` withholds its statement text from the slow-query log** (`UNSAFE_RAW_SLOW_LOG_TEXT`) — its text IS its values. Every other verb logs text + count.
+- **A slow `unsafeRaw` withholds its statement text from the slow-query log** (`UNSAFE_RAW_SLOW_LOG_TEXT`) — its text IS its values. Every other verb logs text + count. The same withholding applies at EVERY log site that can carry statement text — the transaction pin-override report included — and the slow-TRANSACTION warning carries span and counts only, never any text.
 - **Error classification never reads message text when a code exists** (`PgErrorTranslator`'s evidence ladder): a bound value can BE a connection phrase, so the phrase fallback is reachable only for pg's genuinely code-less socket-loss errors. A present SQLSTATE terminates classification by family alone.
 - **Connection targets render redacted** (`postgres://user:***@host:port/db`) via `ConnectionTargetDescriber` — the only sanctioned way to print a target. `ResolvedConnectionTarget` holds the live password: never log or stringify one directly.
 - The raw driver error rides `cause` for programmatic inspection; log serialisation reads the redacted fields, never `cause` internals.
