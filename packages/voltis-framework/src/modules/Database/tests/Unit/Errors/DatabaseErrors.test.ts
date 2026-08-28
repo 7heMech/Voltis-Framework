@@ -539,4 +539,108 @@ describe("Database module errors", () => {
             expect(error.message).toContain("Configured connections: (none).");
         });
     });
+
+    describe("DeadlockDetectedError — typed identity on the QueryExecutionError family", () => {
+        test("keeps the family template with a condition-naming label and the retry-steering tail", () => {
+            const error = new DeadlockDetectedError(
+                "deadlock detected",
+                { sqlState: "40P01", sql: "update accounts set balance = balance - $1 where id = $2", parameterCount: 2 }
+            );
+
+            expect(error.message).toContain("Database deadlock detected (SQLSTATE 40P01): deadlock detected");
+            expect(error.message).toContain("parameters: 2 (values withheld by Voltis).");
+            expect(error.message).toContain("Safe to retry");
+            expect(error.message).toContain("'retries' transaction option");
+        });
+
+        test("subclassing adds identity without forking the family — existing QueryExecutionError handling keeps matching", () => {
+            const error = new DeadlockDetectedError(
+                "deadlock detected",
+                { sqlState: "40P01", sql: "select 1", parameterCount: 0 }
+            );
+
+            expect(error).toBeInstanceOf(QueryExecutionError);
+            expect(error.sqlState).toBe("40P01");
+            expect(error.sql).toBe("select 1");
+        });
+    });
+
+    describe("SerializationFailureError — the optimistic-isolation loser's typed identity", () => {
+        test("the label is British prose while the class name keeps the Postgres condition spelling", () => {
+            const error = new SerializationFailureError(
+                "could not serialize access due to concurrent update",
+                { sqlState: "40001", sql: "update stock set quantity = $1", parameterCount: 1 }
+            );
+
+            expect(error.message).toContain("Database serialisation failure (SQLSTATE 40001)");
+            expect(error.message).toContain("Safe to retry: a re-run against a fresh snapshot");
+            expect(error).toBeInstanceOf(QueryExecutionError);
+        });
+    });
+
+    describe("TransactionAbortedError — the honest 25P02 surface", () => {
+        test("names the connection and teaches both remedies: let the callback throw, or savepoint the fallible step", () => {
+            const error = new TransactionAbortedError("primary");
+
+            expect(error.connectionName).toBe("primary");
+            expect(error.message).toContain("The transaction on connection 'primary' is aborted");
+            expect(error.message).toContain("rolls back automatically");
+            expect(error.message).toContain("trx.savepoint(");
+        });
+
+        test("carries the ORIGINAL failure as cause — the 25P02 noise must never bury what actually failed", () => {
+            const originalFailure = new QueryExecutionError(
+                "duplicate key value violates unique constraint",
+                { sqlState: "23505", sql: "insert into users (email) values ($1)", parameterCount: 1 }
+            );
+            const error = new TransactionAbortedError("primary", { cause: originalFailure });
+
+            expect(error.cause).toBe(originalFailure);
+        });
+    });
+
+    describe("TransactionSettledError — a spent handle names how it settled", () => {
+        test("a committed handle reads 'it committed'", () => {
+            const error = new TransactionSettledError("primary", "committed");
+
+            expect(error.settledOutcome).toBe("committed");
+            expect(error.message).toContain("has already settled — it committed.");
+            expect(error.message).toContain("single-use");
+        });
+
+        test("a rolled-back handle reads 'it rolled back'", () => {
+            const error = new TransactionSettledError("primary", "rolled back");
+
+            expect(error.settledOutcome).toBe("rolled back");
+            expect(error.message).toContain("has already settled — it rolled back.");
+        });
+    });
+
+    describe("TransactionOptionsInvalidError — the throw site owns the message, the field carries attribution", () => {
+        test("optionName travels structurally when one nameable option is at fault", () => {
+            const error = new TransactionOptionsInvalidError(
+                "Transaction option 'retries' must be a non-negative safe integer (received -1).",
+                { optionName: "retries" }
+            );
+
+            expect(error.optionName).toBe("retries");
+        });
+
+        test("optionName is null when the failure names no single option — a combination or context misuse", () => {
+            expect(new TransactionOptionsInvalidError("beginTransaction() was called while a transaction is active.").optionName)
+                .toBe(null);
+        });
+    });
+
+    describe("AfterCommitHookError — the commit stood; only the follow-up failed", () => {
+        test("states durability outright and carries the hook's position in registration order", () => {
+            const error = new AfterCommitHookError("primary", 2);
+
+            expect(error.connectionName).toBe("primary");
+            expect(error.hookPosition).toBe(2);
+            expect(error.message).toContain("the transaction had already COMMITTED");
+            expect(error.message).toContain("(position 2)");
+            expect(error.message).toContain('"log" mode reports hook failures');
+        });
+    });
 });

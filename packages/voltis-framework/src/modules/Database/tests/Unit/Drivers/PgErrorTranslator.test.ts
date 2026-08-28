@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 
 const translator = new PgErrorTranslator();
@@ -183,6 +185,70 @@ describe("PgErrorTranslator", () => {
             }));
 
             expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect((translated as QueryExecutionError).sqlState).toBe(null);
+        });
+    });
+
+    describe("query-failure classification — the typed class-40 rung", () => {
+        test("40P01 constructs DeadlockDetectedError — typed identity on top of the QueryExecutionError family", () => {
+            const original = driverError("deadlock detected", { code: "40P01", severity: "ERROR" });
+            const translated = translateQuery(original, {
+                text: "update accounts set balance = balance - $1 where id = $2",
+                parameters: [10, 1],
+            });
+
+            expect(translated).toBeInstanceOf(DeadlockDetectedError);
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect((translated as DeadlockDetectedError).code).toBe("database-deadlock-detected");
+            expect((translated as DeadlockDetectedError).sqlState).toBe("40P01");
+            expect((translated as DeadlockDetectedError).parameterCount).toBe(2);
+            expect((translated as DeadlockDetectedError).message).toContain("Database deadlock detected");
+            expect((translated as DeadlockDetectedError).cause).toBe(original);
+        });
+
+        test("40001 constructs SerializationFailureError with its condition-naming label", () => {
+            const original = driverError(
+                "could not serialize access due to read/write dependencies among transactions",
+                { code: "40001", severity: "ERROR" }
+            );
+            const translated = translateQuery(original);
+
+            expect(translated).toBeInstanceOf(SerializationFailureError);
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect((translated as SerializationFailureError).code).toBe("database-serialization-failure");
+            expect((translated as SerializationFailureError).message).toContain("Database serialisation failure");
+        });
+
+        test("40003 (statement_completion_unknown) stays a PLAIN QueryExecutionError — completion is unknown, so it must never gain a retryable identity", () => {
+            const translated = translateQuery(driverError("statement completion unknown", {
+                code: "40003",
+                severity: "ERROR",
+            }));
+
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect(translated).not.toBeInstanceOf(DeadlockDetectedError);
+            expect(translated).not.toBeInstanceOf(SerializationFailureError);
+            expect((translated as QueryExecutionError).code).toBe("database-query-failed");
+            expect((translated as QueryExecutionError).sqlState).toBe("40003");
+        });
+
+        test("FATAL severity outranks the class-40 rung — the ladder's connection classification still terminates first", () => {
+            // The rung lives in the query-class arm; a backend-closing
+            // failure must classify as connection loss whatever its
+            // SQLSTATE says, or the pool would re-park a corpse.
+            const translated = translateQuery(driverError("deadlock during shutdown", {
+                code: "40P01",
+                severity: "FATAL",
+            }));
+
+            expect(translated).toBeInstanceOf(ConnectionLostError);
+        });
+
+        test("a severity-less 40P01 is not a SQLSTATE and stays an untyped query failure — the severity gate guards the rung too", () => {
+            const translated = translateQuery(driverError("deadlock detected", { code: "40P01" }));
+
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect(translated).not.toBeInstanceOf(DeadlockDetectedError);
             expect((translated as QueryExecutionError).sqlState).toBe(null);
         });
     });

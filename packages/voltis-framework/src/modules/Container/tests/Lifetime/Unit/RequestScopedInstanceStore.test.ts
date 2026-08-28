@@ -67,6 +67,122 @@ describe("RequestScopedInstanceStore", () => {
         });
     });
 
+    describe("onDispose — the per-request teardown seam", () => {
+        test("a registered listener runs exactly once, when dispose runs", () => {
+            const store = new RequestScopedInstanceStore();
+            let listenerRunCount = 0;
+
+            store.onDispose(() => {
+                listenerRunCount += 1;
+            });
+
+            expect(listenerRunCount).toBe(0);
+            store.dispose();
+            expect(listenerRunCount).toBe(1);
+        });
+
+        test("listeners observe the ENDED scope — disposed is already true and the store already refuses reads", () => {
+            // Teardown must see the honest end state: cleanup that could
+            // still resolve services through the store would race the
+            // very disposal it runs inside.
+            const store = new RequestScopedInstanceStore();
+            let observedDisposedFlag: boolean | null = null;
+            let observedStoreRefusal = false;
+
+            store.set("Temporary", { marker: "scoped" });
+            store.onDispose(() => {
+                observedDisposedFlag = store.isDisposed;
+
+                try
+                {
+                    store.has("Temporary");
+                }
+                catch
+                {
+                    observedStoreRefusal = true;
+                }
+            });
+
+            store.dispose();
+
+            expect<boolean | null>(observedDisposedFlag).toBe(true);
+            expect(observedStoreRefusal).toBe(true);
+        });
+
+        test("multiple listeners run in registration order", () => {
+            const store = new RequestScopedInstanceStore();
+            const observedOrder: string[] = [];
+
+            store.onDispose(() => observedOrder.push("first"));
+            store.onDispose(() => observedOrder.push("second"));
+            store.onDispose(() => observedOrder.push("third"));
+
+            store.dispose();
+
+            expect(observedOrder).toEqual(["first", "second", "third"]);
+        });
+
+        test("the listener list clears after firing — a second dispose re-fires nothing", () => {
+            const store = new RequestScopedInstanceStore();
+            let listenerRunCount = 0;
+
+            store.onDispose(() => {
+                listenerRunCount += 1;
+            });
+
+            store.dispose();
+            store.dispose();
+
+            expect(listenerRunCount).toBe(1);
+        });
+
+        test("registering on an already-disposed store fails with the store's own refusal", () => {
+            const store = new RequestScopedInstanceStore();
+            store.dispose();
+
+            expect(() => store.onDispose(() => undefined)).toThrow(
+                "Cannot use a request-scoped instance store after it has been disposed."
+            );
+        });
+
+        test("a throwing listener is isolated — later listeners still run, dispose() returns, and the failure is handed to reportError", () => {
+            // Both kernels call dispose() from a finally, so a listener
+            // failure that propagated would corrupt the response path or
+            // a command's exit code; the contract is that it reaches
+            // reportError instead — loud, but never through the
+            // disposer. The global sink is doubled here because bun's
+            // test runner attributes a real reportError call to the
+            // running test and fails it — the spy pins the hand-off,
+            // which IS the store's half of the contract.
+            const store = new RequestScopedInstanceStore();
+            const observedOrder: string[] = [];
+            const reportedFailures: unknown[] = [];
+            const realReportError = globalThis.reportError;
+
+            globalThis.reportError = (failure: unknown): void => {
+                reportedFailures.push(failure);
+            };
+
+            try
+            {
+                store.onDispose(() => {
+                    throw new Error("listener deliberately fails");
+                });
+                store.onDispose(() => observedOrder.push("after-the-thrower"));
+
+                expect(() => store.dispose()).not.toThrow();
+                expect(observedOrder).toEqual(["after-the-thrower"]);
+                expect(reportedFailures).toHaveLength(1);
+                expect(reportedFailures[0]).toBeInstanceOf(Error);
+                expect((reportedFailures[0] as Error).message).toBe("listener deliberately fails");
+            }
+            finally
+            {
+                globalThis.reportError = realReportError;
+            }
+        });
+    });
+
     describe("isDisposed", () => {
         test("reports false on a fresh store and true after dispose", () => {
             const store = new RequestScopedInstanceStore();

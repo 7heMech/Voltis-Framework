@@ -88,6 +88,24 @@ const NUMERIC_CONFIG_SETTINGS: readonly NumericConfigSetting[] = [
         configureWith: (numericValue) => configWith({}, { logging: { slowQueryMs: numericValue } }),
     },
     {
+        // slowQueryMs is deliberately null here: each logging key has
+        // its own guard, so a disabled sibling must never skip this
+        // one's validation (the shared-early-return regression class).
+        keyPath: "database.logging.slowTransactionMs",
+        domainWording: "it must be a positive integer",
+        configureWith: (numericValue) => configWith({}, { logging: { slowQueryMs: null, slowTransactionMs: numericValue } }),
+    },
+    {
+        keyPath: "database.transactions.defaultRetries",
+        domainWording: "it must be a non-negative integer",
+        configureWith: (numericValue) => configWith({}, { transactions: { defaultRetries: numericValue } }),
+    },
+    {
+        keyPath: "database.transactions.idleInTransactionTimeoutMs",
+        domainWording: "it must be a positive integer",
+        configureWith: (numericValue) => configWith({}, { transactions: { idleInTransactionTimeoutMs: numericValue } }),
+    },
+    {
         keyPath: "database.connections.primary.pool (write side).min",
         domainWording: "it must be a non-negative integer",
         configureWith: (numericValue) => configWith({ pool: { min: numericValue } }),
@@ -198,6 +216,65 @@ describe("DatabaseConfigValidator", () => {
 
             const failure = captureInvalidError(configWith({}, { logging: { slowQueryMs: 0 } }));
             expect(failure.configKeyPath).toBe("database.logging.slowQueryMs");
+        });
+
+        test("slowTransactionMs null (off), absence, and a positive integer all pass beside any slowQueryMs state", () => {
+            expect(() => validate(configWith({}, { logging: { slowQueryMs: null, slowTransactionMs: null } }))).not.toThrow();
+            expect(() => validate(configWith({}, { logging: { slowQueryMs: 250 } }))).not.toThrow();
+            expect(() => validate(configWith({}, { logging: { slowQueryMs: null, slowTransactionMs: 2_000 } }))).not.toThrow();
+        });
+
+        test("Regression: a null slowQueryMs must not short-circuit the sibling's guard — an illegal slowTransactionMs still fails, naming ITS key", () => {
+            // The guarded bug class: one early return covering a whole
+            // config block silently skips every later key's validation
+            // whenever the first key is off.
+            const failure = captureInvalidError(configWith({}, { logging: { slowQueryMs: null, slowTransactionMs: 0 } }));
+
+            expect(failure.configKeyPath).toBe("database.logging.slowTransactionMs");
+            expect(failure.message).toContain("it must be a positive integer");
+        });
+    });
+
+    describe("database.transactions", () => {
+        test("an absent transactions block passes — every key is optional with a code-side default", () => {
+            expect(() => validate(configWith({}))).not.toThrow();
+        });
+
+        test("defaultRetries accepts ZERO — retry deliberately off is the shipped default — and plain positive counts", () => {
+            expect(() => validate(configWith({}, { transactions: { defaultRetries: 0 } }))).not.toThrow();
+            expect(() => validate(configWith({}, { transactions: { defaultRetries: 3 } }))).not.toThrow();
+        });
+
+        test("a negative defaultRetries fails naming the key and the non-negative domain", () => {
+            const failure = captureInvalidError(configWith({}, { transactions: { defaultRetries: -1 } }));
+
+            expect(failure.configKeyPath).toBe("database.transactions.defaultRetries");
+            expect(failure.message).toContain("it must be a non-negative integer");
+        });
+
+        test("idleInTransactionTimeoutMs accepts null (off) and a positive integer — but rejects ZERO, which would be a second spelling of null", () => {
+            // The per-call transaction option keeps 0 as Postgres's
+            // "disabled for this transaction"; at the CONFIG level that
+            // meaning already belongs to null, so 0 is refused rather
+            // than shipped as a synonym.
+            expect(() => validate(configWith({}, { transactions: { idleInTransactionTimeoutMs: null } }))).not.toThrow();
+            expect(() => validate(configWith({}, { transactions: { idleInTransactionTimeoutMs: 60_000 } }))).not.toThrow();
+
+            const failure = captureInvalidError(configWith({}, { transactions: { idleInTransactionTimeoutMs: 0 } }));
+            expect(failure.configKeyPath).toBe("database.transactions.idleInTransactionTimeoutMs");
+            expect(failure.message).toContain("it must be a positive integer");
+        });
+
+        test("afterCommitHookFailure accepts both documented policies and rejects anything else naming them", () => {
+            expect(() => validate(configWith({}, { transactions: { afterCommitHookFailure: "log" } }))).not.toThrow();
+            expect(() => validate(configWith({}, { transactions: { afterCommitHookFailure: "throw" } }))).not.toThrow();
+
+            const failure = captureInvalidError(configWith({}, {
+                transactions: { afterCommitHookFailure: "shout" as never },
+            }));
+            expect(failure.configKeyPath).toBe("database.transactions.afterCommitHookFailure");
+            expect(failure.message).toContain("received 'shout'");
+            expect(failure.message).toContain('use "log" or "throw"');
         });
     });
 
