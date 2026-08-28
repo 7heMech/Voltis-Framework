@@ -146,19 +146,19 @@ export class DatabaseConnection
     /** Affected row count. Write-routed. */
     public async insert(sql: string, parameters?: QueryParameters): Promise<number>
     {
-        return await this.runWriteReportingCount(sql, parameters);
+        return await this.runWriteForAffectedCount(sql, parameters);
     }
 
     /** Affected row count. Write-routed. */
     public async update(sql: string, parameters?: QueryParameters): Promise<number>
     {
-        return await this.runWriteReportingCount(sql, parameters);
+        return await this.runWriteForAffectedCount(sql, parameters);
     }
 
     /** Affected row count. Write-routed. */
     public async delete(sql: string, parameters?: QueryParameters): Promise<number>
     {
-        return await this.runWriteReportingCount(sql, parameters);
+        return await this.runWriteForAffectedCount(sql, parameters);
     }
 
     /**
@@ -302,7 +302,7 @@ export class DatabaseConnection
         });
     }
 
-    private async runWriteReportingCount(sql: string, parameters?: QueryParameters): Promise<number>
+    private async runWriteForAffectedCount(sql: string, parameters?: QueryParameters): Promise<number>
     {
         const result = await this.runRouted(ConnectionSide.Write, this.rawCompiler.compile(sql, parameters));
 

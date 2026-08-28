@@ -1,0 +1,582 @@
+import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
+import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
+import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+import type { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
+import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
+import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
+import type { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
+import type { TransactionBeginModes } from "@voltis/modules/Database/Types/TransactionBeginModes";
+import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
+import type { TransactionStatementContext } from "@voltis/modules/Database/Types/TransactionStatementContext";
+
+type TransactionSessionDependencies = {
+    readonly connectionName: string;
+    readonly pool: ConnectionPool;
+    readonly pooledConnection: PooledConnection;
+    readonly side: ConnectionSide;
+    readonly beginModes: TransactionBeginModes;
+    readonly afterCommitHookFailureMode: AfterCommitHookFailureMode;
+    readonly slowQueryThresholdMs: number | null;
+};
+
+/**
+ * The live state machine of ONE physical transaction — everything the
+ * runner and the ambient query path drive that must stay OFF the
+ * userland handle's compile-time surface (`DatabaseTransaction` is the
+ * facade over this class; TypeScript has no friend access, so the
+ * internal surface lives here instead of as public methods on the
+ * exported handle type).
+ *
+ * It owns: the held pooled connection; the serialised execution queue
+ * (a promise chain — every statement, ambient and control alike, runs
+ * one-at-a-time in arrival order, which is what makes aborted-state
+ * tracking race-free under `Promise.all` inside a callback); the
+ * aborted and settled states with their typed guards; the savepoint
+ * name counter and depth; the hook queues; and the per-statement
+ * observability (slow-query reporting with `inTransaction: true`, the
+ * warn-once pin-override report). The `TransactionRunner` remains the
+ * only composer and sender of BEGIN / COMMIT / ROLLBACK / SAVEPOINT
+ * text — this class executes what it is handed.
+ */
+export class TransactionSession
+{
+    /**
+     * What a slow or pin-overriding `unsafeRaw` logs in place of its
+     * statement text — its interpolated values ARE the text, so the
+     * real text never reaches the log stream. Mirrors the connection
+     * layer's constant; the redaction invariant is family-wide.
+     */
+    public static readonly UNSAFE_RAW_SLOW_LOG_TEXT: string = "[unsafeRaw statement — text withheld from logs]";
+
+    public readonly connectionName: string;
+    public readonly pool: ConnectionPool;
+    public readonly pooledConnection: PooledConnection;
+    public readonly side: ConnectionSide;
+    public readonly beginModes: TransactionBeginModes;
+    public readonly afterCommitHookFailureMode: AfterCommitHookFailureMode;
+    public readonly startedAtMonotonicMs: number;
+
+    private readonly slowQueryThresholdMs: number | null;
+
+    private executionQueueTail: Promise<unknown> = Promise.resolve();
+    private boundHandle: DatabaseTransaction | null = null;
+    private abortedCauseError: unknown = null;
+    private hasConnectionClassAbortState = false;
+    private settlingOutcome: "committed" | "rolled back" | null = null;
+    private settledCleanup: (() => void) | null = null;
+    private savepointNameCounter = 0;
+    private currentSavepointDepth = 0;
+    private executedStatementTotal = 0;
+    private hasWarnedPinOverride = false;
+    private readonly afterCommitHooks: TransactionHook[] = [];
+    private readonly afterRollbackHooks: TransactionHook[] = [];
+
+    public constructor(dependencies: TransactionSessionDependencies)
+    {
+        this.connectionName = dependencies.connectionName;
+        this.pool = dependencies.pool;
+        this.pooledConnection = dependencies.pooledConnection;
+        this.side = dependencies.side;
+        this.beginModes = dependencies.beginModes;
+        this.afterCommitHookFailureMode = dependencies.afterCommitHookFailureMode;
+        this.slowQueryThresholdMs = dependencies.slowQueryThresholdMs;
+        this.startedAtMonotonicMs = performance.now();
+    }
+
+    /**
+     * The runner constructs the session first and the handle over it,
+     * then binds — the one two-step in the wiring, guarded loud so a
+     * construction-order regression cannot hand out a handle-less
+     * session.
+     */
+    public bindHandle(handle: DatabaseTransaction): void
+    {
+        this.boundHandle = handle;
+    }
+
+    public get handle(): DatabaseTransaction
+    {
+        if (this.boundHandle === null)
+        {
+            throw new Error("TransactionSession has no bound handle — the runner must bind one at construction.");
+        }
+
+        return this.boundHandle;
+    }
+
+    /** True from settle initiation — new work is refused from that moment. */
+    public get isSettled(): boolean
+    {
+        return this.settlingOutcome !== null;
+    }
+
+    public get isAborted(): boolean
+    {
+        return this.abortedCauseError !== null;
+    }
+
+    public get abortedCause(): unknown
+    {
+        return this.abortedCauseError;
+    }
+
+    /**
+     * A connection-class failure dooms the transaction beyond every
+     * recovery: there is no session to send `ROLLBACK` — or
+     * `ROLLBACK TO SAVEPOINT` — to.
+     */
+    public get hasConnectionClassAbort(): boolean
+    {
+        return this.hasConnectionClassAbortState;
+    }
+
+    public get statementTotal(): number
+    {
+        return this.executedStatementTotal;
+    }
+
+    public get savepointDepth(): number
+    {
+        return this.currentSavepointDepth;
+    }
+
+    /**
+     * The typed refusal every new unit of work runs first — in guard
+     * order: connection-class doom (the honest story even after a
+     * failed terminal statement), settled, then aborted.
+     */
+    public assertUsableForNewWork(): void
+    {
+        if (this.hasConnectionClassAbortState)
+        {
+            throw new TransactionAbortedError(this.connectionName, { cause: this.abortedCauseError });
+        }
+
+        if (this.settlingOutcome !== null)
+        {
+            throw new TransactionSettledError(this.connectionName, this.settlingOutcome);
+        }
+
+        if (this.abortedCauseError !== null)
+        {
+            throw new TransactionAbortedError(this.connectionName, { cause: this.abortedCauseError });
+        }
+    }
+
+    /**
+     * Execute one compiled statement on the held connection, through
+     * the serialised queue. Guards run twice deliberately: at enqueue
+     * (fail fast — a lazy `PendingQuery` consumed after settlement
+     * throws here without ever queueing) and again INSIDE the queue
+     * link at execution time, because a statement queued while healthy
+     * must observe a predecessor's failure (`Promise.all` inside the
+     * callback) rather than run against the server's 25P02 state.
+     */
+    public executeStatement(
+        statement: CompiledStatement,
+        context: TransactionStatementContext
+    ): Promise<DriverQueryResult>
+    {
+        this.guardStatement(context.guard);
+        this.reportPinOverrideIfAny(context);
+
+        return this.enqueue(async () =>
+        {
+            this.guardStatement(context.guard);
+
+            const startedAtMs = performance.now();
+
+            try
+            {
+                const result = await this.pooledConnection.driverConnection.execute(statement);
+
+                if (context.countsTowardStatementTotal)
+                {
+                    this.executedStatementTotal += 1;
+                }
+
+                return result;
+            }
+            catch (statementFailure)
+            {
+                this.recordStatementFailure(statementFailure);
+                throw statementFailure;
+            }
+            finally
+            {
+                this.reportSlowStatementIfOverThreshold(context, performance.now() - startedAtMs);
+            }
+        });
+    }
+
+    /**
+     * The `unsafeRaw` path inside a transaction — simple protocol,
+     * text withheld from every log site because the text is where its
+     * values live.
+     */
+    public executeRawStatement(sqlText: string, options: { readonly overriddenPinnedSide: ConnectionSide | null }): Promise<void>
+    {
+        const context: TransactionStatementContext = {
+            sqlForLog: TransactionSession.UNSAFE_RAW_SLOW_LOG_TEXT,
+            parameterCount: 0,
+            overriddenPinnedSide: options.overriddenPinnedSide,
+            guard: "guarded",
+            countsTowardStatementTotal: true,
+        };
+
+        this.guardStatement(context.guard);
+        this.reportPinOverrideIfAny(context);
+
+        return this.enqueue(async () =>
+        {
+            this.guardStatement(context.guard);
+
+            const startedAtMs = performance.now();
+
+            try
+            {
+                await this.pooledConnection.driverConnection.executeRaw(sqlText);
+                this.executedStatementTotal += 1;
+            }
+            catch (statementFailure)
+            {
+                this.recordStatementFailure(statementFailure);
+                throw statementFailure;
+            }
+            finally
+            {
+                this.reportSlowStatementIfOverThreshold(context, performance.now() - startedAtMs);
+            }
+        });
+    }
+
+    /**
+     * Settle the session with one terminal statement — `commit` or
+     * `rollback` — or with none (`null`) when the connection is
+     * already gone and there is no session to send it to. Settlement
+     * initiation is what flips {@link isSettled}, so work enqueued
+     * after this call is refused while work already queued ahead of
+     * the terminal link still runs before it, in arrival order.
+     *
+     * A failed terminal statement marks the pooled connection DEAD
+     * before anything else: a possibly-still-in-transaction session
+     * (holding locks, with un-reverted transaction-scoped settings)
+     * must be force-evicted at release, never handed warm to the next
+     * waiter. The recorded outcome then becomes "rolled back" — the
+     * server's own response to a failed COMMIT is to roll the
+     * transaction back. (The connection-loss case, where even that is
+     * unknown, reports through the connection-class guard instead.)
+     */
+    public settleWith(
+        terminalStatement: CompiledStatement | null,
+        requestedOutcome: "committed" | "rolled back"
+    ): Promise<void>
+    {
+        // A transaction settles exactly once. The outcome is recorded here,
+        // before the terminal statement is even queued, so a second commit or
+        // rollback arrives with nothing left to settle — sending COMMIT or
+        // ROLLBACK to a connection whose transaction has already ended would
+        // either error at the server or silently end an unrelated one. Refuse
+        // it loudly with the outcome the first call claimed.
+        if (this.settlingOutcome !== null)
+        {
+            throw new TransactionSettledError(this.connectionName, this.settlingOutcome);
+        }
+
+        this.settlingOutcome = requestedOutcome;
+
+        return this.enqueue(async () =>
+        {
+            try
+            {
+                if (terminalStatement === null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    await this.pooledConnection.driverConnection.execute(terminalStatement);
+                }
+                catch (terminalFailure)
+                {
+                    this.settlingOutcome = "rolled back";
+                    this.recordStatementFailure(terminalFailure);
+                    this.markConnectionDead(terminalFailure);
+                    throw terminalFailure;
+                }
+            }
+            finally
+            {
+                // Optional call: only the manual path binds a cleanup, so a null
+                // slot is legitimate here. Clearing it after keeps the cleanup to
+                // exactly one invocation.
+                this.settledCleanup?.();
+                this.settledCleanup = null;
+            }
+        });
+    }
+
+    /**
+     * One cleanup invoked exactly once when the session settles —
+     * however it settles. The manual path binds its leak-net
+     * de-registration here.
+     */
+    public bindSettledCleanup(cleanup: () => void): void
+    {
+        this.settledCleanup = cleanup;
+    }
+
+    public claimNextSavepointName(): string
+    {
+        this.savepointNameCounter += 1;
+
+        return `voltis_savepoint_${this.savepointNameCounter}`;
+    }
+
+    /** Returns the new depth, for the runner's savepoint log lines. */
+    public enterSavepointScope(): number
+    {
+        this.currentSavepointDepth += 1;
+
+        return this.currentSavepointDepth;
+    }
+
+    public exitSavepointScope(): void
+    {
+        this.currentSavepointDepth -= 1;
+    }
+
+    /**
+     * The runner clears the aborted state after a successful
+     * `ROLLBACK TO SAVEPOINT` — Postgres's own recovery — and only
+     * then. A connection-class doom stays: there is no session left
+     * to have recovered.
+     */
+    public clearAbortedStateAfterSavepointRecovery(): void
+    {
+        if (this.hasConnectionClassAbortState)
+        {
+            return;
+        }
+
+        this.abortedCauseError = null;
+    }
+
+    /**
+     * The failed-begin eviction: a begin recipe that failed part-way
+     * may have left a transaction open (the `begin` can succeed before
+     * a timeout statement fails), so the connection must never return
+     * to the pool warm — the runner marks it here before release.
+     */
+    public markConnectionDeadForFailedBegin(beginFailure: unknown): void
+    {
+        this.recordStatementFailure(beginFailure);
+        this.markConnectionDead(beginFailure);
+    }
+
+    public queueAfterCommitHook(hook: TransactionHook): void
+    {
+        this.assertNotSettledForHookRegistration();
+        this.afterCommitHooks.push(hook);
+    }
+
+    public queueAfterRollbackHook(hook: TransactionHook): void
+    {
+        this.assertNotSettledForHookRegistration();
+        this.afterRollbackHooks.push(hook);
+    }
+
+    /** Hand the queue to the runner and clear it — hooks run at most once. */
+    public drainAfterCommitHooks(): readonly TransactionHook[]
+    {
+        return this.afterCommitHooks.splice(0);
+    }
+
+    public drainAfterRollbackHooks(): readonly TransactionHook[]
+    {
+        return this.afterRollbackHooks.splice(0);
+    }
+
+    /**
+     * The serialised execution queue: each unit chains onto the tail
+     * and runs whether its predecessor resolved or rejected — a
+     * failed statement must not silently skip its successors, whose
+     * own execution-time guards throw the TYPED aborted error
+     * instead. The tail copy absorbs each unit's rejection because
+     * the caller-facing promise (the return value) is where the
+     * failure is reported — the tail exists only to sequence the next
+     * unit, and rejecting it too would double-report every failure.
+     */
+    private enqueue<ResultType>(work: () => Promise<ResultType>): Promise<ResultType>
+    {
+        const chainedExecution = this.executionQueueTail.then(work, work);
+
+        // Both handlers return `undefined`, each for its own reason. The VALUE is
+        // dropped because the tail is a sequencing token, never a result — carrying a
+        // statement's rows on it would pin them in memory for as long as the next unit
+        // takes to run. The REJECTION is absorbed because the caller already owns this
+        // failure on `chainedExecution` above; the tail holds a second reference to the
+        // very same error, and leaving that one unhandled would raise an
+        // unhandled-rejection warning for a failure that is already being reported.
+        this.executionQueueTail = chainedExecution.then(
+            () => undefined,
+            () => undefined
+        );
+
+        return chainedExecution;
+    }
+
+    /**
+     * The gate both execute paths run — once at enqueue and once
+     * inside the queue link — turning a statement's guard mode into
+     * the refusal it earns.
+     *
+     * `"guarded"` covers every user, ambient, and scope-entry
+     * statement and defers wholesale to
+     * {@link assertUsableForNewWork}. `"recovery"` is the runner's
+     * savepoint pair (`ROLLBACK TO SAVEPOINT` + `RELEASE`), which has
+     * to be allowed to run against an ABORTED session: that is
+     * precisely the state Postgres accepts it in, and refusing it
+     * would deny the transaction its only route back to usable. The
+     * SETTLED check survives both modes — once the terminal statement
+     * is away there is no transaction left to recover into. The
+     * connection-class doom needs no check of its own here: the
+     * runner's doomed-beyond-recovery test refuses to compose a
+     * recovery on a lost session, so that mode never reaches this
+     * gate in that state.
+     */
+    private guardStatement(guardMode: TransactionStatementContext["guard"]): void
+    {
+        if (guardMode === "recovery")
+        {
+            if (this.settlingOutcome !== null)
+            {
+                throw new TransactionSettledError(this.connectionName, this.settlingOutcome);
+            }
+
+            return;
+        }
+
+        this.assertUsableForNewWork();
+    }
+
+    /**
+     * A statement failure aborts the CURRENT scope — the first
+     * failure is the cause every later `TransactionAbortedError`
+     * carries. A connection-class failure additionally dooms the
+     * session beyond savepoint recovery and marks the pooled
+     * connection dead, so the release path evicts the corpse however
+     * the loss surfaced.
+     */
+    private recordStatementFailure(statementFailure: unknown): void
+    {
+        if (this.abortedCauseError === null)
+        {
+            this.abortedCauseError = statementFailure;
+        }
+
+        if (statementFailure instanceof ConnectionLostError)
+        {
+            this.hasConnectionClassAbortState = true;
+            this.markConnectionDead(statementFailure);
+        }
+    }
+
+    private markConnectionDead(failure: unknown): void
+    {
+        if (this.pooledConnection.state === PooledConnectionState.Dead)
+        {
+            return;
+        }
+
+        // The driver contract translates every failure into the module's
+        // taxonomy; the wrap is the belt for a contract violation — the
+        // eviction must happen regardless of what was thrown.
+        const deathError = failure instanceof DatabaseError
+            ? failure
+            : new ConnectionLostError(`the '${this.connectionName}' transaction session`, String(failure));
+
+        this.pooledConnection.markDead(deathError);
+    }
+
+    private assertNotSettledForHookRegistration(): void
+    {
+        if (this.settlingOutcome !== null)
+        {
+            throw new TransactionSettledError(this.connectionName, this.settlingOutcome);
+        }
+    }
+
+    /**
+     * The ambient-join report for an overridden explicit pin: the
+     * FIRST override in a physical transaction warns — the call site
+     * is findable from the statement fields — and later ones log at
+     * debug, so one reporting loop cannot flood the channel. The
+     * redaction line holds here exactly as on the slow-query log:
+     * `sqlForLog` is already the withheld-text substitute for
+     * `unsafeRaw`.
+     */
+    private reportPinOverrideIfAny(context: TransactionStatementContext): void
+    {
+        if (context.overriddenPinnedSide === null)
+        {
+            return;
+        }
+
+        const overrideMessage =
+            `A '${context.overriddenPinnedSide}'-pinned statement inside the active transaction on ` +
+            `'${this.connectionName}' joined the transaction instead — escaping mid-transaction would ` +
+            `read data that ignores the transaction's own writes.`;
+            
+        const overrideContext = {
+            connection: this.connectionName,
+            overriddenPin: context.overriddenPinnedSide,
+            sql: context.sqlForLog,
+            parameterCount: context.parameterCount,
+        };
+
+        if (this.hasWarnedPinOverride)
+        {
+            log().channel("Database").debug(overrideMessage, overrideContext);
+
+            return;
+        }
+
+        this.hasWarnedPinOverride = true;
+        log().channel("Database").warn(overrideMessage, overrideContext);
+    }
+
+    /**
+     * The connection layer's slow-query line, transaction-flavoured:
+     * same redaction (text + parameter COUNT, `unsafeRaw` withheld),
+     * plus `inTransaction: true` so a slow statement can be told from
+     * a slow pool acquire when reading the channel.
+     */
+    private reportSlowStatementIfOverThreshold(context: TransactionStatementContext, durationMs: number): void
+    {
+        if (this.slowQueryThresholdMs === null || durationMs <= this.slowQueryThresholdMs)
+        {
+            return;
+        }
+
+        log().channel("Database").warn(
+            `Slow query on '${this.connectionName}' (${this.side}): ${Math.round(durationMs)}ms ` +
+            `(threshold ${this.slowQueryThresholdMs}ms).`,
+            {
+                connection: this.connectionName,
+                side: this.side,
+                durationMs: Math.round(durationMs),
+                sql: context.sqlForLog,
+                parameterCount: context.parameterCount,
+                inTransaction: true,
+            }
+        );
+    }
+}
