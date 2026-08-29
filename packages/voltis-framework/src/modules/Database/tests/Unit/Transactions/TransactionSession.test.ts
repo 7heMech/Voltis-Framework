@@ -1,0 +1,510 @@
+import { afterEach, describe, expect, test } from "bun:test";
+
+import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
+import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
+import { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
+import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
+import { ProgrammedConnectionFactory } from "@voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
+import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
+import { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
+import {
+    CapturingTransport,
+    installCapturingLogger,
+} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { FakeDriverConnectionOptions } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { TransactionStatementContext } from "@voltis/modules/Database/Types/TransactionStatementContext";
+
+const POOL_CONFIG_ENTRY: DatabaseConnectionConfig = {
+    driver: "postgres",
+    host: "session-unit.internal",
+    database: "app_db",
+    username: "app_user",
+};
+
+type SessionHarness = {
+    readonly session: TransactionSession;
+    readonly fakeConnection: FakeDriverConnection;
+    readonly pooledConnection: PooledConnection;
+    executedTexts(): readonly string[];
+};
+
+function buildSessionHarness(options: {
+    readonly slowQueryThresholdMs?: number | null;
+    readonly connectionOptions?: FakeDriverConnectionOptions;
+} = {}): SessionHarness
+{
+    const fakeConnection = new FakeDriverConnection(options.connectionOptions);
+    fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
+
+    const pooledConnection = new PooledConnection(fakeConnection, 0);
+    const factory = new ProgrammedConnectionFactory();
+    const pool = new ConnectionPool(
+        "session-unit",
+        ConnectionSide.Write,
+        ConnectionSideConfigMerger.resolvePoolConfig(POOL_CONFIG_ENTRY, ConnectionSide.Write),
+        factory.factory,
+        () => undefined
+    );
+
+    const session = new TransactionSession({
+        connectionName: "session-unit",
+        pool,
+        pooledConnection,
+        side: ConnectionSide.Write,
+        beginModes: {
+            isolation: null,
+            readOnly: false,
+            deferrable: false,
+            statementTimeoutMs: null,
+            lockTimeoutMs: null,
+            idleInTransactionTimeoutMs: null,
+        },
+        afterCommitHookFailureMode: AfterCommitHookFailureMode.Log,
+        slowQueryThresholdMs: options.slowQueryThresholdMs ?? null,
+    });
+
+    return {
+        session,
+        fakeConnection,
+        pooledConnection,
+        executedTexts: (): readonly string[] => fakeConnection.executedStatements.map((statement) => statement.text),
+    };
+}
+
+function statement(text: string): CompiledStatement
+{
+    return { text, parameters: [] };
+}
+
+function guardedContext(overrides: Partial<TransactionStatementContext> = {}): TransactionStatementContext
+{
+    return {
+        sqlForLog: overrides.sqlForLog ?? "select 1",
+        parameterCount: overrides.parameterCount ?? 0,
+        overriddenPinnedSide: overrides.overriddenPinnedSide ?? null,
+        guard: overrides.guard ?? "guarded",
+        countsTowardStatementTotal: overrides.countsTowardStatementTotal ?? true,
+    };
+}
+
+function queryFailure(fragmentText: string): QueryExecutionError
+{
+    return new QueryExecutionError(
+        "scripted failure",
+        { sqlState: "23505", sql: fragmentText, parameterCount: 0 }
+    );
+}
+
+let restoreLogger: (() => void) | null = null;
+
+function captureLogs(): CapturingTransport
+{
+    const installed = installCapturingLogger();
+    restoreLogger = installed.restore;
+    log().setLevel(LogLevel.DEBUG);
+
+    return installed.transport;
+}
+
+afterEach(() =>
+{
+    restoreLogger?.();
+    restoreLogger = null;
+});
+
+describe("TransactionSession", () => {
+    describe("the serialised execution queue", () => {
+        test("statements run one at a time, in arrival order — Promise.all cannot overtake on one session", async () => {
+            const harness = buildSessionHarness({ connectionOptions: { executeLatencyMs: 5 } });
+            const completionOrder: string[] = [];
+
+            await Promise.all([
+                harness.session.executeStatement(statement("first"), guardedContext()).then(() => completionOrder.push("first")),
+                harness.session.executeStatement(statement("second"), guardedContext()).then(() => completionOrder.push("second")),
+                harness.session.executeStatement(statement("third"), guardedContext()).then(() => completionOrder.push("third")),
+            ]);
+
+            expect(harness.executedTexts()).toEqual(["first", "second", "third"]);
+            expect(completionOrder).toEqual(["first", "second", "third"]);
+        });
+
+        test("a statement queued behind a failure aborts with the TYPED error at its own execution — and never reaches the driver", async () => {
+            const harness = buildSessionHarness();
+            harness.fakeConnection.scriptFailureFor("first", queryFailure("first"));
+
+            const [firstOutcome, secondOutcome] = await Promise.allSettled([
+                harness.session.executeStatement(statement("first"), guardedContext()),
+                harness.session.executeStatement(statement("second"), guardedContext()),
+            ]);
+
+            expect(firstOutcome.status).toBe("rejected");
+            expect((firstOutcome as PromiseRejectedResult).reason).toBeInstanceOf(QueryExecutionError);
+
+            // The second statement was queued while the session was
+            // healthy; only the execution-time re-check can see the
+            // predecessor's failure — and it must answer with the typed
+            // aborted error carrying the ORIGINAL failure, never by
+            // running against the server's 25P02 state.
+            expect(secondOutcome.status).toBe("rejected");
+            const abortedRejection = (secondOutcome as PromiseRejectedResult).reason;
+            expect(abortedRejection).toBeInstanceOf(TransactionAbortedError);
+            expect((abortedRejection as TransactionAbortedError).cause).toBeInstanceOf(QueryExecutionError);
+            expect(harness.executedTexts()).toEqual(["first"]);
+        });
+    });
+
+    describe("guards and their honesty", () => {
+        test("an aborted session refuses new guarded work with the original failure as cause", async () => {
+            const harness = buildSessionHarness();
+            harness.fakeConnection.scriptFailureFor("boom", queryFailure("boom"));
+
+            await expect(harness.session.executeStatement(statement("boom"), guardedContext())).rejects.toBeInstanceOf(QueryExecutionError);
+
+            expect(harness.session.isAborted).toBe(true);
+            expect(() => harness.session.executeStatement(statement("after"), guardedContext()))
+                .toThrow(TransactionAbortedError);
+        });
+
+        test("the recovery guard bypasses ABORTED — rollback-to-savepoint is exactly the statement Postgres permits there — but never SETTLED", async () => {
+            const harness = buildSessionHarness();
+            harness.fakeConnection.scriptFailureFor("boom", queryFailure("boom"));
+
+            await expect(harness.session.executeStatement(statement("boom"), guardedContext())).rejects.toBeInstanceOf(QueryExecutionError);
+
+            await harness.session.executeStatement(
+                statement("rollback to savepoint recovery_probe"),
+                guardedContext({ guard: "recovery", countsTowardStatementTotal: false })
+            );
+            expect(harness.executedTexts()).toEqual(["boom", "rollback to savepoint recovery_probe"]);
+
+            await harness.session.settleWith(null, "rolled back");
+            expect(() => harness.session.executeStatement(
+                statement("too late"),
+                guardedContext({ guard: "recovery" })
+            )).toThrow(TransactionSettledError);
+        });
+
+        test("clearing the aborted state after savepoint recovery restores the session — but a connection-class doom stays", async () => {
+            const recoverableHarness = buildSessionHarness();
+            recoverableHarness.fakeConnection.scriptFailureFor("boom", queryFailure("boom"));
+            await expect(recoverableHarness.session.executeStatement(statement("boom"), guardedContext()))
+                .rejects.toBeInstanceOf(QueryExecutionError);
+
+            recoverableHarness.session.clearAbortedStateAfterSavepointRecovery();
+            expect(recoverableHarness.session.isAborted).toBe(false);
+            await recoverableHarness.session.executeStatement(statement("healthy again"), guardedContext());
+
+            const doomedHarness = buildSessionHarness();
+            doomedHarness.fakeConnection.simulateDeath();
+            await expect(doomedHarness.session.executeStatement(statement("anything"), guardedContext()))
+                .rejects.toBeInstanceOf(ConnectionLostError);
+
+            doomedHarness.session.clearAbortedStateAfterSavepointRecovery();
+            expect(doomedHarness.session.hasConnectionClassAbort).toBe(true);
+            expect(() => doomedHarness.session.executeStatement(statement("still doomed"), guardedContext()))
+                .toThrow(TransactionAbortedError);
+        });
+
+        test("a connection-class failure marks the pooled connection dead so the release path evicts the corpse", async () => {
+            const harness = buildSessionHarness();
+            harness.fakeConnection.simulateDeath();
+
+            await expect(harness.session.executeStatement(statement("anything"), guardedContext()))
+                .rejects.toBeInstanceOf(ConnectionLostError);
+
+            expect(harness.pooledConnection.state).toBe(PooledConnectionState.Dead);
+        });
+    });
+
+    describe("settlement", () => {
+        test("settling is exactly-once — the second settle throws naming how the first ended", async () => {
+            const harness = buildSessionHarness();
+
+            await harness.session.settleWith(statement("commit"), "committed");
+
+            let secondSettle: unknown = null;
+            try
+            {
+                harness.session.settleWith(statement("rollback"), "rolled back");
+            }
+            catch (thrown)
+            {
+                secondSettle = thrown;
+            }
+
+            expect(secondSettle).toBeInstanceOf(TransactionSettledError);
+            expect((secondSettle as TransactionSettledError).settledOutcome).toBe("committed");
+        });
+
+        test("a null terminal statement settles WITHOUT touching the driver — the connection-loss skip path", async () => {
+            const harness = buildSessionHarness();
+
+            await harness.session.settleWith(null, "rolled back");
+
+            expect(harness.session.isSettled).toBe(true);
+            expect(harness.executedTexts()).toEqual([]);
+        });
+
+        test("work already queued when settlement starts still runs BEFORE the terminal statement — arrival order is the contract", async () => {
+            const harness = buildSessionHarness({ connectionOptions: { executeLatencyMs: 5 } });
+
+            const queuedStatement = harness.session.executeStatement(statement("queued before settle"), guardedContext());
+            const settlement = harness.session.settleWith(statement("commit"), "committed");
+
+            await Promise.all([queuedStatement, settlement]);
+
+            expect(harness.executedTexts()).toEqual(["queued before settle", "commit"]);
+        });
+
+        test("work enqueued AFTER settlement starts is refused up front — it must never race the terminal statement", async () => {
+            const harness = buildSessionHarness();
+            const settlement = harness.session.settleWith(statement("commit"), "committed");
+
+            expect(() => harness.session.executeStatement(statement("too late"), guardedContext()))
+                .toThrow(TransactionSettledError);
+
+            await settlement;
+            expect(harness.executedTexts()).toEqual(["commit"]);
+        });
+
+        test("a failed terminal statement marks the connection dead and relabels the outcome to 'rolled back' — the server's own answer to a failed COMMIT", async () => {
+            const harness = buildSessionHarness();
+            harness.fakeConnection.scriptFailureFor("commit", queryFailure("commit"));
+
+            await expect(harness.session.settleWith(statement("commit"), "committed"))
+                .rejects.toBeInstanceOf(QueryExecutionError);
+
+            expect(harness.pooledConnection.state).toBe(PooledConnectionState.Dead);
+
+            let lateUse: unknown = null;
+            try
+            {
+                harness.session.executeStatement(statement("after failed commit"), guardedContext());
+            }
+            catch (thrown)
+            {
+                lateUse = thrown;
+            }
+            expect(lateUse).toBeInstanceOf(TransactionSettledError);
+            expect((lateUse as TransactionSettledError).settledOutcome).toBe("rolled back");
+        });
+
+        test("a terminal statement lost to the CONNECTION reports through the aborted guard — the honest story for the commit ambiguity", async () => {
+            const harness = buildSessionHarness();
+            harness.fakeConnection.scriptFailureFor(
+                "commit",
+                new ConnectionLostError("postgres://fake:***@fake-host:5432/fake_database", "socket vanished mid-commit")
+            );
+
+            await expect(harness.session.settleWith(statement("commit"), "committed"))
+                .rejects.toBeInstanceOf(ConnectionLostError);
+
+            // "It rolled back" would be a lie here — nobody knows. The
+            // connection-class guard outranks the settled one, so late
+            // use reads as aborted-by-connection-loss instead.
+            let lateUse: unknown = null;
+            try
+            {
+                harness.session.executeStatement(statement("after lost commit"), guardedContext());
+            }
+            catch (thrown)
+            {
+                lateUse = thrown;
+            }
+            expect(lateUse).toBeInstanceOf(TransactionAbortedError);
+            expect((lateUse as TransactionAbortedError).cause).toBeInstanceOf(ConnectionLostError);
+        });
+
+        test("the bound settled-cleanup runs exactly once, on success and failure paths alike", async () => {
+            const cleanHarness = buildSessionHarness();
+            let cleanRunCount = 0;
+            cleanHarness.session.bindSettledCleanup(() => { cleanRunCount += 1; });
+            await cleanHarness.session.settleWith(statement("commit"), "committed");
+            expect(cleanRunCount).toBe(1);
+
+            const failingHarness = buildSessionHarness();
+            failingHarness.fakeConnection.scriptFailureFor("commit", queryFailure("commit"));
+            let failingCleanRunCount = 0;
+            failingHarness.session.bindSettledCleanup(() => { failingCleanRunCount += 1; });
+            await expect(failingHarness.session.settleWith(statement("commit"), "committed")).rejects.toBeInstanceOf(QueryExecutionError);
+            expect(failingCleanRunCount).toBe(1);
+        });
+
+        test("marking a failed begin recipe evicts the possibly-in-transaction connection", () => {
+            const harness = buildSessionHarness();
+
+            harness.session.markConnectionDeadForFailedBegin(queryFailure("set_config"));
+
+            expect(harness.pooledConnection.state).toBe(PooledConnectionState.Dead);
+            expect(harness.session.isAborted).toBe(true);
+        });
+    });
+
+    describe("bookkeeping the runner reads", () => {
+        test("savepoint names are monotonic per session and spelt in full", () => {
+            const harness = buildSessionHarness();
+
+            expect(harness.session.claimNextSavepointName()).toBe("voltis_savepoint_1");
+            expect(harness.session.claimNextSavepointName()).toBe("voltis_savepoint_2");
+            expect(harness.session.claimNextSavepointName()).toBe("voltis_savepoint_3");
+        });
+
+        test("scope depth tracks enter/exit pairs", () => {
+            const harness = buildSessionHarness();
+
+            expect(harness.session.savepointDepth).toBe(0);
+            expect(harness.session.enterSavepointScope()).toBe(1);
+            expect(harness.session.enterSavepointScope()).toBe(2);
+            harness.session.exitSavepointScope();
+            expect(harness.session.savepointDepth).toBe(1);
+        });
+
+        test("the statement total counts successful user statements only — control statements and failures stay out", async () => {
+            const harness = buildSessionHarness();
+            harness.fakeConnection.scriptFailureFor("fails", queryFailure("fails"));
+
+            await harness.session.executeStatement(statement("user work"), guardedContext());
+            await harness.session.executeStatement(
+                statement("savepoint control"),
+                guardedContext({ guard: "recovery", countsTowardStatementTotal: false })
+            );
+            await expect(harness.session.executeStatement(statement("fails"), guardedContext({ guard: "recovery" })))
+                .rejects.toBeInstanceOf(QueryExecutionError);
+
+            expect(harness.session.statementTotal).toBe(1);
+        });
+
+        test("hook queues refuse registration after settlement, and draining hands the queue over exactly once", async () => {
+            const harness = buildSessionHarness();
+            const firstHook = (): void => undefined;
+            const secondHook = (): void => undefined;
+
+            harness.session.queueAfterCommitHook(firstHook);
+            harness.session.queueAfterCommitHook(secondHook);
+
+            expect(harness.session.drainAfterCommitHooks()).toEqual([firstHook, secondHook]);
+            expect(harness.session.drainAfterCommitHooks()).toEqual([]);
+
+            await harness.session.settleWith(null, "rolled back");
+            expect(() => harness.session.queueAfterCommitHook(() => undefined)).toThrow(TransactionSettledError);
+            expect(() => harness.session.queueAfterRollbackHook(() => undefined)).toThrow(TransactionSettledError);
+        });
+
+        test("the handle binding is a loud two-step — reading an unbound handle fails rather than returning nothing", () => {
+            const harness = buildSessionHarness();
+
+            expect(() => harness.session.handle).toThrow("no bound handle");
+        });
+    });
+
+    describe("observability and its redaction", () => {
+        test("a slow statement warns with the statement text, the parameter COUNT, and inTransaction: true", async () => {
+            const capturedLogs = captureLogs();
+            const harness = buildSessionHarness({
+                slowQueryThresholdMs: 1,
+                connectionOptions: { executeLatencyMs: 10 },
+            });
+
+            await harness.session.executeStatement(
+                statement("select pg_sleep(1)"),
+                guardedContext({ sqlForLog: "select pg_sleep(1)", parameterCount: 2 })
+            );
+            await log().flush();
+
+            const slowWarnings = capturedLogs.records().filter((record) => record.message.includes("Slow query"));
+            expect(slowWarnings).toHaveLength(1);
+            expect(slowWarnings[0]?.levelName).toBe("WARN");
+            expect(slowWarnings[0]?.context["sql"]).toBe("select pg_sleep(1)");
+            expect(slowWarnings[0]?.context["parameterCount"]).toBe(2);
+            expect(slowWarnings[0]?.context["inTransaction"]).toBe(true);
+        });
+
+        test("a slow raw statement withholds its text — on that one path the text IS the values", async () => {
+            const capturedLogs = captureLogs();
+            const harness = buildSessionHarness({
+                slowQueryThresholdMs: 1,
+                connectionOptions: { executeLatencyMs: 10 },
+            });
+            const secretBearingText = "insert into tokens values ('sk_live_SENTINEL')";
+
+            await harness.session.executeRawStatement(secretBearingText, { overriddenPinnedSide: null });
+            await log().flush();
+
+            const slowWarnings = capturedLogs.records().filter((record) => record.message.includes("Slow query"));
+            expect(slowWarnings).toHaveLength(1);
+            expect(slowWarnings[0]?.context["sql"]).toBe(TransactionSession.UNSAFE_RAW_SLOW_LOG_TEXT);
+            expect(`${slowWarnings[0]?.message} ${JSON.stringify(slowWarnings[0]?.context)}`).not.toContain("sk_live_SENTINEL");
+            expect(harness.fakeConnection.executedRawTexts).toEqual([secretBearingText]);
+        });
+
+        test("the FIRST disagreeing pin in a transaction warns with the statement fields; later ones log at debug", async () => {
+            const capturedLogs = captureLogs();
+            const harness = buildSessionHarness();
+
+            await harness.session.executeStatement(
+                statement("select 1 as first_probe"),
+                guardedContext({ sqlForLog: "select 1 as first_probe", overriddenPinnedSide: ConnectionSide.Read })
+            );
+            await harness.session.executeStatement(
+                statement("select 2 as second_probe"),
+                guardedContext({ sqlForLog: "select 2 as second_probe", overriddenPinnedSide: ConnectionSide.Read })
+            );
+            await log().flush();
+
+            const overrideReports = capturedLogs.records().filter(
+                (record) => record.message.includes("-pinned statement inside the active transaction")
+            );
+            expect(overrideReports).toHaveLength(2);
+            expect(overrideReports[0]?.levelName).toBe("WARN");
+            expect(overrideReports[0]?.context["sql"]).toBe("select 1 as first_probe");
+            expect(overrideReports[0]?.context["overriddenPin"]).toBe("read");
+            expect(overrideReports[1]?.levelName).toBe("DEBUG");
+        });
+
+        test("a pin that AGREES with the session's side reports nothing — its statement ran exactly where the pin sent it", async () => {
+            // Regression: the override report once fired for ANY pinned
+            // statement joining ambiently, flooding read-side
+            // transactions whose statements were pinned read.
+            const capturedLogs = captureLogs();
+            const harness = buildSessionHarness();
+
+            await harness.session.executeStatement(
+                statement("select 1"),
+                guardedContext({ overriddenPinnedSide: ConnectionSide.Write })
+            );
+            await log().flush();
+
+            const overrideReports = capturedLogs.records().filter(
+                (record) => record.message.includes("-pinned statement inside the active transaction")
+            );
+            expect(overrideReports).toHaveLength(0);
+        });
+
+        test("a raw statement's pin override substitutes the withheld-text constant in the warning", async () => {
+            const capturedLogs = captureLogs();
+            const harness = buildSessionHarness();
+
+            await harness.session.executeRawStatement(
+                "select 'raw override probe'",
+                { overriddenPinnedSide: ConnectionSide.Read }
+            );
+            await log().flush();
+
+            const overrideReports = capturedLogs.records().filter(
+                (record) => record.message.includes("-pinned statement inside the active transaction")
+            );
+            expect(overrideReports).toHaveLength(1);
+            expect(overrideReports[0]?.context["sql"]).toBe(TransactionSession.UNSAFE_RAW_SLOW_LOG_TEXT);
+        });
+    });
+});

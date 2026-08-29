@@ -171,12 +171,15 @@ export class TransactionSession
 
     /**
      * Execute one compiled statement on the held connection, through
-     * the serialised queue. Guards run twice deliberately: at enqueue
-     * (fail fast — a lazy `PendingQuery` consumed after settlement
-     * throws here without ever queueing) and again INSIDE the queue
-     * link at execution time, because a statement queued while healthy
-     * must observe a predecessor's failure (`Promise.all` inside the
-     * callback) rather than run against the server's 25P02 state.
+     * the serialised queue. Two guards with two different jobs: the
+     * ENQUEUE-time guard owns the settled state (a lazy `PendingQuery`
+     * consumed after settlement throws here without ever queueing,
+     * while work legally queued before settlement stays ahead of the
+     * terminal statement in arrival order); the EXECUTION-time
+     * re-check owns the aborted state, because a statement queued
+     * while healthy must observe a predecessor's failure
+     * (`Promise.all` inside the callback) rather than run against the
+     * server's 25P02 state.
      */
     public executeStatement(
         statement: CompiledStatement,
@@ -188,7 +191,7 @@ export class TransactionSession
 
         return this.enqueue(async () =>
         {
-            this.guardStatement(context.guard);
+            this.guardStatementAtExecution(context.guard);
 
             const startedAtMs = performance.now();
 
@@ -235,7 +238,7 @@ export class TransactionSession
 
         return this.enqueue(async () =>
         {
-            this.guardStatement(context.guard);
+            this.guardStatementAtExecution(context.guard);
 
             const startedAtMs = performance.now();
 
@@ -465,6 +468,29 @@ export class TransactionSession
         }
 
         this.assertUsableForNewWork();
+    }
+
+    /**
+     * The inside-the-queue-link re-check. It deliberately does NOT
+     * check the settled state: a statement that passed the enqueue
+     * guard sits AHEAD of any later terminal statement in the chain,
+     * and killing it here would break the arrival-order contract for
+     * work queued just before settlement. What it must observe is a
+     * PREDECESSOR's failure — the aborted state, and the
+     * connection-class doom — which only exists once this link's turn
+     * comes.
+     */
+    private guardStatementAtExecution(guardMode: TransactionStatementContext["guard"]): void
+    {
+        if (this.hasConnectionClassAbortState)
+        {
+            throw new TransactionAbortedError(this.connectionName, { cause: this.abortedCauseError });
+        }
+
+        if (guardMode === "guarded" && this.abortedCauseError !== null)
+        {
+            throw new TransactionAbortedError(this.connectionName, { cause: this.abortedCauseError });
+        }
     }
 
     /**
