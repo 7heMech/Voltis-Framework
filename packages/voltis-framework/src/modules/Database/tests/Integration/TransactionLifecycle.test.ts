@@ -1,0 +1,405 @@
+import { afterEach, describe, expect, test } from "bun:test";
+
+import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
+import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import {
+    CapturingTransport,
+    ensureTestLoggerBootstrapped,
+    installCapturingLogger,
+} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
+
+// The runner narrates its lifecycle on the Database channel — a bound
+// logger is a precondition for every case here (idempotent).
+ensureTestLoggerBootstrapped();
+
+type LifecycleHarness = {
+    readonly manager: DatabaseManager;
+    readonly writeConnections: FakeDriverConnection[];
+    readonly readConnections: FakeDriverConnection[];
+    writeTexts(): readonly string[];
+};
+
+function buildHarness(databaseConfig?: DatabaseConfigShape): LifecycleHarness
+{
+    const writeConnections: FakeDriverConnection[] = [];
+    const readConnections: FakeDriverConnection[] = [];
+    const driver = new FakeDriver({
+        configureNewConnection: (fakeConnection, target) =>
+        {
+            fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
+
+            if (target.side === "read")
+            {
+                readConnections.push(fakeConnection);
+            }
+            else
+            {
+                writeConnections.push(fakeConnection);
+            }
+        },
+    });
+
+    const container = createTestServiceContainer();
+    container.registerFrameworkRequestScopedFactory(
+        DatabaseRequestState,
+        () => new DatabaseRequestState(),
+        "DatabaseRequestState"
+    );
+
+    const manager = new DatabaseManager(
+        databaseConfig ?? {
+            default: "primary",
+            bootCheck: "off",
+            connections: {
+                primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
+                analytics: { driver: "postgres", host: "analytics.internal", database: "metrics_db", username: "app_user" },
+            },
+        },
+        container,
+        "fallback-app",
+        driver
+    );
+
+    return {
+        manager,
+        writeConnections,
+        readConnections,
+        writeTexts: (): readonly string[] =>
+            writeConnections.flatMap((fakeConnection) => fakeConnection.executedStatements.map((statement) => statement.text)),
+    };
+}
+
+/** The split-sides config for the routing-facing cases. */
+function splitSidesConfig(): DatabaseConfigShape
+{
+    return {
+        default: "primary",
+        bootCheck: "off",
+        connections: {
+            primary: {
+                driver: "postgres",
+                host: "primary.internal",
+                database: "app_db",
+                username: "app_user",
+                sticky: true,
+                read: { host: "replica.internal" },
+                write: { host: "primary.internal" },
+            },
+        },
+    };
+}
+
+let restoreLogger: (() => void) | null = null;
+
+function captureLogs(): CapturingTransport
+{
+    const installed = installCapturingLogger();
+    restoreLogger = installed.restore;
+    log().setLevel(LogLevel.DEBUG);
+
+    return installed.transport;
+}
+
+afterEach(() =>
+{
+    restoreLogger?.();
+    restoreLogger = null;
+});
+
+describe("transaction lifecycle over the wired connection", () => {
+    describe("commit and rollback", () => {
+        test("a returning callback wraps its statements in begin/commit on ONE connection, and the value passes through", async () => {
+            const harness = buildHarness();
+            const connection = harness.manager.connection();
+
+            const returnedValue = await connection.transaction(async (transaction) =>
+            {
+                await transaction.insert("insert into orders (id) values (:id)", { id: 1 });
+                await transaction.select("select from inside");
+
+                return "value-through";
+            });
+
+            expect(returnedValue).toBe("value-through");
+            expect(harness.writeConnections).toHaveLength(1);
+            expect(harness.writeTexts()).toEqual([
+                "begin",
+                "insert into orders (id) values ($1)",
+                "select from inside",
+                "commit",
+            ]);
+        });
+
+        test("a throwing callback rolls back — the error propagates unchanged and rollback replaces commit", async () => {
+            const harness = buildHarness();
+            const connection = harness.manager.connection();
+            const businessFailure = new Error("business rule says no");
+
+            let observedFailure: unknown = null;
+            try
+            {
+                await connection.transaction(async (transaction) =>
+                {
+                    await transaction.insert("insert into orders (id) values (:id)", { id: 1 });
+                    throw businessFailure;
+                });
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            expect(observedFailure).toBe(businessFailure);
+            expect(harness.writeTexts()).toEqual([
+                "begin",
+                "insert into orders (id) values ($1)",
+                "rollback",
+            ]);
+        });
+
+        test("options travel into the begin recipe as composed text and binds", async () => {
+            const harness = buildHarness();
+            const connection = harness.manager.connection();
+
+            await connection.transaction(async () => undefined, {
+                isolation: "serializable",
+                statementTimeoutMs: 5_000,
+            });
+
+            expect(harness.writeTexts()).toEqual([
+                "begin isolation level serializable",
+                "select set_config('statement_timeout', $1, true)",
+                "commit",
+            ]);
+            expect(harness.writeConnections[0]?.executedStatements[1]?.parameters).toEqual(["5000"]);
+        });
+    });
+
+    describe("ambient participation", () => {
+        test("the handle, the connection surface, and a tagged template all land on the transaction's one connection", async () => {
+            const harness = buildHarness();
+            const connection = harness.manager.connection();
+
+            await connection.transaction(async (transaction) =>
+            {
+                await transaction.insert("insert via the handle");
+                await connection.select("select via the ambient surface");
+                await connection.sql`select tagged ${42}`;
+            });
+
+            expect(harness.writeConnections).toHaveLength(1);
+            expect(harness.writeTexts()).toEqual([
+                "begin",
+                "insert via the handle",
+                "select via the ambient surface",
+                "select tagged $1",
+                "commit",
+            ]);
+        });
+
+        test("a DIFFERENT connection name stays outside the transaction — no pretend distributed semantics", async () => {
+            const harness = buildHarness();
+            const primaryConnection = harness.manager.connection();
+            const analyticsConnection = harness.manager.connection("analytics");
+
+            await primaryConnection.transaction(async () =>
+            {
+                await analyticsConnection.insert("insert into events");
+            });
+
+            // Two physical connections: the transaction's own, and the
+            // analytics statement's ordinary pooled one — with no
+            // transaction control around the analytics work.
+            expect(harness.writeConnections).toHaveLength(2);
+            const analyticsTexts = harness.writeConnections[1]?.executedStatements.map((statement) => statement.text);
+            expect(analyticsTexts).toEqual(["insert into events"]);
+        });
+
+        test("a lazy tagged query consumed after settlement throws TransactionSettledError; plain pooled work still runs", async () => {
+            const harness = buildHarness();
+            const connection = harness.manager.connection();
+            let lazyQuery: PendingQuery<{ answer: number }> | null = null;
+
+            await connection.transaction(async (transaction) =>
+            {
+                lazyQuery = transaction.sql<{ answer: number }>`select deferred`;
+            });
+
+            expect(lazyQuery).not.toBe(null);
+            let lateConsumption: unknown = null;
+            try
+            {
+                await lazyQuery!;
+            }
+            catch (thrown)
+            {
+                lateConsumption = thrown;
+            }
+
+            expect(lateConsumption).toBeInstanceOf(TransactionSettledError);
+            expect((lateConsumption as TransactionSettledError).settledOutcome).toBe("committed");
+
+            // The connection itself is unharmed — ordinary pooled work
+            // resumes immediately after the transaction.
+            const rows = await connection.select("select after the transaction");
+            expect(rows).toEqual([{ answer: 1 }]);
+        });
+
+        test("Promise.all inside a callback is legal but serialised — arrival order holds on the one session", async () => {
+            const harness = buildHarness();
+            const connection = harness.manager.connection();
+
+            await connection.transaction(async (transaction) =>
+            {
+                await Promise.all([
+                    transaction.select("concurrent first"),
+                    connection.select("concurrent second"),
+                    transaction.select("concurrent third"),
+                ]);
+            });
+
+            expect(harness.writeTexts()).toEqual([
+                "begin",
+                "concurrent first",
+                "concurrent second",
+                "concurrent third",
+                "commit",
+            ]);
+        });
+    });
+
+    describe("routing integration — sticky and the pin rung", () => {
+        test("BEGIN is a routed write: inside a request frame, a transaction flags sticky and later plain reads stay on the write side", async () => {
+            const harness = buildHarness(splitSidesConfig());
+            const connection = harness.manager.connection();
+
+            await runInTestRequestScope(async () =>
+            {
+                await connection.transaction(async (transaction) =>
+                {
+                    await transaction.insert("insert inside");
+                });
+
+                await connection.select("read after the transaction");
+            });
+
+            // The read landed on the WRITE side — sticky, flagged by the
+            // transaction's own BEGIN.
+            expect(harness.writeTexts()).toContain("read after the transaction");
+            expect(harness.readConnections.flatMap((fakeConnection) => fakeConnection.executedStatements)).toHaveLength(0);
+        });
+
+        test("a fresh frame starts clean — its plain read routes to the read side again", async () => {
+            const harness = buildHarness(splitSidesConfig());
+            const connection = harness.manager.connection();
+
+            await runInTestRequestScope(async () =>
+            {
+                await connection.transaction(async (transaction) =>
+                {
+                    await transaction.insert("insert inside");
+                });
+            });
+
+            await runInTestRequestScope(async () =>
+            {
+                await connection.select("read in a fresh frame");
+            });
+
+            const readTexts = harness.readConnections.flatMap(
+                (fakeConnection) => fakeConnection.executedStatements.map((statement) => statement.text)
+            );
+            expect(readTexts).toEqual(["read in a fresh frame"]);
+        });
+
+        test("a read-pinned statement inside a write-side transaction JOINS it — warned once, then debug, with the statement fields", async () => {
+            const capturedLogs = captureLogs();
+            const harness = buildHarness(splitSidesConfig());
+            const connection = harness.manager.connection();
+
+            await connection.transaction(async () =>
+            {
+                await connection.read.select("select 1 as first_pin_probe");
+                await connection.read.select("select 2 as second_pin_probe");
+            });
+            await log().flush();
+
+            // Both pinned reads ran on the transaction's write-side
+            // connection; the replica saw nothing.
+            expect(harness.writeTexts()).toContain("select 1 as first_pin_probe");
+            expect(harness.readConnections).toHaveLength(0);
+
+            const overrideReports = capturedLogs.records().filter(
+                (record) => record.message.includes("-pinned statement inside the active transaction")
+            );
+            expect(overrideReports).toHaveLength(2);
+            expect(overrideReports[0]?.levelName).toBe("WARN");
+            expect(overrideReports[0]?.context["sql"]).toBe("select 1 as first_pin_probe");
+            expect(overrideReports[1]?.levelName).toBe("DEBUG");
+        });
+
+        test("a pin that AGREES with the transaction's side reports nothing", async () => {
+            const capturedLogs = captureLogs();
+            const harness = buildHarness(splitSidesConfig());
+            const connection = harness.manager.connection();
+
+            await connection.transaction(async () =>
+            {
+                await connection.write.select("write-pinned inside a write-side transaction");
+            });
+            await log().flush();
+
+            const overrideReports = capturedLogs.records().filter(
+                (record) => record.message.includes("-pinned statement inside the active transaction")
+            );
+            expect(overrideReports).toHaveLength(0);
+        });
+    });
+
+    describe("a layered composition, sequence-asserted", () => {
+        test("handle verbs, ambient calls, a tagged template, and a nested transaction() compose into one exact statement sequence", async () => {
+            const harness = buildHarness();
+            const connection = harness.manager.connection();
+
+            const nestedValue = await connection.transaction(async (transaction) =>
+            {
+                await transaction.insert("outer insert");
+
+                const composedValue = await connection.transaction(async (nestedTransaction) =>
+                {
+                    // Composition hands the SAME handle to the nested
+                    // callback — one physical transaction throughout.
+                    expect(nestedTransaction).toBe(transaction);
+                    await nestedTransaction.update("nested update");
+
+                    return "from-the-nested-scope";
+                });
+
+                await connection.sql`select composed ${7}`;
+
+                return composedValue;
+            });
+
+            expect(nestedValue).toBe("from-the-nested-scope");
+            expect(harness.writeConnections).toHaveLength(1);
+            expect(harness.writeTexts()).toEqual([
+                "begin",
+                "outer insert",
+                'savepoint "voltis_savepoint_1"',
+                "nested update",
+                'release savepoint "voltis_savepoint_1"',
+                "select composed $1",
+                "commit",
+            ]);
+        });
+    });
+});
