@@ -434,5 +434,25 @@ describe("serve and console channels against voltis_test", () => {
             expect(spawnedApp.standardOutput()).toContain("DB_PROBE_OK:42");
             expect(spawnedApp.standardOutput()).toContain("LIVE_APP_COMMAND_SETTLED:0");
         });
+
+        liveTest("a spawned TRANSACTION-running command commits, fires its hook, and still exits on its own — no retry timer or hook queue holds the process", async () => {
+            await harness.adminExecuteRaw(
+                "create table voltis_live_trx_probe (source text not null, backend_pid int not null)"
+            );
+            const composedRoot = await composeLiveApp(singleEntryConfig("voltis-live-one-shot-trx"));
+            const spawnedApp = SpawnedLiveApp.start(composedRoot, ["db:trx-probe"]);
+
+            const exitCode = await spawnedApp.waitForNaturalExit();
+
+            expect(exitCode).toBe(0);
+            expect(spawnedApp.standardOutput()).toContain("DB_TRX_PROBE_OK:1");
+            expect(spawnedApp.standardOutput()).toContain("DB_TRX_PROBE_HOOK_RAN");
+            expect(spawnedApp.standardOutput()).toContain("LIVE_APP_COMMAND_SETTLED:0");
+
+            // The one-shot's transaction was a real commit — its row
+            // survived the process.
+            const committedView = await harness.adminExecute("select source from voltis_live_trx_probe");
+            expect(committedView.rows).toEqual([{ source: "command" }]);
+        });
     });
 });
