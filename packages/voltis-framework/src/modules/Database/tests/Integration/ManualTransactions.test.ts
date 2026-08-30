@@ -1,0 +1,349 @@
+import { afterEach, describe, expect, test } from "bun:test";
+
+import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
+import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
+import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
+import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import {
+    CapturingTransport,
+    ensureTestLoggerBootstrapped,
+    installCapturingLogger,
+} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+
+ensureTestLoggerBootstrapped();
+
+type ManualHarness = {
+    readonly manager: DatabaseManager;
+    readonly connection: DatabaseConnection;
+    readonly openedConnections: FakeDriverConnection[];
+    textsOf(connectionIndex: number): readonly string[];
+};
+
+function buildHarness(scriptConnection?: (fakeConnection: FakeDriverConnection) => void): ManualHarness
+{
+    const openedConnections: FakeDriverConnection[] = [];
+    const driver = new FakeDriver({
+        configureNewConnection: (fakeConnection) =>
+        {
+            fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
+            scriptConnection?.(fakeConnection);
+            openedConnections.push(fakeConnection);
+        },
+    });
+
+    const container = createTestServiceContainer();
+    container.registerFrameworkRequestScopedFactory(
+        DatabaseRequestState,
+        () => new DatabaseRequestState(),
+        "DatabaseRequestState"
+    );
+
+    const manager = new DatabaseManager(
+        {
+            default: "primary",
+            bootCheck: "off",
+            connections: {
+                primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
+            },
+        },
+        container,
+        "fallback-app",
+        driver
+    );
+
+    return {
+        manager,
+        connection: manager.connection(),
+        openedConnections,
+        textsOf: (connectionIndex: number): readonly string[] =>
+            (openedConnections[connectionIndex]?.executedStatements ?? []).map((statement) => statement.text),
+    };
+}
+
+let restoreLogger: (() => void) | null = null;
+
+function captureLogs(): CapturingTransport
+{
+    const installed = installCapturingLogger();
+    restoreLogger = installed.restore;
+
+    return installed.transport;
+}
+
+afterEach(() =>
+{
+    restoreLogger?.();
+    restoreLogger = null;
+});
+
+describe("manual transactions — caller-owned settlement", () => {
+    describe("the settle verbs", () => {
+        test("begin/commit wraps the caller's statements and releases the connection", async () => {
+            const harness = buildHarness();
+
+            const manualTransaction = await harness.connection.beginTransaction();
+            expect(manualTransaction.isSettled).toBe(false);
+
+            await manualTransaction.insert("insert via the handle");
+            await manualTransaction.commit();
+
+            expect(manualTransaction.isSettled).toBe(true);
+            expect(harness.textsOf(0)).toEqual(["begin", "insert via the handle", "commit"]);
+            expect(harness.connection.stats().write.inUse).toBe(0);
+        });
+
+        test("rollback() undoes the span — same shape, rollback replacing commit", async () => {
+            const harness = buildHarness();
+
+            const manualTransaction = await harness.connection.beginTransaction();
+            await manualTransaction.insert("insert to discard");
+            await manualTransaction.rollback();
+
+            expect(manualTransaction.isSettled).toBe(true);
+            expect(harness.textsOf(0)).toEqual(["begin", "insert to discard", "rollback"]);
+        });
+
+        test("settlement is exactly-once in both directions — the second settle throws naming how the handle ended, and logs NOTHING", async () => {
+            // Regression: the settle paths once fed the exactly-once
+            // guard's refusal through their wire-failure handling — a
+            // rollback() after commit logged a false "ROLLBACK failed —
+            // evicted" warning for a connection that was never held. A
+            // guard refusal is a caller error and must propagate silent
+            // and clean.
+            const capturedLogs = captureLogs();
+            const harness = buildHarness();
+
+            const committedTransaction = await harness.connection.beginTransaction();
+            await committedTransaction.commit();
+
+            let rollbackAfterCommit: unknown = null;
+            try
+            {
+                await committedTransaction.rollback();
+            }
+            catch (thrown)
+            {
+                rollbackAfterCommit = thrown;
+            }
+
+            expect(rollbackAfterCommit).toBeInstanceOf(TransactionSettledError);
+            expect((rollbackAfterCommit as TransactionSettledError).settledOutcome).toBe("committed");
+
+            const rolledBackTransaction = await harness.connection.beginTransaction();
+            await rolledBackTransaction.rollback();
+
+            let commitAfterRollback: unknown = null;
+            try
+            {
+                await rolledBackTransaction.commit();
+            }
+            catch (thrown)
+            {
+                commitAfterRollback = thrown;
+            }
+
+            expect(commitAfterRollback).toBeInstanceOf(TransactionSettledError);
+            expect((commitAfterRollback as TransactionSettledError).settledOutcome).toBe("rolled back");
+
+            await log().flush();
+            expect(capturedLogs.records().filter((record) => record.levelName === "WARN")).toHaveLength(0);
+        });
+
+        test("commit() on an ABORTED transaction is refused with the original cause — a commit that silently rolls back would lie", async () => {
+            const harness = buildHarness();
+            const manualTransaction = await harness.connection.beginTransaction();
+            harness.openedConnections[0]?.scriptFailureFor("doomed insert", new QueryExecutionError(
+                "duplicate key value violates unique constraint",
+                { sqlState: "23505", sql: "doomed insert", parameterCount: 0 }
+            ));
+
+            try
+            {
+                await manualTransaction.insert("doomed insert");
+            }
+            catch
+            {
+                // The statement failure aborts the transaction.
+            }
+
+            let commitRefusal: unknown = null;
+            try
+            {
+                await manualTransaction.commit();
+            }
+            catch (thrown)
+            {
+                commitRefusal = thrown;
+            }
+
+            expect(commitRefusal).toBeInstanceOf(TransactionAbortedError);
+            expect(((commitRefusal as TransactionAbortedError).cause as QueryExecutionError).sqlState).toBe("23505");
+
+            // rollback() is always valid — and the right call — after a
+            // failure; the handle settles cleanly.
+            await manualTransaction.rollback();
+            expect(manualTransaction.isSettled).toBe(true);
+        });
+
+        test("beginTransaction() while a transaction is ambiently active on the connection is refused with the composition teaching", async () => {
+            const harness = buildHarness();
+
+            let refusal: unknown = null;
+            await harness.connection.transaction(async () =>
+            {
+                try
+                {
+                    await harness.connection.beginTransaction();
+                }
+                catch (thrown)
+                {
+                    refusal = thrown;
+                }
+            });
+
+            expect(refusal).toBeInstanceOf(TransactionOptionsInvalidError);
+            expect((refusal as TransactionOptionsInvalidError).message).toContain("never nests");
+            expect((refusal as TransactionOptionsInvalidError).message).toContain("savepoint");
+        });
+    });
+
+    describe("the request-settlement leak net, end to end", () => {
+        test("a handle still open when its request's store disposes is rolled back, released, and reported with its age", async () => {
+            const capturedLogs = captureLogs();
+            const harness = buildHarness();
+            const store = new RequestScopedInstanceStore();
+
+            await runInTestRequestScope(async () =>
+            {
+                const leakedTransaction = await harness.connection.beginTransaction();
+                await leakedTransaction.insert("work the leak abandons");
+                // Deliberately NOT settled — the handler "returns" here.
+            }, { store });
+
+            // The kernel's settle: disposing the store fires the net.
+            store.dispose();
+
+            // The sweep's rollback is fire-and-forget — give it a turn.
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            await log().flush();
+
+            expect(harness.textsOf(0)).toEqual(["begin", "work the leak abandons", "rollback"]);
+            expect(harness.connection.stats().write.inUse).toBe(0);
+
+            const leakWarnings = capturedLogs.records().filter(
+                (record) => record.message.includes("still open when its request settled")
+            );
+            expect(leakWarnings).toHaveLength(1);
+            expect(leakWarnings[0]?.levelName).toBe("WARN");
+            expect(leakWarnings[0]?.context["connection"]).toBe("primary");
+            expect(typeof leakWarnings[0]?.context["openForMs"]).toBe("number");
+        });
+
+        test("a handle settled before the request ends draws no warning — the net only reports leaks", async () => {
+            const capturedLogs = captureLogs();
+            const harness = buildHarness();
+            const store = new RequestScopedInstanceStore();
+
+            await runInTestRequestScope(async () =>
+            {
+                const settledTransaction = await harness.connection.beginTransaction();
+                await settledTransaction.insert("settled work");
+                await settledTransaction.commit();
+            }, { store });
+
+            store.dispose();
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            await log().flush();
+
+            expect(harness.textsOf(0)).toEqual(["begin", "settled work", "commit"]);
+            expect(capturedLogs.records().filter(
+                (record) => record.message.includes("still open when its request settled")
+            )).toHaveLength(0);
+        });
+
+        test("a leaked handle on an announced-dead connection sweeps cleanly — the settle-safety skip means no rollback is sent and only the leak warning fires", async () => {
+            const capturedLogs = captureLogs();
+            const harness = buildHarness();
+            const store = new RequestScopedInstanceStore();
+
+            await runInTestRequestScope(async () =>
+            {
+                const leakedTransaction = await harness.connection.beginTransaction();
+                await leakedTransaction.insert("work before the death");
+                // An ANNOUNCED death: the driver's death channel marks
+                // the pooled connection dead immediately, so the sweep's
+                // settle path knows there is no session to roll back.
+                harness.openedConnections[0]?.simulateDeath();
+            }, { store });
+
+            expect(() => store.dispose()).not.toThrow();
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            await log().flush();
+
+            expect(harness.textsOf(0)).toEqual(["begin", "work before the death"]);
+
+            const sweepWarnings = capturedLogs.records()
+                .filter((record) => record.levelName === "WARN")
+                .map((record) => record.message);
+            expect(sweepWarnings.some((message) => message.includes("still open when its request settled"))).toBe(true);
+            expect(sweepWarnings.some((message) => message.includes("failed"))).toBe(false);
+        });
+
+        test("a sweep rollback that itself fails logs the failure warnings — the corpse is reported, never an unhandled rejection", async () => {
+            const capturedLogs = captureLogs();
+            // An UNANNOUNCED failure: the connection still looks alive,
+            // so the sweep genuinely sends ROLLBACK — and the statement
+            // itself fails.
+            const harness = buildHarness((fakeConnection) =>
+            {
+                fakeConnection.scriptFailureFor("rollback", new QueryExecutionError(
+                    "the rollback statement was refused",
+                    { sqlState: "XX000", sql: "rollback", parameterCount: 0 }
+                ));
+            });
+            const store = new RequestScopedInstanceStore();
+
+            await runInTestRequestScope(async () =>
+            {
+                const leakedTransaction = await harness.connection.beginTransaction();
+                await leakedTransaction.insert("work before the leak");
+            }, { store });
+
+            expect(() => store.dispose()).not.toThrow();
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            await log().flush();
+
+            // The rollback WAS attempted — the fake records the attempt.
+            expect(harness.textsOf(0)).toEqual(["begin", "work before the leak", "rollback"]);
+
+            const sweepWarnings = capturedLogs.records()
+                .filter((record) => record.levelName === "WARN")
+                .map((record) => record.message);
+            expect(sweepWarnings.some((message) => message.includes("still open when its request settled"))).toBe(true);
+            // Both failure reports land: the settle path's eviction warn…
+            expect(sweepWarnings.some((message) => message.includes("ROLLBACK on 'primary' failed"))).toBe(true);
+            // …and the sweep's own catch, which kept the rejection out
+            // of the unhandled channel.
+            expect(sweepWarnings.some((message) => message.includes("Rolling back the leaked manual transaction"))).toBe(true);
+        });
+
+        test("frameless work registers nothing and still transacts — the net is a request-scoped convenience, not a precondition", async () => {
+            const harness = buildHarness();
+
+            const framelessTransaction = await harness.connection.beginTransaction();
+            await framelessTransaction.insert("frameless work");
+            await framelessTransaction.commit();
+
+            expect(harness.textsOf(0)).toEqual(["begin", "frameless work", "commit"]);
+        });
+    });
+});

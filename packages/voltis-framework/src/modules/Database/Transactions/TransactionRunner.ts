@@ -14,6 +14,7 @@ import { TransactionAbortedError } from "@voltis/modules/Database/Errors/Transac
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
@@ -367,6 +368,14 @@ export class TransactionRunner
         }
         catch (rollbackFailure)
         {
+            // The exactly-once guard's refusal is a caller error, not a
+            // wire failure: no ROLLBACK was sent and nothing is held, so
+            // the eviction warning below would be a lie.
+            if (rollbackFailure instanceof TransactionSettledError)
+            {
+                throw rollbackFailure;
+            }
+
             await session.pool.release(session.pooledConnection);
             log().channel("Database").warn(
                 `ROLLBACK on '${session.connectionName}' failed — the connection is evicted rather than ` +
@@ -510,6 +519,15 @@ export class TransactionRunner
         }
         catch (commitFailure)
         {
+            // The exactly-once guard's refusal is a caller error, not a
+            // wire failure: the session settled earlier, its connection
+            // already went back to the pool, and no COMMIT was sent —
+            // so none of the wire-failure handling below may run.
+            if (commitFailure instanceof TransactionSettledError)
+            {
+                throw commitFailure;
+            }
+
             await session.pool.release(session.pooledConnection);
 
             if (commitFailure instanceof ConnectionLostError)
