@@ -292,6 +292,18 @@ export class TransactionSession
      * after this call is refused while work already queued ahead of
      * the terminal link still runs before it, in arrival order.
      *
+     * That ordering is why a `"committed"` settle must pass
+     * `rollbackReplacementStatement`: work still queued ahead of the
+     * terminal link can abort the session AFTER the settler's
+     * synchronous guard passed, and Postgres answers COMMIT inside an
+     * aborted block with a SILENT rollback — a `ROLLBACK` command tag
+     * and no error — so sending COMMIT would report committed for
+     * work the server discarded. The terminal link re-reads the
+     * aborted state at ITS turn in the queue and, on abort, sends the
+     * replacement ROLLBACK instead, records the honest outcome, and
+     * rejects with `TransactionAbortedError` carrying the abort's
+     * cause.
+     *
      * A failed terminal statement marks the pooled connection DEAD
      * before anything else: a possibly-still-in-transaction session
      * (holding locks, with un-reverted transaction-scoped settings)
@@ -300,10 +312,14 @@ export class TransactionSession
      * server's own response to a failed COMMIT is to roll the
      * transaction back. (The connection-loss case, where even that is
      * unknown, reports through the connection-class guard instead.)
+     * When the REPLACEMENT rollback is what fails, the abort still
+     * owns the outcome — the wire failure is warned only, mirroring a
+     * caused rollback's wire-failure rule in the settler.
      */
     public settleWith(
         terminalStatement: CompiledStatement | null,
-        requestedOutcome: "committed" | "rolled back"
+        requestedOutcome: "committed" | "rolled back",
+        rollbackReplacementStatement: CompiledStatement | null = null
     ): Promise<void>
     {
         // A transaction settles exactly once. The outcome is recorded here,
@@ -328,16 +344,56 @@ export class TransactionSession
                     return;
                 }
 
+                const abortDiscoveredInQueue =
+                    requestedOutcome === "committed"
+                    && this.abortedCauseError !== null
+                    && rollbackReplacementStatement !== null;
+
+                if (abortDiscoveredInQueue)
+                {
+                    this.settlingOutcome = "rolled back";
+                }
+
+                const statementToSend = abortDiscoveredInQueue
+                    ? rollbackReplacementStatement
+                    : terminalStatement;
+
                 try
                 {
-                    await this.pooledConnection.driverConnection.execute(terminalStatement);
+                    await this.pooledConnection.driverConnection.execute(statementToSend);
                 }
                 catch (terminalFailure)
                 {
                     this.settlingOutcome = "rolled back";
-                    this.recordStatementFailure(terminalFailure);
                     this.markConnectionDead(terminalFailure);
+
+                    if (abortDiscoveredInQueue)
+                    {
+                        // The abort owns the outcome; the replacement's
+                        // wire failure is warned only — the corpse is
+                        // marked dead above, so eviction still happens.
+                        log().channel("Database").warn(
+                            `The ROLLBACK sent in COMMIT's place on '${this.connectionName}' failed — the ` +
+                            `connection is evicted rather than returned possibly-in-transaction; the abort's ` +
+                            `own cause still propagates.`,
+                            {
+                                connection: this.connectionName,
+                                error: terminalFailure instanceof Error
+                                    ? terminalFailure.message
+                                    : String(terminalFailure),
+                            }
+                        );
+                        
+                        throw new TransactionAbortedError(this.connectionName, { cause: this.abortedCauseError });
+                    }
+
+                    this.recordStatementFailure(terminalFailure);
                     throw terminalFailure;
+                }
+
+                if (abortDiscoveredInQueue)
+                {
+                    throw new TransactionAbortedError(this.connectionName, { cause: this.abortedCauseError });
                 }
             }
             finally

@@ -182,6 +182,51 @@ describe("savepoint scopes", () => {
             expect(harness.allTexts()).toContain("outer continues");
         });
 
+        test("work that swallows a CLASS-40 failure exits the scope as the typed error ITSELF — the wrapper would hide it from the retry rule", async () => {
+            // Regression: this exit used to wrap every swallowed cause
+            // in TransactionAbortedError, so a swallowed deadlock never
+            // matched the retry loop's class check and the declared
+            // retries silently did not happen.
+            const harness = buildHarness();
+            const swallowedDeadlock = new DeadlockDetectedError(
+                "deadlock detected",
+                { sqlState: "40P01", sql: "swallowed contended update", parameterCount: 0 }
+            );
+
+            let observedFailure: unknown = null;
+            try
+            {
+                await harness.connection.transaction(async (transaction) =>
+                {
+                    harness.openedConnections[0]?.scriptFailureFor("swallowed contended update", swallowedDeadlock);
+
+                    await transaction.savepoint(async () =>
+                    {
+                        try
+                        {
+                            await transaction.update("swallowed contended update");
+                        }
+                        catch
+                        {
+                            // The swallow the scope exit must see through.
+                        }
+                    });
+                });
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            // The scope exit surfaces the class-40 as itself — same
+            // rule as the settler's commit refusal — and the pierce
+            // still holds: no savepoint recovery, transaction-level
+            // rollback only.
+            expect(observedFailure).toBe(swallowedDeadlock);
+            expect(harness.allTexts()).not.toContain('rollback to savepoint "voltis_savepoint_1"');
+            expect(harness.allTexts()).toContain("rollback");
+        });
+
         test("three scopes deep with mixed outcomes — names stack monotonically and each exit matches its scope's fate", async () => {
             const harness = buildHarness();
 

@@ -4,6 +4,7 @@ import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionL
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
@@ -25,10 +26,24 @@ type SettleHarness = {
     textsOf(connectionIndex: number): readonly string[];
 };
 
-function buildHarness(options: { readonly transactions?: { readonly defaultRetries?: number } } = {}): SettleHarness
+function buildHarness(options: {
+    readonly transactions?: { readonly defaultRetries?: number };
+
+    /**
+     * Per-statement latency on every fake connection — the
+     * deterministic lever for the queued-COMMIT window: a statement
+     * fired without awaiting is still queued (sleeping in its link)
+     * when the callback's return reaches the settler, so the abort
+     * lands AFTER the synchronous guard, never before it.
+     */
+    readonly executeLatencyMs?: number;
+} = {}): SettleHarness
 {
     const openedConnections: FakeDriverConnection[] = [];
     const driver = new FakeDriver({
+        ...(options.executeLatencyMs === undefined
+            ? {}
+            : { connectionOptions: { executeLatencyMs: options.executeLatencyMs } }),
         configureNewConnection: (fakeConnection) =>
         {
             fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
@@ -342,6 +357,78 @@ describe("settle safety — a connection never returns to the pool dirty", () =>
             // proof it came home clean rather than being evicted or
             // abandoned mid-transaction.
             await harness.connection.select("select after the foreign loss");
+            expect(harness.openedConnections).toHaveLength(1);
+        });
+    });
+
+    describe("the queued-COMMIT abort window", () => {
+        // Regression: the commit refusal used to be checked only
+        // SYNCHRONOUSLY, before COMMIT joined the serialised queue. A
+        // statement still queued when the callback returned — fired
+        // without awaiting, then abandoned by a Promise.race — aborted
+        // the session after that guard, and Postgres answers COMMIT
+        // inside an aborted block with a SILENT rollback (a ROLLBACK
+        // command tag, no error): the span logged committed and every
+        // afterCommit hook fired for work the server had discarded.
+
+        test("an abort landing while COMMIT waits in the queue settles as rolled back — afterCommit never fires for discarded work", async () => {
+            const capturedLogs = captureLogs();
+            log().setLevel(LogLevel.DEBUG);
+            const harness = buildHarness({ executeLatencyMs: 10 });
+            const hookRuns: string[] = [];
+            let abandonedOutcome: Promise<unknown> | null = null;
+
+            let observedFailure: unknown = null;
+            try
+            {
+                await harness.connection.transaction(async (transaction) =>
+                {
+                    transaction.afterCommit(() => { hookRuns.push("afterCommit"); });
+                    transaction.afterRollback(() => { hookRuns.push("afterRollback"); });
+                    harness.openedConnections[0]?.scriptFailureFor(
+                        "insert abandoned by a race",
+                        queryFailure("insert abandoned by a race")
+                    );
+
+                    // Fired, not awaited — the losing arm of a
+                    // Promise.race([insert, timeout]). Its 10ms latency
+                    // keeps it queued while the callback returns; both
+                    // settle arms are handled so the rejection stays
+                    // owned by this test.
+                    abandonedOutcome = transaction
+                        .insert("insert abandoned by a race")
+                        .then(() => null, (reason: unknown) => reason);
+                });
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            expect(observedFailure).toBeInstanceOf(TransactionAbortedError);
+            expect((observedFailure as TransactionAbortedError).cause).toBeInstanceOf(QueryExecutionError);
+            expect(await abandonedOutcome).toBeInstanceOf(QueryExecutionError);
+
+            // ROLLBACK went in COMMIT's place — commit never reached
+            // the wire.
+            expect(harness.textsOf(0)).toEqual(["begin", "insert abandoned by a race", "rollback"]);
+
+            // Hooks follow the honest outcome.
+            expect(hookRuns).toEqual(["afterRollback"]);
+
+            // And the span reports it honestly too — the settle line
+            // is the one record carrying an outcome.
+            await log().flush();
+            const settleLines = capturedLogs.records().filter(
+                (record) => record.context["outcome"] !== undefined
+            );
+            expect(settleLines).toHaveLength(1);
+            expect(settleLines[0]?.context["outcome"]).toBe("rolled back");
+
+            // The replacement rollback succeeded on the wire, so the
+            // SAME healthy connection serves the next caller.
+            expect(harness.connection.stats().write.evictedTotal).toBe(0);
+            await harness.connection.select("select after the raced abort");
             expect(harness.openedConnections).toHaveLength(1);
         });
     });

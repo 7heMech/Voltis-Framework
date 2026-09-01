@@ -97,13 +97,23 @@ export class TransactionSettler
      * per shape. On success the connection is released, the settle
      * line logged, and the afterCommit hooks run.
      *
-     * The aborted refusal by source: a manual `commit()` refuses
-     * without settling (the caller still owns `rollback()`); the
-     * callback path settles the transaction as rolled back first —
-     * the callback has returned, so nobody else can. When the
-     * swallowed cause is itself class-40, the CAUSE is what this
-     * throws, so a swallowed deadlock retries (or exhausts) exactly
-     * like an unswallowed one.
+     * The aborted refusal holds at TWO check points: the synchronous
+     * guard below, and the terminal link's own re-check at its turn
+     * in the serialised queue — work still queued when the callback
+     * returned can abort the session between the two, and COMMIT is
+     * never sent to an aborted session either way.
+     *
+     * The aborted refusal by source: a manual `commit()` at the
+     * synchronous guard refuses without settling (the caller still
+     * owns `rollback()`); the callback path settles the transaction
+     * as rolled back first — the callback has returned, so nobody
+     * else can. An abort the QUEUED re-check discovers is already
+     * settled (ROLLBACK went in COMMIT's place), so there both
+     * sources reject with the transaction rolled back — a manual
+     * caller's later `rollback()` is told the outcome honestly. When
+     * the swallowed cause is itself class-40, the CAUSE is what the
+     * callback path throws, so a swallowed deadlock retries (or
+     * exhausts) exactly like an unswallowed one.
      */
     public async settleCommit(
         session: TransactionSession,
@@ -137,7 +147,16 @@ export class TransactionSettler
 
         try
         {
-            await session.settleWith(this.dialect.composeCommitStatement(), "committed");
+            // The replacement ROLLBACK arms the terminal link's own
+            // aborted re-check: work still queued ahead of the COMMIT
+            // can abort the session after the guard above, and COMMIT
+            // must never reach an aborted session (Postgres would roll
+            // back SILENTLY while this method reports committed).
+            await session.settleWith(
+                this.dialect.composeCommitStatement(),
+                "committed",
+                this.dialect.composeRollbackStatement()
+            );
         }
         catch (commitFailure)
         {
@@ -145,6 +164,37 @@ export class TransactionSettler
             // wire failure — nothing was sent and nothing is held.
             if (commitFailure instanceof TransactionSettledError)
             {
+                throw commitFailure;
+            }
+
+            // The terminal link's re-check refused the COMMIT: a
+            // statement queued ahead of it aborted the session after
+            // the synchronous guard, and ROLLBACK went in COMMIT's
+            // place (the session already holds the honest outcome).
+            // Same rules as the synchronous refusal above: hooks
+            // follow the rollback, and the callback path throws a
+            // retryable cause as ITSELF so a swallowed deadlock
+            // retries. The manual path is past refusing-without-
+            // settling — the transaction IS rolled back — so its
+            // caller hears the aborted error, and a later `rollback()`
+            // is told the outcome honestly.
+            if (commitFailure instanceof TransactionAbortedError)
+            {
+                await session.pool.release(session.pooledConnection);
+                this.logSettled(session, "rolled back", attemptContext);
+
+                const queuedAbortCause = commitFailure.cause;
+
+                if (this.discardsHooksForRetry(attemptContext, queuedAbortCause) === false)
+                {
+                    await this.runAfterRollbackHooks(session.drainAfterRollbackHooks());
+                }
+
+                if (source === "callback" && TransactionSettler.isRetryableFailure(queuedAbortCause))
+                {
+                    throw queuedAbortCause;
+                }
+
                 throw commitFailure;
             }
 

@@ -308,6 +308,57 @@ describe("transactions against voltis_test", () => {
             expect(survivingRows.rows).toEqual([{ label: "seed" }]);
         });
 
+        liveTest("an abort landing while COMMIT waits in the queue settles as rolled back on the real server — work before it vanishes whole", async () => {
+            // The concurrent flavour of the swallow case above: the
+            // failing statement is fired WITHOUT await (the losing arm
+            // of a Promise.race), so it is typically still queued —
+            // and the transaction not yet aborted — when the callback
+            // returns. The terminal link's own re-check must stop the
+            // COMMIT there; if the round trip happens to finish first,
+            // the synchronous guard stops it instead. Either way the
+            // server must end up with NOTHING committed.
+            await harness.adminExecuteRaw("create table voltis_live_trx_raced (label text)");
+
+            await withLiveConnection("voltis-live-trx-raced", async (connection) =>
+            {
+                const hookRuns: string[] = [];
+                let abandonedOutcome: Promise<unknown> | null = null;
+
+                let observedFailure: unknown = null;
+                try
+                {
+                    await connection.transaction(async (transaction) =>
+                    {
+                        transaction.afterCommit(() => { hookRuns.push("afterCommit"); });
+                        transaction.afterRollback(() => { hookRuns.push("afterRollback"); });
+
+                        await transaction.insert("insert into voltis_live_trx_raced (label) values ($1)", ["doomed work"]);
+
+                        // Fired, not awaited — both settle arms are
+                        // handled so the rejection stays owned by this
+                        // test.
+                        abandonedOutcome = transaction
+                            .select("select 1 / 0")
+                            .then(() => null, (reason: unknown) => reason);
+                    });
+                }
+                catch (thrown)
+                {
+                    observedFailure = thrown;
+                }
+
+                expect(observedFailure).toBeInstanceOf(TransactionAbortedError);
+                expect(((observedFailure as TransactionAbortedError).cause as QueryExecutionError).sqlState).toBe("22012");
+                expect(await abandonedOutcome).toBeInstanceOf(QueryExecutionError);
+                expect(hookRuns).toEqual(["afterRollback"]);
+            });
+
+            // The insert before the race left nothing — the server
+            // never saw a COMMIT it could honour.
+            const survivingRows = await harness.adminExecute("select label from voltis_live_trx_raced");
+            expect(survivingRows.rows).toEqual([]);
+        });
+
         liveTest("three savepoint depths with mixed outcomes over real data — Postgres delivers exactly the layered partial rollbacks the scopes declared", async () => {
             await harness.adminExecuteRaw("create table voltis_live_trx_nested (label text unique)");
 

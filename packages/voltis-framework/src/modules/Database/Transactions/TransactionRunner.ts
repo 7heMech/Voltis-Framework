@@ -329,6 +329,16 @@ export class TransactionRunner
                 const abortedCause = session.abortedCause;
 
                 await this.recoverScopeAfterFailure(session, savepointName, scopeDepth, hookWatermark);
+
+                // Same rule as the settler's commit refusal: a swallowed
+                // class-40 cause exits as ITSELF, so the retry loop's
+                // class match still sees it — wrapping it would silently
+                // disable the retries the transaction declared.
+                if (TransactionSettler.isRetryableFailure(abortedCause))
+                {
+                    throw abortedCause;
+                }
+
                 throw new TransactionAbortedError(this.connectionName, { cause: abortedCause });
             }
 

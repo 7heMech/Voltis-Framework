@@ -46,13 +46,26 @@ type RetryHarness = {
  * because the backoff seam — `sleepFn` — is a constructor-only test
  * hook: recorded delays instead of real timer waits.
  */
-function buildRetryHarness(options: { readonly defaultRetries?: number } = {}): RetryHarness
+function buildRetryHarness(options: {
+    readonly defaultRetries?: number;
+
+    /**
+     * Per-statement latency — the deterministic lever for the
+     * queued-COMMIT window: a statement fired without awaiting is
+     * still queued when the callback returns, so its class-40 lands
+     * AFTER the settler's synchronous guard.
+     */
+    readonly executeLatencyMs?: number;
+} = {}): RetryHarness
 {
     const recordedBackoffDelays: number[] = [];
-    const factory = new ProgrammedConnectionFactory(undefined, (fakeConnection) =>
-    {
-        fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
-    });
+    const factory = new ProgrammedConnectionFactory(
+        options.executeLatencyMs === undefined ? undefined : { executeLatencyMs: options.executeLatencyMs },
+        (fakeConnection) =>
+        {
+            fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
+        }
+    );
     const dialect = new PostgresDialect();
     const container = createTestServiceContainer();
     const writePool = new ConnectionPool(
@@ -585,6 +598,102 @@ describe("the class-40 retry loop", () => {
 
             expect(observedFailure).toBe(swallowedDeadlock);
             expect(harness.allTexts()).toEqual(["begin", "doomed insert", "rollback"]);
+        });
+
+        test("a class-40 landing while COMMIT waits in the queue still retries — the terminal re-check throws the cause itself", async () => {
+            // The abandoned-statement flavour of the swallow: the
+            // callback returns while its statement is still queued
+            // (the losing arm of a Promise.race), so the deadlock
+            // lands AFTER the settler's synchronous guard and only
+            // the terminal link's re-check can see it.
+            const harness = buildRetryHarness({ executeLatencyMs: 10 });
+            let attemptCount = 0;
+            let abandonedOutcome: Promise<unknown> | null = null;
+
+            const resolvedValue = await harness.runner.runCallbackTransaction(async (transaction) =>
+            {
+                attemptCount += 1;
+                harness.builtConnections[0]?.scriptFailureFor("raced update attempt 1", deadlock(1));
+
+                if (attemptCount === 1)
+                {
+                    // Fired, not awaited — still queued when the
+                    // callback returns; both settle arms are handled
+                    // so the rejection stays owned by this test.
+                    abandonedOutcome = transaction
+                        .update("raced update attempt 1")
+                        .then(() => null, (reason: unknown) => reason);
+
+                    return "value the abort discards";
+                }
+
+                await transaction.update("raced update attempt 2");
+
+                return "committed on the retry";
+            }, { retries: 1 }, null);
+
+            expect(resolvedValue).toBe("committed on the retry");
+            expect(attemptCount).toBe(2);
+            expect(await abandonedOutcome).toBeInstanceOf(DeadlockDetectedError);
+
+            // Attempt 1's COMMIT converted to ROLLBACK inside the
+            // queue; attempt 2 begins fresh and commits.
+            expect(harness.allTexts()).toEqual([
+                "begin",
+                "raced update attempt 1",
+                "rollback",
+                "begin",
+                "raced update attempt 2",
+                "commit",
+            ]);
+        });
+
+        test("a class-40 swallowed INSIDE a savepoint scope still retries — the scope exit throws the cause itself, never the aborted wrapper", async () => {
+            // Regression: the scope exit used to wrap the swallowed
+            // cause in TransactionAbortedError, hiding the class-40
+            // from the retry loop — the declared retries silently did
+            // not happen on exactly the path savepoint() exists for.
+            const harness = buildRetryHarness();
+            let attemptCount = 0;
+
+            const resolvedValue = await harness.runner.runCallbackTransaction(async (transaction) =>
+            {
+                attemptCount += 1;
+                harness.builtConnections[0]?.scriptFailureFor("scoped insert attempt 1", deadlock(1));
+
+                await transaction.savepoint(async () =>
+                {
+                    try
+                    {
+                        await transaction.insert(`scoped insert attempt ${attemptCount}`);
+                    }
+                    catch
+                    {
+                        // Swallowed deliberately INSIDE the scope — the
+                        // scope exit is what must surface the cause.
+                    }
+                });
+
+                return `resolved on attempt ${attemptCount}`;
+            }, { retries: 1 }, null);
+
+            expect(resolvedValue).toBe("resolved on attempt 2");
+            expect(attemptCount).toBe(2);
+
+            // Attempt 1: the aborted scope PIERCES (no savepoint
+            // recovery statements) and the transaction rolls back
+            // whole; attempt 2 runs the scope cleanly.
+            expect(harness.allTexts()).toEqual([
+                "begin",
+                'savepoint "voltis_savepoint_1"',
+                "scoped insert attempt 1",
+                "rollback",
+                "begin",
+                'savepoint "voltis_savepoint_1"',
+                "scoped insert attempt 2",
+                'release savepoint "voltis_savepoint_1"',
+                "commit",
+            ]);
         });
 
         test("swallow-and-return with a NON-retryable cause never retries even when retries are armed — the aborted wrapper carries the cause", async () => {

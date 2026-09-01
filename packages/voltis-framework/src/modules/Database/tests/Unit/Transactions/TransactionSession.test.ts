@@ -364,6 +364,92 @@ describe("TransactionSession", () => {
             expect(harness.pooledConnection.state).toBe(PooledConnectionState.Dead);
             expect(harness.session.isAborted).toBe(true);
         });
+
+        test("an abort landing while COMMIT waits in the queue converts the terminal to ROLLBACK — commit is never sent to an aborted session", async () => {
+            // Regression: the commit refusal used to live only in the
+            // settler's synchronous guard, checked BEFORE the terminal
+            // was queued. A statement still queued at that point aborts
+            // the session afterwards, and Postgres answers COMMIT in an
+            // aborted block with a SILENT rollback — no error — so the
+            // session would have reported committed for discarded work.
+            const harness = buildSessionHarness();
+            harness.fakeConnection.scriptFailureFor("insert that aborts the queue", queryFailure("insert that aborts the queue"));
+
+            // Enqueued but NOT awaited: still queued — and the session
+            // still un-aborted — when settlement is requested on the
+            // very next synchronous line.
+            const abandonedStatement = harness.session.executeStatement(
+                statement("insert that aborts the queue"),
+                guardedContext()
+            );
+            const settlement = harness.session.settleWith(
+                statement("commit"),
+                "committed",
+                statement("rollback")
+            );
+
+            await expect(abandonedStatement).rejects.toBeInstanceOf(QueryExecutionError);
+
+            let settleRefusal: unknown = null;
+            try
+            {
+                await settlement;
+            }
+            catch (thrown)
+            {
+                settleRefusal = thrown;
+            }
+            expect(settleRefusal).toBeInstanceOf(TransactionAbortedError);
+            expect((settleRefusal as TransactionAbortedError).cause).toBeInstanceOf(QueryExecutionError);
+
+            // ROLLBACK went in COMMIT's place; the connection stays
+            // healthy (the rollback succeeded on the wire).
+            expect(harness.executedTexts()).toEqual(["insert that aborts the queue", "rollback"]);
+            expect(harness.session.settledOutcome).toBe("rolled back");
+            expect(harness.pooledConnection.state).not.toBe(PooledConnectionState.Dead);
+        });
+
+        test("when the replacement ROLLBACK itself fails on the wire, the abort still owns the outcome — the wire failure is warned and the corpse marked dead", async () => {
+            const capturedLogs = captureLogs();
+            log().setLevel(LogLevel.DEBUG);
+            const harness = buildSessionHarness();
+            harness.fakeConnection.scriptFailureFor("insert that aborts the queue", queryFailure("insert that aborts the queue"));
+            harness.fakeConnection.scriptFailureFor("rollback", queryFailure("rollback"));
+
+            const abandonedStatement = harness.session.executeStatement(
+                statement("insert that aborts the queue"),
+                guardedContext()
+            );
+            const settlement = harness.session.settleWith(
+                statement("commit"),
+                "committed",
+                statement("rollback")
+            );
+
+            await expect(abandonedStatement).rejects.toBeInstanceOf(QueryExecutionError);
+
+            let settleRefusal: unknown = null;
+            try
+            {
+                await settlement;
+            }
+            catch (thrown)
+            {
+                settleRefusal = thrown;
+            }
+            expect(settleRefusal).toBeInstanceOf(TransactionAbortedError);
+            expect((settleRefusal as TransactionAbortedError).cause).toBeInstanceOf(QueryExecutionError);
+            expect(((settleRefusal as TransactionAbortedError).cause as QueryExecutionError).sql)
+                .toBe("insert that aborts the queue");
+
+            expect(harness.pooledConnection.state).toBe(PooledConnectionState.Dead);
+
+            await log().flush();
+            const replacementWarn = capturedLogs.records().find(
+                (record) => record.message.includes("ROLLBACK sent in COMMIT's place")
+            );
+            expect(replacementWarn?.levelName).toBe("WARN");
+        });
     });
 
     describe("bookkeeping the runner reads", () => {

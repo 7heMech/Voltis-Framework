@@ -30,11 +30,13 @@ type ManualHarness = {
 
 function buildHarness(
     scriptConnection?: (fakeConnection: FakeDriverConnection) => void,
-    requestStateFactory?: () => DatabaseRequestState
+    requestStateFactory?: () => DatabaseRequestState,
+    executeLatencyMs?: number
 ): ManualHarness
 {
     const openedConnections: FakeDriverConnection[] = [];
     const driver = new FakeDriver({
+        ...(executeLatencyMs === undefined ? {} : { connectionOptions: { executeLatencyMs } }),
         configureNewConnection: (fakeConnection) =>
         {
             fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
@@ -195,6 +197,59 @@ describe("manual transactions — caller-owned settlement", () => {
             // failure; the handle settles cleanly.
             await manualTransaction.rollback();
             expect(manualTransaction.isSettled).toBe(true);
+        });
+
+        test("an abort landing while the manual COMMIT waits in the queue converts it to rollback — the handle settles honestly", async () => {
+            // The concurrent sibling of the refusal above: here the
+            // failing statement is still QUEUED when commit() is
+            // called (its 10ms latency guarantees it), so the abort
+            // lands after the settler's synchronous guard and only the
+            // terminal link's re-check can stop the COMMIT. Past that
+            // point the transaction IS rolled back — so unlike the
+            // synchronous refusal, a later rollback() is told the
+            // outcome rather than offered a second settlement.
+            const harness = buildHarness(undefined, undefined, 10);
+            const manualTransaction = await harness.connection.beginTransaction();
+            harness.openedConnections[0]?.scriptFailureFor("update raced against commit", new QueryExecutionError(
+                "division by zero",
+                { sqlState: "22012", sql: "update raced against commit", parameterCount: 0 }
+            ));
+
+            // Fired, not awaited — both settle arms handled so the
+            // rejection stays owned by this test.
+            const abandonedOutcome = manualTransaction
+                .update("update raced against commit")
+                .then(() => null, (reason: unknown) => reason);
+
+            let commitRefusal: unknown = null;
+            try
+            {
+                await manualTransaction.commit();
+            }
+            catch (thrown)
+            {
+                commitRefusal = thrown;
+            }
+
+            expect(commitRefusal).toBeInstanceOf(TransactionAbortedError);
+            expect(((commitRefusal as TransactionAbortedError).cause as QueryExecutionError).sqlState).toBe("22012");
+            expect(await abandonedOutcome).toBeInstanceOf(QueryExecutionError);
+
+            // ROLLBACK went in COMMIT's place, and the handle is spent.
+            expect(harness.textsOf(0)).toEqual(["begin", "update raced against commit", "rollback"]);
+            expect(manualTransaction.isSettled).toBe(true);
+
+            let rollbackRefusal: unknown = null;
+            try
+            {
+                await manualTransaction.rollback();
+            }
+            catch (thrown)
+            {
+                rollbackRefusal = thrown;
+            }
+            expect(rollbackRefusal).toBeInstanceOf(TransactionSettledError);
+            expect((rollbackRefusal as TransactionSettledError).settledOutcome).toBe("rolled back");
         });
 
         test("a spent handle reports HOW it settled even when the transaction had aborted first — settled outranks aborted", async () => {
