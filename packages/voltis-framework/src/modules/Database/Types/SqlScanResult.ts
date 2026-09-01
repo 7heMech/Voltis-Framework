@@ -63,9 +63,9 @@ export type SqlScanResult = {
      * before re-entering circulation. Deliberately fail-safe in both
      * directions: a false positive costs one harmless reset round
      * trip; session effects produced INSIDE SQL function calls
-     * (`select pg_advisory_lock(…)`, `set_config(…, …, false)`) are
-     * invisible to any static scan and stay documented as the
-     * `"always"` mode's territory.
+     * (`select pg_advisory_lock(…)`, `set_config(…, …, false)`) and
+     * QUOTED `"pg_temp"` qualifications are invisible to this scan
+     * and stay documented as the `"always"` mode's territory.
      */
     readonly dirtiesSessionState: boolean;
 };

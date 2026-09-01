@@ -630,10 +630,12 @@ export class SqlLexer
      * ride with their family for one honest rule (their cost is a
      * spare reset on rare commands).
      *
-     * The one documented blind spot stays session effects created
-     * INSIDE SQL function calls (`select pg_advisory_lock(…)`) —
-     * statically invisible; `resetSessionOnRelease: "always"` is the
-     * belt-and-braces answer.
+     * The documented blind spots: session effects created INSIDE SQL
+     * function calls (`select pg_advisory_lock(…)`), and QUOTED
+     * spellings of the temp-schema qualification (`create table
+     * "pg_temp".t` — word capture reads unquoted identifiers only).
+     * Both are statically invisible here; `resetSessionOnRelease:
+     * "always"` is the belt-and-braces answer.
      */
     private computeDirtiesSessionState(): boolean
     {

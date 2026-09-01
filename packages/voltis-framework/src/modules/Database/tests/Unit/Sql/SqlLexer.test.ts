@@ -535,6 +535,7 @@ describe("SqlLexer", () => {
             ["select * into unlogged results from users", "an unlogged SELECT INTO target is a permanent object"],
             ["select * into archive_rows from users", "a plain SELECT INTO target is a permanent object"],
             ["select id, into_count from metrics", "a column merely NAMED into_count"],
+            ['create table "pg_temp".scratch (id int)', "a QUOTED pg_temp qualification is a documented blind spot: word capture reads unquoted identifiers only, and the docs list it beside function-call effects"],
             ["with ins as (insert into t values (1) returning id) select * from ins", "a CTE chain resolves to its select"],
             ["-- just a comment", "comment-only text has no command"],
         ])("'%s' is NOT flagged — %s", (sqlText) => {
