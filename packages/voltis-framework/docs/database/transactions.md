@@ -47,7 +47,7 @@ The scope is the **callback's async subtree**, not the request — so `Promise.a
 - **A different connection name does not join.** `db('analytics').insert(…)` inside a `primary` transaction is ordinary pooled work (or its own independent transaction) — there are no pretend distributed semantics.
 - **Manual handles are not ambient** — `beginTransaction()` wraps no callback, so there is no subtree to scope; its statements participate only through the handle.
 
-**Consume lazy queries inside the callback.** A tagged-template handle is lazy, and the ambient decision happens at consumption: a `PendingQuery` created inside the transaction but consumed after it settles throws [`TransactionSettledError`](./errors.md#transactionsettlederror) rather than silently running outside the transaction it was written in.
+**Consume lazy queries inside the callback.** A tagged-template handle is lazy, but it **binds to the transaction it was written in**: a `PendingQuery` created inside the transaction — `trx.sql` and `db().sql` alike — and consumed after it settles throws [`TransactionSettledError`](./errors.md#transactionsettlederror) rather than silently running outside the span it was written in. A handle created *outside* any transaction keeps the consumption-time rule and joins whatever is ambient when it is consumed.
 
 ---
 
@@ -99,7 +99,7 @@ await db().transaction(async (trx) => {
 The behaviour, precisely:
 
 - **What retries:** [`DeadlockDetectedError`](./errors.md#deadlockdetectederror) and [`SerializationFailureError`](./errors.md#serializationfailureerror) only — matched by class, never by message text. `40003 statement_completion_unknown` means *maybe committed* and is never retried.
-- **What re-runs:** the **entire callback**, as a fresh attempt — new connection, new `BEGIN`, new ambient scope, new handle. Between attempts the framework sleeps a full-jitter exponential backoff (`random(0, base × 2^attempt)`, base 50ms, capped at 1 second).
+- **What re-runs:** the **entire callback**, as a fresh attempt — new connection, new `BEGIN`, new ambient scope, new handle. Between attempts the framework sleeps a full-jitter exponential backoff: attempt N waits `random(0, min(cap, base × 2^(N−1)))` ms — base 50ms, capped at 1 second.
 - **Commit-time failures count.** Serialisable isolation can report a conflict as late as `COMMIT` — that is a clean, retryable failure like any other.
 - **Exhaustion rethrows the final error unchanged** — no wrapper class, so `instanceof DeadlockDetectedError` works identically whether retry was on or off — and logs one warning naming the connection, the attempt count, and the time spent.
 - **Retry policy belongs to the transaction owner.** Only the outermost transaction retries — a class-40 failure taints the whole physical transaction, so no inner scope could honour the option. An explicit `retries` on a nested `transaction()` call (any value, `0` included) throws the teaching error; the `database.transactions.defaultRetries` setting is consulted only at the outermost scope, so services that compose into callers' transactions inherit the right policy automatically.

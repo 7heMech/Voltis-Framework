@@ -289,10 +289,35 @@ export class DatabaseConnection
         ...values: readonly SqlInterpolation[]
     ): PendingQuery<Row>
     {
+        // A handle written inside a transaction BINDS to it: the
+        // session active at creation is captured, so consuming the
+        // handle after that transaction settles throws
+        // TransactionSettledError — never silently running the
+        // statement outside the span it was written in (a write that
+        // survives its transaction's rollback would corrupt quietly).
+        // Created outside any transaction, the handle keeps the
+        // consumption-time rule and joins whatever is ambient when it
+        // is consumed.
+        const creationSession = TransactionScope.activeSessionFor(this.connectionName);
+
         return new PendingQuery<Row>(
             new SqlFragment(strings, values),
             this.taggedCompiler,
-            async (statement: CompiledStatement) => await this.runRouted(ConnectionSide.Write, statement)
+            async (statement: CompiledStatement) =>
+            {
+                if (creationSession !== null)
+                {
+                    return await creationSession.executeStatement(statement, {
+                        sqlForLog: statement.text,
+                        parameterCount: statement.parameters.length,
+                        overriddenPinnedSide: this.pinnedSide,
+                        guard: "guarded",
+                        countsTowardStatementTotal: true,
+                    });
+                }
+
+                return await this.runRouted(ConnectionSide.Write, statement);
+            }
         );
     }
 
@@ -386,6 +411,27 @@ export class DatabaseConnection
         }
 
         const { atomic: _atomicFlagAlreadyHandled, ...transactionOptions } = options ?? {};
+
+        // The read-pin rule with the BATCH spelling: an atomic batch
+        // IS a transaction, so a read-pinned one must declare
+        // readOnly: true — but the shared validator's message teaches
+        // transaction(), an API this caller never touched. Ambient
+        // calls compose as a savepoint scope and begin nothing, so the
+        // rule does not apply there.
+        if (
+            TransactionScope.activeSessionFor(this.connectionName) === null
+            && this.pinnedSide === ConnectionSide.Read
+            && transactionOptions.readOnly !== true
+        )
+        {
+            throw new TransactionOptionsInvalidError(
+                `An atomic batch on the read-pinned view requires readOnly: true — the batch runs as a ` +
+                `transaction, and a write-mode transaction on the read side is a lie the server would reject ` +
+                `one statement at a time. Declare the mode — db().read.batch(statements, { readOnly: true }) — ` +
+                `or drop the transaction with { atomic: false }.`,
+                { optionName: "readOnly" }
+            );
+        }
 
         if (statements.length === 0)
         {

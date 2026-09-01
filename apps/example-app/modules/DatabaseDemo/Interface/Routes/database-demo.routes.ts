@@ -162,9 +162,11 @@ export function registerDatabaseDemoRoutes(router: Router): void
 
             // 4. The retries option — a serialisable transaction with
             //    automatic class-40 re-runs armed. Conflict-free here,
-            //    so zero retries are consumed; the value proves the
-            //    option path (validation, retry loop, typed-error
-            //    dispatch) end to end.
+            //    so this proves the option validates and the
+            //    transaction begins serialisable; the retry loop
+            //    itself engages only under a real class-40 conflict
+            //    (a deadlock, or a serialisation failure from a
+            //    concurrent serialisable transaction).
             const retriedValue = await db().transaction(
                 async (trx) => await trx.scalar<string>("select 'serialisable with retries armed'"),
                 { isolation: IsolationLevel.Serializable, retries: 3 }

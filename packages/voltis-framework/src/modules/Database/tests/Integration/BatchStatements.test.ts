@@ -338,6 +338,79 @@ describe("batch statements", () => {
         });
     });
 
+    describe("the read-pinned view", () => {
+        test("a read-pinned atomic batch without readOnly is refused with the BATCH spelling — before any socket", async () => {
+            // The default batch IS a transaction, so the read-pin rule
+            // applies — but the teaching must name batch(), the API
+            // the caller actually used, not transaction().
+            const harness = buildHarness();
+
+            let observedFailure: unknown = null;
+            try
+            {
+                await harness.connection.read.batch([["select report rows"]]);
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            expect(observedFailure).toBeInstanceOf(TransactionOptionsInvalidError);
+            expect((observedFailure as TransactionOptionsInvalidError).optionName).toBe("readOnly");
+            expect((observedFailure as TransactionOptionsInvalidError).message).toContain("db().read.batch(statements, { readOnly: true })");
+            expect((observedFailure as TransactionOptionsInvalidError).message).toContain("atomic: false");
+            expect(harness.openedConnections).toHaveLength(0);
+
+            // An EMPTY read-pinned atomic batch refuses identically —
+            // the empty short-circuit never bypasses the rule.
+            let emptyListFailure: unknown = null;
+            try
+            {
+                await harness.connection.read.batch([]);
+            }
+            catch (thrown)
+            {
+                emptyListFailure = thrown;
+            }
+            expect(emptyListFailure).toBeInstanceOf(TransactionOptionsInvalidError);
+            expect((emptyListFailure as TransactionOptionsInvalidError).optionName).toBe("readOnly");
+        });
+
+        test("the two working read-pinned spellings: readOnly: true runs a read-only transaction, and atomic: false runs bare statements", async () => {
+            const declaredModeHarness = buildHarness();
+            await declaredModeHarness.connection.read.batch(
+                [["select declared read only"]],
+                { readOnly: true }
+            );
+            expect(declaredModeHarness.allTexts()).toEqual([
+                "begin read only",
+                "select declared read only",
+                "commit",
+            ]);
+
+            const nonAtomicHarness = buildHarness();
+            await nonAtomicHarness.connection.read.batch([["select non-atomic"]], { atomic: false });
+            expect(nonAtomicHarness.allTexts()).toEqual(["select non-atomic"]);
+        });
+
+        test("inside an ambient transaction a read-pinned batch composes as a savepoint scope — the pin question never arises", async () => {
+            const harness = buildHarness();
+
+            await harness.connection.transaction(async () =>
+            {
+                await harness.connection.read.batch([["batched through the pinned view"]]);
+            });
+
+            expect(harness.allTexts()).toEqual([
+                "begin",
+                'savepoint "voltis_savepoint_1"',
+                "batched through the pinned view",
+                'release savepoint "voltis_savepoint_1"',
+                "commit",
+            ]);
+        });
+    });
+
     describe("edges and composition", () => {
         test("an empty list resolves to an empty result with zero connections acquired", async () => {
             const harness = buildHarness();

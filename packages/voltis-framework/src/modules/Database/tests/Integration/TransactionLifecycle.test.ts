@@ -254,6 +254,71 @@ describe("transaction lifecycle over the wired connection", () => {
             expect(rows).toEqual([{ answer: 1 }]);
         });
 
+        test("a db().sql handle written inside a transaction BINDS to it — consumed after rollback it throws, and the statement never runs anywhere", async () => {
+            // Regression: db().sql handles once decided their ambient
+            // fate at CONSUMPTION only, so one created inside a
+            // transaction but consumed after settlement silently ran on
+            // a fresh pooled connection — an insert surviving its own
+            // transaction's rollback, with no error to notice.
+            const harness = buildHarness();
+            const connection = harness.manager.connection();
+            let lazyQuery: PendingQuery<{ answer: number }> | null = null;
+
+            let callbackFailure: unknown = null;
+            try
+            {
+                await connection.transaction(async () =>
+                {
+                    lazyQuery = connection.sql<{ answer: number }>`insert into audits deferred`;
+                    throw new Error("roll the transaction back");
+                });
+            }
+            catch (thrown)
+            {
+                callbackFailure = thrown;
+            }
+            expect((callbackFailure as Error).message).toBe("roll the transaction back");
+
+            let lateConsumption: unknown = null;
+            try
+            {
+                await (lazyQuery as PendingQuery<{ answer: number }> | null);
+            }
+            catch (thrown)
+            {
+                lateConsumption = thrown;
+            }
+
+            expect(lateConsumption).toBeInstanceOf(TransactionSettledError);
+            expect((lateConsumption as TransactionSettledError).settledOutcome).toBe("rolled back");
+
+            // The bound statement never reached ANY connection — not
+            // the transaction's, and not a fresh pooled one.
+            expect(harness.writeTexts()).not.toContain("insert into audits deferred");
+        });
+
+        test("a db().sql handle written OUTSIDE any transaction keeps the consumption-time rule — consumed inside one, it joins", async () => {
+            const harness = buildHarness();
+            const connection = harness.manager.connection();
+
+            const outsideQuery = connection.sql<{ answer: number }>`select written outside`;
+
+            await connection.transaction(async (transaction) =>
+            {
+                await transaction.insert("insert inside");
+                await outsideQuery;
+            });
+
+            // The outside-written handle ran INSIDE the span, on the
+            // transaction's own connection, between begin and commit.
+            expect(harness.writeTexts()).toEqual([
+                "begin",
+                "insert inside",
+                "select written outside",
+                "commit",
+            ]);
+        });
+
         test("Promise.all inside a callback is legal but serialised — arrival order holds on the one session", async () => {
             const harness = buildHarness();
             const connection = harness.manager.connection();
