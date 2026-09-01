@@ -187,13 +187,16 @@ export class FakeDriverConnection implements DriverConnection
 
     /**
      * Mirrors the real adapter's session reset: rejects on a dead or
-     * closed connection, counts the attempt either way. The fake holds
+     * closed connection, counts the attempt either way, and pays the
+     * same configured `executeLatencyMs` as a real round trip — so a
+     * slow reset is representable in the fast tier. The fake holds
      * no actual session state to wipe — the counter IS the observable.
      */
     public async resetSession(): Promise<void>
     {
         this.resetSessionAttempts += 1;
         this.rejectWhenUnusable();
+        await this.applyExecuteLatency();
 
         if (this.resetSessionFailure !== null)
         {

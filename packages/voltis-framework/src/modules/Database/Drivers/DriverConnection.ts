@@ -54,7 +54,11 @@ export interface DriverConnection
      * (a configured `search_path`), leaving the session as freshly
      * established. The pool's release hygiene calls this on dirtied
      * connections before they re-enter circulation; a rejection means
-     * the connection must be evicted, never reused.
+     * the connection must be evicted, never reused. Implementations
+     * MUST bound the round trip (the Postgres adapter carries a
+     * per-query read timeout): the pool awaits this on the releasing
+     * caller's stack, so a wedged socket has to surface as a
+     * rejection, never an unbounded wait.
      */
     resetSession(): Promise<void>;
 

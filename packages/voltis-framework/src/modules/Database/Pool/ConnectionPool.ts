@@ -55,9 +55,10 @@ export type ConnectionPoolOptions = {
  * OWNERSHIP is total: every connection the pool owns is in exactly one
  * of three containers at all times — `idleConnections`,
  * `inUseConnections`, or `checkingOutConnections` (the window in which
- * an acquire has claimed an idle candidate but its boundary checks are
- * still running). `size` counts all three, so no concurrent path can
- * under-read the pool across an `await`. The CREATING stage lives on
+ * a boundary check is running on a connection that is neither idle nor
+ * in use: an acquire's checks on a claimed idle candidate, or a
+ * release's session reset). `size` counts all three, so no concurrent
+ * path can under-read the pool across an `await`. The CREATING stage lives on
  * the pool as a counter — a `PooledConnection` wrapper exists only
  * once a physical connection does — and claims capacity against `max`
  * without counting into `size`. Leaving a container is a CLAIM:
@@ -229,6 +230,8 @@ export class ConnectionPool
 
     /**
      * Run the driver's session reset on a connection being released.
+     * The caller owns the connection in `checkingOutConnections` for
+     * the whole round trip, so it stays counted and drain-sweepable.
      * Success clears the dirty record; failure marks the connection
      * dead and reports — the caller evicts it, because a session whose
      * reset failed must never re-enter circulation carrying state.
@@ -319,12 +322,30 @@ export class ConnectionPool
         // temp tables or session SETs.
         if (this.requiresSessionResetAtRelease(connectionToRelease))
         {
+            // Owned and counted for the whole round trip: a release-time
+            // reset is a boundary check like a checkout's validation
+            // ping, so the connection sits in `checkingOutConnections`
+            // while it runs — `currentSize()` keeps counting it (an
+            // acquire at `max` queues instead of opening a breach
+            // socket) and a drain waits on it, or force-closes it at
+            // grace expiry.
+            this.checkingOutConnections.add(connectionToRelease);
+
             const resetSucceeded = await this.resetSessionForRelease(connectionToRelease);
 
-            // The reset awaited: a drain may have begun meanwhile, and
-            // this connection is in no container the drain can sweep —
-            // it must close itself out, mirroring the drained-entry
-            // branch above.
+            // The claim rule on resume: the delete IS the claim. A
+            // failed delete means a drain's grace expired mid-reset and
+            // its force-close already owned (and closed) this
+            // connection — nothing further belongs to this path.
+            if (this.checkingOutConnections.delete(connectionToRelease) === false)
+            {
+                return;
+            }
+
+            // The reset awaited: a drain may have begun meanwhile and
+            // be waiting on this connection — close it out and settle
+            // the drain's wait, mirroring the drained-entry branch
+            // above.
             if (this.hasBeenDrained)
             {
                 await this.closeConnection(connectionToRelease);
@@ -355,10 +376,10 @@ export class ConnectionPool
     /**
      * Shutdown: new acquires fail with `PoolClosedError`, every
      * waiter is rejected, idle connections close now, and outstanding
-     * connections — in use, or mid-checkout on a validation ping —
-     * get `inUseGraceMs` to come home (each closing as it settles)
-     * before the survivors are force-closed. Idempotent — a second
-     * drain reports zeros.
+     * connections — in use, mid-checkout on a validation ping, or
+     * mid-release on a session reset — get `inUseGraceMs` to come
+     * home (each closing as it settles) before the survivors are
+     * force-closed. Idempotent — a second drain reports zeros.
      */
     public async drain(inUseGraceMs: number): Promise<PoolDrainResult>
     {
@@ -987,9 +1008,9 @@ export class ConnectionPool
 
     /**
      * The drain's grace window: holds the caller until every
-     * outstanding connection — in use, or mid-checkout on its
-     * validation ping — has settled, or `graceMs` expires, whichever
-     * happens first. This is ONE shared window for all outstanding
+     * outstanding connection — in use, mid-checkout on its validation
+     * ping, or mid-release on its session reset — has settled, or
+     * `graceMs` expires, whichever happens first. This is ONE shared window for all outstanding
      * connections collectively, never a per-connection allowance.
      * With nothing outstanding, or no grace budget, there is nothing
      * to wait for and the caller resumes at once.
@@ -1047,7 +1068,7 @@ export class ConnectionPool
         }
     }
 
-    /** Connections a drain must wait on: checked out to callers, or mid-checkout. */
+    /** Connections a drain must wait on: checked out to callers, or mid-boundary-check (validation ping, session reset). */
     private outstandingConnectionCount(): number
     {
         return this.inUseConnections.size + this.checkingOutConnections.size;
