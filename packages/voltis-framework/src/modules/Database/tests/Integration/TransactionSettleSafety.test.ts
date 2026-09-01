@@ -5,6 +5,7 @@ import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import {
     CapturingTransport,
@@ -252,5 +253,96 @@ describe("settle safety — a connection never returns to the pool dirty", () =>
             (record) => record.levelName === "WARN" && record.message.includes("outcome is UNKNOWN")
         );
         expect(ambiguityWarnings).toHaveLength(1);
+    });
+
+    describe("commit honesty on an aborted session", () => {
+        test("a callback that swallows its failure and RETURNS never sends COMMIT — the span settles rolled back and throws the typed error", async () => {
+            // Regression: the callback settle path once sent COMMIT
+            // unconditionally when the callback resolved. Postgres
+            // answers COMMIT inside an aborted transaction with a
+            // silent ROLLBACK and no error, so the module reported
+            // "committed" — and fired afterCommit hooks — for work the
+            // server had discarded.
+            const harness = buildHarness();
+            const hookRuns: string[] = [];
+
+            let observedFailure: unknown = null;
+            try
+            {
+                await harness.connection.transaction(async (transaction) =>
+                {
+                    transaction.afterCommit(() => { hookRuns.push("afterCommit"); });
+                    transaction.afterRollback(() => { hookRuns.push("afterRollback"); });
+                    harness.openedConnections[0]?.scriptFailureFor("doomed insert", queryFailure("doomed insert"));
+
+                    try
+                    {
+                        await transaction.insert("doomed insert");
+                    }
+                    catch
+                    {
+                        // The classic "log it and carry on" mistake,
+                        // demonstrated deliberately — then RETURN with
+                        // no further statement.
+                    }
+                });
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            expect(observedFailure).toBeInstanceOf(TransactionAbortedError);
+            expect(((observedFailure as TransactionAbortedError).cause as QueryExecutionError).sqlState).toBe("57014");
+
+            // ROLLBACK went to the server, COMMIT never did — and only
+            // the rollback queue ran.
+            expect(harness.textsOf(0)).toContain("rollback");
+            expect(harness.textsOf(0)).not.toContain("commit");
+            expect(hookRuns).toEqual(["afterRollback"]);
+
+            // The session was healthy (the abort is transaction state,
+            // not connection state) — a real ROLLBACK settled it, so
+            // nothing is evicted.
+            expect(harness.connection.stats().write.evictedTotal).toBe(0);
+        });
+
+        test("a foreign ConnectionLostError escaping a HEALTHY callback still sends ROLLBACK — the connection returns clean, never in-transaction", async () => {
+            // Regression: the rollback settle path once skipped the
+            // terminal statement for ANY ConnectionLostError leaving
+            // the callback — including one from a different
+            // connection's socket — and released the healthy, still
+            // in-transaction connection warm to the next borrower.
+            const harness = buildHarness();
+            const foreignLoss = connectionLoss("the analytics socket died");
+
+            let observedFailure: unknown = null;
+            try
+            {
+                await harness.connection.transaction(async (transaction) =>
+                {
+                    await transaction.insert("insert before the foreign loss");
+
+                    // The error merely PASSES THROUGH this callback —
+                    // this session never saw a statement fail and its
+                    // own connection is alive.
+                    throw foreignLoss;
+                });
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            expect(observedFailure).toBe(foreignLoss);
+            expect(harness.textsOf(0)).toContain("rollback");
+            expect(harness.connection.stats().write.evictedTotal).toBe(0);
+
+            // The SAME physical connection serves the next caller —
+            // proof it came home clean rather than being evicted or
+            // abandoned mid-transaction.
+            await harness.connection.select("select after the foreign loss");
+            expect(harness.openedConnections).toHaveLength(1);
+        });
     });
 });

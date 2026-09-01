@@ -165,7 +165,9 @@ await db().transaction(async (trx) => {
 
 Postgres has already aborted the transaction; every further statement would fail with the server's raw `25P02`. The managed path surfaces that state honestly instead: the next use of the handle throws [`TransactionAbortedError`](./errors.md#transactionabortederror) **carrying the original failure as `cause`** — so the error you see explains what actually went wrong, and its message teaches both remedies (let the callback throw, or structure the fallible step as a `savepoint()` scope). The raw `25P02` never reaches your code through the managed path.
 
-A connection-class failure (socket death, a terminated backend) aborts beyond every recovery: there is no session left to roll back, the framework skips the pointless `ROLLBACK`, and the pool evicts and replaces the dead connection.
+**Swallowing the failure and returning changes nothing.** If the callback catches a statement failure and returns without touching the handle again, the framework still refuses to commit: Postgres answers `COMMIT` inside an aborted transaction with a *silent rollback and no error*, so an unguarded commit would report success — and fire `afterCommit` hooks — for work the server discarded. Instead the transaction settles as rolled back, the `afterRollback` hooks run, and `transaction()` rejects with `TransactionAbortedError` carrying the swallowed failure as `cause`. When the swallowed failure was itself a retryable class-40 error, the cause is what surfaces — so a swallowed deadlock retries (or exhausts) exactly like an unswallowed one.
+
+A connection-class failure (socket death, a terminated backend) aborts beyond every recovery: there is no session left to roll back, the framework skips the pointless `ROLLBACK`, and the pool evicts and replaces the dead connection. That skip is reserved for **this transaction's own** session being gone — a `ConnectionLostError` from a *different* connection merely passing through the callback leaves this session healthy, and it still gets a real `ROLLBACK` before its connection returns to the pool.
 
 ---
 
@@ -190,8 +192,10 @@ await db().transaction(async (trx) => {
 ```
 
 - Hooks belong to the **physical transaction**: registered from any nested scope, they ride the outermost commit — a savepoint release is not durability. A savepoint scope's rollback fires nothing; the caller that caught the inner error already knows.
-- They run **after the connection is back in the pool** (a slow hook must never hold a pooled connection), sequentially, in registration order, awaited — async hooks are first-class.
-- **Retry-aware by construction:** each attempt collects its own queue, and a failed attempt's queue is discarded with its rollback. Only the surviving attempt's hooks run — which is exactly why side effects in hooks make `retries` safe.
+- **Hooks follow the work.** A hook registered *inside* a savepoint scope that rolls back is discarded with the scope — `afterCommit` and `afterRollback` alike, released inner scopes included — because its work no longer exists. The one exception is a scope pierced by a doom the savepoint cannot recover (a class-40 failure, a lost connection): there the *whole transaction* rolls back as one unit, so every surviving `afterRollback` hook fires at the terminal rollback, scope-registered ones included.
+- They run **after the connection is back in the pool** (a slow hook must never hold a pooled connection), sequentially, in registration order, awaited — async hooks are first-class. The settle log line is emitted before the hooks run, so the span it reports measures the transaction, never the hooks.
+- **Retry-aware by construction:** each attempt collects its own queue, and a failed attempt's queue is discarded with its rollback. Only the surviving attempt's hooks run — which is exactly why side effects in hooks make `retries` safe. The scope discard above is the same rule at savepoint granularity.
+- `afterRollback` hooks run even when the `ROLLBACK` statement itself fails on the wire (the connection is evicted; the server rolls the transaction back with the dying session) — the transaction ends rolled back either way, so compensation hooks keep their claim to run.
 
 What a failing `afterCommit` hook does is the `afterCommitHookFailure` policy — a [config setting](./configuration.md) with a per-call override:
 
@@ -267,8 +271,8 @@ catch (error)
 Reach for this **only when the callback shape genuinely cannot express the flow** — settlement decided across method boundaries, or interleaved with non-database awaits the callback cannot wrap. If that happens somewhere ordinary, it is probably an API gap worth reporting. The rules:
 
 - The handle is the callback handle's full surface — verbs, templates, `savepoint()`, `batch()`, hooks — plus `commit()`, `rollback()`, and an `isSettled` read.
-- **Settlement is exactly-once.** A second `commit()` or `rollback()` throws [`TransactionSettledError`](./errors.md#transactionsettlederror) naming how the handle settled. Every path through your code belongs in `try` / `finally`.
-- `commit()` on an **aborted** transaction is refused with `TransactionAbortedError` — the server would roll it back anyway, and a commit that silently rolls back would lie. Call `rollback()` after a failure.
+- **Settlement is exactly-once.** A second `commit()` or `rollback()` throws [`TransactionSettledError`](./errors.md#transactionsettlederror) naming how the handle settled — and a spent handle always reports *that* it settled, even when the transaction had aborted first: settled outranks aborted.
+- `commit()` on an **aborted** transaction is refused with `TransactionAbortedError` — the server would roll it back anyway, and a commit that silently rolls back would lie. The refusal does not settle the handle: `rollback()` is still valid — and the right call — after a failure. Every path through your code belongs in `try` / `finally`.
 - `beginTransaction()` while a transaction is already active on the same connection is refused — the callback API owns composition (a nested `transaction()` becomes a savepoint scope), and a manual handle whose `commit()` secretly meant "release a savepoint" would give the verb two meanings.
 - `ManualTransactionOptions` is every transaction option except `retries` — there is no callback to re-run, so the type cannot express the lie.
 

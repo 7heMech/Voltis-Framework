@@ -108,7 +108,7 @@ A transaction whose begin-to-settlement span exceeds the threshold warns:
 Slow transaction on 'primary' (write): 2841ms (threshold 2000ms).
 ```
 
-with `connection`, `side`, `durationMs`, `statementCount`, and `retryCount` — and **never any statement text**: a span-level signal identifies the pool-hogging transaction; the per-statement warning above is where text belongs. A long transaction holds its pooled connection and its locks for the whole span, so this is the "who is hogging the pool" signal.
+with `connection`, `side`, `durationMs`, `statementCount`, and `retryCount` — and **never any statement text**: a span-level signal identifies the pool-hogging transaction; the per-statement warning above is where text belongs. A long transaction holds its pooled connection and its locks for the whole span, so this is the "who is hogging the pool" signal. The span is measured **begin to settlement** and the line is emitted before the `afterCommit` / `afterRollback` hooks run — hooks execute after the connection is back in the pool, so a slow hook can never inflate the pool-holding window this warning reports.
 
 **Lifecycle lines at debug** — for tracing a transaction's shape in development (file transports and `-vv` see them; the routine stays out of production noise): `BEGIN` (connection, side, isolation, read-only mode, attempt), savepoint entry and release (name, depth), settlement (outcome, statement count, span), and each retry (which typed error, the chosen backoff, the attempt numbers).
 

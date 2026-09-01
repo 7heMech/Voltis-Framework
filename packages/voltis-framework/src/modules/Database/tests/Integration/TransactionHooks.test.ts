@@ -3,7 +3,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
+import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import {
@@ -14,20 +16,24 @@ import {
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 ensureTestLoggerBootstrapped();
 
 type HooksHarness = {
     readonly manager: DatabaseManager;
     readonly connection: DatabaseConnection;
+    readonly openedConnections: FakeDriverConnection[];
 };
 
 function buildHarness(transactionsConfig?: DatabaseConfigShape["transactions"]): HooksHarness
 {
+    const openedConnections: FakeDriverConnection[] = [];
     const driver = new FakeDriver({
         configureNewConnection: (fakeConnection) =>
         {
             fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
+            openedConnections.push(fakeConnection);
         },
     });
 
@@ -52,7 +58,7 @@ function buildHarness(transactionsConfig?: DatabaseConfigShape["transactions"]):
         driver
     );
 
-    return { manager, connection: manager.connection() };
+    return { manager, connection: manager.connection(), openedConnections };
 }
 
 let restoreLogger: (() => void) | null = null;
@@ -61,6 +67,7 @@ function captureLogs(): CapturingTransport
 {
     const installed = installCapturingLogger();
     restoreLogger = installed.restore;
+    log().setLevel(LogLevel.DEBUG);
 
     return installed.transport;
 }
@@ -202,6 +209,141 @@ describe("afterCommit and afterRollback hooks", () => {
         });
     });
 
+    describe("hooks follow the work — a rolled-back scope discards its own registrations", () => {
+        test("an afterCommit hook queued inside a scope that rolls back never runs on the outer commit — a side effect for discarded work would lie", async () => {
+            const harness = buildHarness();
+            const hookRuns: string[] = [];
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                transaction.afterCommit(() => { hookRuns.push("outer hook"); });
+
+                try
+                {
+                    await transaction.savepoint(async () =>
+                    {
+                        transaction.afterCommit(() => { hookRuns.push("hook from the discarded scope"); });
+                        throw new Error("roll the scope back");
+                    });
+                }
+                catch
+                {
+                    // Handled — the sanctioned catch-and-continue.
+                }
+
+                await transaction.insert("outer work continues");
+            });
+
+            expect(hookRuns).toEqual(["outer hook"]);
+        });
+
+        test("an afterRollback hook queued inside a rolled-back scope is discarded too — even when the outer transaction later rolls back", async () => {
+            const harness = buildHarness();
+            const hookRuns: string[] = [];
+
+            let observedFailure: unknown = null;
+            try
+            {
+                await harness.connection.transaction(async (transaction) =>
+                {
+                    transaction.afterRollback(() => { hookRuns.push("outer afterRollback"); });
+
+                    try
+                    {
+                        await transaction.savepoint(async () =>
+                        {
+                            transaction.afterRollback(() => { hookRuns.push("afterRollback from the discarded scope"); });
+                            throw new Error("roll the scope back");
+                        });
+                    }
+                    catch
+                    {
+                        // Handled — the scope's work (and its hooks) are gone.
+                    }
+
+                    throw new Error("now roll the whole transaction back");
+                });
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            expect((observedFailure as Error).message).toBe("now roll the whole transaction back");
+            expect(hookRuns).toEqual(["outer afterRollback"]);
+        });
+
+        test("an inner scope's released hooks are still discarded when an OUTER scope rolls back — the watermark nests", async () => {
+            const harness = buildHarness();
+            const hookRuns: string[] = [];
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                try
+                {
+                    await transaction.savepoint(async () =>
+                    {
+                        await transaction.savepoint(async () =>
+                        {
+                            // This inner scope RELEASES cleanly…
+                            transaction.afterCommit(() => { hookRuns.push("hook from the released inner scope"); });
+                        });
+
+                        // …but the outer scope's rollback discards the
+                        // inner scope's work — and must take its hook
+                        // with it.
+                        throw new Error("roll the outer scope back");
+                    });
+                }
+                catch
+                {
+                    // Handled.
+                }
+
+                await transaction.insert("outer work continues");
+            });
+
+            expect(hookRuns).toEqual([]);
+        });
+
+        test("a driver-origin class-40 piercing a scope keeps the hooks — no recovery discards them, and they fire at the terminal rollback", async () => {
+            const harness = buildHarness();
+            const hookRuns: string[] = [];
+
+            let observedFailure: unknown = null;
+            try
+            {
+                await harness.connection.transaction(async (transaction) =>
+                {
+                    await transaction.savepoint(async () =>
+                    {
+                        transaction.afterRollback(() => { hookRuns.push("afterRollback from the pierced scope"); });
+
+                        // A STATEMENT-origin deadlock aborts the session
+                        // with a retryable cause, so the scope exits
+                        // doomed — no savepoint recovery runs, and no
+                        // recovery means no scope-level hook discard.
+                        harness.openedConnections[0]?.scriptFailureFor("update contended", new DeadlockDetectedError(
+                            "deadlock detected",
+                            { sqlState: "40P01", sql: "update contended", parameterCount: 0 }
+                        ));
+                        await transaction.update("update contended");
+                    });
+                });
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            // The whole TRANSACTION rolled back as one unit, so the
+            // scope's afterRollback registration keeps its claim and
+            // fires exactly once at the terminal settle.
+            expect(observedFailure).toBeInstanceOf(DeadlockDetectedError);
+            expect(hookRuns).toEqual(["afterRollback from the pierced scope"]);
+        });
+    });
+
     describe("the afterCommitHookFailure policy", () => {
         test('"log" (the default): each failing hook is logged at ERROR, the queue continues, and transaction() resolves — the commit stood', async () => {
             const capturedLogs = captureLogs();
@@ -295,6 +437,45 @@ describe("afterCommit and afterRollback hooks", () => {
                 return "resolved under log";
             }, { afterCommitHookFailure: "log" });
             expect(overriddenValue).toBe("resolved under log");
+        });
+
+        test("the settle log's span measures begin-to-settlement — a slow hook never inflates the pool-holding window it reports", async () => {
+            // Regression: the rollback settle path once logged its
+            // settle line AFTER the hooks ran, so a slow afterRollback
+            // hook inflated durationMs — and could trip the
+            // slowTransactionMs warning — for a transaction that was
+            // holding nothing.
+            const capturedLogs = captureLogs();
+            const harness = buildHarness();
+
+            let observedFailure: unknown = null;
+            try
+            {
+                await harness.connection.transaction(async (transaction) =>
+                {
+                    transaction.afterRollback(async () =>
+                    {
+                        await new Promise((resolve) => setTimeout(resolve, 60));
+                    });
+                    throw new Error("roll it back");
+                });
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+            await log().flush();
+
+            expect((observedFailure as Error).message).toBe("roll it back");
+
+            const settleRecords = capturedLogs.records().filter(
+                (record) => record.message.includes("Transaction rolled back on 'primary'")
+            );
+            expect(settleRecords).toHaveLength(1);
+
+            // The transaction itself settles in a few milliseconds; the
+            // 60ms hook must not be inside the reported span.
+            expect(settleRecords[0]?.context["durationMs"]).toBeLessThan(50);
         });
 
         test("an afterRollback hook that throws is ALWAYS logged and never masks the transaction's own error — no throw mode exists there", async () => {

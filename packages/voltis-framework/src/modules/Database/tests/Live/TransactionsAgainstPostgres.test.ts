@@ -259,6 +259,55 @@ describe("transactions against voltis_test", () => {
             expect(survivingRows.rows).toEqual([{ label: "seed" }]);
         });
 
+        liveTest("swallow-and-RETURN never reaches COMMIT — the guard preempts Postgres's silent rollback and the caller hears the typed error", async () => {
+            // Regression: Postgres answers COMMIT inside an aborted
+            // transaction with a silent ROLLBACK and NO error — the one
+            // server behaviour that made an unguarded commit path
+            // report "committed" (and fire afterCommit hooks) for work
+            // the server discarded. The guard must refuse before the
+            // wire ever sees COMMIT.
+            await harness.adminExecuteRaw(
+                "create table voltis_live_trx_swallow (label text unique); " +
+                "insert into voltis_live_trx_swallow values ('seed');"
+            );
+
+            await withLiveConnection("voltis-live-trx-swallow", async (connection) =>
+            {
+                const hookRuns: string[] = [];
+
+                let observedFailure: unknown = null;
+                try
+                {
+                    await connection.transaction(async (transaction) =>
+                    {
+                        transaction.afterCommit(() => { hookRuns.push("afterCommit"); });
+                        transaction.afterRollback(() => { hookRuns.push("afterRollback"); });
+
+                        try
+                        {
+                            await transaction.insert("insert into voltis_live_trx_swallow (label) values ($1)", ["seed"]);
+                        }
+                        catch
+                        {
+                            // Swallowed deliberately — then RETURN with
+                            // no further statement.
+                        }
+                    });
+                }
+                catch (thrown)
+                {
+                    observedFailure = thrown;
+                }
+
+                expect(observedFailure).toBeInstanceOf(TransactionAbortedError);
+                expect(((observedFailure as TransactionAbortedError).cause as QueryExecutionError).sqlState).toBe("23505");
+                expect(hookRuns).toEqual(["afterRollback"]);
+            });
+
+            const survivingRows = await harness.adminExecute("select label from voltis_live_trx_swallow");
+            expect(survivingRows.rows).toEqual([{ label: "seed" }]);
+        });
+
         liveTest("three savepoint depths with mixed outcomes over real data — Postgres delivers exactly the layered partial rollbacks the scopes declared", async () => {
             await harness.adminExecuteRaw("create table voltis_live_trx_nested (label text unique)");
 

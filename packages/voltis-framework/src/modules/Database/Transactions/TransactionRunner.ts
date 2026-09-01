@@ -1,21 +1,20 @@
-import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
 import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
-import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
 import { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
-import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
-import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
+import { TransactionSettler } from "@voltis/modules/Database/Transactions/TransactionSettler";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { AttemptContext } from "@voltis/modules/Database/Transactions/TransactionSettler";
+import type { SavepointHookWatermark } from "@voltis/modules/Database/Transactions/TransactionSession";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
 import type { ManualTransactionOptions, TransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
@@ -26,7 +25,6 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
 import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
 import type { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
 import type { TransactionBeginModes } from "@voltis/modules/Database/Types/TransactionBeginModes";
-import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 import type { TransactionStatementContext } from "@voltis/modules/Database/Types/TransactionStatementContext";
 
 type TransactionRunnerDependencies = {
@@ -48,13 +46,6 @@ type TransactionRunnerDependencies = {
     readonly sleepFn?: (delayMs: number) => Promise<void>;
 };
 
-/** How one attempt sits inside its retry run — threaded through the settle paths. */
-type AttemptContext = {
-    readonly attemptNumber: number;
-    readonly willRetryOnClass40: boolean;
-    readonly retryCount: number;
-};
-
 /**
  * THE transaction choke point for one connection entry: every
  * `BEGIN` / `SAVEPOINT` / `COMMIT` / `ROLLBACK` the module ever sends
@@ -65,10 +56,12 @@ type AttemptContext = {
  * detection through `TransactionScope` (same connection → savepoint
  * scope on the existing session, after the compatibility checks);
  * side resolution through the EXISTING router (sticky flags at BEGIN
- * for free); the class-40 retry loop with full-jitter backoff; the
- * settle rules that guarantee a connection never returns to the pool
- * possibly-in-transaction; hook orchestration after release; and the
- * manual escape hatch with its leak-net registration.
+ * for free); the class-40 retry loop with full-jitter backoff; and
+ * the manual escape hatch with its leak-net registration. Terminal
+ * settlement — commit/rollback guards, release ordering, hook
+ * dispatch, the settle log — belongs to ONE collaborator,
+ * {@link TransactionSettler}, so the callback and manual paths cannot
+ * drift apart rule by rule.
  */
 export class TransactionRunner
 {
@@ -90,8 +83,8 @@ export class TransactionRunner
     private readonly configuredIdleInTransactionTimeoutMs: number | null;
     private readonly defaultAfterCommitHookFailureMode: AfterCommitHookFailureMode;
     private readonly slowQueryThresholdMs: number | null;
-    private readonly slowTransactionThresholdMs: number | null;
     private readonly sleepFn: (delayMs: number) => Promise<void>;
+    private readonly settler: TransactionSettler;
 
     public constructor(dependencies: TransactionRunnerDependencies)
     {
@@ -107,9 +100,13 @@ export class TransactionRunner
         this.configuredIdleInTransactionTimeoutMs = dependencies.configuredIdleInTransactionTimeoutMs;
         this.defaultAfterCommitHookFailureMode = dependencies.defaultAfterCommitHookFailureMode;
         this.slowQueryThresholdMs = dependencies.slowQueryThresholdMs;
-        this.slowTransactionThresholdMs = dependencies.slowTransactionThresholdMs;
         this.sleepFn = dependencies.sleepFn
             ?? ((delayMs: number) => new Promise<void>((resolve) => setTimeout(resolve, delayMs)));
+        this.settler = new TransactionSettler({
+            connectionName: dependencies.connectionName,
+            dialect: dependencies.dialect,
+            slowTransactionThresholdMs: dependencies.slowTransactionThresholdMs,
+        });
     }
 
     /**
@@ -163,7 +160,7 @@ export class TransactionRunner
             }
             catch (attemptFailure)
             {
-                if (TransactionRunner.isRetryableFailure(attemptFailure) === false)
+                if (TransactionSettler.isRetryableFailure(attemptFailure) === false)
                 {
                     this.warnIfRetryAbandoned(attemptContext, attemptFailure, lastRetryableFailure);
                     throw attemptFailure;
@@ -248,8 +245,26 @@ export class TransactionRunner
 
         session.bindHandle(handle);
         await this.runBeginRecipeOrEvict(session, pool, pooledConnection, beginModes);
-        this.logBegin(session, { attemptNumber: 1, manual: true });
-        await this.registerWithLeakNetWhenFramed(handle, session);
+
+        try
+        {
+            this.logBegin(session, { attemptNumber: 1, manual: true });
+            await this.registerWithLeakNetWhenFramed(handle, session);
+        }
+        catch (armingFailure)
+        {
+            // The transaction is OPEN on the server and the only handle
+            // that could settle it is about to be discarded — a failure
+            // to arm the leak net (a store disposed mid-registration, a
+            // container shut down mid-resolve) must not itself become
+            // the leak. Settle now, then rethrow the arming failure.
+            await this.settler.settleRollback(
+                session,
+                { attemptNumber: 1, willRetryOnClass40: false, retryCount: 0 },
+                armingFailure
+            );
+            throw armingFailure;
+        }
 
         return handle;
     }
@@ -273,6 +288,11 @@ export class TransactionRunner
 
         const savepointName = session.claimNextSavepointName();
         const scopeDepth = session.enterSavepointScope();
+        // Hooks ride the transaction, so a scope that rolls back must
+        // discard the hooks queued inside it — side effects for work
+        // Postgres just discarded. The watermark records where this
+        // scope's registrations begin.
+        const hookWatermark = session.hookQueueWatermark();
 
         try
         {
@@ -296,7 +316,7 @@ export class TransactionRunner
             }
             catch (workError)
             {
-                await this.recoverScopeAfterFailure(session, savepointName, scopeDepth);
+                await this.recoverScopeAfterFailure(session, savepointName, scopeDepth, hookWatermark);
                 throw workError;
             }
 
@@ -308,7 +328,7 @@ export class TransactionRunner
                 // aborted, loudly, with the original failure as cause.
                 const abortedCause = session.abortedCause;
 
-                await this.recoverScopeAfterFailure(session, savepointName, scopeDepth);
+                await this.recoverScopeAfterFailure(session, savepointName, scopeDepth, hookWatermark);
                 throw new TransactionAbortedError(this.connectionName, { cause: abortedCause });
             }
 
@@ -333,12 +353,13 @@ export class TransactionRunner
     }
 
     /**
-     * Settle a manual handle — exactly once; the session's own guard
-     * refuses the second settle. `commit()` on an aborted transaction
-     * is refused with the honest error (the server would roll it back
-     * anyway); `rollback()` is always valid, and on a lost connection
-     * the terminal statement is skipped — there is no session to send
-     * it to, and the corpse is already marked for eviction.
+     * Settle a manual handle — a thin delegation to the shared
+     * settler. `commit()` on a spent handle reports HOW it settled;
+     * on an aborted one it is refused WITHOUT settling (the caller
+     * still owns `rollback()`, which is always valid after a
+     * failure); `rollback()` sends the real statement unless this
+     * session is doomed, and a wire failure on it still runs the
+     * afterRollback hooks before rethrowing.
      */
     public async settleManualTransaction(session: TransactionSession, verb: "commit" | "rollback"): Promise<void>
     {
@@ -346,51 +367,12 @@ export class TransactionRunner
 
         if (verb === "commit")
         {
-            if (session.isAborted)
-            {
-                throw new TransactionAbortedError(session.connectionName, { cause: session.abortedCause });
-            }
-
-            await this.settleAsCommitted(session, attemptContext);
+            await this.settler.settleCommit(session, attemptContext, "manual");
 
             return;
         }
 
-        const skipTerminalStatement = session.hasConnectionClassAbort
-            || session.pooledConnection.state === PooledConnectionState.Dead;
-
-        try
-        {
-            await session.settleWith(
-                skipTerminalStatement ? null : this.dialect.composeRollbackStatement(),
-                "rolled back"
-            );
-        }
-        catch (rollbackFailure)
-        {
-            // The exactly-once guard's refusal is a caller error, not a
-            // wire failure: no ROLLBACK was sent and nothing is held, so
-            // the eviction warning below would be a lie.
-            if (rollbackFailure instanceof TransactionSettledError)
-            {
-                throw rollbackFailure;
-            }
-
-            await session.pool.release(session.pooledConnection);
-            log().channel("Database").warn(
-                `ROLLBACK on '${session.connectionName}' failed — the connection is evicted rather than ` +
-                `returned possibly-in-transaction.`,
-                {
-                    connection: session.connectionName,
-                    error: rollbackFailure instanceof Error ? rollbackFailure.message : String(rollbackFailure),
-                }
-            );
-            throw rollbackFailure;
-        }
-
-        await session.pool.release(session.pooledConnection);
-        this.logSettled(session, "rolled back", attemptContext);
-        await this.runAfterRollbackHooks(session.drainAfterRollbackHooks(), session.connectionName);
+        await this.settler.settleRollback(session, attemptContext, null);
     }
 
     private async runSingleCallbackAttempt<ReturnType>(
@@ -427,12 +409,17 @@ export class TransactionRunner
 
         session.bindHandle(handle);
         await this.runBeginRecipeOrEvict(session, pool, pooledConnection, beginModes);
-        this.logBegin(session, { attemptNumber: attemptContext.attemptNumber, manual: false });
 
         let callbackValue: ReturnType;
 
         try
         {
+            // Inside the protected region deliberately: once BEGIN has
+            // succeeded, ANY failure before settlement — a logging
+            // throw included — must roll the open transaction back and
+            // release the connection, never leak it.
+            this.logBegin(session, { attemptNumber: attemptContext.attemptNumber, manual: false });
+
             callbackValue = await TransactionScope.runWithSession(
                 this.connectionName,
                 session,
@@ -441,130 +428,18 @@ export class TransactionRunner
         }
         catch (callbackError)
         {
-            await this.settleAsRolledBack(session, callbackError, attemptContext);
+            await this.settler.settleRollback(session, attemptContext, callbackError);
             throw callbackError;
         }
 
-        await this.settleAsCommitted(session, attemptContext);
+        // The settler owns the aborted-commit refusal: a callback that
+        // swallowed its failure and returned settles as rolled back and
+        // throws the honest error (the retryable cause itself when the
+        // swallowed failure was class-40, so the retry loop treats it
+        // exactly like an unswallowed one).
+        await this.settler.settleCommit(session, attemptContext, "callback");
 
         return callbackValue;
-    }
-
-    /**
-     * The rollback settle: send `ROLLBACK` unless the connection is
-     * already gone (no session to send it to; the corpse is marked and
-     * the release path evicts it). A ROLLBACK failure is logged and
-     * NEVER masks the callback's own error. Hooks run after release —
-     * discarded entirely when this attempt's class-40 failure is about
-     * to be retried, because only the surviving attempt's hooks may
-     * run.
-     */
-    private async settleAsRolledBack(
-        session: TransactionSession,
-        callbackError: unknown,
-        attemptContext: AttemptContext
-    ): Promise<void>
-    {
-        const skipTerminalStatement = session.hasConnectionClassAbort
-            || session.pooledConnection.state === PooledConnectionState.Dead
-            || callbackError instanceof ConnectionLostError;
-
-        try
-        {
-            await session.settleWith(
-                skipTerminalStatement ? null : this.dialect.composeRollbackStatement(),
-                "rolled back"
-            );
-        }
-        catch (rollbackFailure)
-        {
-            log().channel("Database").warn(
-                `ROLLBACK on '${session.connectionName}' failed after the callback's error — the connection ` +
-                `is evicted; the original error still propagates.`,
-                {
-                    connection: session.connectionName,
-                    error: rollbackFailure instanceof Error ? rollbackFailure.message : String(rollbackFailure),
-                }
-            );
-        }
-
-        await session.pool.release(session.pooledConnection);
-
-        const discardHooksForRetry = attemptContext.willRetryOnClass40
-            && TransactionRunner.isRetryableFailure(callbackError);
-
-        if (discardHooksForRetry === false)
-        {
-            await this.runAfterRollbackHooks(session.drainAfterRollbackHooks(), session.connectionName);
-        }
-
-        this.logSettled(session, "rolled back", attemptContext);
-    }
-
-    /**
-     * The commit settle. Three failure shapes, each with its own
-     * honest handling: a class-40 COMMIT failure (SSI reports at
-     * commit time) is a clean server-side rollback and retries like
-     * any other; a connection-class COMMIT failure is the one
-     * genuinely AMBIGUOUS outcome — never retried, neither hook queue
-     * runs, and the warning says so; any other COMMIT failure is a
-     * server-side rollback, so the rollback hooks run. Every failed
-     * terminal statement has already marked the connection dead.
-     */
-    private async settleAsCommitted(session: TransactionSession, attemptContext: AttemptContext): Promise<void>
-    {
-        try
-        {
-            await session.settleWith(this.dialect.composeCommitStatement(), "committed");
-        }
-        catch (commitFailure)
-        {
-            // The exactly-once guard's refusal is a caller error, not a
-            // wire failure: the session settled earlier, its connection
-            // already went back to the pool, and no COMMIT was sent —
-            // so none of the wire-failure handling below may run.
-            if (commitFailure instanceof TransactionSettledError)
-            {
-                throw commitFailure;
-            }
-
-            await session.pool.release(session.pooledConnection);
-
-            if (commitFailure instanceof ConnectionLostError)
-            {
-                log().channel("Database").warn(
-                    `COMMIT on '${session.connectionName}' was interrupted by connection loss — the outcome is ` +
-                    `UNKNOWN: the server may or may not have made the transaction durable; the acknowledgement ` +
-                    `is what was lost. Neither afterCommit nor afterRollback hooks run.`,
-                    {
-                        connection: session.connectionName,
-                        statementCount: session.statementTotal,
-                        durationMs: Math.round(performance.now() - session.startedAtMonotonicMs),
-                    }
-                );
-                
-                throw commitFailure;
-            }
-
-            const discardHooksForRetry = attemptContext.willRetryOnClass40
-                && TransactionRunner.isRetryableFailure(commitFailure);
-
-            if (discardHooksForRetry === false)
-            {
-                await this.runAfterRollbackHooks(session.drainAfterRollbackHooks(), session.connectionName);
-            }
-
-            this.logSettled(session, "rolled back", attemptContext);
-            throw commitFailure;
-        }
-
-        await session.pool.release(session.pooledConnection);
-        this.logSettled(session, "committed", attemptContext);
-        await this.runAfterCommitHooks(
-            session.drainAfterCommitHooks(),
-            session.afterCommitHookFailureMode,
-            session.connectionName
-        );
     }
 
     /**
@@ -578,15 +453,20 @@ export class TransactionRunner
     private async recoverScopeAfterFailure(
         session: TransactionSession,
         savepointName: string,
-        scopeDepth: number
+        scopeDepth: number,
+        hookWatermark: SavepointHookWatermark
     ): Promise<void>
     {
         const isDoomedBeyondRecovery = session.isSettled
             || session.hasConnectionClassAbort
-            || (session.isAborted && TransactionRunner.isRetryableFailure(session.abortedCause));
+            || (session.isAborted && TransactionSettler.isRetryableFailure(session.abortedCause));
 
         if (isDoomedBeyondRecovery)
         {
+            // No hook discard here: the WHOLE transaction is dying, so
+            // the terminal settle owns every queued hook — afterRollback
+            // hooks registered in this scope still fire when the
+            // transaction itself rolls back.
             log().channel("Database").debug(
                 `Savepoint '${savepointName}' on '${this.connectionName}' exits without recovery — the ` +
                 `transaction is doomed beyond savepoint rollback (depth ${scopeDepth}).`,
@@ -610,6 +490,27 @@ export class TransactionRunner
                 TransactionRunner.controlStatementContext(releaseStatement, "recovery")
             );
             session.clearAbortedStateAfterSavepointRecovery();
+
+            // The scope's work is gone, so its hooks go with it — the
+            // per-scope twin of the retry loop's per-attempt discard.
+            const discardedHooks = session.discardHooksQueuedSince(hookWatermark);
+
+            if (discardedHooks.discardedAfterCommitCount > 0 || discardedHooks.discardedAfterRollbackCount > 0)
+            {
+                log().channel("Database").debug(
+                    `Savepoint '${savepointName}' on '${this.connectionName}' discarded ` +
+                    `${discardedHooks.discardedAfterCommitCount} afterCommit and ` +
+                    `${discardedHooks.discardedAfterRollbackCount} afterRollback hook(s) queued inside the ` +
+                    `rolled-back scope.`,
+                    {
+                        connection: this.connectionName,
+                        savepoint: savepointName,
+                        depth: scopeDepth,
+                        discardedAfterCommitCount: discardedHooks.discardedAfterCommitCount,
+                        discardedAfterRollbackCount: discardedHooks.discardedAfterRollbackCount,
+                    }
+                );
+            }
 
             log().channel("Database").debug(
                 `Savepoint '${savepointName}' rolled back on '${this.connectionName}' — the transaction ` +
@@ -688,62 +589,6 @@ export class TransactionRunner
         });
     }
 
-    private async runAfterCommitHooks(
-        hooks: readonly TransactionHook[],
-        failureMode: AfterCommitHookFailureMode,
-        connectionName: string
-    ): Promise<void>
-    {
-        for (const [hookIndex, hook] of hooks.entries())
-        {
-            try
-            {
-                await hook();
-            }
-            catch (hookFailure)
-            {
-                if (failureMode === AfterCommitHookFailureMode.Throw)
-                {
-                    throw new AfterCommitHookError(connectionName, hookIndex + 1, { cause: hookFailure });
-                }
-
-                log().channel("Database").error(
-                    `An afterCommit hook (position ${hookIndex + 1}) on '${connectionName}' failed — the ` +
-                    `commit stood; remaining hooks continue (afterCommitHookFailure: "log").`,
-                    {
-                        connection: connectionName,
-                        hookPosition: hookIndex + 1,
-                        error: hookFailure instanceof Error ? hookFailure.message : String(hookFailure),
-                    }
-                );
-            }
-        }
-    }
-
-    private async runAfterRollbackHooks(hooks: readonly TransactionHook[], connectionName: string): Promise<void>
-    {
-        for (const [hookIndex, hook] of hooks.entries())
-        {
-            try
-            {
-                await hook();
-            }
-            catch (hookFailure)
-            {
-                // Always logged, never thrown: a throw here would bury
-                // the failure that actually rolled the transaction back.
-                log().channel("Database").error(
-                    `An afterRollback hook (position ${hookIndex + 1}) on '${connectionName}' failed — the ` +
-                    `transaction's own outcome is unchanged.`,
-                    {
-                        connection: connectionName,
-                        hookPosition: hookIndex + 1,
-                        error: hookFailure instanceof Error ? hookFailure.message : String(hookFailure),
-                    }
-                );
-            }
-        }
-    }
 
     /**
      * Loud validation before any socket is touched, naming the
@@ -1033,50 +878,6 @@ export class TransactionRunner
         );
     }
 
-    /**
-     * The settle line, plus the slow-transaction warning when the
-     * span crosses `database.logging.slowTransactionMs` — span,
-     * counts, and sides only, never statement text.
-     */
-    private logSettled(
-        session: TransactionSession,
-        outcome: "committed" | "rolled back",
-        attemptContext: AttemptContext
-    ): void
-    {
-        const spanMs = Math.round(performance.now() - session.startedAtMonotonicMs);
-
-        log().channel("Database").debug(
-            `Transaction ${outcome} on '${session.connectionName}' (${session.side}) — ` +
-            `${session.statementTotal} statement(s), ${spanMs}ms.`,
-            {
-                connection: session.connectionName,
-                side: session.side,
-                outcome,
-                statementCount: session.statementTotal,
-                durationMs: spanMs,
-                retryCount: attemptContext.retryCount,
-            }
-        );
-
-        if (this.slowTransactionThresholdMs === null || spanMs <= this.slowTransactionThresholdMs)
-        {
-            return;
-        }
-
-        log().channel("Database").warn(
-            `Slow transaction on '${session.connectionName}' (${session.side}): ${spanMs}ms ` +
-            `(threshold ${this.slowTransactionThresholdMs}ms).`,
-            {
-                connection: session.connectionName,
-                side: session.side,
-                durationMs: spanMs,
-                statementCount: session.statementTotal,
-                retryCount: attemptContext.retryCount,
-            }
-        );
-    }
-
     private static controlStatementContext(
         statement: CompiledStatement,
         guard: TransactionStatementContext["guard"]
@@ -1089,10 +890,5 @@ export class TransactionRunner
             guard,
             countsTowardStatementTotal: false,
         };
-    }
-
-    private static isRetryableFailure(failure: unknown): failure is DeadlockDetectedError | SerializationFailureError
-    {
-        return failure instanceof DeadlockDetectedError || failure instanceof SerializationFailureError;
     }
 }

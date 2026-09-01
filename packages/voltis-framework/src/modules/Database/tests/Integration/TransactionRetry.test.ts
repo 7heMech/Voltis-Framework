@@ -7,10 +7,12 @@ import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/Co
 import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
 import { ProgrammedConnectionFactory } from "@voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
+import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
 import { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
+import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 import { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
@@ -411,6 +413,116 @@ describe("the class-40 retry loop", () => {
             expect(observedFailure).toBeInstanceOf(DeadlockDetectedError);
             expect(attemptCount).toBe(2);
             expect(afterRollbackRunCount).toBe(1);
+        });
+    });
+
+    describe("a swallowed class-40 failure behaves exactly like an unswallowed one", () => {
+        // Regression class: the commit path once trusted a resolving
+        // callback and sent COMMIT on the aborted session. The settler
+        // now refuses — and when the swallowed cause is retryable, it
+        // throws the CAUSE itself, so the retry loop cannot tell a
+        // swallowed deadlock from a thrown one.
+        test("swallow-and-return with a retryable cause and retries armed — the loop re-runs and the second attempt commits", async () => {
+            const harness = buildRetryHarness();
+            let attemptCount = 0;
+
+            const resolvedValue = await harness.runner.runCallbackTransaction(async (transaction) =>
+            {
+                attemptCount += 1;
+                harness.builtConnections[0]?.scriptFailureFor("doomed insert attempt 1", deadlock(1));
+
+                try
+                {
+                    // The attempt-varying text makes the scripted
+                    // failure fire on the FIRST attempt only — the
+                    // pool re-serves the same fake connection, so a
+                    // fixed fragment would doom every attempt.
+                    await transaction.insert(`doomed insert attempt ${attemptCount}`);
+                }
+                catch
+                {
+                    // Swallowed deliberately — then RETURN.
+                }
+
+                return `resolved on attempt ${attemptCount}`;
+            }, { retries: 1 }, null);
+
+            expect(resolvedValue).toBe("resolved on attempt 2");
+            expect(attemptCount).toBe(2);
+            expect(harness.allTexts()).toEqual([
+                "begin",
+                "doomed insert attempt 1",
+                "rollback",
+                "begin",
+                "doomed insert attempt 2",
+                "commit",
+            ]);
+        });
+
+        test("swallow-and-return with a retryable cause and NO retries — the typed class-40 error itself surfaces, never the aborted wrapper", async () => {
+            const harness = buildRetryHarness();
+            const swallowedDeadlock = deadlock(1);
+
+            let observedFailure: unknown = null;
+            try
+            {
+                await harness.runner.runCallbackTransaction(async (transaction) =>
+                {
+                    harness.builtConnections[0]?.scriptFailureFor("doomed insert", swallowedDeadlock);
+
+                    try
+                    {
+                        await transaction.insert("doomed insert");
+                    }
+                    catch
+                    {
+                        // Swallowed deliberately — then RETURN.
+                    }
+                }, undefined, null);
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            expect(observedFailure).toBe(swallowedDeadlock);
+            expect(harness.allTexts()).toEqual(["begin", "doomed insert", "rollback"]);
+        });
+
+        test("swallow-and-return with a NON-retryable cause never retries even when retries are armed — the aborted wrapper carries the cause", async () => {
+            const harness = buildRetryHarness();
+            const swallowedFailure = new QueryExecutionError(
+                "duplicate key value violates unique constraint",
+                { sqlState: "23505", sql: "doomed insert", parameterCount: 0 }
+            );
+            let attemptCount = 0;
+
+            let observedFailure: unknown = null;
+            try
+            {
+                await harness.runner.runCallbackTransaction(async (transaction) =>
+                {
+                    attemptCount += 1;
+                    harness.builtConnections[0]?.scriptFailureFor("doomed insert", swallowedFailure);
+
+                    try
+                    {
+                        await transaction.insert("doomed insert");
+                    }
+                    catch
+                    {
+                        // Swallowed deliberately — then RETURN.
+                    }
+                }, { retries: 2 }, null);
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            expect(observedFailure).toBeInstanceOf(TransactionAbortedError);
+            expect((observedFailure as TransactionAbortedError).cause).toBe(swallowedFailure);
+            expect(attemptCount).toBe(1);
         });
     });
 });

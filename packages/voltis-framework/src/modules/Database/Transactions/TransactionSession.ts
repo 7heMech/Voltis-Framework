@@ -25,6 +25,12 @@ type TransactionSessionDependencies = {
     readonly slowQueryThresholdMs: number | null;
 };
 
+/** The hook-queue lengths at a savepoint scope's entry — see {@link TransactionSession.hookQueueWatermark}. */
+export type SavepointHookWatermark = {
+    readonly afterCommitCount: number;
+    readonly afterRollbackCount: number;
+};
+
 /**
  * The live state machine of ONE physical transaction — everything the
  * runner and the ambient query path drive that must stay OFF the
@@ -114,6 +120,12 @@ export class TransactionSession
     public get isSettled(): boolean
     {
         return this.settlingOutcome !== null;
+    }
+
+    /** How the session settled — `null` while it is still live. */
+    public get settledOutcome(): "committed" | "rolled back" | null
+    {
+        return this.settlingOutcome;
     }
 
     public get isAborted(): boolean
@@ -396,7 +408,7 @@ export class TransactionSession
         this.afterRollbackHooks.push(hook);
     }
 
-    /** Hand the queue to the runner and clear it — hooks run at most once. */
+    /** Hand the queue to the settler and clear it — hooks run at most once. */
     public drainAfterCommitHooks(): readonly TransactionHook[]
     {
         return this.afterCommitHooks.splice(0);
@@ -405,6 +417,40 @@ export class TransactionSession
     public drainAfterRollbackHooks(): readonly TransactionHook[]
     {
         return this.afterRollbackHooks.splice(0);
+    }
+
+    /**
+     * The hook-queue lengths at a savepoint scope's entry. Hooks ride
+     * the TRANSACTION, so a scope that rolls back must discard the
+     * hooks queued inside it — side effects for work Postgres just
+     * discarded — exactly as a retried attempt discards its queue.
+     */
+    public hookQueueWatermark(): SavepointHookWatermark
+    {
+        return {
+            afterCommitCount: this.afterCommitHooks.length,
+            afterRollbackCount: this.afterRollbackHooks.length,
+        };
+    }
+
+    /**
+     * Truncate both queues back to a scope-entry watermark — the
+     * rolled-back scope's own registrations (and those of any inner
+     * scope it swallowed) vanish with the scope's work. Returns the
+     * discarded counts for the runner's debug line.
+     */
+    public discardHooksQueuedSince(watermark: SavepointHookWatermark): {
+        readonly discardedAfterCommitCount: number;
+        readonly discardedAfterRollbackCount: number;
+    }
+    {
+        const discardedAfterCommitCount = Math.max(0, this.afterCommitHooks.length - watermark.afterCommitCount);
+        const discardedAfterRollbackCount = Math.max(0, this.afterRollbackHooks.length - watermark.afterRollbackCount);
+
+        this.afterCommitHooks.length = watermark.afterCommitCount;
+        this.afterRollbackHooks.length = watermark.afterRollbackCount;
+
+        return { discardedAfterCommitCount, discardedAfterRollbackCount };
     }
 
     /**

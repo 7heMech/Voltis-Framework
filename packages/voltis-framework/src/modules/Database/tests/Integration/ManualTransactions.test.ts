@@ -28,7 +28,10 @@ type ManualHarness = {
     textsOf(connectionIndex: number): readonly string[];
 };
 
-function buildHarness(scriptConnection?: (fakeConnection: FakeDriverConnection) => void): ManualHarness
+function buildHarness(
+    scriptConnection?: (fakeConnection: FakeDriverConnection) => void,
+    requestStateFactory?: () => DatabaseRequestState
+): ManualHarness
 {
     const openedConnections: FakeDriverConnection[] = [];
     const driver = new FakeDriver({
@@ -43,7 +46,7 @@ function buildHarness(scriptConnection?: (fakeConnection: FakeDriverConnection) 
     const container = createTestServiceContainer();
     container.registerFrameworkRequestScopedFactory(
         DatabaseRequestState,
-        () => new DatabaseRequestState(),
+        requestStateFactory ?? (() => new DatabaseRequestState()),
         "DatabaseRequestState"
     );
 
@@ -192,6 +195,119 @@ describe("manual transactions — caller-owned settlement", () => {
             // failure; the handle settles cleanly.
             await manualTransaction.rollback();
             expect(manualTransaction.isSettled).toBe(true);
+        });
+
+        test("a spent handle reports HOW it settled even when the transaction had aborted first — settled outranks aborted", async () => {
+            // Regression: the manual commit guard once checked the
+            // aborted state before the settled one, so a stray second
+            // commit() after an aborted-then-rolled-back transaction
+            // reported TransactionAbortedError — whose message advises
+            // callback-path remedies — instead of naming the
+            // settlement that already happened.
+            const harness = buildHarness();
+            const manualTransaction = await harness.connection.beginTransaction();
+            harness.openedConnections[0]?.scriptFailureFor("doomed insert", new QueryExecutionError(
+                "duplicate key value violates unique constraint",
+                { sqlState: "23505", sql: "doomed insert", parameterCount: 0 }
+            ));
+
+            try
+            {
+                await manualTransaction.insert("doomed insert");
+            }
+            catch
+            {
+                // The statement failure aborts the transaction.
+            }
+
+            await manualTransaction.rollback();
+
+            let staleCommit: unknown = null;
+            try
+            {
+                await manualTransaction.commit();
+            }
+            catch (thrown)
+            {
+                staleCommit = thrown;
+            }
+
+            expect(staleCommit).toBeInstanceOf(TransactionSettledError);
+            expect((staleCommit as TransactionSettledError).settledOutcome).toBe("rolled back");
+            expect(staleCommit).not.toBeInstanceOf(TransactionAbortedError);
+        });
+
+        test("a rollback() whose ROLLBACK statement fails on the wire still runs the afterRollback hooks before rethrowing", async () => {
+            // Regression: the manual rollback path once dropped the
+            // afterRollback queue on a wire failure while the callback
+            // path ran it — same verb, same failure, two outcomes. The
+            // transaction ends rolled back either way (the corpse is
+            // evicted and the server rolls back with the session), so
+            // compensation hooks keep their claim to run.
+            const capturedLogs = captureLogs();
+            const harness = buildHarness((fakeConnection) =>
+            {
+                fakeConnection.scriptFailureFor("rollback", new QueryExecutionError(
+                    "the rollback statement was refused",
+                    { sqlState: "XX000", sql: "rollback", parameterCount: 0 }
+                ));
+            });
+            const hookRuns: string[] = [];
+
+            const manualTransaction = await harness.connection.beginTransaction();
+            manualTransaction.afterRollback(() => { hookRuns.push("afterRollback"); });
+            // The insert text must not contain the scripted "rollback"
+            // fragment — the fake matches by substring, first wins.
+            await manualTransaction.insert("work before the failed terminal");
+
+            let observedFailure: unknown = null;
+            try
+            {
+                await manualTransaction.rollback();
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+            await log().flush();
+
+            expect(observedFailure).toBeInstanceOf(QueryExecutionError);
+            expect((observedFailure as QueryExecutionError).sqlState).toBe("XX000");
+            expect(hookRuns).toEqual(["afterRollback"]);
+            expect(capturedLogs.records().some(
+                (record) => record.levelName === "WARN" && record.message.includes("ROLLBACK on 'primary' failed")
+            )).toBe(true);
+        });
+
+        test("a failure while arming the leak net settles the just-begun transaction — the connection is rolled back and released, never leaked", async () => {
+            // Regression: the region between a successful BEGIN and the
+            // returned handle was unprotected — a leak-net registration
+            // failure (a store disposed mid-resolve, a container shut
+            // down mid-request) rejected beginTransaction() with the
+            // transaction open on the server and the only settling
+            // handle discarded as garbage.
+            const armingFailure = new Error("the request state factory is broken");
+            const harness = buildHarness(undefined, () =>
+            {
+                throw armingFailure;
+            });
+
+            let observedFailure: unknown = null;
+            await runInTestRequestScope(async () =>
+            {
+                try
+                {
+                    await harness.connection.beginTransaction();
+                }
+                catch (thrown)
+                {
+                    observedFailure = thrown;
+                }
+            });
+
+            expect(observedFailure).toBe(armingFailure);
+            expect(harness.textsOf(0)).toEqual(["begin", "rollback"]);
+            expect(harness.connection.stats().write.inUse).toBe(0);
         });
 
         test("beginTransaction() while a transaction is ambiently active on the connection is refused with the composition teaching", async () => {
