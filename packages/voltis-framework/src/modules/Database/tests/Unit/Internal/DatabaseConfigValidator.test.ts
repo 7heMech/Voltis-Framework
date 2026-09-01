@@ -88,6 +88,24 @@ const NUMERIC_CONFIG_SETTINGS: readonly NumericConfigSetting[] = [
         configureWith: (numericValue) => configWith({}, { logging: { slowQueryMs: numericValue } }),
     },
     {
+        // slowQueryMs is deliberately null here: each logging key has
+        // its own guard, so a disabled sibling must never skip this
+        // one's validation (the shared-early-return regression class).
+        keyPath: "database.logging.slowTransactionMs",
+        domainWording: "it must be a positive integer",
+        configureWith: (numericValue) => configWith({}, { logging: { slowQueryMs: null, slowTransactionMs: numericValue } }),
+    },
+    {
+        keyPath: "database.transactions.defaultRetries",
+        domainWording: "it must be a non-negative integer",
+        configureWith: (numericValue) => configWith({}, { transactions: { defaultRetries: numericValue } }),
+    },
+    {
+        keyPath: "database.transactions.idleInTransactionTimeoutMs",
+        domainWording: "it must be a positive integer",
+        configureWith: (numericValue) => configWith({}, { transactions: { idleInTransactionTimeoutMs: numericValue } }),
+    },
+    {
         keyPath: "database.connections.primary.pool (write side).min",
         domainWording: "it must be a non-negative integer",
         configureWith: (numericValue) => configWith({ pool: { min: numericValue } }),
@@ -198,6 +216,117 @@ describe("DatabaseConfigValidator", () => {
 
             const failure = captureInvalidError(configWith({}, { logging: { slowQueryMs: 0 } }));
             expect(failure.configKeyPath).toBe("database.logging.slowQueryMs");
+        });
+
+        test("slowTransactionMs null (off), absence, and a positive integer all pass beside any slowQueryMs state", () => {
+            expect(() => validate(configWith({}, { logging: { slowQueryMs: null, slowTransactionMs: null } }))).not.toThrow();
+            expect(() => validate(configWith({}, { logging: { slowQueryMs: 250 } }))).not.toThrow();
+            expect(() => validate(configWith({}, { logging: { slowQueryMs: null, slowTransactionMs: 2_000 } }))).not.toThrow();
+        });
+
+        test("Regression: a null slowQueryMs must not short-circuit the sibling's guard — an illegal slowTransactionMs still fails, naming ITS key", () => {
+            // The guarded bug class: one early return covering a whole
+            // config block silently skips every later key's validation
+            // whenever the first key is off.
+            const failure = captureInvalidError(configWith({}, { logging: { slowQueryMs: null, slowTransactionMs: 0 } }));
+
+            expect(failure.configKeyPath).toBe("database.logging.slowTransactionMs");
+            expect(failure.message).toContain("it must be a positive integer");
+        });
+
+        test("the block is usable one key at a time — slowTransactionMs alone, with slowQueryMs omitted entirely, passes", () => {
+            // Regression: slowQueryMs was the block's one required key,
+            // so turning on ONLY transaction logging was a type error
+            // and a boot failure — making its own documented "Default
+            // null" unreachable.
+            expect(() => validate(configWith({}, { logging: { slowTransactionMs: 2_000 } }))).not.toThrow();
+            expect(() => validate(configWith({}, { logging: {} }))).not.toThrow();
+        });
+
+        test("a non-object logging block fails naming the block's key path — never a TypeError reading keys off null", () => {
+            const nullBlockFailure = captureInvalidError(configWith({}, { logging: null as never }));
+            expect(nullBlockFailure.configKeyPath).toBe("database.logging");
+            expect(nullBlockFailure.message).toContain("must be a plain object");
+
+            const stringBlockFailure = captureInvalidError(configWith({}, { logging: "verbose" as never }));
+            expect(stringBlockFailure.configKeyPath).toBe("database.logging");
+        });
+
+        test("an ARRAY logging block fails the same way — typeof calls an array an object, the guard must not", () => {
+            const arrayBlockFailure = captureInvalidError(configWith({}, { logging: [2_000] as never }));
+            expect(arrayBlockFailure.configKeyPath).toBe("database.logging");
+            expect(arrayBlockFailure.message).toContain("must be a plain object");
+        });
+    });
+
+    describe("database.transactions", () => {
+        test("an absent transactions block passes — every key is optional with a code-side default", () => {
+            expect(() => validate(configWith({}))).not.toThrow();
+        });
+
+        test("defaultRetries accepts ZERO — retry deliberately off is the shipped default — and plain positive counts", () => {
+            expect(() => validate(configWith({}, { transactions: { defaultRetries: 0 } }))).not.toThrow();
+            expect(() => validate(configWith({}, { transactions: { defaultRetries: 3 } }))).not.toThrow();
+        });
+
+        test("a negative defaultRetries fails naming the key and the non-negative domain", () => {
+            const failure = captureInvalidError(configWith({}, { transactions: { defaultRetries: -1 } }));
+
+            expect(failure.configKeyPath).toBe("database.transactions.defaultRetries");
+            expect(failure.message).toContain("it must be a non-negative integer");
+        });
+
+        test("idleInTransactionTimeoutMs accepts null (off) and a positive integer — but rejects ZERO, which would be a second spelling of null", () => {
+            // The per-call transaction option keeps 0 as Postgres's
+            // "disabled for this transaction"; at the CONFIG level that
+            // meaning already belongs to null, so 0 is refused rather
+            // than shipped as a synonym.
+            expect(() => validate(configWith({}, { transactions: { idleInTransactionTimeoutMs: null } }))).not.toThrow();
+            expect(() => validate(configWith({}, { transactions: { idleInTransactionTimeoutMs: 60_000 } }))).not.toThrow();
+
+            const failure = captureInvalidError(configWith({}, { transactions: { idleInTransactionTimeoutMs: 0 } }));
+            expect(failure.configKeyPath).toBe("database.transactions.idleInTransactionTimeoutMs");
+            expect(failure.message).toContain("it must be a positive integer");
+        });
+
+        test("idleInTransactionTimeoutMs is bounded by the engine's 32-bit setting domain — the maximum passes, one past it fails naming the cap", () => {
+            // Above the int32 ceiling the value would pass a bare
+            // safe-integer check and then fail at the SERVER mid-recipe
+            // — a Postgres error instead of this key path.
+            expect(() => validate(configWith({}, { transactions: { idleInTransactionTimeoutMs: 2_147_483_647 } }))).not.toThrow();
+
+            const failure = captureInvalidError(configWith({}, {
+                transactions: { idleInTransactionTimeoutMs: 2_147_483_648 },
+            }));
+            expect(failure.configKeyPath).toBe("database.transactions.idleInTransactionTimeoutMs");
+            expect(failure.message).toContain("2147483647");
+        });
+
+        test("a non-object transactions block fails naming the block's key path — never a TypeError reading keys off null", () => {
+            const nullBlockFailure = captureInvalidError(configWith({}, { transactions: null as never }));
+            expect(nullBlockFailure.configKeyPath).toBe("database.transactions");
+            expect(nullBlockFailure.message).toContain("must be a plain object");
+
+            const numberBlockFailure = captureInvalidError(configWith({}, { transactions: 3 as never }));
+            expect(numberBlockFailure.configKeyPath).toBe("database.transactions");
+        });
+
+        test("an ARRAY transactions block fails the same way — typeof calls an array an object, the guard must not", () => {
+            const arrayBlockFailure = captureInvalidError(configWith({}, { transactions: [3] as never }));
+            expect(arrayBlockFailure.configKeyPath).toBe("database.transactions");
+            expect(arrayBlockFailure.message).toContain("must be a plain object");
+        });
+
+        test("afterCommitHookFailure accepts both documented policies and rejects anything else naming them", () => {
+            expect(() => validate(configWith({}, { transactions: { afterCommitHookFailure: "log" } }))).not.toThrow();
+            expect(() => validate(configWith({}, { transactions: { afterCommitHookFailure: "throw" } }))).not.toThrow();
+
+            const failure = captureInvalidError(configWith({}, {
+                transactions: { afterCommitHookFailure: "shout" as never },
+            }));
+            expect(failure.configKeyPath).toBe("database.transactions.afterCommitHookFailure");
+            expect(failure.message).toContain("received 'shout'");
+            expect(failure.message).toContain('use "log" or "throw"');
         });
     });
 
@@ -462,6 +591,43 @@ describe("DatabaseConfigValidator", () => {
 
             expect(failure.configKeyPath).toBe("database.connections.primary.pool (read side)");
             expect(failure.message).toContain("min (5) cannot exceed max (2)");
+        });
+
+        test("resetSessionOnRelease accepts the three documented modes and rejects anything else naming them", () => {
+            expect(() => validate(configWith({ pool: { resetSessionOnRelease: "auto" } }))).not.toThrow();
+            expect(() => validate(configWith({ pool: { resetSessionOnRelease: "always" } }))).not.toThrow();
+            expect(() => validate(configWith({ pool: { resetSessionOnRelease: "off" } }))).not.toThrow();
+
+            const failure = captureInvalidError(configWith({
+                pool: { resetSessionOnRelease: "sometimes" as never },
+            }));
+            expect(failure.configKeyPath).toBe("database.connections.primary.pool (write side).resetSessionOnRelease");
+            expect(failure.message).toContain("received 'sometimes'");
+            expect(failure.message).toContain('use "auto", "always" or "off"');
+        });
+
+        test("the pool BLOCK's own shape is guarded before the merge reads it — null, a bare number, and an array all fail on the block's key path", () => {
+            // Regression: `pool: null` used to surface as a bare
+            // TypeError inside the merger's Object.entries, and
+            // `pool: 10` silently discarded the operator's sizing —
+            // the one enumerated block had no shape guard.
+            const nullPoolFailure = captureInvalidError(configWith({ pool: null as never }));
+            expect(nullPoolFailure.configKeyPath).toBe("database.connections.primary.pool");
+            expect(nullPoolFailure.message).toContain("must be a plain object");
+
+            const numberPoolFailure = captureInvalidError(configWith({ pool: 10 as never }));
+            expect(numberPoolFailure.configKeyPath).toBe("database.connections.primary.pool");
+            expect(numberPoolFailure.message).toContain("must be a plain object");
+
+            const arrayPoolFailure = captureInvalidError(configWith({ pool: [10] as never }));
+            expect(arrayPoolFailure.configKeyPath).toBe("database.connections.primary.pool");
+            expect(arrayPoolFailure.message).toContain("must be a plain object");
+        });
+
+        test("a SIDE's pool block gets the same shape guard, on the side's own key path", () => {
+            const sidePoolFailure = captureInvalidError(configWith({ read: { pool: null as never } }));
+            expect(sidePoolFailure.configKeyPath).toBe("database.connections.primary.read.pool");
+            expect(sidePoolFailure.message).toContain("must be a plain object");
         });
     });
 

@@ -400,6 +400,45 @@ export function runDriverConnectionContract(context: DriverConnectionContractCon
             expect(reason).toBeInstanceOf(ConnectionLostError);
         });
 
+        context.test("resetSession() resolves on a healthy connection, which stays fully usable after it", async () =>
+        {
+            await withOpenConnection(context, async (connection) =>
+            {
+                await expect(connection.resetSession()).resolves.toBeUndefined();
+
+                const probe = context.rowReturningProbe();
+                const result = await connection.execute(probe.statement);
+
+                expect(result.rows.at(0)).toEqual(probe.expectedFirstRow);
+            });
+        });
+
+        context.test("resetSession() rejects on a deliberately closed connection — an unresettable session is never reusable", async () =>
+        {
+            const connection = await context.openConnection();
+
+            await connection.close();
+
+            const reason = await captureRejection(() => connection.resetSession());
+
+            expect(reason).toBeInstanceOf(DatabaseError);
+        });
+
+        context.test("resetSession() rejects on a dead connection", async () =>
+        {
+            await withOpenConnection(context, async (connection) =>
+            {
+                const record = recordDeaths(connection);
+
+                await context.killConnection(connection);
+                await waitUntil(() => record.notifications.length > 0, "the death has been announced");
+
+                const reason = await captureRejection(() => connection.resetSession());
+
+                expect(reason).toBeInstanceOf(DatabaseError);
+            });
+        });
+
         context.test("a bound parameter round-trips byte-for-byte — SQL metacharacters travel as data, never as syntax", async () =>
         {
             // Read back through the result's OWN column metadata, so

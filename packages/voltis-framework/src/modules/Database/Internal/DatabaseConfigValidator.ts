@@ -1,6 +1,9 @@
+import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
 import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
+import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
+import { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
 import { SslMode } from "@voltis/modules/Database/Types/SslMode";
 import type {
     CertificateSource,
@@ -34,6 +37,7 @@ export class DatabaseConfigValidator
         DatabaseConfigValidator.validateDefault(databaseConfig, configuredConnectionNames);
         DatabaseConfigValidator.validateBootCheck(databaseConfig);
         DatabaseConfigValidator.validateLogging(databaseConfig);
+        DatabaseConfigValidator.validateTransactions(databaseConfig);
 
         for (const connectionName of configuredConnectionNames)
         {
@@ -120,15 +124,87 @@ export class DatabaseConfigValidator
 
     private static validateLogging(databaseConfig: DatabaseConfigShape): void
     {
-        if (databaseConfig.logging === undefined || databaseConfig.logging.slowQueryMs === null)
+        if (databaseConfig.logging === undefined)
         {
             return;
         }
 
-        DatabaseConfigValidator.requirePositiveSafeInteger(
-            databaseConfig.logging.slowQueryMs,
-            "database.logging.slowQueryMs"
-        );
+        // A null (or any non-object) block fails here with the key
+        // path — never as a TypeError reading keys off null.
+        DatabaseConfigValidator.requirePlainObjectBlock(databaseConfig.logging, "database.logging");
+
+        // Each key gets its own guard — an omitted or null (off)
+        // slowQueryMs must not skip validating its siblings; the block
+        // is usable one key at a time.
+        if (databaseConfig.logging.slowQueryMs !== undefined && databaseConfig.logging.slowQueryMs !== null)
+        {
+            DatabaseConfigValidator.requirePositiveSafeInteger(
+                databaseConfig.logging.slowQueryMs,
+                "database.logging.slowQueryMs"
+            );
+        }
+
+        if (databaseConfig.logging.slowTransactionMs !== undefined && databaseConfig.logging.slowTransactionMs !== null)
+        {
+            DatabaseConfigValidator.requirePositiveSafeInteger(
+                databaseConfig.logging.slowTransactionMs,
+                "database.logging.slowTransactionMs"
+            );
+        }
+    }
+
+    private static validateTransactions(databaseConfig: DatabaseConfigShape): void
+    {
+        const transactionsConfig = databaseConfig.transactions;
+
+        if (transactionsConfig === undefined)
+        {
+            return;
+        }
+
+        DatabaseConfigValidator.requirePlainObjectBlock(transactionsConfig, "database.transactions");
+
+        // Zero is legal — retry deliberately off.
+        if (transactionsConfig.defaultRetries !== undefined)
+        {
+            DatabaseConfigValidator.requireNonNegativeSafeInteger(
+                transactionsConfig.defaultRetries,
+                "database.transactions.defaultRetries"
+            );
+        }
+
+        // A config-level 0 would be a second spelling of null-off, so
+        // the domain here is positive-or-null; the PER-CALL option
+        // keeps 0 as Postgres's "disabled for this transaction". The
+        // upper bound is the engine's: timeout settings are 32-bit,
+        // so a larger value would only fail later, at the server.
+        if (transactionsConfig.idleInTransactionTimeoutMs !== undefined && transactionsConfig.idleInTransactionTimeoutMs !== null)
+        {
+            DatabaseConfigValidator.requirePositiveSafeInteger(
+                transactionsConfig.idleInTransactionTimeoutMs,
+                "database.transactions.idleInTransactionTimeoutMs"
+            );
+
+            if (transactionsConfig.idleInTransactionTimeoutMs > PostgresDialect.MAXIMUM_TIMEOUT_SETTING_MS)
+            {
+                throw new DatabaseConfigInvalidError(
+                    "database.transactions.idleInTransactionTimeoutMs",
+                    `received ${transactionsConfig.idleInTransactionTimeoutMs} — the engine's timeout ` +
+                    `settings are 32-bit values, so the maximum is ${PostgresDialect.MAXIMUM_TIMEOUT_SETTING_MS}.`
+                );
+            }
+        }
+
+        if (
+            transactionsConfig.afterCommitHookFailure !== undefined
+            && Object.values(AfterCommitHookFailureMode).includes(transactionsConfig.afterCommitHookFailure) === false
+        )
+        {
+            throw new DatabaseConfigInvalidError(
+                "database.transactions.afterCommitHookFailure",
+                `received '${String(transactionsConfig.afterCommitHookFailure)}' — use "log" or "throw".`
+            );
+        }
     }
 
     private static validateConnectionEntry(entry: DatabaseConnectionConfig, entryKeyPath: string): void
@@ -149,6 +225,16 @@ export class DatabaseConfigValidator
         if (entry.sticky !== undefined && typeof entry.sticky !== "boolean")
         {
             throw new DatabaseConfigInvalidError(`${entryKeyPath}.sticky`, "it must be a boolean.");
+        }
+
+        // The pool block's SHAPE is guarded here, before the per-side
+        // merge reads it — `pool: null` would otherwise surface as a
+        // bare TypeError inside the merger, and `pool: 10` would
+        // silently discard the operator's sizing (spreading a number
+        // yields no keys).
+        if (entry.pool !== undefined)
+        {
+            DatabaseConfigValidator.requirePlainObjectBlock(entry.pool, `${entryKeyPath}.pool`);
         }
 
         DatabaseConfigValidator.validateSideOverrides(entry.read, `${entryKeyPath}.read`);
@@ -233,6 +319,26 @@ export class DatabaseConfigValidator
                 sideKeyPath,
                 "an empty side declares nothing — set at least one override, or omit the side."
             );
+        }
+
+        if (sideOverrides.pool !== undefined)
+        {
+            DatabaseConfigValidator.requirePlainObjectBlock(sideOverrides.pool, `${sideKeyPath}.pool`);
+        }
+    }
+
+    /**
+     * A present config block must be a PLAIN object. `null` (an easy
+     * "disable this" guess) and arrays both satisfy
+     * `typeof === "object"`, and past this gate they surface as a
+     * bare TypeError or as silently dropped keys — never as a named
+     * config error on the block's own path.
+     */
+    private static requirePlainObjectBlock(blockValue: unknown, keyPath: string): void
+    {
+        if (typeof blockValue !== "object" || blockValue === null || Array.isArray(blockValue))
+        {
+            throw new DatabaseConfigInvalidError(keyPath, "when present, it must be a plain object.");
         }
     }
 
@@ -379,6 +485,14 @@ export class DatabaseConfigValidator
             throw new DatabaseConfigInvalidError(
                 poolKeyPath,
                 `min (${resolvedPool.min}) cannot exceed max (${resolvedPool.max}).`
+            );
+        }
+
+        if (Object.values(SessionResetMode).includes(resolvedPool.resetSessionOnRelease) === false)
+        {
+            throw new DatabaseConfigInvalidError(
+                `${poolKeyPath}.resetSessionOnRelease`,
+                `received '${String(resolvedPool.resetSessionOnRelease)}' — use "auto", "always" or "off".`
             );
         }
     }

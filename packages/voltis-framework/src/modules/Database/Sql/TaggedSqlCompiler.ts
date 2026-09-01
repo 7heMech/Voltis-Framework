@@ -2,6 +2,7 @@ import { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragm
 import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
 import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
+import { SqlLexer } from "@voltis/modules/Database/Sql/SqlLexer";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
@@ -31,7 +32,16 @@ export class TaggedSqlCompiler
 
         this.appendFragment(fragment, textPieces, parameters);
 
-        return { text: textPieces.join(""), parameters };
+        const compiledText = textPieces.join("");
+
+        // One scan of the composed text for the session-state flag the
+        // pool's release hygiene reads — a tagged `listen …` or
+        // `set …` dirties a session exactly like its raw-SQL twin.
+        return {
+            text: compiledText,
+            parameters,
+            dirtiesSessionState: new SqlLexer(compiledText).scan().dirtiesSessionState,
+        };
     }
 
     private appendFragment(fragment: SqlFragment, textPieces: string[], parameters: DatabaseValue[]): void

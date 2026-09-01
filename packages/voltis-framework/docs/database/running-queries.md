@@ -211,20 +211,51 @@ await DB.statement('update orders set status = :to where status = :from', { to: 
 
 ---
 
-## The escape hatch — `unsafeRaw(sql)`
+## Statement lists — `batch(statements, options?)`
+
+A stacked script's ergonomics without its risk: `batch()` takes a **list of single statements** — each with its own bound parameters — and runs them in order, each through the extended protocol. Atomic by default (the list is one transaction), with per-statement results back:
+
+```typescript
+await db().batch([
+    ['create table if not exists import_staging (id int primary key, payload jsonb not null)'],
+    ['truncate import_staging'],
+    ['insert into import_staging (id, payload) values (:id, :payload)', { id: 1, payload }],
+]);
+```
+
+The full contract — the options, `atomic: false` for statements Postgres refuses inside a transaction, composition with transactions, and the result shape — lives on [Batch statements](./batch.md).
+
+---
+
+## The last resort — `unsafeRaw(sql)`
 
 Executes text **verbatim**, with **no parameter binding**, multi-statement scripts allowed:
 
 ```typescript
+// A multi-statement script you RECEIVED rather than wrote — a vendor
+// extension's setup file, a dump-style restore — run as-is, in one
+// round trip:
+await DB.unsafeRaw(await Bun.file('./database/vendor/pg_partman_setup.sql').text());
+
+// A PL/pgSQL anonymous block: DO takes no bind parameters by design,
+// so raw text is the only way to run one. (Postgres has no
+// `create role if not exists` — this guard is the classic idiom.)
 await DB.unsafeRaw(`
-    create table import_staging (payload jsonb);
-    truncate import_staging;
+    do $$
+    begin
+        if not exists (select from pg_roles where rolname = 'reporting') then
+            create role reporting;
+        end if;
+    end
+    $$;
 `);
 ```
 
-The name is the warning: anything interpolated into this string is your injection surface. It exists for the places binding cannot go — multi-statement setup scripts, maintenance blocks — and returns `void`: no rows, no count. It routes to the write side, and a pinned view's pin still applies.
+Note what both examples have in common: **nothing is interpolated into the text**. The file's contents and the `DO` block are complete, static scripts — the moment a runtime value needs to travel into the SQL, this is the wrong tool and a bound statement (a verb, a template, a [`batch()`](./batch.md) entry) is the right one.
 
-It is also the **only multi-statement surface**. Every other verb — and the `sql` tag — runs the extended query protocol, pinned per statement (zero-parameter statements included), so stacked `a; b` text through them fails loud with [`QueryExecutionError`](./errors.md#queryexecutionerror): the server refuses multiple commands in a prepared statement and executes **neither**. A trailing semicolon is fine — only genuine stacking is refused. That containment is deliberate defence in depth: even a hand-built string that should have used binds cannot smuggle a second statement through the single-statement verbs. One logging consequence of the same property: a slow `unsafeRaw` reports its duration with the statement text [withheld from the log](./monitoring.md#slow-query-logging) — the text is the one place this path can carry live values.
+The name is the warning: anything interpolated into this string is your injection surface. **A statement list you control belongs on [`batch()`](./batch.md)** — binding and single-statement enforcement for every entry, atomicity on top. What genuinely needs `unsafeRaw` is text that cannot *be* a statement list: an opaque vendor-supplied SQL script, a dump-style restore blob — multi-statement text you receive rather than write. It returns `void`: no rows, no count. It routes to the write side, and a pinned view's pin still applies.
+
+It is also the **only surface that accepts multi-statement text**. Every other verb — the `sql` tag and every batch entry included — runs the extended query protocol, pinned per statement (zero-parameter statements included), so stacked `a; b` text through them fails loud with [`QueryExecutionError`](./errors.md#queryexecutionerror): the server refuses multiple commands in a prepared statement and executes **neither**. A trailing semicolon is fine — only genuine stacking is refused. That containment is deliberate defence in depth: even a hand-built string that should have used binds cannot smuggle a second statement through the single-statement verbs. One logging consequence of the same property: a slow `unsafeRaw` reports its duration with the statement text [withheld from the log](./monitoring.md#slow-query-logging) — the text is the one place this path can carry live values.
 
 ---
 

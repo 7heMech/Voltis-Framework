@@ -138,6 +138,42 @@ describe("PgClientAdapter — client configuration", () => {
         });
     });
 
+    describe("the session reset rides the same housekeeping timeout", () => {
+        // The pool awaits resetSession() on the releasing caller's
+        // stack, over a socket of unknown health. Regression: the
+        // reset used to go through executeRaw's bare text — no
+        // query_timeout at all — making release an unbounded round
+        // trip a wedged socket could hold open for the OS TCP timeout.
+
+        test("resetSession() carries the per-query query_timeout on BOTH statements — the DISCARD and the search_path replay", async () => {
+            const adapter = new PgClientAdapter(
+                buildTarget(5_000),
+                null,
+                new PgErrorTranslator(),
+                FAKE_TARGET_DESCRIPTION,
+                'set search_path to "app"'
+            );
+            const capture = installQueryCapture(adapter);
+
+            await adapter.resetSession();
+
+            expect(capture.capturedQueryArguments).toEqual([
+                { text: "discard all", query_timeout: 5_000 },
+                { text: 'set search_path to "app"', query_timeout: 5_000 },
+            ]);
+        });
+
+        test("a null connectTimeoutMs omits the reset's query_timeout — and with no configured search_path only the DISCARD is sent", async () => {
+            const adapter = new PgClientAdapter(buildTarget(null), null, new PgErrorTranslator(), FAKE_TARGET_DESCRIPTION);
+            const capture = installQueryCapture(adapter);
+
+            await adapter.resetSession();
+
+            expect(capture.capturedQueryArguments).toEqual([{ text: "discard all" }]);
+            expect(Object.hasOwn(capture.capturedQueryArguments[0] as object, "query_timeout")).toBe(false);
+        });
+    });
+
     describe("type-parser wiring — every JSON path into a row is prototype-safe", () => {
         // The constructed client's TypeOverrides is where the adapter's
         // getTypeParser closure lands — reading it back exercises the

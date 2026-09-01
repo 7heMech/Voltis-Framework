@@ -69,8 +69,9 @@ import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/Re
  *   - a per-query `query_timeout` is honoured
  *     (`config.query_timeout || connectionParameters.query_timeout`):
  *     at expiry pg rejects the query, and destroys the stream when
- *     the query was already sent — which is what lets `ping()` bound
- *     a probe wedged on a half-open socket.
+ *     the query was already sent — which is what lets `ping()` and
+ *     `resetSession()` bound housekeeping wedged on a half-open
+ *     socket.
  */
 export class PgClientAdapter implements DriverConnection
 {
@@ -80,23 +81,26 @@ export class PgClientAdapter implements DriverConnection
     private isClosingDeliberately = false;
 
     /**
-     * The ping's defence-in-depth read timeout — `connectTimeoutMs`
-     * reused, so proving a session alive gets the same budget as
-     * establishing one, and the backstop exists exactly when the
-     * connect backstop does. `null` (no configured connect timeout)
-     * omits it, as `connectionTimeoutMillis` is omitted.
+     * The defence-in-depth read timeout for framework HOUSEKEEPING
+     * round trips — the validation ping and the release-time session
+     * reset. `connectTimeoutMs` reused, so proving a session alive or
+     * wiping its state gets the same budget as establishing one, and
+     * the backstop exists exactly when the connect backstop does.
+     * `null` (no configured connect timeout) omits it, as
+     * `connectionTimeoutMillis` is omitted.
      */
-    private readonly pingQueryTimeoutMs: number | null;
+    private readonly housekeepingQueryTimeoutMs: number | null;
 
     public constructor(
         target: ResolvedConnectionTarget,
         tlsOptions: ConnectionOptions | null,
         private readonly errorTranslator: PgErrorTranslator,
-        private readonly targetDescription: string
+        private readonly targetDescription: string,
+        private readonly searchPathReapplySql: string | null = null
     )
     {
         this.client = new Client(PgClientAdapter.buildClientConfiguration(target, tlsOptions));
-        this.pingQueryTimeoutMs = target.connectTimeoutMs;
+        this.housekeepingQueryTimeoutMs = target.connectTimeoutMs;
     }
 
     /**
@@ -203,6 +207,72 @@ export class PgClientAdapter implements DriverConnection
     }
 
     /**
+     * `DISCARD ALL` wipes every kind of session state in one round
+     * trip — GUCs, temp tables, prepared statements, LISTEN
+     * registrations, session advisory locks, even SET ROLE. Two
+     * subtleties keep this correct: DISCARD ALL refuses to run inside
+     * a transaction block, so it goes as its OWN statement (a
+     * multi-statement simple query would wrap both in an implicit
+     * transaction); and it resets GUCs to their session defaults,
+     * which keeps startup-packet settings (application_name,
+     * statement_timeout) but clobbers the post-connect `search_path`
+     * SET — so the driver hands this adapter the exact establishment
+     * statement to replay.
+     *
+     * Both statements ride the bounded housekeeping path: the pool
+     * awaits this reset on the releasing caller's stack, so a socket
+     * wedged at release must surface as a rejection (the pool then
+     * evicts) rather than an unbounded wait that stalls the caller
+     * AND the drain.
+     */
+    public async resetSession(): Promise<void>
+    {
+        await this.executeHousekeepingQuery("discard all");
+
+        if (this.searchPathReapplySql !== null)
+        {
+            await this.executeHousekeepingQuery(this.searchPathReapplySql);
+        }
+    }
+
+    /**
+     * The one framework-housekeeping query path — `ping()` and
+     * `resetSession()` ride it. Housekeeping runs on a socket of
+     * UNKNOWN health (that is often why it runs at all), and its
+     * caller is pool plumbing, not a query with a server-side
+     * `statement_timeout` to lean on — a half-open socket never
+     * reaches the server. So every housekeeping round trip carries
+     * the per-query `query_timeout` (when configured): pg rejects at
+     * the deadline and destroys an already-sent query's stream, so a
+     * wedge always surfaces as a rejection the caller can act on.
+     */
+    private async executeHousekeepingQuery(sqlText: string): Promise<void>
+    {
+        // @types/pg 8.23.1 does not declare the per-query
+        // `query_timeout` field the runtime honours
+        // (`config.query_timeout || connectionParameters.query_timeout`
+        // in client.js), hence the honest intersection — same shape as
+        // execute()'s `queryMode` pin.
+        const housekeepingQuery: QueryConfig & { readonly query_timeout?: number } =
+            this.housekeepingQueryTimeoutMs === null
+                ? { text: sqlText }
+                : { text: sqlText, query_timeout: this.housekeepingQueryTimeoutMs };
+
+        try
+        {
+            await this.client.query(housekeepingQuery);
+        }
+        catch (housekeepingError)
+        {
+            throw this.errorTranslator.translateQueryFailure(
+                housekeepingError,
+                { text: sqlText, parameters: [] },
+                this.targetDescription
+            );
+        }
+    }
+
+    /**
      * Serialises outgoing parameters into what the WIRE must carry.
      * The framework's datetime primitives become native Postgres
      * temporal literals via `toIso()` (`2026-08-26`, `13:45:00.123`,
@@ -258,27 +328,7 @@ export class PgClientAdapter implements DriverConnection
      */
     public async ping(): Promise<void>
     {
-        // @types/pg 8.23.1 does not declare the per-query
-        // `query_timeout` field the runtime honours
-        // (`config.query_timeout || connectionParameters.query_timeout`
-        // in client.js), hence the honest intersection — same shape as
-        // execute()'s `queryMode` pin.
-        const pingQuery: QueryConfig & { readonly query_timeout?: number } = this.pingQueryTimeoutMs === null
-            ? { text: "select 1" }
-            : { text: "select 1", query_timeout: this.pingQueryTimeoutMs };
-
-        try
-        {
-            await this.client.query(pingQuery);
-        }
-        catch (pingError)
-        {
-            throw this.errorTranslator.translateQueryFailure(
-                pingError,
-                { text: "select 1", parameters: [] },
-                this.targetDescription
-            );
-        }
+        await this.executeHousekeepingQuery("select 1");
     }
 
     public onDeath(notifyDeath: (error: DatabaseError) => void): void

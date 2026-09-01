@@ -20,17 +20,48 @@ export const databaseConfig: DatabaseConfigShape = {
     bootCheck: 'warn',
     bootCheckTimeoutMs: 3_000,
 
-    // Shutdown drain: how long in-flight queries get to finish before
-    // their connections are force-closed — ONE shared window, all pools
-    // draining concurrently. Clamped at shutdown to the budget remaining
-    // of app.shutdown.timeoutMs; setting it at or above that ceiling
-    // fails the boot. Omit for the framework default (5_000).
-    // shutdownDrainGraceMs: 5_000,
+    /**
+     * Shutdown drain: how long in-flight queries get to finish before
+     * their connections are force-closed — ONE shared window, all pools
+     * draining concurrently. Clamped at shutdown to the budget remaining
+     * of app.shutdown.timeoutMs; setting it at or above that ceiling
+     * fails the boot.
+     */
+    shutdownDrainGraceMs: 5_000,
 
-    // Slow-query log: queries over the threshold warn on the Database
-    // channel with the statement text and parameter COUNT (values are
-    // never logged). Omit or set slowQueryMs: null to turn it off.
-    // logging: { slowQueryMs: 500 },
+    /**
+     * Slow-statement observability on the Database channel. Queries over
+     * slowQueryMs warn with the statement text and parameter COUNT (values
+     * are never logged, and a slow unsafeRaw withholds its text entirely);
+     * transactions over slowTransactionMs warn with the span, statement
+     * count and retry count — never any statement text. null → that
+     * signal off.
+     */
+    logging: {
+        slowQueryMs: null,              // e.g. 500
+        slowTransactionMs: null,        // e.g. 2_000
+    },
+
+    /**
+     * Transaction defaults behind db().transaction(...) — every per-call
+     * option overrides its setting here.
+     */
+    transactions: {
+        // Automatic re-runs on deadlock / serialisation failure, outermost
+        // transactions only. Enable once side effects live in afterCommit
+        // hooks — that is what makes re-running safe.
+        defaultRetries: 0,              // e.g. 3
+
+        // The server terminates a session idle inside a transaction this
+        // long (the pool heals from it) — the deep safety net for leaked
+        // beginTransaction() handles. null → off.
+        idleInTransactionTimeoutMs: null,   // e.g. 60_000
+
+        // 'log' — a failing afterCommit hook is logged at error level and
+        // the remaining hooks still run (the commit already stood).
+        // 'throw' — stop at the first failure, surface AfterCommitHookError.
+        afterCommitHookFailure: 'log',
+    },
 
     connections: {
         primary: {
@@ -76,6 +107,7 @@ export const databaseConfig: DatabaseConfigShape = {
                 idleTimeoutSeconds: 60,            // idle beyond this → retired (respects min)
                 maxLifetimeSeconds: 1_800,         // retired at the next safe boundary after 30 min
                 validatePingAfterIdleSeconds: 60,  // ping-on-acquire when idle longer than this
+                resetSessionOnRelease: 'auto',     // wipe dirtied session state (temp tables, session SETs) at release
             },
 
             /**

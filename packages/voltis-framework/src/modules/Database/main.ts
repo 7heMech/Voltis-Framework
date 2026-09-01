@@ -33,16 +33,43 @@ export { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/C
 export { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
 export { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
 export { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+export { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
+export { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 export { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
 export { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
 export { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
 export { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
+export { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
+export { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
+export { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
+export { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
 
 // `as const` unions — the value reference and the type alias share
 // one name, so a single import binds both.
 export { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
+export { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
 export { SslMode } from "@voltis/modules/Database/Types/SslMode";
 export { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+export { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
+export { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
+
+// Transaction options — TYPE-ONLY: userland annotates and passes
+// plain object literals; the runner validates them at the call site.
+export type { TransactionOptions, ManualTransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
+
+// Transaction handles — TYPE-ONLY on purpose: userland names what a
+// callback receives (`(trx: DatabaseTransaction) => …`) and what
+// `beginTransaction()` returns, without gaining the constructors —
+// handles always come from the runner, never from `new`.
+export type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
+export type { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
+
+// Batch surface — TYPE-ONLY: the statement-list replacement for
+// stacked SQL scripts (`db().batch([...])`); every entry binds its
+// own parameters and runs single-statement by protocol.
+export type { BatchStatement } from "@voltis/modules/Database/Types/BatchStatement";
+export type { BatchOptions } from "@voltis/modules/Database/Types/BatchOptions";
+export type { BatchStatementResult } from "@voltis/modules/Database/Types/BatchStatementResult";
 
 // Tagged-template surface — TYPE-ONLY on purpose: userland can name
 // what `sql` returns (`PendingQuery<Row>`), what `identifier()`
@@ -63,6 +90,7 @@ export type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledS
 export type { PoolStats, ConnectionPoolStats } from "@voltis/modules/Database/Types/PoolStats";
 export type { BootCheckReport, BootCheckOutcome, BootCheckStatus } from "@voltis/modules/Database/Types/BootCheckReport";
 export type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/DatabaseShutdownReport";
+export type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/DatabaseQueryFailureCode";
 
 // Config shape — used for type annotations in `config/database.ts`
 export type {
@@ -74,4 +102,5 @@ export type {
     DatabaseSslConfig,
     CertificateSource,
     DatabaseLoggingConfig,
+    DatabaseTransactionsConfig,
 } from "@voltis/modules/Database/Config/DatabaseConfig";

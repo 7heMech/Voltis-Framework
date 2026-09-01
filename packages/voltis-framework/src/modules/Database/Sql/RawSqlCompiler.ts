@@ -1,5 +1,6 @@
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
 import { SqlLexer } from "@voltis/modules/Database/Sql/SqlLexer";
+import type { SqlScanResult } from "@voltis/modules/Database/Types/SqlScanResult";
 import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
@@ -47,17 +48,22 @@ export class RawSqlCompiler
 
     public compile(sql: string, parameters?: QueryParameters): CompiledStatement
     {
+        // One scan for every mode: named-parameter rewriting needs the
+        // full result, and even the pass-through modes need the
+        // session-state flag the pool's release hygiene reads.
+        const scanResult = new SqlLexer(sql).scan();
+
         if (parameters === undefined)
         {
-            return { text: sql, parameters: [] };
+            return { text: sql, parameters: [], dirtiesSessionState: scanResult.dirtiesSessionState };
         }
 
         if (RawSqlCompiler.isPositionalParameters(parameters))
         {
-            return RawSqlCompiler.compilePositionalMode(sql, parameters);
+            return RawSqlCompiler.compilePositionalMode(sql, parameters, scanResult.dirtiesSessionState);
         }
 
-        return this.compileNamedMode(sql, parameters);
+        return this.compileNamedMode(sql, parameters, scanResult);
     }
 
     /**
@@ -94,7 +100,11 @@ export class RawSqlCompiler
      * themselves are checked — an `undefined` element (including an
      * array hole) is a bug that must not silently reach the wire.
      */
-    private static compilePositionalMode(sql: string, parameters: readonly DatabaseValue[]): CompiledStatement
+    private static compilePositionalMode(
+        sql: string,
+        parameters: readonly DatabaseValue[],
+        dirtiesSessionState: boolean
+    ): CompiledStatement
     {
         for (let parameterIndex = 0; parameterIndex < parameters.length; parameterIndex += 1)
         {
@@ -106,13 +116,11 @@ export class RawSqlCompiler
             }
         }
 
-        return { text: sql, parameters };
+        return { text: sql, parameters, dirtiesSessionState };
     }
 
-    private compileNamedMode(sql: string, parameters: NamedQueryParameters): CompiledStatement
+    private compileNamedMode(sql: string, parameters: NamedQueryParameters, scanResult: SqlScanResult): CompiledStatement
     {
-        const scanResult = new SqlLexer(sql).scan();
-
         if (scanResult.hasPositionalPlaceholder)
         {
             throw new SqlCompilationError(
@@ -176,7 +184,11 @@ export class RawSqlCompiler
             }
         }
 
-        return { text: textPieces.join(""), parameters: orderedParameters };
+        return { 
+            text: textPieces.join(""), 
+            parameters: orderedParameters, 
+            dirtiesSessionState: scanResult.dirtiesSessionState 
+        };
     }
 
     /** Key NAMES only — parameter values are never echoed anywhere. */

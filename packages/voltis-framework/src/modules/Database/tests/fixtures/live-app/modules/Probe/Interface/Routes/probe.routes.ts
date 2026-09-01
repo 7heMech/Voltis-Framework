@@ -19,4 +19,24 @@ export function registerProbeRoutes(router: Router): void
             writeCreatedTotal: db().stats().write.createdTotal,
         });
     });
+
+    // A streamed response that LEAKS a manual transaction handle —
+    // deliberately unsettled, so the settlement-net tests can prove
+    // the framework rolls it back when the STREAM settles, not when
+    // this handler returns. The pause between chunks gives a test
+    // room to observe the handle still held mid-stream. The
+    // dispatching test owns creating `voltis_live_streamed_leak`
+    // (`note text`).
+    router.get("/database/streamed-leak", async (context) => {
+        const leakedTransaction = await db().beginTransaction();
+        await leakedTransaction.insert(
+            "insert into voltis_live_streamed_leak (note) values ('leaked-mid-stream')"
+        );
+
+        return context.response.stream(async (stream) => {
+            await stream.write("first-chunk\n");
+            await Bun.sleep(250);
+            await stream.write("second-chunk\n");
+        }, { contentType: "text/plain" });
+    });
 }

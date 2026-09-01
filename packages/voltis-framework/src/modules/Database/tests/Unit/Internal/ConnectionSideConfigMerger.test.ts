@@ -23,6 +23,7 @@ describe("ConnectionSideConfigMerger", () => {
                 idleTimeoutSeconds: 60,
                 maxLifetimeSeconds: 1_800,
                 validatePingAfterIdleSeconds: 60,
+                resetSessionOnRelease: "auto",
             });
         });
     });
@@ -120,6 +121,7 @@ describe("ConnectionSideConfigMerger", () => {
                 idleTimeoutSeconds: 60,
                 maxLifetimeSeconds: 1_800,
                 validatePingAfterIdleSeconds: 60,
+                resetSessionOnRelease: "auto",
             });
             expect(ConnectionSideConfigMerger.resolvePoolConfig(entry, ConnectionSide.Write)).toEqual({
                 min: 2,
@@ -128,6 +130,7 @@ describe("ConnectionSideConfigMerger", () => {
                 idleTimeoutSeconds: 60,
                 maxLifetimeSeconds: 1_800,
                 validatePingAfterIdleSeconds: 60,
+                resetSessionOnRelease: "auto",
             });
         });
 

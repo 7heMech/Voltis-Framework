@@ -1,6 +1,6 @@
 # Pooling
 
-Every connection side owns a **framework-managed pool** of physical connections: bounded by `max`, healed at the checkout boundary, swept by a background reaper, and drained gracefully at shutdown. You never manage a physical connection yourself — a verb acquires one, runs, and releases it in a `finally`, failure included.
+Every connection side owns a **framework-managed pool** of physical connections: bounded by `max`, healed at the checkout boundary, swept by a background reaper, and drained gracefully at shutdown. You never manage a physical connection yourself — a verb acquires one, runs, and releases it in a `finally`, failure included. The deliberate long holds are still framework-managed: a `db().transaction(...)` span holds ONE connection from `BEGIN` to settlement and releases it before its hooks run; a `db().batch(...)` holds one for its statement list (which is what lets a temp-table script keep its session); and a manual `beginTransaction()` handle holds one until you `commit()` / `rollback()` — a handle still open when its request settles is rolled back and released by the leak net, with a warning.
 
 The design stance throughout: **heal at the boundaries, never mid-flight**. A dead or expired connection is destroyed when it is *handed out* or *handed back* — an in-flight query is never interrupted by pool housekeeping.
 
@@ -65,6 +65,22 @@ A query failure alone does not cost the connection: an SQL error leaves the phys
 
 ---
 
+## Session hygiene at release
+
+Postgres session state — temp tables, session-level `SET`s, prepared statements, `LISTEN` registrations, session advisory locks, `SET ROLE` — survives statements, and on a pooled connection it would otherwise survive *release* and leak to the next borrower (the classic symptom: an intermittent `42P07 relation already exists` when two imports share a warm connection). The pool handles this itself, governed by `pool.resetSessionOnRelease`:
+
+- **`"auto"` (the default)** — the framework tracks which connections were actually **dirtied** and resets only those, so clean traffic pays nothing. A connection is marked dirty by: a top-level session-state statement on any verb or tagged template — a non-`LOCAL` `SET`; every `CREATE TEMP`/`TEMPORARY …` spelling (`CREATE OR REPLACE TEMP VIEW …` and `pg_temp`-qualified creations included); `SELECT … INTO TEMP`/`TEMPORARY`/`pg_temp.…`; `PREPARE`; `LISTEN`; `DECLARE`; and the state-removing family (`RESET`, `DISCARD`, `DEALLOCATE`, `UNLISTEN`), because `RESET ALL` / `RESET search_path` / `DISCARD` revert the framework's own post-connect `searchPath` to the *server* default and only the reset's replay restores it — inside transactions included, since a committed transaction's temp table outlives it; every `unsafeRaw()` script; and every non-atomic `batch()`. At release, a dirty connection gets one reset round trip and comes back as freshly established; everything else returns warm untouched.
+- **`"always"`** — reset every release: one round trip each, and the belt-and-braces answer to what no static tracking can see — session effects created *inside SQL function calls*, such as `select pg_advisory_lock(…)` or `set_config(name, value, false)`, and *quoted* spellings of the temp-schema qualification (`create table "pg_temp".t` — the scan reads unquoted words only). If your workload takes session advisory locks through plain selects, this mode (or explicit unlocking) is the honest choice.
+- **`"off"`** — never reset; session state crossing borrowers becomes the application's own contract.
+
+Typed code can name the modes via the `SessionResetMode` union exported from `voltis/database` (`SessionResetMode.Auto` / `.Always` / `.Off`), exactly like its sibling config unions (`BootCheckMode`, `SslMode`).
+
+The reset itself is `DISCARD ALL` — which wipes every category above in one statement — followed by re-applying a configured `searchPath`, which `DISCARD ALL` would otherwise revert (settings from the connection's startup packet, like `applicationName` and the side's `statementTimeoutMs`, survive it natively). A reset that fails evicts the connection rather than ever returning it with state; transaction-scoped settings never need any of this — `SET LOCAL` and the [transaction options](./transactions.md#options) revert at settlement by themselves.
+
+Two mechanical guarantees keep the reset from ever costing more than its round trip. It is **bounded**: the reset statements carry the connection's `connectTimeoutMs` as a client-side read deadline (the same defence the validation ping uses), so a socket that wedges at release surfaces as a failed reset — and an eviction — instead of a hung release. And the connection stays **owned and counted** for the whole round trip: it shows in `stats().checkingOut`, still counts against `pool.max` (a concurrent acquire queues rather than opening an extra socket), and a shutdown drain waits for it like any outstanding connection.
+
+---
+
 ## The reaper
 
 Each pool runs one background sweep on a 10-second interval, started at first use:
@@ -87,7 +103,7 @@ The reaper's timer is **unref'd**: it never holds the process open. A one-shot c
 | `size` | gauge | Physical connections the pool currently owns — always exactly `idle + inUse + checkingOut`. |
 | `idle` | gauge | Open and waiting for work. |
 | `inUse` | gauge | Checked out to a running query right now. |
-| `checkingOut` | gauge | Claimed by an acquire whose boundary checks (the validation ping) are still running — a brief window, but still owned and counted against `max`. |
+| `checkingOut` | gauge | Mid-boundary-check: claimed by an acquire whose validation ping is still running, or held by a release whose [session reset](#session-hygiene-at-release) is — a brief window, but still owned and counted against `max`. |
 | `creating` | gauge | Connection establishments in flight. Not yet owned (no socket exists until the connect settles), but already claiming capacity against `max`. |
 | `waiting` | gauge | Callers queued for a connection right now. |
 | `acquiredTotal` | counter | Successful acquires handed to callers, over the pool's lifetime. |
@@ -104,7 +120,7 @@ When the application shuts down — a `SIGTERM` to a serving process, or a one-s
 
 1. **Waiting callers are rejected** with `PoolClosedError` — shutdown does not serve a queue.
 2. **Idle connections close immediately.**
-3. **Outstanding connections get a grace window** — `shutdownDrainGraceMs`, default 5 seconds; ONE shared window for every pool and every connection collectively, so the total drain time is one window regardless of pool count — to finish and come home: connections running queries, and any an acquire had claimed but not yet been handed. The drain completes *early* the moment the last one settles.
+3. **Outstanding connections get a grace window** — `shutdownDrainGraceMs`, default 5 seconds; ONE shared window for every pool and every connection collectively, so the total drain time is one window regardless of pool count — to finish and come home: connections running queries, any an acquire had claimed but not yet been handed, and any mid-way through a release-time session reset. The drain completes *early* the moment the last one settles.
 4. **Survivors are force-closed** when the window expires — and counted, never hidden.
 
 The grace can never blow the overall shutdown ceiling, twice over: setting `shutdownDrainGraceMs` at or above `app.shutdown.timeoutMs` **fails the boot** (a grace the ceiling could never honour), and at drain time the effective window is **clamped to the budget actually remaining** — the HTTP drain and earlier hooks may have spent most of it — with a `Database`-channel warning naming both numbers when the clamp bites. The database drain is never the step the shutdown watchdog names.
@@ -128,5 +144,6 @@ The drain runs inside the framework's ordered shutdown sequence — after the HT
 - [Connections](./connections.md) — what each pooled connection is: session establishment and settings.
 - [Configuration](./configuration.md) — where the settings live, and the post-merge boot validation.
 - [Read/write splitting](./read-write-splitting.md) — why a side owns a pool, and per-side pool sizing.
+- [Transactions](./transactions.md) — the deliberate long holds this page names: the transaction span, the batch list, and the manual handle with its leak net.
 - [Monitoring](./monitoring.md) — `stats()` as a monitoring surface, and the maintenance warnings' log channel.
 - [Graceful shutdown](../system/shutdown.md) — the sequence the drain runs inside.

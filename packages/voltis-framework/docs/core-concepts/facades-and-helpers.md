@@ -17,7 +17,7 @@ This page covers what ships built in, when to reach for one instead of construct
 | `hash()` / `Hash` | `voltis/hashing` | The `HashManager` — `Hash.make`, `Hash.verify`, `Hash.needsRehash`, … |
 | `lockbox()` / `Lockbox` | `voltis/encryption` | The `EncryptionManager` — `Lockbox.encrypt`, `Lockbox.decrypt`, `Lockbox.forPurpose`, … |
 | `clock()` / `now()` / `today()` / `Clock` | `voltis/datetime` | The bound `Clock` and its shortcuts — freezable in tests via `Clock.freeze(...)`. |
-| `db()` / `DB` | `voltis/database` | The default `DatabaseConnection` (or a named one via `db('analytics')`) — `DB.select`, `DB.sql`, `DB.stats`, … |
+| `db()` / `DB` | `voltis/database` | The default `DatabaseConnection` (or a named one via `db('analytics')`) — `DB.select`, `DB.transaction`, `DB.sql`, `DB.stats`, … |
 | `v` | `voltis/validation` | The schema-building namespace — `v.string()`, `v.schema({ ... })`, … |
 
 A facade and its helper twin are two spellings of the same access: `Hash.make(input)` and `hash().make(input)` reach the same object. Pick whichever reads better at the call site — the framework pairs them deliberately (`Hash` ↔ `hash()`, `Lockbox` ↔ `lockbox()`, `Clock` ↔ `clock()`, `DB` ↔ `db()`).

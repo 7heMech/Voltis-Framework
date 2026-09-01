@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
 import { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
 import { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
 import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
@@ -13,11 +14,17 @@ import { DatabaseConfigMissingError } from "@voltis/modules/Database/Errors/Data
 import { DatabaseEnvInvalidError } from "@voltis/modules/Database/Errors/DatabaseEnvInvalidError";
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
+import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
 import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
 import { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
+import type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/DatabaseQueryFailureCode";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
+import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
+import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
+import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
 import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
 import type { PoolStats } from "@voltis/modules/Database/Types/PoolStats";
@@ -145,6 +152,28 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
             ),
     },
     {
+        className: "DeadlockDetectedError",
+        errorClass: DeadlockDetectedError,
+        expectedCode: "database-deadlock-detected",
+        construct: (options) =>
+            new DeadlockDetectedError(
+                "deadlock detected",
+                { sqlState: "40P01", sql: "update accounts set balance = balance - $1 where id = $2", parameterCount: 2 },
+                options
+            ),
+    },
+    {
+        className: "SerializationFailureError",
+        errorClass: SerializationFailureError,
+        expectedCode: "database-serialization-failure",
+        construct: (options) =>
+            new SerializationFailureError(
+                "could not serialize access due to read/write dependencies among transactions",
+                { sqlState: "40001", sql: "update stock set quantity = quantity - $1 where sku = $2", parameterCount: 2 },
+                options
+            ),
+    },
+    {
         className: "SqlCompilationError",
         errorClass: SqlCompilationError,
         expectedCode: "database-sql-compilation-failed",
@@ -153,6 +182,34 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
                 parameterName: "missing",
                 cause: options?.cause,
             }),
+    },
+    {
+        className: "TransactionAbortedError",
+        errorClass: TransactionAbortedError,
+        expectedCode: "database-transaction-aborted",
+        construct: (options) => new TransactionAbortedError("primary", options),
+    },
+    {
+        className: "TransactionSettledError",
+        errorClass: TransactionSettledError,
+        expectedCode: "database-transaction-settled",
+        construct: (options) => new TransactionSettledError("primary", "committed", options),
+    },
+    {
+        className: "TransactionOptionsInvalidError",
+        errorClass: TransactionOptionsInvalidError,
+        expectedCode: "database-transaction-options-invalid",
+        construct: (options) =>
+            new TransactionOptionsInvalidError("Transaction option 'retries' must be a non-negative safe integer.", {
+                optionName: "retries",
+                cause: options?.cause,
+            }),
+    },
+    {
+        className: "AfterCommitHookError",
+        errorClass: AfterCommitHookError,
+        expectedCode: "database-after-commit-hook-failed",
+        construct: (options) => new AfterCommitHookError("primary", 1, options),
     },
     {
         className: "UnknownConnectionError",
@@ -209,6 +266,25 @@ describe("Database module errors", () => {
             const codes = ERROR_CATALOGUE.map((entry) => entry.expectedCode);
 
             expect(new Set(codes).size).toBe(codes.length);
+        });
+
+        test("the query-failure codes keep compile-time narrowing — each subclass declares its own literal and the base the closed union", () => {
+            // The annotations ARE the pin, held by `bun run typecheck`:
+            // widening any of these declarations back to `string` makes
+            // the assignments below illegal. Callers typed against the
+            // codes (exhaustive switches, Record keys) rely on exactly
+            // this narrowing.
+            const queryStatementDetails = { sqlState: null, sql: "select 1", parameterCount: 0 };
+            const deadlockCode: "database-deadlock-detected" =
+                new DeadlockDetectedError("deadlock detected", queryStatementDetails).code;
+            const serializationCode: "database-serialization-failure" =
+                new SerializationFailureError("could not serialize access", queryStatementDetails).code;
+            const familyCode: DatabaseQueryFailureCode =
+                new QueryExecutionError("query failed", queryStatementDetails).code;
+
+            expect(deadlockCode).toBe("database-deadlock-detected");
+            expect(serializationCode).toBe("database-serialization-failure");
+            expect(familyCode).toBe("database-query-failed");
         });
     });
 
@@ -481,6 +557,110 @@ describe("Database module errors", () => {
             const error = new UnknownConnectionError("primary", []);
 
             expect(error.message).toContain("Configured connections: (none).");
+        });
+    });
+
+    describe("DeadlockDetectedError — typed identity on the QueryExecutionError family", () => {
+        test("keeps the family template with a condition-naming label and the retry-steering tail", () => {
+            const error = new DeadlockDetectedError(
+                "deadlock detected",
+                { sqlState: "40P01", sql: "update accounts set balance = balance - $1 where id = $2", parameterCount: 2 }
+            );
+
+            expect(error.message).toContain("Database deadlock detected (SQLSTATE 40P01): deadlock detected");
+            expect(error.message).toContain("parameters: 2 (values withheld by Voltis).");
+            expect(error.message).toContain("Safe to retry");
+            expect(error.message).toContain("'retries' transaction option");
+        });
+
+        test("subclassing adds identity without forking the family — existing QueryExecutionError handling keeps matching", () => {
+            const error = new DeadlockDetectedError(
+                "deadlock detected",
+                { sqlState: "40P01", sql: "select 1", parameterCount: 0 }
+            );
+
+            expect(error).toBeInstanceOf(QueryExecutionError);
+            expect(error.sqlState).toBe("40P01");
+            expect(error.sql).toBe("select 1");
+        });
+    });
+
+    describe("SerializationFailureError — the optimistic-isolation loser's typed identity", () => {
+        test("the label is British prose while the class name keeps the Postgres condition spelling", () => {
+            const error = new SerializationFailureError(
+                "could not serialize access due to concurrent update",
+                { sqlState: "40001", sql: "update stock set quantity = $1", parameterCount: 1 }
+            );
+
+            expect(error.message).toContain("Database serialisation failure (SQLSTATE 40001)");
+            expect(error.message).toContain("Safe to retry: a re-run against a fresh snapshot");
+            expect(error).toBeInstanceOf(QueryExecutionError);
+        });
+    });
+
+    describe("TransactionAbortedError — the honest 25P02 surface", () => {
+        test("names the connection and teaches both remedies: let the callback throw, or savepoint the fallible step", () => {
+            const error = new TransactionAbortedError("primary");
+
+            expect(error.connectionName).toBe("primary");
+            expect(error.message).toContain("The transaction on connection 'primary' is aborted");
+            expect(error.message).toContain("rolls back automatically");
+            expect(error.message).toContain("trx.savepoint(");
+        });
+
+        test("carries the ORIGINAL failure as cause — the 25P02 noise must never bury what actually failed", () => {
+            const originalFailure = new QueryExecutionError(
+                "duplicate key value violates unique constraint",
+                { sqlState: "23505", sql: "insert into users (email) values ($1)", parameterCount: 1 }
+            );
+            const error = new TransactionAbortedError("primary", { cause: originalFailure });
+
+            expect(error.cause).toBe(originalFailure);
+        });
+    });
+
+    describe("TransactionSettledError — a spent handle names how it settled", () => {
+        test("a committed handle reads 'it committed'", () => {
+            const error = new TransactionSettledError("primary", "committed");
+
+            expect(error.settledOutcome).toBe("committed");
+            expect(error.message).toContain("has already settled — it committed.");
+            expect(error.message).toContain("single-use");
+        });
+
+        test("a rolled-back handle reads 'it rolled back'", () => {
+            const error = new TransactionSettledError("primary", "rolled back");
+
+            expect(error.settledOutcome).toBe("rolled back");
+            expect(error.message).toContain("has already settled — it rolled back.");
+        });
+    });
+
+    describe("TransactionOptionsInvalidError — the throw site owns the message, the field carries attribution", () => {
+        test("optionName travels structurally when one nameable option is at fault", () => {
+            const error = new TransactionOptionsInvalidError(
+                "Transaction option 'retries' must be a non-negative safe integer (received -1).",
+                { optionName: "retries" }
+            );
+
+            expect(error.optionName).toBe("retries");
+        });
+
+        test("optionName is null when the failure names no single option — a combination or context misuse", () => {
+            expect(new TransactionOptionsInvalidError("beginTransaction() was called while a transaction is active.").optionName)
+                .toBe(null);
+        });
+    });
+
+    describe("AfterCommitHookError — the commit stood; only the follow-up failed", () => {
+        test("states durability outright and carries the hook's position in registration order", () => {
+            const error = new AfterCommitHookError("primary", 2);
+
+            expect(error.connectionName).toBe("primary");
+            expect(error.hookPosition).toBe(2);
+            expect(error.message).toContain("the transaction had already COMMITTED");
+            expect(error.message).toContain("(position 2)");
+            expect(error.message).toContain('"log" mode reports hook failures');
         });
     });
 });

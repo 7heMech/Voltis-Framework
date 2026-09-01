@@ -60,14 +60,20 @@ export class PostgresDriver implements DatabaseDriver
             ? null
             : await this.tlsOptionsMapper.buildTlsOptions(target.ssl, targetDescription);
 
-        const adapter = new PgClientAdapter(target, tlsOptions, this.errorTranslator, targetDescription);
+        // Composed once: applied post-connect here, and replayed by
+        // resetSession() after a DISCARD ALL clobbers it.
+        const searchPathSql = target.searchPath === null
+            ? null
+            : `set search_path to ${PostgresDriver.escapeSearchPath(target.searchPath)}`;
+
+        const adapter = new PgClientAdapter(target, tlsOptions, this.errorTranslator, targetDescription, searchPathSql);
         await adapter.connect();
 
-        if (target.searchPath !== null)
+        if (searchPathSql !== null)
         {
             try
             {
-                await adapter.executeRaw(`set search_path to ${PostgresDriver.escapeSearchPath(target.searchPath)}`);
+                await adapter.executeRaw(searchPathSql);
             }
             catch (setupError)
             {

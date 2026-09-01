@@ -20,6 +20,7 @@ import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverCo
 export class PooledConnection
 {
     private currentState: PooledConnectionState = PooledConnectionState.Idle;
+    private sessionDirty = false;
     private idleSinceMonotonicMs: number;
     private handedOutCount = 0;
     private announcedDeathError: DatabaseError | null = null;
@@ -96,6 +97,29 @@ export class PooledConnection
 
         this.currentState = PooledConnectionState.Dead;
         this.announcedDeathError = error;
+    }
+
+    /**
+     * The session carries state that outlives statements — a
+     * non-`LOCAL` `SET`, a temp table, an `unsafeRaw` script's
+     * arbitrary effects. The execution paths record it here; the
+     * pool's release hygiene reads it to know which connections need
+     * a `resetSession()` before re-entering circulation.
+     */
+    public markSessionDirty(): void
+    {
+        this.sessionDirty = true;
+    }
+
+    public get isSessionDirty(): boolean
+    {
+        return this.sessionDirty;
+    }
+
+    /** Recorded by the pool after a successful `resetSession()`. */
+    public clearSessionDirty(): void
+    {
+        this.sessionDirty = false;
     }
 
     public markClosed(): void

@@ -49,6 +49,25 @@ export type SqlScanResult = {
      * never receives the append.
      */
     readonly topLevelCommandKeyword: string | null;
+
+    /**
+     * The statement can leave the session's state DIFFERENT from its
+     * post-establishment baseline — a non-`LOCAL` `SET`, any `CREATE
+     * TEMP`/`TEMPORARY …` spelling (`OR REPLACE` and `pg_temp`
+     * qualification included), `SELECT … INTO TEMP`/`pg_temp.…`,
+     * `PREPARE`, `LISTEN`, `DECLARE`, or a state-remover (`RESET`,
+     * `DISCARD`, `DEALLOCATE`, `UNLISTEN` — `RESET`/`DISCARD` can
+     * revert the framework's own post-connect `search_path` below the
+     * baseline). The pool's `resetSessionOnRelease: "auto"` mode
+     * reads this to know which connections need a session reset
+     * before re-entering circulation. Deliberately fail-safe in both
+     * directions: a false positive costs one harmless reset round
+     * trip; session effects produced INSIDE SQL function calls
+     * (`select pg_advisory_lock(…)`, `set_config(…, …, false)`) and
+     * QUOTED `"pg_temp"` qualifications are invisible to this scan
+     * and stay documented as the `"always"` mode's territory.
+     */
+    readonly dirtiesSessionState: boolean;
 };
 
 /** One `:name` occurrence: the name and its exact span in the scanned text. */

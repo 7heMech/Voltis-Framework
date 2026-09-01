@@ -1,3 +1,5 @@
+import type { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import type { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
 import type { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 import type { SslMode } from "@voltis/modules/Database/Types/SslMode";
 
@@ -57,6 +59,9 @@ export type DatabaseConfigShape = {
 
     /** Query observability settings. Omitted → everything off. */
     readonly logging?: DatabaseLoggingConfig;
+
+    /** Transaction behaviour settings. Omitted → every default below applies. */
+    readonly transactions?: DatabaseTransactionsConfig;
 };
 
 /**
@@ -192,6 +197,18 @@ export type DatabasePoolConfig = {
 
     /** Ping-on-acquire when a connection has sat idle longer than this. Default `60`. */
     readonly validatePingAfterIdleSeconds?: number;
+
+    /**
+     * Session hygiene at release: whether a connection's session state
+     * (temp tables, session-level `SET`s, prepared statements,
+     * `LISTEN` registrations, session advisory locks) is wiped —
+     * `DISCARD ALL`, plus re-applying a configured `search_path` —
+     * before it re-enters circulation. `"auto"` (the default) resets
+     * only connections the framework observed being dirtied, so clean
+     * traffic pays no extra round trip; `"always"` resets every
+     * release; `"off"` never resets. Default `"auto"`.
+     */
+    readonly resetSessionOnRelease?: SessionResetMode;
 };
 
 /**
@@ -230,7 +247,58 @@ export type DatabaseLoggingConfig = {
      * count. Parameter VALUES are never logged — they carry PII,
      * tokens, and passwords — and a slow `unsafeRaw` withholds its
      * statement text entirely, because on that one path the text IS
-     * the values. `null` → slow-query logging off. Default `null`.
+     * the values. `null` → slow-query logging off. Omitted ≡ `null` —
+     * the block is usable one key at a time. Default `null`.
      */
-    readonly slowQueryMs: number | null;
+    readonly slowQueryMs?: number | null;
+
+    /**
+     * Transactions whose begin-to-settle span exceeds this log a
+     * warning on the `Database` channel with the span, connection
+     * name + side, statement count, and retry count — never any
+     * statement text. A long transaction holds a pooled connection
+     * and its locks for its whole span, so this is the "who is
+     * hogging the pool" signal. Omitted ≡ `null` → off.
+     */
+    readonly slowTransactionMs?: number | null;
+};
+
+/**
+ * Transaction behaviour — the app-wide defaults behind
+ * `db().transaction(...)`; every per-call `TransactionOptions` value
+ * overrides its setting here. Every key is optional with its default
+ * stated on the key, so the block is usable one key at a time.
+ */
+export type DatabaseTransactionsConfig = {
+    /**
+     * How many times a class-40 failure (deadlock, serialisation
+     * failure) re-runs a transaction callback from a fresh `BEGIN`
+     * before the final error propagates. Consulted only at the
+     * OUTERMOST scope — retry policy belongs to the transaction
+     * owner. Omitted ≡ `0`: no silent re-execution of callbacks until
+     * the app decides they are safe to re-run (side effects belong in
+     * `afterCommit` hooks, which is what makes opting in safe).
+     */
+    readonly defaultRetries?: number;
+
+    /**
+     * Transaction-scoped `idle_in_transaction_session_timeout` in
+     * milliseconds, applied to every transaction's begin recipe: the
+     * server terminates a session idle in a transaction this long
+     * (FATAL 25P03 — classified as connection loss; the pool heals).
+     * The deep safety net for a leaked `beginTransaction()` handle
+     * that no request-settlement net can reach. Omitted ≡ `null` →
+     * off: terminating sessions is an operator's decision, never
+     * sprung on workloads with legitimately long transactions.
+     */
+    readonly idleInTransactionTimeoutMs?: number | null;
+
+    /**
+     * What `transaction()` does when an `afterCommit` hook fails —
+     * `"log"` (each failing hook logged at error level, queue
+     * continues, the transaction resolves; the commit stood) or
+     * `"throw"` (stop at the first failure and surface
+     * `AfterCommitHookError`). Omitted ≡ `"log"`.
+     */
+    readonly afterCommitHookFailure?: AfterCommitHookFailureMode;
 };

@@ -1,0 +1,950 @@
+import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
+import { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
+import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
+import { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
+import { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
+import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
+import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
+import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
+import { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import { TransactionSettler } from "@voltis/modules/Database/Transactions/TransactionSettler";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { AttemptContext } from "@voltis/modules/Database/Transactions/TransactionSettler";
+import type { SavepointHookWatermark } from "@voltis/modules/Database/Transactions/TransactionSession";
+import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+import type { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
+import type { ManualTransactionOptions, TransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
+import type { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
+import type { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
+import type { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
+import type { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
+import type { TransactionBeginModes } from "@voltis/modules/Database/Types/TransactionBeginModes";
+import type { TransactionStatementContext } from "@voltis/modules/Database/Types/TransactionStatementContext";
+
+type TransactionRunnerDependencies = {
+    readonly connectionName: string;
+    readonly writePool: ConnectionPool;
+    readonly readPool: ConnectionPool | null;
+    readonly router: ReadWriteRouter;
+    readonly dialect: SqlDialect;
+    readonly rawCompiler: RawSqlCompiler;
+    readonly taggedCompiler: TaggedSqlCompiler;
+    readonly container: ServiceContainer;
+    readonly defaultRetries: number;
+    readonly configuredIdleInTransactionTimeoutMs: number | null;
+    readonly defaultAfterCommitHookFailureMode: AfterCommitHookFailureMode;
+    readonly slowQueryThresholdMs: number | null;
+    readonly slowTransactionThresholdMs: number | null;
+
+    /** Test seam for the retry backoff wait — production uses a real timer. */
+    readonly sleepFn?: (delayMs: number) => Promise<void>;
+};
+
+/**
+ * THE transaction choke point for one connection entry: every
+ * `BEGIN` / `SAVEPOINT` / `COMMIT` / `ROLLBACK` the module ever sends
+ * is composed (via the dialect) and driven from this class — the
+ * structural seam future lifecycle events attach to without refactor.
+ *
+ * It owns: option validation (loud, before any socket); nested-call
+ * detection through `TransactionScope` (same connection → savepoint
+ * scope on the existing session, after the compatibility checks);
+ * side resolution through the EXISTING router (sticky flags at BEGIN
+ * for free); the class-40 retry loop with full-jitter backoff; and
+ * the manual escape hatch with its leak-net registration. Terminal
+ * settlement — commit/rollback guards, release ordering, hook
+ * dispatch, the settle log — belongs to ONE collaborator,
+ * {@link TransactionSettler}, so the callback and manual paths cannot
+ * drift apart rule by rule.
+ */
+export class TransactionRunner
+{
+    /** Full-jitter backoff base: attempt N waits `random(0, min(cap, base × 2^(N−1)))` ms. */
+    public static readonly RETRY_BASE_DELAY_MS: number = 50;
+
+    /** The backoff ceiling — contention should re-run soon, not queue for seconds. */
+    public static readonly RETRY_MAX_DELAY_MS: number = 1_000;
+
+    private readonly connectionName: string;
+    private readonly writePool: ConnectionPool;
+    private readonly readPool: ConnectionPool | null;
+    private readonly router: ReadWriteRouter;
+    private readonly dialect: SqlDialect;
+    private readonly rawCompiler: RawSqlCompiler;
+    private readonly taggedCompiler: TaggedSqlCompiler;
+    private readonly container: ServiceContainer;
+    private readonly defaultRetries: number;
+    private readonly configuredIdleInTransactionTimeoutMs: number | null;
+    private readonly defaultAfterCommitHookFailureMode: AfterCommitHookFailureMode;
+    private readonly slowQueryThresholdMs: number | null;
+    private readonly sleepFn: (delayMs: number) => Promise<void>;
+    private readonly settler: TransactionSettler;
+
+    public constructor(dependencies: TransactionRunnerDependencies)
+    {
+        this.connectionName = dependencies.connectionName;
+        this.writePool = dependencies.writePool;
+        this.readPool = dependencies.readPool;
+        this.router = dependencies.router;
+        this.dialect = dependencies.dialect;
+        this.rawCompiler = dependencies.rawCompiler;
+        this.taggedCompiler = dependencies.taggedCompiler;
+        this.container = dependencies.container;
+        this.defaultRetries = dependencies.defaultRetries;
+        this.configuredIdleInTransactionTimeoutMs = dependencies.configuredIdleInTransactionTimeoutMs;
+        this.defaultAfterCommitHookFailureMode = dependencies.defaultAfterCommitHookFailureMode;
+        this.slowQueryThresholdMs = dependencies.slowQueryThresholdMs;
+        this.sleepFn = dependencies.sleepFn
+            ?? ((delayMs: number) => new Promise<void>((resolve) => setTimeout(resolve, delayMs)));
+        this.settler = new TransactionSettler({
+            connectionName: dependencies.connectionName,
+            dialect: dependencies.dialect,
+            slowTransactionThresholdMs: dependencies.slowTransactionThresholdMs,
+        });
+    }
+
+    /**
+     * The callback API. A call while a transaction is already active
+     * on this connection (ambiently) becomes a savepoint scope on the
+     * existing session — the callback receives the SAME handle — after
+     * the nested-option compatibility checks. Otherwise: validate,
+     * resolve, and run the top-level attempt loop.
+     */
+    public async runCallbackTransaction<ReturnType>(
+        callback: (transaction: DatabaseTransaction) => Promise<ReturnType>,
+        options: TransactionOptions | undefined,
+        pinnedSide: ConnectionSide | null
+    ): Promise<ReturnType>
+    {
+        const activeSession = TransactionScope.activeSessionFor(this.connectionName);
+
+        if (activeSession !== null)
+        {
+            this.validateNestedScopeOptions(options, activeSession);
+
+            return await this.runSavepointScope(activeSession, async () => await callback(activeSession.handle));
+        }
+
+        this.validateTopLevelOptions(options, pinnedSide, { allowsRetries: true });
+
+        const resolvedRetries = options?.retries ?? this.defaultRetries;
+        const beginModes = this.resolveBeginModes(options);
+        const hookFailureMode = options?.afterCommitHookFailure ?? this.defaultAfterCommitHookFailureMode;
+        const maximumAttempts = resolvedRetries + 1;
+        const runStartedAtMs = performance.now();
+        let lastRetryableFailure: DeadlockDetectedError | SerializationFailureError | null = null;
+
+        for (let attemptNumber = 1; ; attemptNumber += 1)
+        {
+            const attemptContext: AttemptContext = {
+                attemptNumber,
+                willRetryOnClass40: attemptNumber < maximumAttempts,
+                retryCount: attemptNumber - 1,
+            };
+
+            try
+            {
+                return await this.runSingleCallbackAttempt(
+                    callback, 
+                    beginModes, 
+                    hookFailureMode, 
+                    pinnedSide, 
+                    attemptContext
+                );
+            }
+            catch (attemptFailure)
+            {
+                if (TransactionSettler.isRetryableFailure(attemptFailure) === false)
+                {
+                    this.warnIfRetryAbandoned(attemptContext, attemptFailure, lastRetryableFailure);
+                    throw attemptFailure;
+                }
+
+                lastRetryableFailure = attemptFailure;
+
+                if (attemptNumber >= maximumAttempts)
+                {
+                    this.warnRetryExhaustionIfRetriesWereOn(resolvedRetries, attemptNumber, runStartedAtMs);
+                    throw attemptFailure;
+                }
+
+                const backoffDelayMs = this.computeBackoffDelayMs(attemptNumber);
+
+                log().channel("Database").debug(
+                    `Transaction on '${this.connectionName}' hit ${attemptFailure.name} on attempt ` +
+                    `${attemptNumber} of ${maximumAttempts} — retrying in ${backoffDelayMs}ms.`,
+                    {
+                        connection: this.connectionName,
+                        error: attemptFailure.name,
+                        attempt: attemptNumber,
+                        maximumAttempts,
+                        backoffDelayMs,
+                    }
+                );
+
+                await this.sleepFn(backoffDelayMs);
+            }
+        }
+    }
+
+    /**
+     * The manual escape hatch. Refused while an ambient transaction is
+     * active on this connection — the callback API owns composition,
+     * and a savepoint-scoped handle whose `commit()` meant "release a
+     * savepoint" would give the verb two meanings. Inside a live
+     * request scope the handle is registered with the invocation's
+     * leak net; frameless work has no settlement moment to hook, and
+     * the deep net is the server's own idle-in-transaction timeout.
+     */
+    public async beginManualTransaction(
+        options: ManualTransactionOptions | undefined,
+        pinnedSide: ConnectionSide | null
+    ): Promise<ManualDatabaseTransaction>
+    {
+        if (TransactionScope.activeSessionFor(this.connectionName) !== null)
+        {
+            throw new TransactionOptionsInvalidError(
+                `beginTransaction() was called while a transaction is already active on '${this.connectionName}' ` +
+                `in this async context. The callback API owns composition: a nested db().transaction(...) joins ` +
+                `the active transaction as a savepoint scope, and a deliberate partial-failure boundary is ` +
+                `trx.savepoint(...). The manual escape hatch never nests.`
+            );
+        }
+
+        this.validateTopLevelOptions(options, pinnedSide, { allowsRetries: false });
+
+        const beginModes = this.resolveBeginModes(options);
+        const hookFailureMode = options?.afterCommitHookFailure ?? this.defaultAfterCommitHookFailureMode;
+        const side = await this.router.resolveSideForOperation(
+            beginModes.readOnly ? ConnectionSide.Read : ConnectionSide.Write,
+            pinnedSide
+        );
+        const pool = this.poolForSide(side);
+        const pooledConnection = await pool.acquire();
+        const session = new TransactionSession({
+            connectionName: this.connectionName,
+            pool,
+            pooledConnection,
+            side,
+            beginModes,
+            afterCommitHookFailureMode: hookFailureMode,
+            slowQueryThresholdMs: this.slowQueryThresholdMs,
+        });
+        const handle = new ManualDatabaseTransaction({
+            session,
+            runner: this,
+            rawCompiler: this.rawCompiler,
+            taggedCompiler: this.taggedCompiler,
+        });
+
+        session.bindHandle(handle);
+        await this.runBeginRecipeOrEvict(session, pool, pooledConnection, beginModes);
+
+        try
+        {
+            this.logBegin(session, { attemptNumber: 1, manual: true });
+            await this.registerWithLeakNetWhenFramed(handle, session);
+        }
+        catch (armingFailure)
+        {
+            // The transaction is OPEN on the server and the only handle
+            // that could settle it is about to be discarded — a failure
+            // to arm the leak net (a store disposed mid-registration, a
+            // container shut down mid-resolve) must not itself become
+            // the leak. Settle now, then rethrow the arming failure.
+            await this.settler.settleRollback(
+                session,
+                { attemptNumber: 1, willRetryOnClass40: false, retryCount: 0 },
+                armingFailure
+            );
+            throw armingFailure;
+        }
+
+        return handle;
+    }
+
+    /**
+     * One savepoint scope on an active session — both entry points
+     * (`trx.savepoint(...)` and a composed nested `transaction()`)
+     * land here. Entry and exit statements run through the session's
+     * serialised queue like every other statement; on failure the
+     * scope recovers via `ROLLBACK TO SAVEPOINT` — Postgres's own
+     * recovery — unless the transaction is doomed beyond it
+     * (connection loss, or a class-40 failure, which taints the whole
+     * transaction and must reach the outermost caller for retry).
+     */
+    public async runSavepointScope<ReturnType>(
+        session: TransactionSession,
+        work: () => Promise<ReturnType>
+    ): Promise<ReturnType>
+    {
+        session.assertUsableForNewWork();
+
+        const savepointName = session.claimNextSavepointName();
+        const scopeDepth = session.enterSavepointScope();
+        // Hooks ride the transaction, so a scope that rolls back must
+        // discard the hooks queued inside it — side effects for work
+        // Postgres just discarded. The watermark records where this
+        // scope's registrations begin.
+        const hookWatermark = session.hookQueueWatermark();
+
+        try
+        {
+            const savepointStatement = this.dialect.composeSavepointStatement(savepointName);
+
+            await session.executeStatement(
+                savepointStatement,
+                TransactionRunner.controlStatementContext(savepointStatement, "guarded")
+            );
+
+            log().channel("Database").debug(
+                `Savepoint '${savepointName}' entered on '${this.connectionName}' (depth ${scopeDepth}).`,
+                { connection: this.connectionName, savepoint: savepointName, depth: scopeDepth }
+            );
+
+            let workValue: ReturnType;
+
+            try
+            {
+                workValue = await work();
+            }
+            catch (workError)
+            {
+                await this.recoverScopeAfterFailure(session, savepointName, scopeDepth, hookWatermark);
+                throw workError;
+            }
+
+            if (session.isAborted)
+            {
+                // The work swallowed its own statement failure inside the
+                // scope: its state is rolled back with the savepoint, so
+                // returning its value would be a lie — the scope exits
+                // aborted, loudly, with the original failure as cause.
+                const abortedCause = session.abortedCause;
+
+                await this.recoverScopeAfterFailure(session, savepointName, scopeDepth, hookWatermark);
+
+                // Same rule as the settler's commit refusal: a swallowed
+                // class-40 cause exits as ITSELF, so the retry loop's
+                // class match still sees it — wrapping it would silently
+                // disable the retries the transaction declared.
+                if (TransactionSettler.isRetryableFailure(abortedCause))
+                {
+                    throw abortedCause;
+                }
+
+                throw new TransactionAbortedError(this.connectionName, { cause: abortedCause });
+            }
+
+            const releaseStatement = this.dialect.composeReleaseSavepointStatement(savepointName);
+
+            await session.executeStatement(
+                releaseStatement,
+                TransactionRunner.controlStatementContext(releaseStatement, "guarded")
+            );
+
+            log().channel("Database").debug(
+                `Savepoint '${savepointName}' released on '${this.connectionName}' (depth ${scopeDepth}).`,
+                { connection: this.connectionName, savepoint: savepointName, depth: scopeDepth }
+            );
+
+            return workValue;
+        }
+        finally
+        {
+            session.exitSavepointScope();
+        }
+    }
+
+    /**
+     * Validate a batch's transaction options exactly as running the
+     * batch would — the nested absent-or-equal rules inside an active
+     * transaction, the top-level domains otherwise — WITHOUT opening
+     * anything. `batch()` calls this for an empty statement list:
+     * option validity is data-independent, so an empty list must
+     * refuse the same options a full one would instead of resolving
+     * in silence.
+     */
+    public validateBatchTransactionOptions(
+        options: TransactionOptions | undefined,
+        pinnedSide: ConnectionSide | null
+    ): void
+    {
+        const activeSession = TransactionScope.activeSessionFor(this.connectionName);
+
+        if (activeSession !== null)
+        {
+            this.validateNestedScopeOptions(options, activeSession);
+
+            // The full-list path guards at savepoint entry — the empty
+            // mirror guards here, in the same option-first order, so
+            // batch([]) on an aborted ambient transaction refuses
+            // exactly as batch([row]) would.
+            activeSession.assertUsableForNewWork();
+
+            return;
+        }
+
+        this.validateTopLevelOptions(options, pinnedSide, { allowsRetries: true });
+    }
+
+    /**
+     * Settle a manual handle — a thin delegation to the shared
+     * settler. `commit()` on a spent handle reports HOW it settled;
+     * on an aborted one it is refused WITHOUT settling (the caller
+     * still owns `rollback()`, which is always valid after a
+     * failure); `rollback()` sends the real statement unless this
+     * session is doomed, and a wire failure on it still runs the
+     * afterRollback hooks before rethrowing.
+     */
+    public async settleManualTransaction(session: TransactionSession, verb: "commit" | "rollback"): Promise<void>
+    {
+        const attemptContext: AttemptContext = { attemptNumber: 1, willRetryOnClass40: false, retryCount: 0 };
+
+        if (verb === "commit")
+        {
+            await this.settler.settleCommit(session, attemptContext, "manual");
+
+            return;
+        }
+
+        await this.settler.settleRollback(session, attemptContext, null);
+    }
+
+    private async runSingleCallbackAttempt<ReturnType>(
+        callback: (transaction: DatabaseTransaction) => Promise<ReturnType>,
+        beginModes: TransactionBeginModes,
+        hookFailureMode: AfterCommitHookFailureMode,
+        pinnedSide: ConnectionSide | null,
+        attemptContext: AttemptContext
+    ): Promise<ReturnType>
+    {
+        // Side resolution through the EXISTING router: a write-natured
+        // BEGIN flags sticky for the invocation exactly like any write.
+        const side = await this.router.resolveSideForOperation(
+            beginModes.readOnly ? ConnectionSide.Read : ConnectionSide.Write,
+            pinnedSide
+        );
+        const pool = this.poolForSide(side);
+        const pooledConnection = await pool.acquire();
+        const session = new TransactionSession({
+            connectionName: this.connectionName,
+            pool,
+            pooledConnection,
+            side,
+            beginModes,
+            afterCommitHookFailureMode: hookFailureMode,
+            slowQueryThresholdMs: this.slowQueryThresholdMs,
+        });
+        const handle = new DatabaseTransaction({
+            session,
+            runner: this,
+            rawCompiler: this.rawCompiler,
+            taggedCompiler: this.taggedCompiler,
+        });
+
+        session.bindHandle(handle);
+        await this.runBeginRecipeOrEvict(session, pool, pooledConnection, beginModes);
+
+        let callbackValue: ReturnType;
+
+        try
+        {
+            // Inside the protected region deliberately: once BEGIN has
+            // succeeded, ANY failure before settlement — a logging
+            // throw included — must roll the open transaction back and
+            // release the connection, never leak it.
+            this.logBegin(session, { attemptNumber: attemptContext.attemptNumber, manual: false });
+
+            callbackValue = await TransactionScope.runWithSession(
+                this.connectionName,
+                session,
+                async () => await callback(handle)
+            );
+        }
+        catch (callbackError)
+        {
+            await this.settler.settleRollback(session, attemptContext, callbackError);
+            throw callbackError;
+        }
+
+        // The settler owns the aborted-commit refusal: a callback that
+        // swallowed its failure and returned settles as rolled back and
+        // throws the honest error (the retryable cause itself when the
+        // swallowed failure was class-40, so the retry loop treats it
+        // exactly like an unswallowed one).
+        await this.settler.settleCommit(session, attemptContext, "callback");
+
+        return callbackValue;
+    }
+
+    /**
+     * `ROLLBACK TO SAVEPOINT` + `RELEASE` — Postgres's own recovery
+     * from an aborted scope, skipped when the transaction is doomed
+     * beyond it: the session is settled or lost, or the abort is a
+     * class-40 failure, which taints the physical transaction and
+     * must reach the outermost caller intact. A recovery failure is
+     * logged and never masks the error that triggered it.
+     */
+    private async recoverScopeAfterFailure(
+        session: TransactionSession,
+        savepointName: string,
+        scopeDepth: number,
+        hookWatermark: SavepointHookWatermark
+    ): Promise<void>
+    {
+        const isDoomedBeyondRecovery = session.isSettled
+            || session.hasConnectionClassAbort
+            || (session.isAborted && TransactionSettler.isRetryableFailure(session.abortedCause));
+
+        if (isDoomedBeyondRecovery)
+        {
+            // No hook discard here: the WHOLE transaction is dying, so
+            // the terminal settle owns every queued hook — afterRollback
+            // hooks registered in this scope still fire when the
+            // transaction itself rolls back.
+            log().channel("Database").debug(
+                `Savepoint '${savepointName}' on '${this.connectionName}' exits without recovery — the ` +
+                `transaction is doomed beyond savepoint rollback (depth ${scopeDepth}).`,
+                { connection: this.connectionName, savepoint: savepointName, depth: scopeDepth }
+            );
+
+            return;
+        }
+
+        try
+        {
+            const rollbackToStatement = this.dialect.composeRollbackToSavepointStatement(savepointName);
+            const releaseStatement = this.dialect.composeReleaseSavepointStatement(savepointName);
+
+            await session.executeStatement(
+                rollbackToStatement,
+                TransactionRunner.controlStatementContext(rollbackToStatement, "recovery")
+            );
+            await session.executeStatement(
+                releaseStatement,
+                TransactionRunner.controlStatementContext(releaseStatement, "recovery")
+            );
+            session.clearAbortedStateAfterSavepointRecovery();
+
+            // The scope's work is gone, so its hooks go with it — the
+            // per-scope twin of the retry loop's per-attempt discard.
+            const discardedHooks = session.discardHooksQueuedSince(hookWatermark);
+
+            if (discardedHooks.discardedAfterCommitCount > 0 || discardedHooks.discardedAfterRollbackCount > 0)
+            {
+                log().channel("Database").debug(
+                    `Savepoint '${savepointName}' on '${this.connectionName}' discarded ` +
+                    `${discardedHooks.discardedAfterCommitCount} afterCommit and ` +
+                    `${discardedHooks.discardedAfterRollbackCount} afterRollback hook(s) queued inside the ` +
+                    `rolled-back scope.`,
+                    {
+                        connection: this.connectionName,
+                        savepoint: savepointName,
+                        depth: scopeDepth,
+                        discardedAfterCommitCount: discardedHooks.discardedAfterCommitCount,
+                        discardedAfterRollbackCount: discardedHooks.discardedAfterRollbackCount,
+                    }
+                );
+            }
+
+            log().channel("Database").debug(
+                `Savepoint '${savepointName}' rolled back on '${this.connectionName}' — the transaction ` +
+                `continues (depth ${scopeDepth}).`,
+                { connection: this.connectionName, savepoint: savepointName, depth: scopeDepth }
+            );
+        }
+        catch (recoveryFailure)
+        {
+            log().channel("Database").warn(
+                `Rolling back to savepoint '${savepointName}' on '${this.connectionName}' failed — the ` +
+                `transaction stays aborted; the original error still propagates.`,
+                {
+                    connection: this.connectionName,
+                    savepoint: savepointName,
+                    error: recoveryFailure instanceof Error ? recoveryFailure.message : String(recoveryFailure),
+                }
+            );
+        }
+    }
+
+    /**
+     * Execute the dialect's begin recipe directly on the fresh
+     * connection — the callback has not started, so nothing races the
+     * queue. A recipe failure leaves a possibly-open transaction (the
+     * `begin` may have succeeded before a timeout statement failed),
+     * so the connection is marked dead and released for eviction —
+     * never returned warm.
+     */
+    private async runBeginRecipeOrEvict(
+        session: TransactionSession,
+        pool: ConnectionPool,
+        pooledConnection: PooledConnection,
+        beginModes: TransactionBeginModes
+    ): Promise<void>
+    {
+        try
+        {
+            for (const beginStatement of this.dialect.composeBeginStatements(beginModes))
+            {
+                await pooledConnection.driverConnection.execute(beginStatement);
+            }
+        }
+        catch (beginFailure)
+        {
+            session.markConnectionDeadForFailedBegin(beginFailure);
+            await pool.release(pooledConnection);
+            throw beginFailure;
+        }
+    }
+
+    private async registerWithLeakNetWhenFramed(
+        handle: ManualDatabaseTransaction,
+        session: TransactionSession
+    ): Promise<void>
+    {
+        if (RequestScope.hasActiveFrame() === false)
+        {
+            return;
+        }
+
+        const activeFrame = RequestScope.currentFrame();
+
+        if (activeFrame === null)
+        {
+            return;
+        }
+
+        const store = activeFrame.requestScopedInstanceStore;
+        const requestState = await this.container.resolve(DatabaseRequestState, store);
+
+        requestState.registerOpenManualTransaction(handle, store);
+        session.bindSettledCleanup(() =>
+        {
+            requestState.clearSettledManualTransaction(handle);
+        });
+    }
+
+
+    /**
+     * Loud validation before any socket is touched, naming the
+     * offending option. The domains are the honest ones: unions by
+     * membership, flags by type, counts and timeouts as non-negative
+     * safe integers (`0` keeps its Postgres "disabled" meaning on the
+     * timeouts).
+     */
+    private validateTopLevelOptions(
+        options: TransactionOptions | ManualTransactionOptions | undefined,
+        pinnedSide: ConnectionSide | null,
+        rules: { readonly allowsRetries: boolean }
+    ): void
+    {
+        const candidateRetries = (options as TransactionOptions | undefined)?.retries;
+
+        if (rules.allowsRetries === false && candidateRetries !== undefined)
+        {
+            throw new TransactionOptionsInvalidError(
+                `Transaction option 'retries' is not available on beginTransaction() — retry re-runs a callback ` +
+                `from a fresh BEGIN, and a manual transaction has no callback to re-run. Use db().transaction() ` +
+                `for automatic class-40 retry.`,
+                { optionName: "retries" }
+            );
+        }
+
+        if (candidateRetries !== undefined)
+        {
+            this.validateNonNegativeSafeIntegerOption("retries", candidateRetries);
+        }
+
+        if (options?.isolation !== undefined && Object.values(IsolationLevel).includes(options.isolation) === false)
+        {
+            throw new TransactionOptionsInvalidError(
+                `Transaction option 'isolation' must be one of the IsolationLevel values ` +
+                `("read committed", "repeatable read", "serializable").`,
+                { optionName: "isolation" }
+            );
+        }
+
+        if (options?.readOnly !== undefined && typeof options.readOnly !== "boolean")
+        {
+            throw new TransactionOptionsInvalidError(
+                `Transaction option 'readOnly' must be a boolean.`,
+                { optionName: "readOnly" }
+            );
+        }
+
+        if (options?.deferrable !== undefined && typeof options.deferrable !== "boolean")
+        {
+            throw new TransactionOptionsInvalidError(
+                `Transaction option 'deferrable' must be a boolean.`,
+                { optionName: "deferrable" }
+            );
+        }
+
+        this.validateOptionalTimeoutOption("statementTimeoutMs", options?.statementTimeoutMs);
+        this.validateOptionalTimeoutOption("lockTimeoutMs", options?.lockTimeoutMs);
+        this.validateOptionalTimeoutOption("idleInTransactionTimeoutMs", options?.idleInTransactionTimeoutMs);
+
+        if (
+            options?.afterCommitHookFailure !== undefined
+            && Object.values(AfterCommitHookFailureMode).includes(options.afterCommitHookFailure) === false
+        )
+        {
+            throw new TransactionOptionsInvalidError(
+                `Transaction option 'afterCommitHookFailure' must be "log" or "throw".`,
+                { optionName: "afterCommitHookFailure" }
+            );
+        }
+
+        if (options?.deferrable === true
+            && (options.isolation !== IsolationLevel.Serializable || options.readOnly !== true))
+        {
+            throw new TransactionOptionsInvalidError(
+                `Transaction option 'deferrable' requires isolation: IsolationLevel.Serializable AND ` +
+                `readOnly: true — the only combination Postgres gives it meaning. Anything else would be a ` +
+                `silently ignored setting.`,
+                { optionName: "deferrable" }
+            );
+        }
+
+        if (pinnedSide === ConnectionSide.Read && options?.readOnly !== true)
+        {
+            throw new TransactionOptionsInvalidError(
+                `A read-pinned transaction requires readOnly: true — a write-mode transaction on the read side ` +
+                `is a lie the server would reject one statement at a time. Declare the mode: ` +
+                `db().read.transaction(work, { readOnly: true }).`,
+                { optionName: "readOnly" }
+            );
+        }
+    }
+
+    /**
+     * A nested `transaction()` cannot change the physical transaction
+     * it joins: options must be absent or equal to the transaction's
+     * resolved values, and `retries` — whatever its value — is refused
+     * outright, because a savepoint scope cannot re-run its
+     * transaction. The config `defaultRetries` is consulted only at
+     * the outermost scope, so it can never trip this rule.
+     */
+    private validateNestedScopeOptions(
+        options: TransactionOptions | undefined,
+        activeSession: TransactionSession
+    ): void
+    {
+        if (options === undefined)
+        {
+            return;
+        }
+
+        if (options.retries !== undefined)
+        {
+            throw new TransactionOptionsInvalidError(
+                `'retries' is only honoured on the outermost transaction — remove it from this nested ` +
+                `transaction() call and set the retry policy on the outermost call or via ` +
+                `'database.transactions.defaultRetries'; if this scope is a deliberate partial-failure ` +
+                `boundary, write it as trx.savepoint(...), which carries no options at all.`,
+                { optionName: "retries" }
+            );
+        }
+
+        const outerModes = activeSession.beginModes;
+
+        this.requireAbsentOrEqualNestedOption("isolation", options.isolation, outerModes.isolation);
+        this.requireAbsentOrEqualNestedOption("readOnly", options.readOnly, outerModes.readOnly);
+        this.requireAbsentOrEqualNestedOption("deferrable", options.deferrable, outerModes.deferrable);
+        this.requireAbsentOrEqualNestedOption("statementTimeoutMs", options.statementTimeoutMs, outerModes.statementTimeoutMs);
+        this.requireAbsentOrEqualNestedOption("lockTimeoutMs", options.lockTimeoutMs, outerModes.lockTimeoutMs);
+        this.requireAbsentOrEqualNestedOption(
+            "idleInTransactionTimeoutMs",
+            options.idleInTransactionTimeoutMs,
+            outerModes.idleInTransactionTimeoutMs
+        );
+        this.requireAbsentOrEqualNestedOption(
+            "afterCommitHookFailure",
+            options.afterCommitHookFailure,
+            activeSession.afterCommitHookFailureMode
+        );
+    }
+
+    private requireAbsentOrEqualNestedOption(
+        optionName: string,
+        nestedValue: unknown,
+        outerResolvedValue: unknown
+    ): void
+    {
+        if (nestedValue === undefined || nestedValue === outerResolvedValue)
+        {
+            return;
+        }
+
+        const describeOuterValue = outerResolvedValue === null || outerResolvedValue === false
+            ? "(not set on the transaction)"
+            : String(outerResolvedValue);
+
+        throw new TransactionOptionsInvalidError(
+            `Transaction option '${optionName}' on a nested transaction() call must be absent or equal to the ` +
+            `transaction it joins — a nested scope cannot change the physical transaction. Nested value: ` +
+            `${String(nestedValue)}; transaction's value: ${describeOuterValue}.`,
+            { optionName }
+        );
+    }
+
+    private validateOptionalTimeoutOption(optionName: string, candidateValue: number | undefined): void
+    {
+        if (candidateValue === undefined)
+        {
+            return;
+        }
+
+        this.validateNonNegativeSafeIntegerOption(optionName, candidateValue);
+
+        // The engine's own ceiling completes the honest domain: a
+        // timeout above it would pass the safe-integer check here and
+        // then fail at the server mid-recipe, costing the pooled
+        // connection — a server error naming a Postgres parameter
+        // instead of this option.
+        if (candidateValue > this.dialect.maximumTimeoutSettingMs)
+        {
+            throw new TransactionOptionsInvalidError(
+                `Transaction option '${optionName}' must be at most ${this.dialect.maximumTimeoutSettingMs} ` +
+                `(received ${String(candidateValue)}) — the engine's timeout settings are 32-bit values.`,
+                { optionName }
+            );
+        }
+    }
+
+    private validateNonNegativeSafeIntegerOption(optionName: string, candidateValue: unknown): void
+    {
+        if (typeof candidateValue === "number" && Number.isSafeInteger(candidateValue) && candidateValue >= 0)
+        {
+            return;
+        }
+
+        throw new TransactionOptionsInvalidError(
+            `Transaction option '${optionName}' must be a non-negative safe integer (received ` +
+            `${String(candidateValue)}).`,
+            { optionName }
+        );
+    }
+
+    /**
+     * The validated options collapsed to what the dialect emits —
+     * per-call timeouts win over the configured
+     * `database.transactions.idleInTransactionTimeoutMs` default;
+     * the other two timeouts have no config-level default.
+     */
+    private resolveBeginModes(options: TransactionOptions | ManualTransactionOptions | undefined): TransactionBeginModes
+    {
+        return {
+            isolation: options?.isolation ?? null,
+            readOnly: options?.readOnly === true,
+            deferrable: options?.deferrable === true,
+            statementTimeoutMs: options?.statementTimeoutMs ?? null,
+            lockTimeoutMs: options?.lockTimeoutMs ?? null,
+            idleInTransactionTimeoutMs: options?.idleInTransactionTimeoutMs ?? this.configuredIdleInTransactionTimeoutMs,
+        };
+    }
+
+    private poolForSide(side: ConnectionSide): ConnectionPool
+    {
+        if (side === ConnectionSide.Read && this.readPool !== null)
+        {
+            return this.readPool;
+        }
+
+        return this.writePool;
+    }
+
+    private computeBackoffDelayMs(attemptNumber: number): number
+    {
+        const exponentialCeilingMs = Math.min(
+            TransactionRunner.RETRY_MAX_DELAY_MS,
+            TransactionRunner.RETRY_BASE_DELAY_MS * 2 ** (attemptNumber - 1)
+        );
+
+        return Math.round(Math.random() * exponentialCeilingMs);
+    }
+
+    private warnIfRetryAbandoned(
+        attemptContext: AttemptContext,
+        newFailure: unknown,
+        lastRetryableFailure: DeadlockDetectedError | SerializationFailureError | null
+    ): void
+    {
+        if (attemptContext.attemptNumber === 1 || lastRetryableFailure === null)
+        {
+            return;
+        }
+
+        log().channel("Database").warn(
+            `Retrying the transaction on '${this.connectionName}' was abandoned: attempt ` +
+            `${attemptContext.attemptNumber} failed with ` +
+            `${newFailure instanceof Error ? newFailure.name : "a non-Error value"} while retrying ` +
+            `${lastRetryableFailure.name} — the new failure propagates unchanged.`,
+            {
+                connection: this.connectionName,
+                attempt: attemptContext.attemptNumber,
+                abandonedRetryOf: lastRetryableFailure.name,
+                error: newFailure instanceof Error ? newFailure.message : String(newFailure),
+            }
+        );
+    }
+
+    private warnRetryExhaustionIfRetriesWereOn(
+        resolvedRetries: number,
+        attemptCount: number,
+        runStartedAtMs: number
+    ): void
+    {
+        if (resolvedRetries === 0)
+        {
+            return;
+        }
+
+        log().channel("Database").warn(
+            `Transaction on '${this.connectionName}' exhausted its retries — ${attemptCount} attempt(s) over ` +
+            `${Math.round(performance.now() - runStartedAtMs)}ms; the final class-40 error propagates unchanged.`,
+            {
+                connection: this.connectionName,
+                attempts: attemptCount,
+                totalMs: Math.round(performance.now() - runStartedAtMs),
+            }
+        );
+    }
+
+    private logBegin(session: TransactionSession, context: { attemptNumber: number; manual: boolean }): void
+    {
+        log().channel("Database").debug(
+            `Transaction began on '${session.connectionName}' (${session.side})` +
+            `${context.manual ? " — manual handle" : ""}${context.attemptNumber > 1 ? ` — attempt ${context.attemptNumber}` : ""}.`,
+            {
+                connection: session.connectionName,
+                side: session.side,
+                isolation: session.beginModes.isolation,
+                readOnly: session.beginModes.readOnly,
+                attempt: context.attemptNumber,
+                manual: context.manual,
+            }
+        );
+    }
+
+    private static controlStatementContext(
+        statement: CompiledStatement,
+        guard: TransactionStatementContext["guard"]
+    ): TransactionStatementContext
+    {
+        return {
+            sqlForLog: statement.text,
+            parameterCount: statement.parameters.length,
+            overriddenPinnedSide: null,
+            guard,
+            countsTowardStatementTotal: false,
+        };
+    }
+}

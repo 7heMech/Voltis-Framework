@@ -5,8 +5,17 @@ import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
 import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
 import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
+import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
+import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { BatchOptions } from "@voltis/modules/Database/Types/BatchOptions";
+import type { BatchStatement } from "@voltis/modules/Database/Types/BatchStatement";
+import type { BatchStatementResult } from "@voltis/modules/Database/Types/BatchStatementResult";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
+import type { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
+import type { ManualTransactionOptions, TransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
+import type { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
 import type { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
 import type { ConnectionPoolStats } from "@voltis/modules/Database/Types/PoolStats";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
@@ -25,6 +34,7 @@ type DatabaseConnectionDependencies = {
     readonly router: ReadWriteRouter;
     readonly rawCompiler: RawSqlCompiler;
     readonly taggedCompiler: TaggedSqlCompiler;
+    readonly transactionRunner: TransactionRunner;
     readonly slowQueryThresholdMs: number | null;
     readonly pinnedSide: ConnectionSide | null;
 };
@@ -39,12 +49,18 @@ type DatabaseConnectionDependencies = {
  * what makes injection impossible by construction; `unsafeRaw()` is
  * the one deliberately unbound escape hatch, named to scare.
  *
- * Routing: read-natured verbs go to the read pool when the entry
- * declares one, write-natured verbs and tagged templates to the write
- * pool, `read` / `write` pinned views win over everything, and sticky
- * read-your-writes keeps an invocation's reads on the write side once
- * it has written (see `ReadWriteRouter`). An entry with no read/write
- * split owns a single pool, reported as the write side.
+ * Routing: an ACTIVE AMBIENT TRANSACTION on this connection outranks
+ * everything — statements inside a `transaction()` callback's async
+ * graph run on the transaction's one connection, an explicit pin
+ * included (announced by a warn-once report: a pinned read escaping
+ * to a replica mid-transaction would miss the transaction's own
+ * writes). Below that rung the order is unchanged: read-natured
+ * verbs go to the read pool when the entry declares one,
+ * write-natured verbs and tagged templates to the write pool,
+ * `read` / `write` pinned views win, and sticky read-your-writes
+ * keeps an invocation's reads on the write side once it has written
+ * (see `ReadWriteRouter`). An entry with no read/write split owns a
+ * single pool, reported as the write side.
  *
  * Instances are process-wide singletons sharing their pools; nothing
  * per-request lives on them. The pinned views returned by `read` /
@@ -68,6 +84,7 @@ export class DatabaseConnection
     private readonly router: ReadWriteRouter;
     private readonly rawCompiler: RawSqlCompiler;
     private readonly taggedCompiler: TaggedSqlCompiler;
+    private readonly transactionRunner: TransactionRunner;
     private readonly slowQueryThresholdMs: number | null;
     private readonly pinnedSide: ConnectionSide | null;
 
@@ -82,6 +99,7 @@ export class DatabaseConnection
         this.router = dependencies.router;
         this.rawCompiler = dependencies.rawCompiler;
         this.taggedCompiler = dependencies.taggedCompiler;
+        this.transactionRunner = dependencies.transactionRunner;
         this.slowQueryThresholdMs = dependencies.slowQueryThresholdMs;
         this.pinnedSide = dependencies.pinnedSide;
     }
@@ -146,19 +164,19 @@ export class DatabaseConnection
     /** Affected row count. Write-routed. */
     public async insert(sql: string, parameters?: QueryParameters): Promise<number>
     {
-        return await this.runWriteReportingCount(sql, parameters);
+        return await this.runWriteForAffectedCount(sql, parameters);
     }
 
     /** Affected row count. Write-routed. */
     public async update(sql: string, parameters?: QueryParameters): Promise<number>
     {
-        return await this.runWriteReportingCount(sql, parameters);
+        return await this.runWriteForAffectedCount(sql, parameters);
     }
 
     /** Affected row count. Write-routed. */
     public async delete(sql: string, parameters?: QueryParameters): Promise<number>
     {
-        return await this.runWriteReportingCount(sql, parameters);
+        return await this.runWriteForAffectedCount(sql, parameters);
     }
 
     /**
@@ -223,10 +241,24 @@ export class DatabaseConnection
      */
     public async unsafeRaw(sql: string): Promise<void>
     {
+        const ambientSession = TransactionScope.activeSessionFor(this.connectionName);
+
+        if (ambientSession !== null)
+        {
+            await ambientSession.executeRawStatement(sql, { overriddenPinnedSide: this.pinnedSide });
+
+            return;
+        }
+
         const side = await this.router.resolveSideForOperation(ConnectionSide.Write, this.pinnedSide);
         const pool = this.poolForSide(side);
         const pooledConnection = await pool.acquire();
         const startedAtMs = performance.now();
+
+        // Always-dirty surface: a raw script's session effects are
+        // arbitrary and unscannable, and a partial failure may already
+        // have applied earlier statements.
+        pooledConnection.markSessionDirty();
 
         try
         {
@@ -262,10 +294,35 @@ export class DatabaseConnection
         ...values: readonly SqlInterpolation[]
     ): PendingQuery<Row>
     {
+        // A handle written inside a transaction BINDS to it: the
+        // session active at creation is captured, so consuming the
+        // handle after that transaction settles throws
+        // TransactionSettledError — never silently running the
+        // statement outside the span it was written in (a write that
+        // survives its transaction's rollback would corrupt quietly).
+        // Created outside any transaction, the handle keeps the
+        // consumption-time rule and joins whatever is ambient when it
+        // is consumed.
+        const creationSession = TransactionScope.activeSessionFor(this.connectionName);
+
         return new PendingQuery<Row>(
             new SqlFragment(strings, values),
             this.taggedCompiler,
-            async (statement: CompiledStatement) => await this.runRouted(ConnectionSide.Write, statement)
+            async (statement: CompiledStatement) =>
+            {
+                if (creationSession !== null)
+                {
+                    return await creationSession.executeStatement(statement, {
+                        sqlForLog: statement.text,
+                        parameterCount: statement.parameters.length,
+                        overriddenPinnedSide: this.pinnedSide,
+                        guard: "guarded",
+                        countsTowardStatementTotal: true,
+                    });
+                }
+
+                return await this.runRouted(ConnectionSide.Write, statement);
+            }
         );
     }
 
@@ -277,6 +334,132 @@ export class DatabaseConnection
     public identifier(name: string): IdentifierFragment
     {
         return new IdentifierFragment(name);
+    }
+
+    /**
+     * Run `callback` inside ONE database transaction on this
+     * connection: one pooled connection for the whole span, `COMMIT`
+     * when the callback returns (its value passes through), `ROLLBACK`
+     * when it throws (the error propagates unchanged). Inside the
+     * callback, `db()`, `DB.*`, and injected connections JOIN the
+     * transaction ambiently — no handle threading — and a nested
+     * `transaction()` on the same connection composes as a savepoint
+     * scope. The options exploit Postgres directly: `isolation` up to
+     * serialisable (real SSI), `readOnly` (server-enforced),
+     * `deferrable`, transaction-scoped timeouts, and `retries`, which
+     * re-runs the whole callback on a class-40 failure (deadlock /
+     * serialisation failure) with jittered backoff — side effects
+     * belong in `afterCommit` hooks, which is what makes retry safe.
+     * A read-pinned view requires `readOnly: true`.
+     */
+    public async transaction<ReturnType>(
+        callback: (transaction: DatabaseTransaction) => Promise<ReturnType>,
+        options?: TransactionOptions
+    ): Promise<ReturnType>
+    {
+        return await this.transactionRunner.runCallbackTransaction(callback, options, this.pinnedSide);
+    }
+
+    /**
+     * The manual escape hatch: `BEGIN` now, hand back a handle whose
+     * settlement is caller-owned — `commit()` / `rollback()`, exactly
+     * once, every path through user code in `try` / `finally`. Not
+     * ambient (statements participate only through the handle),
+     * refused while a transaction is already active on this
+     * connection, and a handle still open when its request settles is
+     * rolled back by the leak net with a warning. Reach for
+     * `transaction()` first — this shape exists for flows the
+     * callback genuinely cannot express.
+     */
+    public async beginTransaction(options?: ManualTransactionOptions): Promise<ManualDatabaseTransaction>
+    {
+        return await this.transactionRunner.beginManualTransaction(options, this.pinnedSide);
+    }
+
+    /**
+     * Run a LIST of single statements — each with its own bound
+     * parameters, each through the extended protocol — in order: the
+     * safe replacement for a stacked SQL script. Atomic by default
+     * (the whole list is one transaction, and every transaction
+     * option applies — a batch is pure statements with no callback to
+     * re-run, so `retries` is always safe on one); inside an active
+     * transaction an atomic batch composes as a savepoint scope.
+     * `atomic: false` is for statements Postgres refuses inside a
+     * transaction block (`create index concurrently`, `vacuum`, …):
+     * the list runs sequentially on ONE held connection (a temp-table
+     * script keeps its session), stops at the first failure, and
+     * everything before the failure stays applied. The whole list
+     * compiles BEFORE any socket is touched, and the results come
+     * back per statement, in order.
+     */
+    public async batch(
+        statements: readonly BatchStatement[],
+        options?: BatchOptions
+    ): Promise<readonly BatchStatementResult[]>
+    {
+        // Option validation comes BEFORE the empty-list short-circuit:
+        // option validity is data-independent, and a defeated or
+        // invalid option resolving in silence on an empty list would
+        // ship the bug the first time the list has rows.
+        if (options?.atomic === false)
+        {
+            this.assertNoTransactionOptionsOnNonAtomicBatch(options);
+
+            if (statements.length === 0)
+            {
+                // The full-list path guards at statement execution —
+                // the empty mirror guards here, so a non-atomic
+                // batch([]) joining an aborted ambient transaction
+                // refuses exactly as batch([row]) would, never
+                // resolving [] in silence.
+                TransactionScope.activeSessionFor(this.connectionName)?.assertUsableForNewWork();
+
+                return [];
+            }
+
+            return await this.runNonAtomicBatch(
+                statements.map(([sql, parameters]) => this.rawCompiler.compile(sql, parameters))
+            );
+        }
+
+        const { atomic: _atomicFlagAlreadyHandled, ...transactionOptions } = options ?? {};
+
+        // The read-pin rule with the BATCH spelling: an atomic batch
+        // IS a transaction, so a read-pinned one must declare
+        // readOnly: true — but the shared validator's message teaches
+        // transaction(), an API this caller never touched. Ambient
+        // calls compose as a savepoint scope and begin nothing, so the
+        // rule does not apply there.
+        if (
+            TransactionScope.activeSessionFor(this.connectionName) === null
+            && this.pinnedSide === ConnectionSide.Read
+            && transactionOptions.readOnly !== true
+        )
+        {
+            throw new TransactionOptionsInvalidError(
+                `An atomic batch on the read-pinned view requires readOnly: true — the batch runs as a ` +
+                `transaction, and a write-mode transaction on the read side is a lie the server would reject ` +
+                `one statement at a time. Declare the mode — db().read.batch(statements, { readOnly: true }) — ` +
+                `or drop the transaction with { atomic: false }.`,
+                { optionName: "readOnly" }
+            );
+        }
+
+        if (statements.length === 0)
+        {
+            this.transactionRunner.validateBatchTransactionOptions(transactionOptions, this.pinnedSide);
+
+            return [];
+        }
+
+        const compiledStatements = statements.map(
+            ([sql, parameters]) => this.rawCompiler.compile(sql, parameters)
+        );
+
+        return await this.transaction(
+            async () => await this.runStatementsSequentially(compiledStatements),
+            transactionOptions
+        );
     }
 
     /** Live pool counters — one snapshot per side. */
@@ -297,12 +480,13 @@ export class DatabaseConnection
             router: this.router,
             rawCompiler: this.rawCompiler,
             taggedCompiler: this.taggedCompiler,
+            transactionRunner: this.transactionRunner,
             slowQueryThresholdMs: this.slowQueryThresholdMs,
             pinnedSide: side,
         });
     }
 
-    private async runWriteReportingCount(sql: string, parameters?: QueryParameters): Promise<number>
+    private async runWriteForAffectedCount(sql: string, parameters?: QueryParameters): Promise<number>
     {
         const result = await this.runRouted(ConnectionSide.Write, this.rawCompiler.compile(sql, parameters));
 
@@ -327,6 +511,25 @@ export class DatabaseConnection
 
     private async runRouted(naturalSide: ConnectionSide, statement: CompiledStatement): Promise<DriverQueryResult>
     {
+        // The routing priority's top rung: an active ambient
+        // transaction on this connection claims the statement outright.
+        // The router is never consulted (BEGIN already flagged sticky),
+        // and an explicit pin is overridden with the session's
+        // warn-once report — escaping mid-transaction would read data
+        // that ignores the transaction's own writes.
+        const ambientSession = TransactionScope.activeSessionFor(this.connectionName);
+
+        if (ambientSession !== null)
+        {
+            return await ambientSession.executeStatement(statement, {
+                sqlForLog: statement.text,
+                parameterCount: statement.parameters.length,
+                overriddenPinnedSide: this.pinnedSide,
+                guard: "guarded",
+                countsTowardStatementTotal: true,
+            });
+        }
+
         const side = await this.router.resolveSideForOperation(naturalSide, this.pinnedSide);
 
         return await this.runOnSide(side, statement);
@@ -340,7 +543,17 @@ export class DatabaseConnection
 
         try
         {
-            return await pooledConnection.driverConnection.execute(statement);
+            const result = await pooledConnection.driverConnection.execute(statement);
+
+            // Outside a transaction each statement is its own implicit
+            // transaction, so only a SUCCEEDED session-state statement
+            // leaves state behind.
+            if (statement.dirtiesSessionState === true)
+            {
+                pooledConnection.markSessionDirty();
+            }
+
+            return result;
         }
         catch (queryFailure)
         {
@@ -358,6 +571,127 @@ export class DatabaseConnection
                 performance.now() - startedAtMs
             );
             await pool.release(pooledConnection);
+        }
+    }
+
+    /** The atomic batch path — inside the transaction, every statement is claimed ambiently. */
+    private async runStatementsSequentially(
+        compiledStatements: readonly CompiledStatement[]
+    ): Promise<readonly BatchStatementResult[]>
+    {
+        const statementResults: BatchStatementResult[] = [];
+
+        for (const compiledStatement of compiledStatements)
+        {
+            const result = await this.runRouted(ConnectionSide.Write, compiledStatement);
+
+            statementResults.push({ rows: result.rows, affectedCount: result.affectedCount });
+        }
+
+        return statementResults;
+    }
+
+    /**
+     * The `atomic: false` path. One connection is held for the whole
+     * list — a temp-table script must keep its session — and each
+     * statement still runs single-statement through the extended
+     * protocol with its own binds and slow-query reporting. The first
+     * failure stops the list; everything before it is already applied
+     * (that is what non-atomic means), and the thrown error's own
+     * statement text identifies where it stopped. Inside an active
+     * transaction "non-atomic" has no meaning of its own: the
+     * statements join the transaction like every ambient statement,
+     * and atomicity is the transaction's.
+     */
+    private async runNonAtomicBatch(
+        compiledStatements: readonly CompiledStatement[]
+    ): Promise<readonly BatchStatementResult[]>
+    {
+        const ambientSession = TransactionScope.activeSessionFor(this.connectionName);
+
+        if (ambientSession !== null)
+        {
+            return await this.runStatementsSequentially(compiledStatements);
+        }
+
+        const side = await this.router.resolveSideForOperation(ConnectionSide.Write, this.pinnedSide);
+        const pool = this.poolForSide(side);
+        const pooledConnection = await pool.acquire();
+        const statementResults: BatchStatementResult[] = [];
+
+        // Always-dirty surface: the non-atomic batch EXISTS for
+        // session-state scripts (temp tables, concurrent index builds),
+        // and a first-failure stop leaves the earlier statements'
+        // effects applied.
+        pooledConnection.markSessionDirty();
+
+        try
+        {
+            for (const compiledStatement of compiledStatements)
+            {
+                const startedAtMs = performance.now();
+
+                try
+                {
+                    const result = await pooledConnection.driverConnection.execute(compiledStatement);
+
+                    statementResults.push({ rows: result.rows, affectedCount: result.affectedCount });
+                }
+                catch (statementFailure)
+                {
+                    DatabaseConnection.markDeadOnConnectionLoss(pooledConnection, statementFailure);
+                    throw statementFailure;
+                }
+                finally
+                {
+                    this.reportSlowQueryIfOverThreshold(
+                        {
+                            sqlForLog: compiledStatement.text,
+                            parameterCount: compiledStatement.parameters.length,
+                        },
+                        side,
+                        performance.now() - startedAtMs
+                    );
+                }
+            }
+        }
+        finally
+        {
+            await pool.release(pooledConnection);
+        }
+
+        return statementResults;
+    }
+
+    /**
+     * `atomic: false` means NO transaction, so a transaction option
+     * beside it would be a silently defeated intent — the family the
+     * module always refuses loudly instead.
+     */
+    private assertNoTransactionOptionsOnNonAtomicBatch(options: BatchOptions): void
+    {
+        const transactionOptionNames = [
+            "isolation",
+            "readOnly",
+            "deferrable",
+            "retries",
+            "statementTimeoutMs",
+            "lockTimeoutMs",
+            "idleInTransactionTimeoutMs",
+            "afterCommitHookFailure",
+        ] as const;
+
+        for (const optionName of transactionOptionNames)
+        {
+            if (options[optionName] !== undefined)
+            {
+                throw new TransactionOptionsInvalidError(
+                    `Batch option '${optionName}' requires a transaction — it cannot combine with ` +
+                    `atomic: false. Run the batch atomically (the default), or drop the option: without ` +
+                    `a transaction there is no span for it to apply to.`,
+                    { optionName }
+                );
+            }
         }
     }
 

@@ -1,0 +1,107 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
+import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+
+/**
+ * The storage box lives on `globalThis` so every bundle copy shares ONE
+ * `AsyncLocalStorage` instance — a transaction entered through one copy
+ * must be observed by a query path reading through another. The full
+ * cross-bundle rationale is documented once, on `GlobalServiceSlot`.
+ */
+const TRANSACTION_SCOPE_STORAGE_KEY = Symbol.for("voltis.framework.TransactionScope.storage");
+
+type TransactionScopeStorageBox = {
+    readonly storage: AsyncLocalStorage<ReadonlyMap<string, TransactionSession>>;
+};
+
+/**
+ * The ambient carrier for active transactions — the `RequestScope`
+ * shape, applied to the database. The runner enters a transaction by
+ * running the callback under a map extended with its session, keyed by
+ * CONNECTION NAME; every query path on `DatabaseConnection` consults
+ * the map first, so `db()`, `DB.*`, and injected connections inside
+ * the callback's async graph join the transaction with no handle
+ * threading. A transaction on a different connection name extends the
+ * map further (independent physical transactions, no cross-connection
+ * coordination); a nested call on the SAME name never re-enters the
+ * scope — it becomes a savepoint scope on the mapped session.
+ *
+ * Scoping is the callback's async SUBTREE, deliberately not the
+ * request: request-wide ambient state would leak a transaction into
+ * `Promise.all` siblings running outside it. This is why the carrier
+ * is its own ALS rather than `DatabaseRequestState`.
+ *
+ * Deliberately absent from `FrameworkGlobalsReset`: the storage box
+ * holds only the ALS instance, no binding state — outside a run it
+ * reads empty, and scopes die with the async graphs that created
+ * them — so there is nothing a boot-isolation sweep could leak, and
+ * deleting the key mid-run would sever live transactions from their
+ * readers.
+ */
+export abstract class TransactionScope
+{
+    public static readonly displayName: string = "TransactionScope";
+
+    private static readonly EMPTY_MAP: ReadonlyMap<string, TransactionSession> = new Map();
+
+    /**
+     * Run `callback` with `session` ambient for its connection name.
+     * The callback's return value (promise included) passes through
+     * unchanged, and thrown errors propagate unaltered.
+     */
+    public static runWithSession<ReturnType>(
+        connectionName: string,
+        session: TransactionSession,
+        callback: () => ReturnType
+    ): ReturnType
+    {
+        const extendedMap = new Map(TransactionScope.currentMap());
+
+        extendedMap.set(connectionName, session);
+
+        return TransactionScope.readStorage().run(extendedMap, callback);
+    }
+
+    /**
+     * The ACTIVE session for a connection name — `null` outside any
+     * scope, for other connection names, and for a session that has
+     * already settled: a lazy consumer outliving its transaction must
+     * fall back to ordinary pooled work, never execute against a
+     * connection the pool has moved on.
+     */
+    public static activeSessionFor(connectionName: string): TransactionSession | null
+    {
+        const ambientSession = TransactionScope.currentMap().get(connectionName) ?? null;
+
+        if (ambientSession === null || ambientSession.isSettled)
+        {
+            return null;
+        }
+
+        return ambientSession;
+    }
+
+    public static currentMap(): ReadonlyMap<string, TransactionSession>
+    {
+        return TransactionScope.readStorage().getStore() ?? TransactionScope.EMPTY_MAP;
+    }
+
+    private static readStorage(): AsyncLocalStorage<ReadonlyMap<string, TransactionSession>>
+    {
+        const globalRecord = globalThis as Record<PropertyKey, unknown>;
+        const existingBox = globalRecord[TRANSACTION_SCOPE_STORAGE_KEY] as TransactionScopeStorageBox | undefined;
+
+        if (existingBox !== undefined)
+        {
+            return existingBox.storage;
+        }
+
+        const freshBox: TransactionScopeStorageBox = {
+            storage: new AsyncLocalStorage<ReadonlyMap<string, TransactionSession>>(),
+        };
+
+        globalRecord[TRANSACTION_SCOPE_STORAGE_KEY] = freshBox;
+
+        return freshBox.storage;
+    }
+}

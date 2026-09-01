@@ -72,6 +72,8 @@ export class FakeDriverConnection implements DriverConnection
     private readonly scriptedRules: ScriptedRule[] = [];
     private defaultResult: DriverQueryResult = { rows: [], affectedCount: null, columnNames: [] };
     private pingFailure: Error | null = null;
+    private resetSessionFailure: Error | null = null;
+    private resetSessionAttempts = 0;
     private closeFailure: Error | null = null;
 
     private readonly statementLog: CompiledStatement[] = [];
@@ -167,6 +169,39 @@ export class FakeDriverConnection implements DriverConnection
         this.pingFailure = error;
 
         return this;
+    }
+
+    /** Make every later `resetSession()` reject with this error; `null` restores success. */
+    public scriptResetSessionFailure(error: Error | null): this
+    {
+        this.resetSessionFailure = error;
+
+        return this;
+    }
+
+    /** How many times `resetSession()` was called — rejected attempts included. */
+    public get sessionResetCount(): number
+    {
+        return this.resetSessionAttempts;
+    }
+
+    /**
+     * Mirrors the real adapter's session reset: rejects on a dead or
+     * closed connection, counts the attempt either way, and pays the
+     * same configured `executeLatencyMs` as a real round trip — so a
+     * slow reset is representable in the fast tier. The fake holds
+     * no actual session state to wipe — the counter IS the observable.
+     */
+    public async resetSession(): Promise<void>
+    {
+        this.resetSessionAttempts += 1;
+        this.rejectWhenUnusable();
+        await this.applyExecuteLatency();
+
+        if (this.resetSessionFailure !== null)
+        {
+            throw this.resetSessionFailure;
+        }
     }
 
     /**

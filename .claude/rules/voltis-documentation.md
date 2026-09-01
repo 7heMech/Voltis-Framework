@@ -118,6 +118,19 @@ Avoid:
 - Do not rename the same concept in different places
 - Follow Voltis naming conventions exactly
 
+## Never reference list items by position or count
+
+Numbered lists are fine as presentation — but every **reference** to a list item, from anywhere (the same page included), goes by the item's **name or content**, never its position or the list's size:
+
+- ❌ "rule 3's write-natured set", "the second step", "see item 4"
+- ✅ "the write-natured set", "the sticky rule", "the validation step"
+- ❌ "the four rules above", "this relies on 5 checks" — when referring to a list from elsewhere
+- ✅ "the rules above", "the routing rules", "the boot checks"
+
+The rationale: inserting one item renumbers everything after it, so a positional reference silently starts pointing at the **wrong** item — doc rot in its worst form, wrong rather than missing — and a stated count becomes an edit obligation on every addition. A count stated immediately above its own list ("Two guarantees hold:") is the mildest case but carries the same liability; prefer countless intros ("These guarantees hold:") unless the number itself is the point being taught.
+
+This is a prose rule. Tests that deliberately pin counts as drift guards are a different tool doing the opposite job — a pinned count there is supposed to break on additions.
+
 ## Related sections at the bottom of every page
 
 Every multi-page documentation topic must end with a `## Related` section listing the most relevant adjacent pages. This is the framework's standard footer pattern — readers reach a page by some path, finish it, and the Related section tells them where to go next without bouncing back to the docs index.

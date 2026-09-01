@@ -19,6 +19,7 @@ const BASE_POOL_CONFIG: ResolvedPoolConfig = {
     idleTimeoutSeconds: 60,
     maxLifetimeSeconds: 1_800,
     validatePingAfterIdleSeconds: 60,
+    resetSessionOnRelease: "off",
 };
 
 function buildPool(
@@ -101,6 +102,7 @@ function gatedCloseConnection(): {
             underlying.onDeath(notifyDeath);
         },
         isEncrypted: () => underlying.isEncrypted(),
+        resetSession: () => underlying.resetSession(),
         close: async (): Promise<void> =>
         {
             await closeGate;
@@ -163,6 +165,7 @@ function gatedPingConnection(): {
             underlying.onDeath(notifyDeath);
         },
         isEncrypted: () => underlying.isEncrypted(),
+        resetSession: () => underlying.resetSession(),
         close: () => underlying.close(),
     };
 
@@ -170,6 +173,51 @@ function gatedPingConnection(): {
         connection,
         underlying,
         openPingGate: (): void =>
+        {
+            settleGate();
+        },
+    };
+}
+
+/**
+ * A driver connection whose resetSession() parks until the test opens
+ * the gate — the deterministic lever for choreographing what happens
+ * WHILE a release's session reset is still in flight.
+ */
+function gatedResetConnection(): {
+    connection: DriverConnection;
+    underlying: FakeDriverConnection;
+    openResetGate: () => void;
+}
+{
+    const underlying = new FakeDriverConnection();
+    let settleGate: () => void = (): void => {};
+    const resetGate = new Promise<void>((resolveGate) =>
+    {
+        settleGate = resolveGate;
+    });
+
+    const connection: DriverConnection = {
+        execute: (statement) => underlying.execute(statement),
+        executeRaw: (sqlText) => underlying.executeRaw(sqlText),
+        ping: () => underlying.ping(),
+        onDeath: (notifyDeath): void =>
+        {
+            underlying.onDeath(notifyDeath);
+        },
+        isEncrypted: () => underlying.isEncrypted(),
+        resetSession: async (): Promise<void> =>
+        {
+            await resetGate;
+            await underlying.resetSession();
+        },
+        close: () => underlying.close(),
+    };
+
+    return {
+        connection,
+        underlying,
+        openResetGate: (): void =>
         {
             settleGate();
         },
@@ -871,6 +919,7 @@ describe("ConnectionPool — lifecycle", () => {
                     underlying.onDeath(notifyDeath);
                 },
                 isEncrypted: () => underlying.isEncrypted(),
+                resetSession: () => underlying.resetSession(),
                 close: () => underlying.close(),
             };
             const factory: ConnectionFactory = async (): Promise<DriverConnection> =>
@@ -1087,6 +1136,259 @@ describe("ConnectionPool — lifecycle", () => {
             // connection was not touched a second time.
             expect(drainResult.forceClosedCount).toBe(1);
             expect(plainUnderlying.closeCount).toBe(1);
+        });
+    });
+
+    describe("session hygiene at release — resetSessionOnRelease", () => {
+        test('"auto" resets a DIRTIED connection at release, clears the record, and a later clean release resets nothing', async () => {
+            const programmed = new ProgrammedConnectionFactory();
+            const { pool, maintenanceFailures } = buildPool(
+                { resetSessionOnRelease: "auto" },
+                programmed.factory
+            );
+
+            const dirtiedConnection = await pool.acquire();
+            dirtiedConnection.markSessionDirty();
+            await pool.release(dirtiedConnection);
+
+            const underlying = programmed.builtConnections[0];
+            expect(underlying?.sessionResetCount).toBe(1);
+            expect(dirtiedConnection.isSessionDirty).toBe(false);
+
+            // The SAME physical connection released clean pays nothing.
+            const reusedConnection = await pool.acquire();
+            expect(reusedConnection).toBe(dirtiedConnection);
+            await pool.release(reusedConnection);
+            expect(underlying?.sessionResetCount).toBe(1);
+
+            expect(maintenanceFailures).toEqual([]);
+            await pool.drain(100);
+        });
+
+        test('"auto" never resets a clean connection — the hot path pays no extra round trip', async () => {
+            const programmed = new ProgrammedConnectionFactory();
+            const { pool } = buildPool({ resetSessionOnRelease: "auto" }, programmed.factory);
+
+            const cleanConnection = await pool.acquire();
+            await pool.release(cleanConnection);
+
+            expect(programmed.builtConnections[0]?.sessionResetCount).toBe(0);
+            await pool.drain(100);
+        });
+
+        test('"always" resets every release, dirty or not', async () => {
+            const programmed = new ProgrammedConnectionFactory();
+            const { pool } = buildPool({ resetSessionOnRelease: "always" }, programmed.factory);
+
+            const firstUse = await pool.acquire();
+            await pool.release(firstUse);
+            const secondUse = await pool.acquire();
+            await pool.release(secondUse);
+
+            expect(programmed.builtConnections[0]?.sessionResetCount).toBe(2);
+            await pool.drain(100);
+        });
+
+        test('"off" never resets — a dirtied connection returns to the pool carrying its state', async () => {
+            const programmed = new ProgrammedConnectionFactory();
+            const { pool } = buildPool({ resetSessionOnRelease: "off" }, programmed.factory);
+
+            const dirtiedConnection = await pool.acquire();
+            dirtiedConnection.markSessionDirty();
+            await pool.release(dirtiedConnection);
+
+            expect(programmed.builtConnections[0]?.sessionResetCount).toBe(0);
+            expect(dirtiedConnection.isSessionDirty).toBe(true);
+            await pool.drain(100);
+        });
+
+        test("a FAILED reset evicts the connection — a session whose state cannot be wiped never re-enters circulation", async () => {
+            const programmed = new ProgrammedConnectionFactory(undefined, (fakeConnection) =>
+            {
+                fakeConnection.scriptResetSessionFailure(new Error("discard refused"));
+            });
+            const { pool, maintenanceFailures } = buildPool(
+                { resetSessionOnRelease: "always", max: 1 },
+                programmed.factory
+            );
+
+            const doomedConnection = await pool.acquire();
+            await pool.release(doomedConnection);
+
+            expect(pool.stats().evictedTotal).toBe(1);
+            expect(maintenanceFailures).toHaveLength(1);
+
+            // The report names WHAT failed and what the pool did about
+            // it — a maintenance-log reader should never have to guess
+            // that a bare driver error was a session reset at release —
+            // and carries the driver's own failure as cause.
+            const reportedFailure = maintenanceFailures[0] as Error;
+            expect(reportedFailure.message).toContain("Resetting the session state on a released 'primary' (write) connection failed");
+            expect(reportedFailure.message).toContain("evicted");
+            expect(reportedFailure.message).toContain("discard refused");
+            expect((reportedFailure.cause as Error).message).toBe("discard refused");
+
+            // The pool healed: the next acquire builds a fresh physical
+            // connection rather than serving the unwipeable one.
+            const replacementConnection = await pool.acquire();
+            expect(programmed.builtConnections).toHaveLength(2);
+            await pool.release(replacementConnection);
+            await pool.drain(100);
+        });
+    });
+
+    describe("release ownership across the session reset", () => {
+        // Regression: the release-time reset used to await while the
+        // connection was in NO ownership container (deleted from
+        // in-use, not yet idle), so a concurrent acquire under-read
+        // `currentSize()` past `max` and a racing drain returned while
+        // the socket was still live. The checking-out container closes
+        // both holes — the same mechanism a checkout's validation ping
+        // uses.
+
+        test("a connection mid-reset still counts against max — a concurrent caller queues instead of opening a breach socket", async () => {
+            const gated = gatedResetConnection();
+            let creationCalls = 0;
+            const factory: ConnectionFactory = async (): Promise<DriverConnection> =>
+            {
+                creationCalls += 1;
+
+                return creationCalls === 1 ? gated.connection : new FakeDriverConnection();
+            };
+            const { pool } = buildPool({ max: 1, resetSessionOnRelease: "always" }, factory);
+
+            const dirtyBorrow = await pool.acquire();
+            const releasePromise = pool.release(dirtyBorrow);
+            await Bun.sleep(0);
+
+            // Mid-reset: owned, counted, and visible.
+            expect(pool.stats()).toMatchObject({ size: 1, idle: 0, inUse: 0, checkingOut: 1 });
+
+            const secondCaller = observeAcquire(pool.acquire());
+            await Bun.sleep(0);
+
+            // Before the fix this caller saw size 0 and opened a second
+            // socket on a max-1 pool. Now it queues.
+            expect(creationCalls).toBe(1);
+            expect(pool.stats()).toMatchObject({ size: 1, checkingOut: 1, waiting: 1 });
+
+            gated.openResetGate();
+            await releasePromise;
+            await Bun.sleep(0);
+
+            // The queued caller is served the freshly reset connection —
+            // one socket, ever, on this max-1 pool.
+            expect(secondCaller.outcome()).toBe("resolved");
+            expect(secondCaller.connection()).toBe(dirtyBorrow);
+            expect(creationCalls).toBe(1);
+            expect(gated.underlying.sessionResetCount).toBe(1);
+
+            await pool.release(secondCaller.connection() as PooledConnection);
+            await pool.drain(100);
+        });
+
+        test("under contention the waiter is handed the connection only AFTER its reset completes — never a session still carrying state", async () => {
+            const gated = gatedResetConnection();
+            let creationCalls = 0;
+            const factory: ConnectionFactory = async (): Promise<DriverConnection> =>
+            {
+                creationCalls += 1;
+
+                return creationCalls === 1 ? gated.connection : new FakeDriverConnection();
+            };
+            const { pool } = buildPool({ max: 1, resetSessionOnRelease: "auto" }, factory);
+
+            const dirtyBorrow = await pool.acquire();
+            dirtyBorrow.markSessionDirty();
+
+            const waiterService = observeAcquire(pool.acquire());
+            await Bun.sleep(0);
+            expect(waiterService.outcome()).toBe("pending");
+
+            const releasePromise = pool.release(dirtyBorrow);
+            await Bun.sleep(0);
+
+            // The reset gates the hand-off: with a waiter already
+            // queued, running the reset after `takeNextWaiter()` would
+            // hand over a session still carrying the previous
+            // borrower's state — the waiter must stay parked until the
+            // wipe completes.
+            expect(waiterService.outcome()).toBe("pending");
+            expect(gated.underlying.sessionResetCount).toBe(0);
+
+            gated.openResetGate();
+            await releasePromise;
+            await Bun.sleep(0);
+
+            expect(waiterService.outcome()).toBe("resolved");
+            expect(waiterService.connection()).toBe(dirtyBorrow);
+            expect(gated.underlying.sessionResetCount).toBe(1);
+            expect(dirtyBorrow.isSessionDirty).toBe(false);
+            expect(creationCalls).toBe(1);
+
+            await pool.release(waiterService.connection() as PooledConnection);
+            await pool.drain(100);
+        });
+
+        test("a drain during the reset waits for it, and the connection closes exactly once — by the resumed release", async () => {
+            const gated = gatedResetConnection();
+            const factory: ConnectionFactory = async (): Promise<DriverConnection> => gated.connection;
+            const { pool } = buildPool({ resetSessionOnRelease: "always" }, factory);
+
+            const borrowed = await pool.acquire();
+            const releasePromise = pool.release(borrowed);
+            await Bun.sleep(0);
+
+            // The drain must WAIT on the mid-reset connection — before
+            // the fix it was outside every container the drain counts,
+            // so the drain returned with the round trip still in
+            // flight.
+            let hasDrainResolved = false;
+            const drainPromise = pool.drain(5_000).then((drainResult) =>
+            {
+                hasDrainResolved = true;
+
+                return drainResult;
+            });
+            await Bun.sleep(0);
+            expect(hasDrainResolved).toBe(false);
+
+            gated.openResetGate();
+            await releasePromise;
+            await Bun.sleep(0);
+
+            expect(hasDrainResolved).toBe(true);
+            expect((await drainPromise).forceClosedCount).toBe(0);
+            expect(gated.underlying.closeCount).toBe(1);
+        });
+
+        test("when the drain's grace expires first, its force-close claims the connection — the resumed release touches nothing twice", async () => {
+            const gated = gatedResetConnection();
+            const factory: ConnectionFactory = async (): Promise<DriverConnection> => gated.connection;
+            const { pool, maintenanceFailures } = buildPool({ resetSessionOnRelease: "always" }, factory);
+
+            const borrowed = await pool.acquire();
+            const releasePromise = pool.release(borrowed);
+            await Bun.sleep(0);
+
+            const drainResult = await pool.drain(10);
+
+            // Grace expired with the reset still parked: the
+            // force-close owns the connection and counts it.
+            expect(drainResult.forceClosedCount).toBe(1);
+            expect(gated.underlying.closeCount).toBe(1);
+
+            gated.openResetGate();
+            await releasePromise;
+
+            // The resumed release finds the connection already claimed:
+            // no second teardown, no eviction bookkeeping — and the
+            // reset that failed on the closed socket is reported as
+            // maintenance, naming what it was.
+            expect(gated.underlying.closeCount).toBe(1);
+            expect(pool.stats()).toMatchObject({ size: 0, evictedTotal: 0 });
+            expect(maintenanceFailures).toHaveLength(1);
+            expect((maintenanceFailures[0] as Error).message).toContain("Resetting the session state");
         });
     });
 });

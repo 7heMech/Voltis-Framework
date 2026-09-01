@@ -88,6 +88,7 @@ The semantics that make the handle safe to pass around:
 - **`value()` throws `EmptyResultError`** over zero rows (and a zero-column row), and [`AmbiguousColumnError`](./errors.md#ambiguouscolumnerror) when the first column's name recurs in the projection — same contract as `scalar()`, [rules and rationale there](./running-queries.md#scalarsql-parameters).
 - **Failures are rejections, never sync throws.** Even a compile-time problem (an `undefined` interpolation) surfaces as a rejection at consumption — a thenable must never throw synchronously.
 - **The row type parameter is a typed lens**, exactly as on the verbs — it asserts, nothing validates. See [Typing your rows](./values-and-types.md#typing-your-rows).
+- **A handle written inside a transaction belongs inside it — and BINDS to it.** The session active at creation is captured, so a handle created in a `transaction()` callback — via `trx.sql` or `db().sql` — but consumed after settlement throws [`TransactionSettledError`](./errors.md#transactionsettlederror) rather than silently running outside the transaction it was written in. A handle created outside any transaction joins whatever is ambient when it is consumed. Consume your queries inside the callback; see [Transactions](./transactions.md#ambient-participation--everything-inside-joins).
 
 ---
 
@@ -191,4 +192,5 @@ The side is resolved when the handle first *executes* (consumption time), not wh
 - [Running queries](./running-queries.md) — the verb surface: the same execution path with `:name` / `$n` binding instead of interpolations.
 - [Values and types](./values-and-types.md) — what an interpolated value may be, and what the rows come back as.
 - [Read/write splitting](./read-write-splitting.md) — why the tag routes write, the `read` pin, and sticky read-your-writes.
+- [Transactions](./transactions.md) — templates join a transaction ambiently, and the consume-inside-the-callback rule for lazy handles.
 - [Errors](./errors.md) — `SqlCompilationError` for bad interpolations and identifiers; `QueryExecutionError` for server failures.

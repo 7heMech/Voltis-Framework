@@ -59,10 +59,13 @@ function buildFacadeHarness(): FacadeHarness
 const INTERNAL_PROTOTYPE_MEMBER_NAMES: ReadonlySet<string> = new Set([
     "constructor",
     "buildPinnedView",
-    "runWriteReportingCount",
+    "runWriteForAffectedCount",
     "runWriteReturningRows",
     "runRouted",
     "runOnSide",
+    "runStatementsSequentially",
+    "runNonAtomicBatch",
+    "assertNoTransactionOptionsOnNonAtomicBatch",
     "poolForSide",
     "reportSlowQueryIfOverThreshold",
 ]);

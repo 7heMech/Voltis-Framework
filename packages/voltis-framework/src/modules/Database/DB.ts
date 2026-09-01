@@ -2,9 +2,15 @@ import { getGlobalDatabaseManager, setGlobalDatabaseManager } from "@voltis/modu
 import type { ConnectionPoolStats } from "@voltis/modules/Database/Types/PoolStats";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import type { BatchOptions } from "@voltis/modules/Database/Types/BatchOptions";
+import type { BatchStatement } from "@voltis/modules/Database/Types/BatchStatement";
+import type { BatchStatementResult } from "@voltis/modules/Database/Types/BatchStatementResult";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
+import type { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
+import type { ManualTransactionOptions, TransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
 import type { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 import type { QueryParameters } from "@voltis/modules/Database/Types/QueryParameters";
 import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
@@ -136,6 +142,40 @@ export abstract class DB
     public static identifier(name: string): IdentifierFragment
     {
         return DB.connection().identifier(name);
+    }
+
+    /**
+     * One database transaction on the default connection — commit on
+     * return, rollback on throw, ambient inside the callback. See
+     * `DatabaseConnection.transaction` for the full contract.
+     */
+    public static async transaction<ReturnType>(
+        callback: (transaction: DatabaseTransaction) => Promise<ReturnType>,
+        options?: TransactionOptions
+    ): Promise<ReturnType>
+    {
+        return await DB.connection().transaction<ReturnType>(callback, options);
+    }
+
+    /**
+     * The manual escape hatch on the default connection — see
+     * `DatabaseConnection.beginTransaction` for the full contract.
+     */
+    public static async beginTransaction(options?: ManualTransactionOptions): Promise<ManualDatabaseTransaction>
+    {
+        return await DB.connection().beginTransaction(options);
+    }
+
+    /**
+     * A statement list on the default connection — atomic by default;
+     * see `DatabaseConnection.batch` for the full contract.
+     */
+    public static async batch(
+        statements: readonly BatchStatement[],
+        options?: BatchOptions
+    ): Promise<readonly BatchStatementResult[]>
+    {
+        return await DB.connection().batch(statements, options);
     }
 
     public static stats(): ConnectionPoolStats
