@@ -382,6 +382,12 @@ export class TransactionRunner
         {
             this.validateNestedScopeOptions(options, activeSession);
 
+            // The full-list path guards at savepoint entry — the empty
+            // mirror guards here, in the same option-first order, so
+            // batch([]) on an aborted ambient transaction refuses
+            // exactly as batch([row]) would.
+            activeSession.assertUsableForNewWork();
+
             return;
         }
 

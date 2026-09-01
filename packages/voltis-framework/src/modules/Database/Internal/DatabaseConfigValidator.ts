@@ -131,10 +131,7 @@ export class DatabaseConfigValidator
 
         // A null (or any non-object) block fails here with the key
         // path — never as a TypeError reading keys off null.
-        if (typeof databaseConfig.logging !== "object" || databaseConfig.logging === null)
-        {
-            throw new DatabaseConfigInvalidError("database.logging", "when present, it must be an object.");
-        }
+        DatabaseConfigValidator.requirePlainObjectBlock(databaseConfig.logging, "database.logging");
 
         // Each key gets its own guard — an omitted or null (off)
         // slowQueryMs must not skip validating its siblings; the block
@@ -165,10 +162,7 @@ export class DatabaseConfigValidator
             return;
         }
 
-        if (typeof transactionsConfig !== "object" || transactionsConfig === null)
-        {
-            throw new DatabaseConfigInvalidError("database.transactions", "when present, it must be an object.");
-        }
+        DatabaseConfigValidator.requirePlainObjectBlock(transactionsConfig, "database.transactions");
 
         // Zero is legal — retry deliberately off.
         if (transactionsConfig.defaultRetries !== undefined)
@@ -231,6 +225,16 @@ export class DatabaseConfigValidator
         if (entry.sticky !== undefined && typeof entry.sticky !== "boolean")
         {
             throw new DatabaseConfigInvalidError(`${entryKeyPath}.sticky`, "it must be a boolean.");
+        }
+
+        // The pool block's SHAPE is guarded here, before the per-side
+        // merge reads it — `pool: null` would otherwise surface as a
+        // bare TypeError inside the merger, and `pool: 10` would
+        // silently discard the operator's sizing (spreading a number
+        // yields no keys).
+        if (entry.pool !== undefined)
+        {
+            DatabaseConfigValidator.requirePlainObjectBlock(entry.pool, `${entryKeyPath}.pool`);
         }
 
         DatabaseConfigValidator.validateSideOverrides(entry.read, `${entryKeyPath}.read`);
@@ -315,6 +319,26 @@ export class DatabaseConfigValidator
                 sideKeyPath,
                 "an empty side declares nothing — set at least one override, or omit the side."
             );
+        }
+
+        if (sideOverrides.pool !== undefined)
+        {
+            DatabaseConfigValidator.requirePlainObjectBlock(sideOverrides.pool, `${sideKeyPath}.pool`);
+        }
+    }
+
+    /**
+     * A present config block must be a PLAIN object. `null` (an easy
+     * "disable this" guess) and arrays both satisfy
+     * `typeof === "object"`, and past this gate they surface as a
+     * bare TypeError or as silently dropped keys — never as a named
+     * config error on the block's own path.
+     */
+    private static requirePlainObjectBlock(blockValue: unknown, keyPath: string): void
+    {
+        if (typeof blockValue !== "object" || blockValue === null || Array.isArray(blockValue))
+        {
+            throw new DatabaseConfigInvalidError(keyPath, "when present, it must be a plain object.");
         }
     }
 

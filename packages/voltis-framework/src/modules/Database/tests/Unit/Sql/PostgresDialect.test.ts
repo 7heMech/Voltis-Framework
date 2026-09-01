@@ -162,6 +162,28 @@ describe("PostgresDialect", () => {
             expect((observedFailure as SqlCompilationError).message).toContain("keyword table");
         });
 
+        test.each(["__proto__", "constructor", "toString"])(
+            "the isolation splice fails closed on the INHERITED key '%s' — prototype-chain lookups must not pierce the table",
+            (inheritedKey) => {
+                // Regression: a plain index probe resolves these
+                // through Object.prototype — non-undefined values that
+                // passed the gate and became garbage BEGIN text. The
+                // gate must consult only the table's OWN rows.
+                let observedFailure: unknown = null;
+                try
+                {
+                    dialect.composeBeginStatements({ ...NO_MODES, isolation: inheritedKey as IsolationLevel });
+                }
+                catch (thrown)
+                {
+                    observedFailure = thrown;
+                }
+
+                expect(observedFailure).toBeInstanceOf(SqlCompilationError);
+                expect((observedFailure as SqlCompilationError).message).toContain("keyword table");
+            }
+        );
+
         test("the engine's timeout ceiling is published on the dialect seam — the int32 setting maximum", () => {
             expect(dialect.maximumTimeoutSettingMs).toBe(2_147_483_647);
             expect(PostgresDialect.MAXIMUM_TIMEOUT_SETTING_MS).toBe(2_147_483_647);

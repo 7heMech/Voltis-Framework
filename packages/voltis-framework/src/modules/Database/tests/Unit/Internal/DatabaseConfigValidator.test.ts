@@ -246,10 +246,16 @@ describe("DatabaseConfigValidator", () => {
         test("a non-object logging block fails naming the block's key path — never a TypeError reading keys off null", () => {
             const nullBlockFailure = captureInvalidError(configWith({}, { logging: null as never }));
             expect(nullBlockFailure.configKeyPath).toBe("database.logging");
-            expect(nullBlockFailure.message).toContain("must be an object");
+            expect(nullBlockFailure.message).toContain("must be a plain object");
 
             const stringBlockFailure = captureInvalidError(configWith({}, { logging: "verbose" as never }));
             expect(stringBlockFailure.configKeyPath).toBe("database.logging");
+        });
+
+        test("an ARRAY logging block fails the same way — typeof calls an array an object, the guard must not", () => {
+            const arrayBlockFailure = captureInvalidError(configWith({}, { logging: [2_000] as never }));
+            expect(arrayBlockFailure.configKeyPath).toBe("database.logging");
+            expect(arrayBlockFailure.message).toContain("must be a plain object");
         });
     });
 
@@ -299,10 +305,16 @@ describe("DatabaseConfigValidator", () => {
         test("a non-object transactions block fails naming the block's key path — never a TypeError reading keys off null", () => {
             const nullBlockFailure = captureInvalidError(configWith({}, { transactions: null as never }));
             expect(nullBlockFailure.configKeyPath).toBe("database.transactions");
-            expect(nullBlockFailure.message).toContain("must be an object");
+            expect(nullBlockFailure.message).toContain("must be a plain object");
 
             const numberBlockFailure = captureInvalidError(configWith({}, { transactions: 3 as never }));
             expect(numberBlockFailure.configKeyPath).toBe("database.transactions");
+        });
+
+        test("an ARRAY transactions block fails the same way — typeof calls an array an object, the guard must not", () => {
+            const arrayBlockFailure = captureInvalidError(configWith({}, { transactions: [3] as never }));
+            expect(arrayBlockFailure.configKeyPath).toBe("database.transactions");
+            expect(arrayBlockFailure.message).toContain("must be a plain object");
         });
 
         test("afterCommitHookFailure accepts both documented policies and rejects anything else naming them", () => {
@@ -592,6 +604,30 @@ describe("DatabaseConfigValidator", () => {
             expect(failure.configKeyPath).toBe("database.connections.primary.pool (write side).resetSessionOnRelease");
             expect(failure.message).toContain("received 'sometimes'");
             expect(failure.message).toContain('use "auto", "always" or "off"');
+        });
+
+        test("the pool BLOCK's own shape is guarded before the merge reads it — null, a bare number, and an array all fail on the block's key path", () => {
+            // Regression: `pool: null` used to surface as a bare
+            // TypeError inside the merger's Object.entries, and
+            // `pool: 10` silently discarded the operator's sizing —
+            // the one enumerated block had no shape guard.
+            const nullPoolFailure = captureInvalidError(configWith({ pool: null as never }));
+            expect(nullPoolFailure.configKeyPath).toBe("database.connections.primary.pool");
+            expect(nullPoolFailure.message).toContain("must be a plain object");
+
+            const numberPoolFailure = captureInvalidError(configWith({ pool: 10 as never }));
+            expect(numberPoolFailure.configKeyPath).toBe("database.connections.primary.pool");
+            expect(numberPoolFailure.message).toContain("must be a plain object");
+
+            const arrayPoolFailure = captureInvalidError(configWith({ pool: [10] as never }));
+            expect(arrayPoolFailure.configKeyPath).toBe("database.connections.primary.pool");
+            expect(arrayPoolFailure.message).toContain("must be a plain object");
+        });
+
+        test("a SIDE's pool block gets the same shape guard, on the side's own key path", () => {
+            const sidePoolFailure = captureInvalidError(configWith({ read: { pool: null as never } }));
+            expect(sidePoolFailure.configKeyPath).toBe("database.connections.primary.read.pool");
+            expect(sidePoolFailure.message).toContain("must be a plain object");
         });
     });
 

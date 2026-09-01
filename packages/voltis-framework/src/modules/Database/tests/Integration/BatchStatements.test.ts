@@ -6,6 +6,7 @@ import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockD
 import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
+import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
@@ -502,6 +503,64 @@ describe("batch statements", () => {
             }
 
             expect(observedFailure).toBeInstanceOf(TransactionSettledError);
+        });
+
+        test("batch([]) joining an ABORTED ambient transaction refuses with the typed error — on the atomic AND non-atomic arms alike", async () => {
+            // Regression: the empty short-circuit validated options
+            // but skipped the ambient usability guard, so batch([])
+            // inside an aborted transaction resolved [] while
+            // batch([oneRow]) and trx.batch([]) both threw — the
+            // "option validity is data-independent" principle applied
+            // to only one of the two data-independent guards.
+            const harness = buildHarness();
+
+            let atomicEmptyFailure: unknown = null;
+            let nonAtomicEmptyFailure: unknown = null;
+            let transactionExit: unknown = null;
+            try
+            {
+                await harness.connection.transaction(async (transaction) =>
+                {
+                    harness.openedConnections[0]?.scriptFailureFor("aborting insert", scriptedQueryFailure("aborting insert"));
+
+                    try
+                    {
+                        await transaction.insert("aborting insert");
+                    }
+                    catch
+                    {
+                        // Swallowed — the transaction is now aborted.
+                    }
+
+                    try
+                    {
+                        await harness.connection.batch([]);
+                    }
+                    catch (thrown)
+                    {
+                        atomicEmptyFailure = thrown;
+                    }
+
+                    try
+                    {
+                        await harness.connection.batch([], { atomic: false });
+                    }
+                    catch (thrown)
+                    {
+                        nonAtomicEmptyFailure = thrown;
+                    }
+                });
+            }
+            catch (thrown)
+            {
+                transactionExit = thrown;
+            }
+
+            expect(atomicEmptyFailure).toBeInstanceOf(TransactionAbortedError);
+            expect(nonAtomicEmptyFailure).toBeInstanceOf(TransactionAbortedError);
+
+            // The transaction itself still exits aborted, as ever.
+            expect(transactionExit).toBeInstanceOf(TransactionAbortedError);
         });
 
         test("a batch inside a savepoint inside a retried transaction — the full composed sequence, attempt by attempt", async () => {

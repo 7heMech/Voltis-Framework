@@ -47,6 +47,7 @@ export { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommi
 // `as const` unions — the value reference and the type alias share
 // one name, so a single import binds both.
 export { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
+export { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
 export { SslMode } from "@voltis/modules/Database/Types/SslMode";
 export { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 export { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";

@@ -134,9 +134,12 @@ export class PostgresDialect implements SqlDialect
 
         if (modes.isolation !== null)
         {
-            const isolationKeyword: string | undefined = PostgresDialect.ISOLATION_KEYWORDS[modes.isolation];
-
-            if (isolationKeyword === undefined)
+            // OWN-property membership, not an index probe: inherited
+            // keys ("constructor", "__proto__") resolve through
+            // Object.prototype, pass an undefined-check, and would
+            // turn into garbage BEGIN text — the fail-closed table
+            // consults only its own rows.
+            if (Object.hasOwn(PostgresDialect.ISOLATION_KEYWORDS, modes.isolation) === false)
             {
                 throw new SqlCompilationError(
                     `Isolation level '${String(modes.isolation)}' is not a member of the dialect's keyword ` +
@@ -145,7 +148,7 @@ export class PostgresDialect implements SqlDialect
                 );
             }
 
-            modeKeywords.push(`isolation level ${isolationKeyword}`);
+            modeKeywords.push(`isolation level ${PostgresDialect.ISOLATION_KEYWORDS[modes.isolation]}`);
         }
 
         if (modes.readOnly === true)

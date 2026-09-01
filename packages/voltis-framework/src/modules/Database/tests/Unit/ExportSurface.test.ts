@@ -43,6 +43,7 @@ describe("voltis/database export surface", () => {
             "PoolClosedError",
             "QueryExecutionError",
             "SerializationFailureError",
+            "SessionResetMode",
             "SqlCompilationError",
             "SslMode",
             "TransactionAbortedError",
@@ -66,7 +67,7 @@ describe("voltis/database export surface", () => {
         expect(new databaseBarrel.DatabaseNotConfiguredError()).toBeInstanceOf(databaseBarrel.DatabaseError);
     });
 
-    test("the five as-const unions ship with their exact members", () => {
+    test("the as-const unions ship with their exact members", () => {
         expect(databaseBarrel.BootCheckMode).toEqual({ Off: "off", Warn: "warn", Require: "require" });
         expect(databaseBarrel.SslMode).toEqual({
             Disable: "disable",
@@ -81,6 +82,7 @@ describe("voltis/database export surface", () => {
             Serializable: "serializable",
         });
         expect(databaseBarrel.AfterCommitHookFailureMode).toEqual({ Log: "log", Throw: "throw" });
+        expect(databaseBarrel.SessionResetMode).toEqual({ Auto: "auto", Always: "always", Off: "off" });
     });
 
     test("the tagged-template types are nameable from the barrel — and stay type-only, with no constructor leak", () => {

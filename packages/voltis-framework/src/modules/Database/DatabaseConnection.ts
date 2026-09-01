@@ -407,6 +407,13 @@ export class DatabaseConnection
 
             if (statements.length === 0)
             {
+                // The full-list path guards at statement execution —
+                // the empty mirror guards here, so a non-atomic
+                // batch([]) joining an aborted ambient transaction
+                // refuses exactly as batch([row]) would, never
+                // resolving [] in silence.
+                TransactionScope.activeSessionFor(this.connectionName)?.assertUsableForNewWork();
+
                 return [];
             }
 
