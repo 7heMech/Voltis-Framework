@@ -92,7 +92,8 @@ export class PgClientAdapter implements DriverConnection
         target: ResolvedConnectionTarget,
         tlsOptions: ConnectionOptions | null,
         private readonly errorTranslator: PgErrorTranslator,
-        private readonly targetDescription: string
+        private readonly targetDescription: string,
+        private readonly searchPathReapplySql: string | null = null
     )
     {
         this.client = new Client(PgClientAdapter.buildClientConfiguration(target, tlsOptions));
@@ -199,6 +200,29 @@ export class PgClientAdapter implements DriverConnection
                 { text: sqlText, parameters: [] },
                 this.targetDescription
             );
+        }
+    }
+
+    /**
+     * `DISCARD ALL` wipes every kind of session state in one round
+     * trip — GUCs, temp tables, prepared statements, LISTEN
+     * registrations, session advisory locks, even SET ROLE. Two
+     * subtleties keep this correct: DISCARD ALL refuses to run inside
+     * a transaction block, so it goes as its OWN statement (a
+     * multi-statement simple query would wrap both in an implicit
+     * transaction); and it resets GUCs to their session defaults,
+     * which keeps startup-packet settings (application_name,
+     * statement_timeout) but clobbers the post-connect `search_path`
+     * SET — so the driver hands this adapter the exact establishment
+     * statement to replay.
+     */
+    public async resetSession(): Promise<void>
+    {
+        await this.executeRaw("discard all");
+
+        if (this.searchPathReapplySql !== null)
+        {
+            await this.executeRaw(this.searchPathReapplySql);
         }
     }
 

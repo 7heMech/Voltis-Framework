@@ -1,8 +1,11 @@
 import { AcquireQueue } from "@voltis/modules/Database/Pool/AcquireQueue";
 import { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
+import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
 import { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
+import { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
 import type { ConnectionFactory } from "@voltis/modules/Database/Types/ConnectionFactory";
 import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { PoolDrainResult } from "@voltis/modules/Database/Types/PoolDrainResult";
@@ -203,6 +206,66 @@ export class ConnectionPool
      * replacement for the next waiter; a healthy return goes to the
      * queue's head, or parks idle.
      */
+    /**
+     * The release-hygiene decision, by the configured mode: `"off"`
+     * never resets, `"always"` resets every release, `"auto"` (the
+     * default) resets only connections an execution path marked dirty
+     * — so clean traffic pays no extra round trip, ever.
+     */
+    private requiresSessionResetAtRelease(connectionToRelease: PooledConnection): boolean
+    {
+        if (this.poolConfig.resetSessionOnRelease === SessionResetMode.Off)
+        {
+            return false;
+        }
+
+        if (this.poolConfig.resetSessionOnRelease === SessionResetMode.Always)
+        {
+            return true;
+        }
+
+        return connectionToRelease.isSessionDirty;
+    }
+
+    /**
+     * Run the driver's session reset on a connection being released.
+     * Success clears the dirty record; failure marks the connection
+     * dead and reports — the caller evicts it, because a session whose
+     * reset failed must never re-enter circulation carrying state.
+     */
+    private async resetSessionForRelease(connectionToRelease: PooledConnection): Promise<boolean>
+    {
+        try
+        {
+            await connectionToRelease.driverConnection.resetSession();
+            connectionToRelease.clearSessionDirty();
+
+            return true;
+        }
+        catch (resetFailure)
+        {
+            const failureDetail = resetFailure instanceof Error ? resetFailure.message : String(resetFailure);
+
+            connectionToRelease.markDead(
+                resetFailure instanceof DatabaseError
+                    ? resetFailure
+                    : new ConnectionLostError(
+                        `the '${this.connectionName}' (${this.side}) pool`,
+                        `resetting its session state at release failed: ${failureDetail}`,
+                        { cause: resetFailure }
+                    )
+            );
+            this.reportMaintenanceFailure(new Error(
+                `Resetting the session state on a released '${this.connectionName}' (${this.side}) connection ` +
+                `failed — the connection is evicted rather than returned carrying a previous borrower's ` +
+                `session state (temp tables, session SETs). Reset failure: ${failureDetail}`,
+                { cause: resetFailure }
+            ));
+
+            return false;
+        }
+    }
+
     public async release(connectionToRelease: PooledConnection): Promise<void>
     {
         const wasInUse = this.inUseConnections.delete(connectionToRelease);
@@ -248,6 +311,33 @@ export class ConnectionPool
             await this.destroyEvictedConnection(connectionToRelease);
             this.startReplacementForNextWaiter();
             return;
+        }
+
+        // Session hygiene BEFORE the connection re-enters circulation —
+        // waiter hand-off and idle parking alike receive a session as
+        // freshly established, never one carrying a previous borrower's
+        // temp tables or session SETs.
+        if (this.requiresSessionResetAtRelease(connectionToRelease))
+        {
+            const resetSucceeded = await this.resetSessionForRelease(connectionToRelease);
+
+            // The reset awaited: a drain may have begun meanwhile, and
+            // this connection is in no container the drain can sweep —
+            // it must close itself out, mirroring the drained-entry
+            // branch above.
+            if (this.hasBeenDrained)
+            {
+                await this.closeConnection(connectionToRelease);
+                this.settleDrainWaitIfAllSettled();
+                return;
+            }
+
+            if (resetSucceeded === false)
+            {
+                await this.destroyEvictedConnection(connectionToRelease);
+                this.startReplacementForNextWaiter();
+                return;
+            }
         }
 
         const nextWaiter = this.acquireQueue.takeNextWaiter();

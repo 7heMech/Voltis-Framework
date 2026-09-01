@@ -17,4 +17,14 @@ export type CompiledStatement = {
 
     /** Ordered positional binds, e.g. `[42]`. */
     readonly parameters: readonly DatabaseValue[];
+
+    /**
+     * The statement creates session state that survives execution (a
+     * non-`LOCAL` `SET`, `CREATE TEMP …`, `PREPARE`, `LISTEN`,
+     * `DECLARE`) — set by the compilers from the lexer's scan; the
+     * execution paths mark the holding connection dirty so the pool's
+     * release hygiene knows to reset it. Absent ≡ `false`: control
+     * statements the dialect composes inline are session-clean.
+     */
+    readonly dirtiesSessionState?: boolean;
 };

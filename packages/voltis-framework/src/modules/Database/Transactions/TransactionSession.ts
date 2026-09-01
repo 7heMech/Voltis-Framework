@@ -216,6 +216,16 @@ export class TransactionSession
                     this.executedStatementTotal += 1;
                 }
 
+                // A committed transaction's temp table or session SET
+                // survives it, so the flag travels to the release
+                // hygiene. A rolled-back transaction discards the state
+                // and the record stays — one spare reset, the fail-safe
+                // direction.
+                if (statement.dirtiesSessionState === true)
+                {
+                    this.pooledConnection.markSessionDirty();
+                }
+
                 return result;
             }
             catch (statementFailure)
@@ -258,6 +268,9 @@ export class TransactionSession
             {
                 await this.pooledConnection.driverConnection.executeRaw(sqlText);
                 this.executedStatementTotal += 1;
+                // Always-dirty surface: a raw script's session effects
+                // are arbitrary and unscannable.
+                this.pooledConnection.markSessionDirty();
             }
             catch (statementFailure)
             {

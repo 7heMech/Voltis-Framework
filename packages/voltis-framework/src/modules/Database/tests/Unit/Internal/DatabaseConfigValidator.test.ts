@@ -580,6 +580,19 @@ describe("DatabaseConfigValidator", () => {
             expect(failure.configKeyPath).toBe("database.connections.primary.pool (read side)");
             expect(failure.message).toContain("min (5) cannot exceed max (2)");
         });
+
+        test("resetSessionOnRelease accepts the three documented modes and rejects anything else naming them", () => {
+            expect(() => validate(configWith({ pool: { resetSessionOnRelease: "auto" } }))).not.toThrow();
+            expect(() => validate(configWith({ pool: { resetSessionOnRelease: "always" } }))).not.toThrow();
+            expect(() => validate(configWith({ pool: { resetSessionOnRelease: "off" } }))).not.toThrow();
+
+            const failure = captureInvalidError(configWith({
+                pool: { resetSessionOnRelease: "sometimes" as never },
+            }));
+            expect(failure.configKeyPath).toBe("database.connections.primary.pool (write side).resetSessionOnRelease");
+            expect(failure.message).toContain("received 'sometimes'");
+            expect(failure.message).toContain('use "auto", "always" or "off"');
+        });
     });
 
     describe("the safe-integer domain — proven for every numeric setting, not just the one a case picked", () => {

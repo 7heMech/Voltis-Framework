@@ -255,6 +255,11 @@ export class DatabaseConnection
         const pooledConnection = await pool.acquire();
         const startedAtMs = performance.now();
 
+        // Always-dirty surface: a raw script's session effects are
+        // arbitrary and unscannable, and a partial failure may already
+        // have applied earlier statements.
+        pooledConnection.markSessionDirty();
+
         try
         {
             await pooledConnection.driverConnection.executeRaw(sql);
@@ -531,7 +536,17 @@ export class DatabaseConnection
 
         try
         {
-            return await pooledConnection.driverConnection.execute(statement);
+            const result = await pooledConnection.driverConnection.execute(statement);
+
+            // Outside a transaction each statement is its own implicit
+            // transaction, so only a SUCCEEDED session-state statement
+            // leaves state behind.
+            if (statement.dirtiesSessionState === true)
+            {
+                pooledConnection.markSessionDirty();
+            }
+
+            return result;
         }
         catch (queryFailure)
         {
@@ -596,6 +611,12 @@ export class DatabaseConnection
         const pool = this.poolForSide(side);
         const pooledConnection = await pool.acquire();
         const statementResults: BatchStatementResult[] = [];
+
+        // Always-dirty surface: the non-atomic batch EXISTS for
+        // session-state scripts (temp tables, concurrent index builds),
+        // and a first-failure stop leaves the earlier statements'
+        // effects applied.
+        pooledConnection.markSessionDirty();
 
         try
         {

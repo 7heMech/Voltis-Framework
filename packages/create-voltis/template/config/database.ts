@@ -107,6 +107,7 @@ export const databaseConfig: DatabaseConfigShape = {
                 idleTimeoutSeconds: 60,            // idle beyond this → retired (respects min)
                 maxLifetimeSeconds: 1_800,         // retired at the next safe boundary after 30 min
                 validatePingAfterIdleSeconds: 60,  // ping-on-acquire when idle longer than this
+                resetSessionOnRelease: 'auto',     // wipe dirtied session state (temp tables, session SETs) at release
             },
 
             /**

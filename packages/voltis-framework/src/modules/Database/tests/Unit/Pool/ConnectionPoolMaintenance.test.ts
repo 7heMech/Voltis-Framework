@@ -16,6 +16,7 @@ const BASE_POOL_CONFIG: ResolvedPoolConfig = {
     idleTimeoutSeconds: 60,
     maxLifetimeSeconds: 1_800,
     validatePingAfterIdleSeconds: 60,
+    resetSessionOnRelease: "off",
 };
 
 /** A hand-cranked monotonic clock: ages move only when a test says so. */
@@ -108,6 +109,7 @@ function gatedCloseConnection(): {
             underlying.onDeath(notifyDeath);
         },
         isEncrypted: () => underlying.isEncrypted(),
+        resetSession: () => underlying.resetSession(),
         close: async (): Promise<void> =>
         {
             await closeGate;

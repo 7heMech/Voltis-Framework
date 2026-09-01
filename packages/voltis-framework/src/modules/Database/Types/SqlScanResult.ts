@@ -49,6 +49,20 @@ export type SqlScanResult = {
      * never receives the append.
      */
     readonly topLevelCommandKeyword: string | null;
+
+    /**
+     * The statement CREATES session state that survives its own
+     * execution — a non-`LOCAL` `SET`, `CREATE TEMP`/`TEMPORARY …`,
+     * `PREPARE`, `LISTEN`, or `DECLARE` at the top level. The pool's
+     * `resetSessionOnRelease: "auto"` mode reads this to know which
+     * connections need a session reset before re-entering circulation.
+     * Deliberately fail-safe in both directions: a false positive
+     * costs one harmless reset round trip; session effects produced
+     * INSIDE SQL function calls (`select pg_advisory_lock(…)`,
+     * `set_config(…, …, false)`) are invisible to any static scan and
+     * stay documented as the `"always"` mode's territory.
+     */
+    readonly dirtiesSessionState: boolean;
 };
 
 /** One `:name` occurrence: the name and its exact span in the scanned text. */

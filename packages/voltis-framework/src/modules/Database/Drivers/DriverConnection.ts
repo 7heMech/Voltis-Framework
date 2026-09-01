@@ -47,6 +47,17 @@ export interface DriverConnection
      */
     isEncrypted(): boolean;
 
+    /**
+     * Wipe the session's accumulated state — temp tables, session
+     * `SET`s, prepared statements, `LISTEN` registrations, session
+     * advisory locks — and re-apply any post-connect establishment
+     * (a configured `search_path`), leaving the session as freshly
+     * established. The pool's release hygiene calls this on dirtied
+     * connections before they re-enter circulation; a rejection means
+     * the connection must be evicted, never reused.
+     */
+    resetSession(): Promise<void>;
+
     /** Deliberate teardown. Safe on an already-dead connection. */
     close(): Promise<void>;
 }

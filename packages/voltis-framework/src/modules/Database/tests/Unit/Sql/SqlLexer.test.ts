@@ -468,4 +468,44 @@ describe("SqlLexer", () => {
             expect(secondScan).toEqual(firstScan);
         });
     });
+
+    describe("session-state detection — what the pool's release hygiene reads", () => {
+        test.each([
+            ["set search_path to app", "a session-level SET"],
+            ["SET SESSION statement_timeout = '5s'", "an explicit session SET, case-insensitively"],
+            ["set role reporting", "a role change"],
+            ["create temp table import_rows (id int)", "a temp table"],
+            ["CREATE TEMPORARY TABLE t (id int)", "the long temporary spelling"],
+            ["create global temporary table t (id int)", "the GLOBAL noise word before temporary"],
+            ["create local temp table t (id int)", "the LOCAL noise word before temp"],
+            ["prepare fetch_plan as select 1", "a session prepared statement"],
+            ["listen order_events", "a LISTEN registration"],
+            ["declare c cursor with hold for select 1", "a holdable cursor"],
+        ])("'%s' is flagged — %s outlives the statement", (sqlText) => {
+            expect(scan(sqlText).dirtiesSessionState).toBe(true);
+        });
+
+        test.each([
+            ["select * from t", "a plain read"],
+            ["insert into t (a) values (1)", "a plain write"],
+            ["set local statement_timeout = '5s'", "SET LOCAL reverts at transaction end"],
+            ["SET LOCAL lock_timeout = '1s'", "SET LOCAL, case-insensitively"],
+            ["create table t (id int)", "a permanent table is catalogue state, not session state"],
+            ["create unlogged table t (id int)", "unlogged is not temporary"],
+            ["reset all", "RESET only removes state"],
+            ["deallocate fetch_plan", "DEALLOCATE only removes state"],
+            ["unlisten order_events", "UNLISTEN only removes state"],
+            ["discard all", "DISCARD is itself the cleaner"],
+            ["with ins as (insert into t values (1) returning id) select * from ins", "a CTE chain resolves to its select"],
+            ["-- just a comment", "comment-only text has no command"],
+        ])("'%s' is NOT flagged — %s", (sqlText) => {
+            expect(scan(sqlText).dirtiesSessionState).toBe(false);
+        });
+
+        test("only the TOP-LEVEL command counts — the keywords inside strings, comments and subexpressions never trip the flag", () => {
+            expect(scan("select 'set search_path to evil' as note from t").dirtiesSessionState).toBe(false);
+            expect(scan("select * from t -- create temp table decoy").dirtiesSessionState).toBe(false);
+            expect(scan("insert into audit (v) values ('listen ch')").dirtiesSessionState).toBe(false);
+        });
+    });
 });

@@ -46,6 +46,7 @@ export class SqlLexer
     private trailingSemicolonIndex: number | null = null;
     private parenthesisDepth = 0;
     private topLevelCommandKeyword: string | null = null;
+    private wordsAfterTopLevelCommand: string[] = [];
 
     /**
      * Where the command-keyword resolution stands. Postgres fixes the
@@ -83,6 +84,7 @@ export class SqlLexer
         this.trailingSemicolonIndex = null;
         this.parenthesisDepth = 0;
         this.topLevelCommandKeyword = null;
+        this.wordsAfterTopLevelCommand = [];
         this.commandTrackingState = "awaiting-first-word";
 
         while (this.position < this.sqlText.length)
@@ -183,6 +185,7 @@ export class SqlLexer
             hasStatementSeparator: this.hasStatementSeparator,
             trailingSemicolonIndex: this.trailingSemicolonIndex,
             topLevelCommandKeyword: this.topLevelCommandKeyword,
+            dirtiesSessionState: this.computeDirtiesSessionState(),
         };
     }
 
@@ -492,6 +495,14 @@ export class SqlLexer
                 return;
 
             case "resolved":
+                // The two words after the command are what the
+                // session-state detection reads (`SET LOCAL` vs `SET`,
+                // `CREATE [GLOBAL|LOCAL] TEMP…`) — nothing later matters.
+                if (this.wordsAfterTopLevelCommand.length < 2)
+                {
+                    this.wordsAfterTopLevelCommand.push(lowercasedWord);
+                }
+
                 return;
         }
     }
@@ -548,6 +559,51 @@ export class SqlLexer
     {
         this.topLevelCommandKeyword = lowercasedWord;
         this.commandTrackingState = "resolved";
+    }
+
+    /**
+     * Whether the statement creates session state that outlives it —
+     * the honest static set: a non-`LOCAL` `SET` (`SET LOCAL` reverts
+     * at transaction end; `SET CONSTRAINTS` / `SET TRANSACTION` are
+     * transaction-scoped false positives, accepted — a spare reset is
+     * harmless), `CREATE TEMP`/`TEMPORARY …` (with the optional
+     * `GLOBAL`/`LOCAL` noise word Postgres admits before it),
+     * `PREPARE`, `LISTEN`, and `DECLARE` (a `WITH HOLD` cursor
+     * outlives its transaction; flagging every top-level `DECLARE`
+     * keeps the check word-count-free). Statements that only REMOVE
+     * state (`RESET`, `DEALLOCATE`, `UNLISTEN`, `DISCARD`) are not
+     * flagged — a clean session needs no reset, and a dirtied one was
+     * flagged when the state was made.
+     */
+    private computeDirtiesSessionState(): boolean
+    {
+        const commandKeyword = this.topLevelCommandKeyword;
+
+        if (commandKeyword === null)
+        {
+            return false;
+        }
+
+        if (commandKeyword === "set")
+        {
+            return this.wordsAfterTopLevelCommand[0] !== "local";
+        }
+
+        if (commandKeyword === "create")
+        {
+            const isTemporaryWord = (word: string | undefined): boolean =>
+                word === "temp" || word === "temporary";
+
+            return isTemporaryWord(this.wordsAfterTopLevelCommand[0])
+                || (
+                    (this.wordsAfterTopLevelCommand[0] === "global" || this.wordsAfterTopLevelCommand[0] === "local")
+                    && isTemporaryWord(this.wordsAfterTopLevelCommand[1])
+                );
+        }
+
+        return commandKeyword === "prepare"
+            || commandKeyword === "listen"
+            || commandKeyword === "declare";
     }
 
     private static isWhitespace(character: string): boolean

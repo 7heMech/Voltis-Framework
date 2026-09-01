@@ -19,6 +19,7 @@ const BASE_POOL_CONFIG: ResolvedPoolConfig = {
     idleTimeoutSeconds: 60,
     maxLifetimeSeconds: 1_800,
     validatePingAfterIdleSeconds: 60,
+    resetSessionOnRelease: "off",
 };
 
 function buildPool(
@@ -101,6 +102,7 @@ function gatedCloseConnection(): {
             underlying.onDeath(notifyDeath);
         },
         isEncrypted: () => underlying.isEncrypted(),
+        resetSession: () => underlying.resetSession(),
         close: async (): Promise<void> =>
         {
             await closeGate;
@@ -163,6 +165,7 @@ function gatedPingConnection(): {
             underlying.onDeath(notifyDeath);
         },
         isEncrypted: () => underlying.isEncrypted(),
+        resetSession: () => underlying.resetSession(),
         close: () => underlying.close(),
     };
 
@@ -871,6 +874,7 @@ describe("ConnectionPool — lifecycle", () => {
                     underlying.onDeath(notifyDeath);
                 },
                 isEncrypted: () => underlying.isEncrypted(),
+                resetSession: () => underlying.resetSession(),
                 close: () => underlying.close(),
             };
             const factory: ConnectionFactory = async (): Promise<DriverConnection> =>
@@ -1087,6 +1091,104 @@ describe("ConnectionPool — lifecycle", () => {
             // connection was not touched a second time.
             expect(drainResult.forceClosedCount).toBe(1);
             expect(plainUnderlying.closeCount).toBe(1);
+        });
+    });
+
+    describe("session hygiene at release — resetSessionOnRelease", () => {
+        test('"auto" resets a DIRTIED connection at release, clears the record, and a later clean release resets nothing', async () => {
+            const programmed = new ProgrammedConnectionFactory();
+            const { pool, maintenanceFailures } = buildPool(
+                { resetSessionOnRelease: "auto" },
+                programmed.factory
+            );
+
+            const dirtiedConnection = await pool.acquire();
+            dirtiedConnection.markSessionDirty();
+            await pool.release(dirtiedConnection);
+
+            const underlying = programmed.builtConnections[0];
+            expect(underlying?.sessionResetCount).toBe(1);
+            expect(dirtiedConnection.isSessionDirty).toBe(false);
+
+            // The SAME physical connection released clean pays nothing.
+            const reusedConnection = await pool.acquire();
+            expect(reusedConnection).toBe(dirtiedConnection);
+            await pool.release(reusedConnection);
+            expect(underlying?.sessionResetCount).toBe(1);
+
+            expect(maintenanceFailures).toEqual([]);
+            await pool.drain(100);
+        });
+
+        test('"auto" never resets a clean connection — the hot path pays no extra round trip', async () => {
+            const programmed = new ProgrammedConnectionFactory();
+            const { pool } = buildPool({ resetSessionOnRelease: "auto" }, programmed.factory);
+
+            const cleanConnection = await pool.acquire();
+            await pool.release(cleanConnection);
+
+            expect(programmed.builtConnections[0]?.sessionResetCount).toBe(0);
+            await pool.drain(100);
+        });
+
+        test('"always" resets every release, dirty or not', async () => {
+            const programmed = new ProgrammedConnectionFactory();
+            const { pool } = buildPool({ resetSessionOnRelease: "always" }, programmed.factory);
+
+            const firstUse = await pool.acquire();
+            await pool.release(firstUse);
+            const secondUse = await pool.acquire();
+            await pool.release(secondUse);
+
+            expect(programmed.builtConnections[0]?.sessionResetCount).toBe(2);
+            await pool.drain(100);
+        });
+
+        test('"off" never resets — a dirtied connection returns to the pool carrying its state', async () => {
+            const programmed = new ProgrammedConnectionFactory();
+            const { pool } = buildPool({ resetSessionOnRelease: "off" }, programmed.factory);
+
+            const dirtiedConnection = await pool.acquire();
+            dirtiedConnection.markSessionDirty();
+            await pool.release(dirtiedConnection);
+
+            expect(programmed.builtConnections[0]?.sessionResetCount).toBe(0);
+            expect(dirtiedConnection.isSessionDirty).toBe(true);
+            await pool.drain(100);
+        });
+
+        test("a FAILED reset evicts the connection — a session whose state cannot be wiped never re-enters circulation", async () => {
+            const programmed = new ProgrammedConnectionFactory(undefined, (fakeConnection) =>
+            {
+                fakeConnection.scriptResetSessionFailure(new Error("discard refused"));
+            });
+            const { pool, maintenanceFailures } = buildPool(
+                { resetSessionOnRelease: "always", max: 1 },
+                programmed.factory
+            );
+
+            const doomedConnection = await pool.acquire();
+            await pool.release(doomedConnection);
+
+            expect(pool.stats().evictedTotal).toBe(1);
+            expect(maintenanceFailures).toHaveLength(1);
+
+            // The report names WHAT failed and what the pool did about
+            // it — a maintenance-log reader should never have to guess
+            // that a bare driver error was a session reset at release —
+            // and carries the driver's own failure as cause.
+            const reportedFailure = maintenanceFailures[0] as Error;
+            expect(reportedFailure.message).toContain("Resetting the session state on a released 'primary' (write) connection failed");
+            expect(reportedFailure.message).toContain("evicted");
+            expect(reportedFailure.message).toContain("discard refused");
+            expect((reportedFailure.cause as Error).message).toBe("discard refused");
+
+            // The pool healed: the next acquire builds a fresh physical
+            // connection rather than serving the unwipeable one.
+            const replacementConnection = await pool.acquire();
+            expect(programmed.builtConnections).toHaveLength(2);
+            await pool.release(replacementConnection);
+            await pool.drain(100);
         });
     });
 });

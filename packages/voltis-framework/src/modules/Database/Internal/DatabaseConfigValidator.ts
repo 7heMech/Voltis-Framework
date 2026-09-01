@@ -3,6 +3,7 @@ import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
 import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
+import { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
 import { SslMode } from "@voltis/modules/Database/Types/SslMode";
 import type {
     CertificateSource,
@@ -460,6 +461,14 @@ export class DatabaseConfigValidator
             throw new DatabaseConfigInvalidError(
                 poolKeyPath,
                 `min (${resolvedPool.min}) cannot exceed max (${resolvedPool.max}).`
+            );
+        }
+
+        if (Object.values(SessionResetMode).includes(resolvedPool.resetSessionOnRelease) === false)
+        {
+            throw new DatabaseConfigInvalidError(
+                `${poolKeyPath}.resetSessionOnRelease`,
+                `received '${String(resolvedPool.resetSessionOnRelease)}' — use "auto", "always" or "off".`
             );
         }
     }

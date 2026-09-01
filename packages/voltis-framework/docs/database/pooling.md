@@ -65,6 +65,18 @@ A query failure alone does not cost the connection: an SQL error leaves the phys
 
 ---
 
+## Session hygiene at release
+
+Postgres session state — temp tables, session-level `SET`s, prepared statements, `LISTEN` registrations, session advisory locks, `SET ROLE` — survives statements, and on a pooled connection it would otherwise survive *release* and leak to the next borrower (the classic symptom: an intermittent `42P07 relation already exists` when two imports share a warm connection). The pool handles this itself, governed by `pool.resetSessionOnRelease`:
+
+- **`"auto"` (the default)** — the framework tracks which connections were actually **dirtied** and resets only those, so clean traffic pays nothing. A connection is marked dirty by: a top-level session-state statement on any verb or tagged template (a non-`LOCAL` `SET`, `CREATE TEMP`/`TEMPORARY …`, `PREPARE`, `LISTEN`, `DECLARE`) — inside transactions included, since a committed transaction's temp table outlives it; every `unsafeRaw()` script; and every non-atomic `batch()`. At release, a dirty connection gets one reset round trip and comes back as freshly established; everything else returns warm untouched.
+- **`"always"`** — reset every release: one round trip each, and the belt-and-braces answer to the one thing no static tracking can see — session effects created *inside SQL function calls*, such as `select pg_advisory_lock(…)` or `set_config(name, value, false)`. If your workload takes session advisory locks through plain selects, this mode (or explicit unlocking) is the honest choice.
+- **`"off"`** — never reset; session state crossing borrowers becomes the application's own contract.
+
+The reset itself is `DISCARD ALL` — which wipes every category above in one statement — followed by re-applying a configured `searchPath`, which `DISCARD ALL` would otherwise revert (settings from the connection's startup packet, like `applicationName` and the side's `statementTimeoutMs`, survive it natively). A reset that fails evicts the connection rather than ever returning it with state; transaction-scoped settings never need any of this — `SET LOCAL` and the [transaction options](./transactions.md#options) revert at settlement by themselves.
+
+---
+
 ## The reaper
 
 Each pool runs one background sweep on a 10-second interval, started at first use:

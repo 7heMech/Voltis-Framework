@@ -1,4 +1,5 @@
 import type { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import type { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
 import type { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 import type { SslMode } from "@voltis/modules/Database/Types/SslMode";
 
@@ -196,6 +197,18 @@ export type DatabasePoolConfig = {
 
     /** Ping-on-acquire when a connection has sat idle longer than this. Default `60`. */
     readonly validatePingAfterIdleSeconds?: number;
+
+    /**
+     * Session hygiene at release: whether a connection's session state
+     * (temp tables, session-level `SET`s, prepared statements,
+     * `LISTEN` registrations, session advisory locks) is wiped —
+     * `DISCARD ALL`, plus re-applying a configured `search_path` —
+     * before it re-enters circulation. `"auto"` (the default) resets
+     * only connections the framework observed being dirtied, so clean
+     * traffic pays no extra round trip; `"always"` resets every
+     * release; `"off"` never resets. Default `"auto"`.
+     */
+    readonly resetSessionOnRelease?: SessionResetMode;
 };
 
 /**

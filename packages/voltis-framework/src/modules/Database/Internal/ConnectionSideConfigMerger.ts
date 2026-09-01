@@ -1,3 +1,4 @@
+import { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type {
     ConnectionSideConfig,
@@ -28,6 +29,7 @@ export class ConnectionSideConfigMerger
         idleTimeoutSeconds: 60,
         maxLifetimeSeconds: 1_800,
         validatePingAfterIdleSeconds: 60,
+        resetSessionOnRelease: SessionResetMode.Auto,
     };
 
     /**
@@ -121,7 +123,7 @@ export class ConnectionSideConfigMerger
         sidePool: DatabasePoolConfig | undefined
     ): DatabasePoolConfig
     {
-        const mergedPool: Record<string, number> = {};
+        const mergedPool: Record<string, number | string> = {};
 
         for (const poolSource of [basePool, sidePool])
         {

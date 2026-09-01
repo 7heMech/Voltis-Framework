@@ -90,7 +90,7 @@ await db().batch([
 
 The contract, stated plainly:
 
-- **One connection for the whole list** — which is what lets a temp-table script work: `create temp table`, the inserts into it, and the reads from it all share the session.
+- **One connection for the whole list** — which is what lets a temp-table script work: `create temp table`, the inserts into it, and the reads from it all share the session. The state does not outlive the batch: a non-atomic batch marks its session dirty, and the pool's [release hygiene](./pooling.md#session-hygiene-at-release) wipes temp tables, session `SET`s and their kin before the connection serves anyone else (`pool.resetSessionOnRelease`, default `"auto"`).
 - **The first failure stops the list, and everything before it is already applied** — that is what non-atomic means. The thrown error's own statement text identifies where the list stopped; nothing after it ran.
 - **Transaction options cannot combine with it.** `atomic: false` beside `isolation`, `retries`, or any other transaction option throws [`TransactionOptionsInvalidError`](./errors.md#transactionoptionsinvaliderror) naming the option — without a transaction there is no span for it to apply to.
 - **Inside an active transaction, `atomic: false` has no meaning of its own** — the statements join the transaction like every ambient statement, and atomicity is the transaction's.
