@@ -8,7 +8,7 @@ import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Con
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { DatabasePoolConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 
 /**
  * Session hygiene proven against a real server: `resetSession()`
@@ -31,7 +31,7 @@ const harness = new LiveDatabaseHarness();
 async function withSingleSessionConnection<ReturnType>(
     applicationName: string,
     work: (connection: DatabaseConnection) => Promise<ReturnType>,
-    poolOverrides: DatabasePoolConfig = {}
+    configOverrides: Partial<DatabaseConnectionConfig> = {}
 ): Promise<ReturnType>
 {
     const container = createTestServiceContainer();
@@ -48,7 +48,8 @@ async function withSingleSessionConnection<ReturnType>(
             connections: {
                 primary: harness.connectionConfigEntry({
                     applicationName,
-                    pool: { max: 1, ...poolOverrides },
+                    ...configOverrides,
+                    pool: { max: 1, ...(configOverrides.pool ?? {}) },
                 }),
             },
         },
@@ -160,6 +161,46 @@ describe("session hygiene against voltis_test", () => {
 
             const timeoutSetting = await connection.scalar<string>("select current_setting('statement_timeout')");
             expect(timeoutSetting).toBe("30s");
-        }, { resetSessionOnRelease: "off" });
+        }, { pool: { resetSessionOnRelease: "off" } });
+    });
+
+    liveTest("under auto mode a SELECT INTO TEMP table is wiped like any other temp table — the same physical session re-runs the import", async () => {
+        // Regression: `select … into temp …` resolves to a `select`
+        // command, so the original scan never flagged it and the
+        // sibling spelling of the 42P07 reuse hazard survived the
+        // create-temp-table fix unchanged.
+        await withSingleSessionConnection("voltis-live-hygiene-select-into", async (connection) =>
+        {
+            const firstImportPid = await connection.scalar<number>("select pg_backend_pid()");
+            await connection.statement("select 1 as id into temp voltis_live_into_rows");
+
+            const secondImportPid = await connection.scalar<number>("select pg_backend_pid()");
+            expect(secondImportPid).toBe(firstImportPid);
+
+            await connection.statement("select 1 as id into temp voltis_live_into_rows");
+        });
+    });
+
+    liveTest('a user-issued "reset all" cannot destroy the configured search_path for later borrowers — the remover dirties, the replay restores', async () => {
+        // Regression: the framework applies `searchPath` as a
+        // post-connect session-level SET — not a startup-packet
+        // setting — so `RESET ALL` reverts it to the SERVER default.
+        // Unflagged, that loss was permanent for the pooled
+        // connection: every later borrower resolved unqualified
+        // identifiers against the wrong schemas.
+        await withSingleSessionConnection("voltis-live-hygiene-reset-all", async (connection) =>
+        {
+            const configuredPath = await connection.scalar<string>("select current_setting('search_path')");
+            expect(configuredPath).toBe("public");
+
+            await connection.statement("reset all");
+
+            // The remover marked the session dirty, so release ran the
+            // reset — DISCARD ALL plus the search_path replay — and
+            // this borrow of the SAME session sees the configured path
+            // again, not the server default.
+            const restoredPath = await connection.scalar<string>("select current_setting('search_path')");
+            expect(restoredPath).toBe("public");
+        }, { searchPath: ["public"] });
     });
 });

@@ -47,6 +47,8 @@ export class SqlLexer
     private parenthesisDepth = 0;
     private topLevelCommandKeyword: string | null = null;
     private wordsAfterTopLevelCommand: string[] = [];
+    private wordsAfterSelectInto: string[] = [];
+    private isCapturingSelectIntoTarget = false;
 
     /**
      * Where the command-keyword resolution stands. Postgres fixes the
@@ -85,6 +87,8 @@ export class SqlLexer
         this.parenthesisDepth = 0;
         this.topLevelCommandKeyword = null;
         this.wordsAfterTopLevelCommand = [];
+        this.wordsAfterSelectInto = [];
+        this.isCapturingSelectIntoTarget = false;
         this.commandTrackingState = "awaiting-first-word";
 
         while (this.position < this.sqlText.length)
@@ -495,15 +499,51 @@ export class SqlLexer
                 return;
 
             case "resolved":
-                // The two words after the command are what the
-                // session-state detection reads (`SET LOCAL` vs `SET`,
-                // `CREATE [GLOBAL|LOCAL] TEMP…`) — nothing later matters.
-                if (this.wordsAfterTopLevelCommand.length < 2)
-                {
-                    this.wordsAfterTopLevelCommand.push(lowercasedWord);
-                }
-
+                this.captureResolvedCommandWord(lowercasedWord);
                 return;
+        }
+    }
+
+    /**
+     * Captures the words the session-state detection reads once the
+     * command is resolved. Two buffers feed it: the window directly
+     * after the command (`SET LOCAL` vs `SET`, the `CREATE` temp
+     * forms and a `pg_temp` schema qualification — with `or` /
+     * `replace` skipped as pure noise, so `CREATE OR REPLACE TEMP
+     * VIEW …` still shows its `temp`), and — for a resolved `select`
+     * — the words after the first top-level `INTO`, because
+     * `SELECT … INTO [TEMP] …` creates a table mid-select under a
+     * command keyword the window alone cannot convict.
+     */
+    private captureResolvedCommandWord(lowercasedWord: string): void
+    {
+        if (this.topLevelCommandKeyword === "select")
+        {
+            if (this.isCapturingSelectIntoTarget)
+            {
+                if (this.wordsAfterSelectInto.length < 2)
+                {
+                    this.wordsAfterSelectInto.push(lowercasedWord);
+                }
+            }
+            else if (lowercasedWord === "into" && this.wordsAfterSelectInto.length === 0)
+            {
+                this.isCapturingSelectIntoTarget = true;
+            }
+        }
+
+        if (this.topLevelCommandKeyword === "create"
+            && (lowercasedWord === "or" || lowercasedWord === "replace"))
+        {
+            return;
+        }
+
+        // Three words cover every convicting shape — `global temp
+        // table`, and `recursive view pg_temp` at the far edge;
+        // nothing later matters.
+        if (this.wordsAfterTopLevelCommand.length < 3)
+        {
+            this.wordsAfterTopLevelCommand.push(lowercasedWord);
         }
     }
 
@@ -562,18 +602,38 @@ export class SqlLexer
     }
 
     /**
-     * Whether the statement creates session state that outlives it —
-     * the honest static set: a non-`LOCAL` `SET` (`SET LOCAL` reverts
-     * at transaction end; `SET CONSTRAINTS` / `SET TRANSACTION` are
+     * Whether the statement can leave the session's state DIFFERENT
+     * from its post-establishment baseline — the honest static set,
+     * in both directions:
+     *
+     * State-MAKERS: a non-`LOCAL` `SET` (`SET LOCAL` reverts at
+     * transaction end; `SET CONSTRAINTS` / `SET TRANSACTION` are
      * transaction-scoped false positives, accepted — a spare reset is
-     * harmless), `CREATE TEMP`/`TEMPORARY …` (with the optional
-     * `GLOBAL`/`LOCAL` noise word Postgres admits before it),
-     * `PREPARE`, `LISTEN`, and `DECLARE` (a `WITH HOLD` cursor
-     * outlives its transaction; flagging every top-level `DECLARE`
-     * keeps the check word-count-free). Statements that only REMOVE
-     * state (`RESET`, `DEALLOCATE`, `UNLISTEN`, `DISCARD`) are not
-     * flagged — a clean session needs no reset, and a dirtied one was
-     * flagged when the state was made.
+     * harmless); `CREATE TEMP`/`TEMPORARY …` in every spelling the
+     * capture window sees (`GLOBAL`/`LOCAL` noise words, `OR REPLACE`
+     * skipped as noise, and a `pg_temp` schema qualification, which
+     * makes any created object temporary); `SELECT … INTO
+     * [TEMP|TEMPORARY] …` and `SELECT … INTO pg_temp.…` (a table
+     * created mid-select; a plain or `UNLOGGED` target is a permanent
+     * object, not session state); `PREPARE`; `LISTEN`; and `DECLARE`
+     * (a `WITH HOLD` cursor outlives its transaction; flagging every
+     * top-level `DECLARE` keeps the check word-count-free).
+     *
+     * State-REMOVERS (`RESET`, `DISCARD`, `DEALLOCATE`, `UNLISTEN`)
+     * are flagged too: the baseline includes the framework's own
+     * post-connect establishment — a configured `search_path` applied
+     * as a session-level `SET` — and `RESET ALL` / `RESET
+     * search_path` / `DISCARD` revert it to the SERVER default, below
+     * the baseline, for every later borrower. The release reset's
+     * replay is what restores it, so a remover must trigger that
+     * reset; `DEALLOCATE` / `UNLISTEN` cannot touch the baseline but
+     * ride with their family for one honest rule (their cost is a
+     * spare reset on rare commands).
+     *
+     * The one documented blind spot stays session effects created
+     * INSIDE SQL function calls (`select pg_advisory_lock(…)`) —
+     * statically invisible; `resetSessionOnRelease: "always"` is the
+     * belt-and-braces answer.
      */
     private computeDirtiesSessionState(): boolean
     {
@@ -589,21 +649,32 @@ export class SqlLexer
             return this.wordsAfterTopLevelCommand[0] !== "local";
         }
 
+        const isTemporaryWord = (word: string | undefined): boolean =>
+            word === "temp" || word === "temporary";
+
         if (commandKeyword === "create")
         {
-            const isTemporaryWord = (word: string | undefined): boolean =>
-                word === "temp" || word === "temporary";
-
             return isTemporaryWord(this.wordsAfterTopLevelCommand[0])
                 || (
                     (this.wordsAfterTopLevelCommand[0] === "global" || this.wordsAfterTopLevelCommand[0] === "local")
                     && isTemporaryWord(this.wordsAfterTopLevelCommand[1])
-                );
+                )
+                || this.wordsAfterTopLevelCommand.includes("pg_temp");
+        }
+
+        if (commandKeyword === "select")
+        {
+            return isTemporaryWord(this.wordsAfterSelectInto[0])
+                || this.wordsAfterSelectInto.includes("pg_temp");
         }
 
         return commandKeyword === "prepare"
             || commandKeyword === "listen"
-            || commandKeyword === "declare";
+            || commandKeyword === "declare"
+            || commandKeyword === "reset"
+            || commandKeyword === "discard"
+            || commandKeyword === "deallocate"
+            || commandKeyword === "unlisten";
     }
 
     private static isWhitespace(character: string): boolean

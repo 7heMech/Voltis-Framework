@@ -485,17 +485,56 @@ describe("SqlLexer", () => {
             expect(scan(sqlText).dirtiesSessionState).toBe(true);
         });
 
+        // Regression rows: everyday spellings that create session
+        // state under a command (or word order) the original window
+        // could not see — each one leaked a temp object to the next
+        // borrower under "auto" before the scan learnt it.
+        test.each([
+            ["select * into temp scratch from users", "SELECT INTO TEMP creates a temp table mid-select"],
+            ["select * into temporary scratch from users", "the long temporary spelling of SELECT INTO"],
+            ["select * into temp table scratch from users", "the optional TABLE noise word after TEMP"],
+            ["SELECT id INTO TEMP big_rows FROM t WHERE x > 1", "SELECT INTO TEMP, case-insensitively"],
+            ["select * into pg_temp.scratch from users", "a pg_temp-qualified SELECT INTO target"],
+            ["with recent as (select * from events) select * into temp scratch from recent", "SELECT INTO TEMP behind a CTE chain"],
+            ["create or replace temp view active_users as select 1", "OR REPLACE before TEMP is noise, not a shield"],
+            ["create or replace temporary view v as select 1", "OR REPLACE with the long temporary spelling"],
+            ["create table pg_temp.scratch (id int)", "pg_temp qualification makes any created table temporary"],
+            ["create view pg_temp.v as select 1", "a pg_temp-qualified view"],
+            ["create recursive view pg_temp.r (n) as select 1", "the RECURSIVE noise word before a pg_temp view"],
+        ])("'%s' is flagged — %s", (sqlText) => {
+            expect(scan(sqlText).dirtiesSessionState).toBe(true);
+        });
+
+        // Regression rows: the state-REMOVERS are flagged too. The
+        // framework applies a configured search_path as a post-connect
+        // session-level SET, so RESET ALL / RESET search_path / DISCARD
+        // revert it to the SERVER default — below the baseline — for
+        // every later borrower; only the release reset's replay
+        // restores it. DEALLOCATE / UNLISTEN ride with the family for
+        // one honest rule.
+        test.each([
+            ["reset all", "RESET ALL reverts the post-connect search_path to the server default"],
+            ["reset search_path", "RESET of the exact setting the framework establishes"],
+            ["discard all", "DISCARD clears the post-connect establishment along with everything else"],
+            ["deallocate fetch_plan", "a state-remover in the flagged family"],
+            ["unlisten order_events", "a state-remover in the flagged family"],
+        ])("'%s' is flagged — %s", (sqlText) => {
+            expect(scan(sqlText).dirtiesSessionState).toBe(true);
+        });
+
         test.each([
             ["select * from t", "a plain read"],
-            ["insert into t (a) values (1)", "a plain write"],
+            ["insert into t (a) values (1)", "INSERT INTO is not SELECT INTO"],
             ["set local statement_timeout = '5s'", "SET LOCAL reverts at transaction end"],
             ["SET LOCAL lock_timeout = '1s'", "SET LOCAL, case-insensitively"],
             ["create table t (id int)", "a permanent table is catalogue state, not session state"],
             ["create unlogged table t (id int)", "unlogged is not temporary"],
-            ["reset all", "RESET only removes state"],
-            ["deallocate fetch_plan", "DEALLOCATE only removes state"],
-            ["unlisten order_events", "UNLISTEN only removes state"],
-            ["discard all", "DISCARD is itself the cleaner"],
+            ["create or replace view v as select 1", "OR REPLACE on a permanent view"],
+            ["create table temp (id int)", "a permanent table merely NAMED temp"],
+            ["create table t as select * from pg_temp.old_scratch", "pg_temp read beyond the window creates a permanent table"],
+            ["select * into unlogged results from users", "an unlogged SELECT INTO target is a permanent object"],
+            ["select * into archive_rows from users", "a plain SELECT INTO target is a permanent object"],
+            ["select id, into_count from metrics", "a column merely NAMED into_count"],
             ["with ins as (insert into t values (1) returning id) select * from ins", "a CTE chain resolves to its select"],
             ["-- just a comment", "comment-only text has no command"],
         ])("'%s' is NOT flagged — %s", (sqlText) => {
@@ -506,6 +545,7 @@ describe("SqlLexer", () => {
             expect(scan("select 'set search_path to evil' as note from t").dirtiesSessionState).toBe(false);
             expect(scan("select * from t -- create temp table decoy").dirtiesSessionState).toBe(false);
             expect(scan("insert into audit (v) values ('listen ch')").dirtiesSessionState).toBe(false);
+            expect(scan("select 'into temp decoy' as note from t").dirtiesSessionState).toBe(false);
         });
     });
 });
