@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
 import { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
@@ -157,36 +157,134 @@ describe("the class-40 retry loop", () => {
         ]);
     });
 
-    test("backoff is full-jitter exponential — every recorded delay sits inside random(0, min(cap, base × 2^(attempt − 1)))", async () => {
+    test("backoff is full-jitter exponential — with the jitter pinned high, the delays are EXACTLY base × 2^(attempt − 1)", async () => {
+        // Deterministic randomness is what makes this falsifiable: a
+        // bounds-only assertion passes for an implementation with no
+        // exponent at all (every window contains the smaller ones).
+        // With random() pinned to 1, each delay IS its window ceiling,
+        // so dropping or doubling the exponent fails loudly.
+        const randomSpy = spyOn(Math, "random").mockReturnValue(1);
+
+        try
+        {
+            const harness = buildRetryHarness();
+            let attemptCount = 0;
+
+            await harness.runner.runCallbackTransaction(async () =>
+            {
+                attemptCount += 1;
+
+                if (attemptCount <= 3)
+                {
+                    throw new SerializationFailureError(
+                        "could not serialize access",
+                        { sqlState: "40001", sql: "update contended", parameterCount: 0 }
+                    );
+                }
+            }, { retries: 3 }, null);
+
+            expect(harness.recordedBackoffDelays).toEqual([50, 100, 200]);
+        }
+        finally
+        {
+            randomSpy.mockRestore();
+        }
+    });
+
+    test("the jitter floor is zero — with random() pinned low, every delay is 0 and the retry proceeds immediately", async () => {
+        const randomSpy = spyOn(Math, "random").mockReturnValue(0);
+
+        try
+        {
+            const harness = buildRetryHarness();
+            let attemptCount = 0;
+
+            await harness.runner.runCallbackTransaction(async () =>
+            {
+                attemptCount += 1;
+
+                if (attemptCount <= 2)
+                {
+                    throw new SerializationFailureError(
+                        "could not serialize access",
+                        { sqlState: "40001", sql: "update contended", parameterCount: 0 }
+                    );
+                }
+            }, { retries: 2 }, null);
+
+            expect(harness.recordedBackoffDelays).toEqual([0, 0]);
+        }
+        finally
+        {
+            randomSpy.mockRestore();
+        }
+    });
+
+    test("the 1-second cap bites once the exponential window crosses it — attempt 6's window is min(1000, 1600)", async () => {
+        const randomSpy = spyOn(Math, "random").mockReturnValue(1);
+
+        try
+        {
+            const harness = buildRetryHarness();
+            let attemptCount = 0;
+
+            await harness.runner.runCallbackTransaction(async () =>
+            {
+                attemptCount += 1;
+
+                if (attemptCount <= 6)
+                {
+                    throw new SerializationFailureError(
+                        "could not serialize access",
+                        { sqlState: "40001", sql: "update contended", parameterCount: 0 }
+                    );
+                }
+            }, { retries: 6 }, null);
+
+            expect(harness.recordedBackoffDelays).toEqual([50, 100, 200, 400, 800, 1_000]);
+            expect(harness.recordedBackoffDelays.at(-1)).toBe(TransactionRunner.RETRY_MAX_DELAY_MS);
+        }
+        finally
+        {
+            randomSpy.mockRestore();
+        }
+    });
+
+    test("a DRIVER-origin class-40 rethrown by the callback retries through the aborted session — rollback on abort, hooks discarded, fresh attempt commits", async () => {
+        // The recovery siblings above throw the class-40 from the
+        // CALLBACK, which never aborts the session. This case pins the
+        // driver-origin path: the statement failure aborts the session
+        // with a retryable cause, the settle path rolls the ABORTED
+        // session back, the attempt's hook queue is discarded, and the
+        // re-acquired attempt runs clean. The attempt-varying fragment
+        // fires the scripted failure on the first attempt only — the
+        // pool re-serves the same fake connection.
         const harness = buildRetryHarness();
         let attemptCount = 0;
+        let afterCommitRunCount = 0;
 
-        await harness.runner.runCallbackTransaction(async () =>
+        await harness.runner.runCallbackTransaction(async (transaction) =>
         {
             attemptCount += 1;
-
-            if (attemptCount <= 3)
+            transaction.afterCommit(() =>
             {
-                throw new SerializationFailureError(
-                    "could not serialize access",
-                    { sqlState: "40001", sql: "update contended", parameterCount: 0 }
-                );
-            }
-        }, { retries: 3 }, null);
+                afterCommitRunCount += 1;
+            });
+            harness.builtConnections[0]?.scriptFailureFor("contended update attempt 1", deadlock(1));
 
-        expect(harness.recordedBackoffDelays).toHaveLength(3);
+            await transaction.update(`contended update attempt ${attemptCount}`);
+        }, { retries: 1 }, null);
 
-        const perAttemptCeilings = [
-            TransactionRunner.RETRY_BASE_DELAY_MS,
-            TransactionRunner.RETRY_BASE_DELAY_MS * 2,
-            TransactionRunner.RETRY_BASE_DELAY_MS * 4,
-        ].map((exponentialCeiling) => Math.min(TransactionRunner.RETRY_MAX_DELAY_MS, exponentialCeiling));
-
-        harness.recordedBackoffDelays.forEach((recordedDelay, backoffIndex) =>
-        {
-            expect(recordedDelay).toBeGreaterThanOrEqual(0);
-            expect(recordedDelay).toBeLessThanOrEqual(perAttemptCeilings[backoffIndex] ?? 0);
-        });
+        expect(attemptCount).toBe(2);
+        expect(afterCommitRunCount).toBe(1);
+        expect(harness.allTexts()).toEqual([
+            "begin",
+            "contended update attempt 1",
+            "rollback",
+            "begin",
+            "contended update attempt 2",
+            "commit",
+        ]);
     });
 
     test("exhaustion rethrows the FINAL class-40 error unchanged and warns once with the attempt count", async () => {

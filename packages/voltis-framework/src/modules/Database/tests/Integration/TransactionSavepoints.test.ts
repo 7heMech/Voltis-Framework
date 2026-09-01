@@ -351,5 +351,50 @@ describe("savepoint scopes", () => {
             expect((observedFailure as TransactionOptionsInvalidError).optionName).toBe(optionName);
             expect((observedFailure as TransactionOptionsInvalidError).message).toContain("absent or equal");
         });
+
+        test("a nested value disagreeing with an EXPLICITLY SET outer value names both sides — the message carries the two values", async () => {
+            // The matrix above uses an ABSENT outer, so this pins the
+            // other mismatch shape: the transaction runs serializable
+            // and the nested call asks for repeatable read.
+            const harness = buildHarness();
+
+            let observedFailure: unknown = null;
+            try
+            {
+                await harness.connection.transaction(async () =>
+                {
+                    await harness.connection.transaction(async () => undefined, { isolation: "repeatable read" });
+                }, { isolation: "serializable" });
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            expect(observedFailure).toBeInstanceOf(TransactionOptionsInvalidError);
+            expect((observedFailure as TransactionOptionsInvalidError).optionName).toBe("isolation");
+            expect((observedFailure as TransactionOptionsInvalidError).message).toContain("Nested value: repeatable read");
+            expect((observedFailure as TransactionOptionsInvalidError).message).toContain("transaction's value: serializable");
+        });
+
+        test("an absent outer value renders as '(not set on the transaction)' — never a bare 'null' or 'false' in the teaching", async () => {
+            const harness = buildHarness();
+
+            let observedFailure: unknown = null;
+            try
+            {
+                await harness.connection.transaction(async () =>
+                {
+                    await harness.connection.transaction(async () => undefined, { readOnly: true });
+                });
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            expect(observedFailure).toBeInstanceOf(TransactionOptionsInvalidError);
+            expect((observedFailure as TransactionOptionsInvalidError).message).toContain("transaction's value: (not set on the transaction)");
+        });
     });
 });

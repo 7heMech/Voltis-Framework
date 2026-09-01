@@ -85,6 +85,10 @@ export class RequestScopedInstanceStore
             }
             catch (listenerFailure)
             {
+                // `reportError` is a Bun global (this package is
+                // Bun-only) — its existence is pinned by this store's
+                // own test suite. TODO(VOLT-465): route this through a
+                // framework-owned crash channel once one exists.
                 reportError(listenerFailure);
             }
         }

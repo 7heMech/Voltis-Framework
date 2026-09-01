@@ -181,6 +181,17 @@ describe("RequestScopedInstanceStore", () => {
                 globalThis.reportError = realReportError;
             }
         });
+
+        test("the reportError global the disposal catch relies on actually exists on this runtime", () => {
+            // The catch above depends on a free global with no import —
+            // Bun provides it, but nothing else in the suite ever calls
+            // the REAL one (the spy above replaces it). Were the global
+            // ever absent, dispose() would raise a ReferenceError from
+            // inside both kernels' finally paths — exactly the
+            // response-path corruption the catch exists to prevent —
+            // and every other test would stay green.
+            expect(typeof globalThis.reportError).toBe("function");
+        });
     });
 
     describe("isDisposed", () => {

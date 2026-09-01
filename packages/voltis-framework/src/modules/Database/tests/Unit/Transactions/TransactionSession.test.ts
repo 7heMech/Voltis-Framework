@@ -125,17 +125,33 @@ afterEach(() =>
 describe("TransactionSession", () => {
     describe("the serialised execution queue", () => {
         test("statements run one at a time, in arrival order — Promise.all cannot overtake on one session", async () => {
+            // The discriminating assertion is the SNAPSHOT inside each
+            // completion: the fake records a statement at execute()
+            // call time, so under a serialised queue the first
+            // completion sees exactly its own text — a later statement
+            // has not been SENT yet. An unserialised implementation
+            // fires all three execute() calls up front, so the first
+            // completion would already see all three texts (and with
+            // equal latencies the completion order alone would still
+            // read FIFO — which is why order assertions cannot catch
+            // the regression by themselves).
             const harness = buildSessionHarness({ connectionOptions: { executeLatencyMs: 5 } });
-            const completionOrder: string[] = [];
+            const executedTextsAtEachCompletion: string[][] = [];
 
             await Promise.all([
-                harness.session.executeStatement(statement("first"), guardedContext()).then(() => completionOrder.push("first")),
-                harness.session.executeStatement(statement("second"), guardedContext()).then(() => completionOrder.push("second")),
-                harness.session.executeStatement(statement("third"), guardedContext()).then(() => completionOrder.push("third")),
+                harness.session.executeStatement(statement("first"), guardedContext())
+                    .then(() => executedTextsAtEachCompletion.push([...harness.executedTexts()])),
+                harness.session.executeStatement(statement("second"), guardedContext())
+                    .then(() => executedTextsAtEachCompletion.push([...harness.executedTexts()])),
+                harness.session.executeStatement(statement("third"), guardedContext())
+                    .then(() => executedTextsAtEachCompletion.push([...harness.executedTexts()])),
             ]);
 
-            expect(harness.executedTexts()).toEqual(["first", "second", "third"]);
-            expect(completionOrder).toEqual(["first", "second", "third"]);
+            expect(executedTextsAtEachCompletion).toEqual([
+                ["first"],
+                ["first", "second"],
+                ["first", "second", "third"],
+            ]);
         });
 
         test("a statement queued behind a failure aborts with the TYPED error at its own execution — and never reaches the driver", async () => {
