@@ -367,23 +367,36 @@ export class DatabaseConnection
         options?: BatchOptions
     ): Promise<readonly BatchStatementResult[]>
     {
+        // Option validation comes BEFORE the empty-list short-circuit:
+        // option validity is data-independent, and a defeated or
+        // invalid option resolving in silence on an empty list would
+        // ship the bug the first time the list has rows.
+        if (options?.atomic === false)
+        {
+            this.assertNoTransactionOptionsOnNonAtomicBatch(options);
+
+            if (statements.length === 0)
+            {
+                return [];
+            }
+
+            return await this.runNonAtomicBatch(
+                statements.map(([sql, parameters]) => this.rawCompiler.compile(sql, parameters))
+            );
+        }
+
+        const { atomic: _atomicFlagAlreadyHandled, ...transactionOptions } = options ?? {};
+
         if (statements.length === 0)
         {
+            this.transactionRunner.validateBatchTransactionOptions(transactionOptions, this.pinnedSide);
+
             return [];
         }
 
         const compiledStatements = statements.map(
             ([sql, parameters]) => this.rawCompiler.compile(sql, parameters)
         );
-
-        if (options?.atomic === false)
-        {
-            this.assertNoTransactionOptionsOnNonAtomicBatch(options);
-
-            return await this.runNonAtomicBatch(compiledStatements);
-        }
-
-        const { atomic: _atomicFlagAlreadyHandled, ...transactionOptions } = options ?? {};
 
         return await this.transaction(
             async () => await this.runStatementsSequentially(compiledStatements),

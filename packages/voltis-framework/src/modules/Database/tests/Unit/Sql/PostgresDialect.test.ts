@@ -142,6 +142,30 @@ describe("PostgresDialect", () => {
 
             expect(recipe[0]?.text.startsWith("begin")).toBe(true);
         });
+
+        test("the isolation splice fails CLOSED — a value outside the keyword table throws instead of becoming BEGIN text", () => {
+            // BEGIN takes no bind parameters, so the dialect itself is
+            // the last line: an unknown value forced past the type
+            // system must fail loud here, whoever calls it and however
+            // the callers' validation evolves.
+            let observedFailure: unknown = null;
+            try
+            {
+                dialect.composeBeginStatements({ ...NO_MODES, isolation: "read uncommitted; drop table users" as IsolationLevel });
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            expect(observedFailure).toBeInstanceOf(SqlCompilationError);
+            expect((observedFailure as SqlCompilationError).message).toContain("keyword table");
+        });
+
+        test("the engine's timeout ceiling is published on the dialect seam — the int32 setting maximum", () => {
+            expect(dialect.maximumTimeoutSettingMs).toBe(2_147_483_647);
+            expect(PostgresDialect.MAXIMUM_TIMEOUT_SETTING_MS).toBe(2_147_483_647);
+        });
     });
 
     describe("the terminal and savepoint vocabulary", () => {

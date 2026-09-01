@@ -179,6 +179,46 @@ describe("DatabaseRequestState", () => {
             expect(leakWarnings.map((record) => record.context["connection"])).toEqual(["primary", "analytics"]);
         });
 
+        test("one broken handle cannot strand the rest — the sweep isolates each handle and still clears the registry", async () => {
+            // Regression: the sweep loop had no per-handle isolation, so
+            // a synchronous throw while processing handle 1 (a throwing
+            // property, a logger in a bad state) exited before handles
+            // 2..N were examined — every remaining leaked connection
+            // stayed checked out.
+            const capturedLogs = captureLogs();
+            const requestState = new DatabaseRequestState();
+            const store = new RequestScopedInstanceStore();
+
+            const brokenLeak = stubOpenTransaction({ connectionName: "primary" });
+            Object.defineProperty(brokenLeak, "isSettled", {
+                get(): boolean
+                {
+                    throw new Error("this handle's state accessor is broken");
+                },
+            });
+            const healthyLeak = stubOpenTransaction({ connectionName: "analytics" });
+
+            requestState.registerOpenManualTransaction(brokenLeak, store);
+            requestState.registerOpenManualTransaction(healthyLeak, store);
+
+            expect(() => store.dispose()).not.toThrow();
+            await log().flush();
+
+            // The healthy handle behind the broken one was still swept…
+            expect(healthyLeak.rollbackCallCount).toBe(1);
+
+            // …the broken one's failure was reported rather than
+            // swallowed or rethrown…
+            const sweepFailureWarnings = capturedLogs.records().filter(
+                (record) => record.message.includes("Rolling back the leaked manual transaction on 'primary' failed")
+            );
+            expect(sweepFailureWarnings).toHaveLength(1);
+
+            // …and the registry emptied regardless: a second disposal
+            // sweep has nothing left to trip over.
+            expect(() => store.dispose()).not.toThrow();
+        });
+
         test("a rollback that itself fails is caught and logged — never an unhandled rejection masking the sweep", async () => {
             const capturedLogs = captureLogs();
             const requestState = new DatabaseRequestState();

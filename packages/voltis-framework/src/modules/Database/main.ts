@@ -89,6 +89,7 @@ export type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledS
 export type { PoolStats, ConnectionPoolStats } from "@voltis/modules/Database/Types/PoolStats";
 export type { BootCheckReport, BootCheckOutcome, BootCheckStatus } from "@voltis/modules/Database/Types/BootCheckReport";
 export type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/DatabaseShutdownReport";
+export type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/DatabaseQueryFailureCode";
 
 // Config shape — used for type annotations in `config/database.ts`
 export type {

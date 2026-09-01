@@ -233,6 +233,11 @@ export class DatabaseTransaction
     {
         if (statements.length === 0)
         {
+            // The usability guard still applies — an empty batch on a
+            // settled or aborted handle refuses like a full one would,
+            // never resolves in silence.
+            this.session.assertUsableForNewWork();
+
             return [];
         }
 

@@ -140,6 +140,41 @@ describe("TransactionRunner option validation", () => {
 
             expect(harness.factory.creationCount).toBe(1);
         });
+
+        const TIMEOUT_OPTION_NAMES = ["statementTimeoutMs", "lockTimeoutMs", "idleInTransactionTimeoutMs"] as const;
+
+        for (const optionName of TIMEOUT_OPTION_NAMES)
+        {
+            test(`'${optionName}' is bounded by the engine's 32-bit setting domain — the maximum passes, one past it is refused before any socket`, async () => {
+                // Above the int32 ceiling a timeout passes a bare
+                // safe-integer check and then fails at the SERVER
+                // mid-recipe, costing the pooled connection — so the
+                // engine's ceiling completes the honest domain here.
+                const boundedHarness = buildRunnerHarness();
+                await boundedHarness.runner.runCallbackTransaction(
+                    async () => undefined,
+                    { [optionName]: 2_147_483_647 },
+                    null
+                );
+                expect(boundedHarness.factory.creationCount).toBe(1);
+
+                const failure = await captureOptionsError(buildRunnerHarness(), { [optionName]: 2_147_483_648 });
+                expect(failure.optionName).toBe(optionName);
+                expect(failure.message).toContain("32-bit");
+            });
+        }
+
+        test("'retries' stays on the plain safe-integer domain — the 32-bit setting bound is for timeouts only", async () => {
+            const harness = buildRunnerHarness();
+
+            await harness.runner.runCallbackTransaction(
+                async () => undefined,
+                { retries: 2_147_483_648 },
+                null
+            );
+
+            expect(harness.factory.creationCount).toBe(1);
+        });
     });
 
     describe("union and flag option domains", () => {

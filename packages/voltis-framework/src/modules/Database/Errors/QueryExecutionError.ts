@@ -1,4 +1,5 @@
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/DatabaseQueryFailureCode";
 
 /**
  * The server rejected or failed a statement — constraint violation,
@@ -25,10 +26,11 @@ export class QueryExecutionError extends DatabaseError
 {
     public static override readonly displayName: string = "QueryExecutionError";
 
-    // Declared `string`, not the literal, so the typed SQLSTATE
-    // subclasses (`DeadlockDetectedError`, …) can declare their own
-    // code literals — `DatabaseError`'s contract is `string` either way.
-    public override readonly code: string = "database-query-failed";
+    // Declared as the closed union, not `string`: a subclass IS a
+    // QueryExecutionError, so the base's type must admit the class-40
+    // literals — while callers typed against the codes keep `===` and
+    // `switch` narrowing.
+    public override readonly code: DatabaseQueryFailureCode = "database-query-failed";
     public readonly sqlState: string | null;
     public readonly sql: string;
     public readonly parameterCount: number;

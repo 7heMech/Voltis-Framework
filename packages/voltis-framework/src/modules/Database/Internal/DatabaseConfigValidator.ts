@@ -2,6 +2,7 @@ import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/After
 import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
+import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
 import { SslMode } from "@voltis/modules/Database/Types/SslMode";
 import type {
     CertificateSource,
@@ -127,9 +128,17 @@ export class DatabaseConfigValidator
             return;
         }
 
-        // Each key gets its own guard — a null (off) slowQueryMs must
-        // not skip validating its siblings.
-        if (databaseConfig.logging.slowQueryMs !== null)
+        // A null (or any non-object) block fails here with the key
+        // path — never as a TypeError reading keys off null.
+        if (typeof databaseConfig.logging !== "object" || databaseConfig.logging === null)
+        {
+            throw new DatabaseConfigInvalidError("database.logging", "when present, it must be an object.");
+        }
+
+        // Each key gets its own guard — an omitted or null (off)
+        // slowQueryMs must not skip validating its siblings; the block
+        // is usable one key at a time.
+        if (databaseConfig.logging.slowQueryMs !== undefined && databaseConfig.logging.slowQueryMs !== null)
         {
             DatabaseConfigValidator.requirePositiveSafeInteger(
                 databaseConfig.logging.slowQueryMs,
@@ -155,6 +164,11 @@ export class DatabaseConfigValidator
             return;
         }
 
+        if (typeof transactionsConfig !== "object" || transactionsConfig === null)
+        {
+            throw new DatabaseConfigInvalidError("database.transactions", "when present, it must be an object.");
+        }
+
         // Zero is legal — retry deliberately off.
         if (transactionsConfig.defaultRetries !== undefined)
         {
@@ -166,13 +180,24 @@ export class DatabaseConfigValidator
 
         // A config-level 0 would be a second spelling of null-off, so
         // the domain here is positive-or-null; the PER-CALL option
-        // keeps 0 as Postgres's "disabled for this transaction".
+        // keeps 0 as Postgres's "disabled for this transaction". The
+        // upper bound is the engine's: timeout settings are 32-bit,
+        // so a larger value would only fail later, at the server.
         if (transactionsConfig.idleInTransactionTimeoutMs !== undefined && transactionsConfig.idleInTransactionTimeoutMs !== null)
         {
             DatabaseConfigValidator.requirePositiveSafeInteger(
                 transactionsConfig.idleInTransactionTimeoutMs,
                 "database.transactions.idleInTransactionTimeoutMs"
             );
+
+            if (transactionsConfig.idleInTransactionTimeoutMs > PostgresDialect.MAXIMUM_TIMEOUT_SETTING_MS)
+            {
+                throw new DatabaseConfigInvalidError(
+                    "database.transactions.idleInTransactionTimeoutMs",
+                    `received ${transactionsConfig.idleInTransactionTimeoutMs} — the engine's timeout ` +
+                    `settings are 32-bit values, so the maximum is ${PostgresDialect.MAXIMUM_TIMEOUT_SETTING_MS}.`
+                );
+            }
         }
 
         if (

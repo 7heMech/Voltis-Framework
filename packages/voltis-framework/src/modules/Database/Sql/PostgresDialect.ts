@@ -1,7 +1,11 @@
+import { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
 import type { TransactionBeginModes } from "@voltis/modules/Database/Types/TransactionBeginModes";
+
+/** The transaction-scoped settings the begin recipe may emit — a closed, dialect-owned set. */
+type LocalTimeoutSettingName = "statement_timeout" | "lock_timeout" | "idle_in_transaction_session_timeout";
 
 /**
  * The Postgres flavour of the dialect seam: `$n` parameter
@@ -10,14 +14,37 @@ import type { TransactionBeginModes } from "@voltis/modules/Database/Types/Trans
  * which means one segment cannot contain a literal dot.
  *
  * Also owns the transaction-control vocabulary. `BEGIN` mode keywords
- * come from the validated `IsolationLevel` as-const values — never
- * from user strings — so the one statement that cannot take bind
- * parameters has no injection surface; the per-transaction timeouts
- * travel through `set_config(name, $1, true)`, `SET LOCAL`'s exact
- * parameterised equivalent (`SET LOCAL` itself cannot take binds).
+ * come through {@link ISOLATION_KEYWORDS} — a closed lookup, so an
+ * unknown isolation value fails loud INSIDE this class rather than
+ * splicing arbitrary text into the one statement that cannot take
+ * bind parameters, whoever calls it and however the callers'
+ * validation evolves. The per-transaction timeouts travel through
+ * `set_config(name, $1, true)`, `SET LOCAL`'s exact parameterised
+ * equivalent (`SET LOCAL` itself cannot take binds).
  */
 export class PostgresDialect implements SqlDialect
 {
+    /**
+     * Postgres timeout settings are int32 GUCs — anything above this
+     * passes a bare safe-integer check and then fails at the server
+     * with 22023, costing the pooled connection the recipe ran on.
+     */
+    public static readonly MAXIMUM_TIMEOUT_SETTING_MS: number = 2_147_483_647;
+
+    /**
+     * The keyword text per validated isolation level. The union's
+     * values ARE the keywords, so the table looks tautological — its
+     * point is fail-closed emission: a value outside the union throws
+     * instead of becoming SQL text.
+     */
+    private static readonly ISOLATION_KEYWORDS: Readonly<Record<IsolationLevel, string>> = {
+        [IsolationLevel.ReadCommitted]: "read committed",
+        [IsolationLevel.RepeatableRead]: "repeatable read",
+        [IsolationLevel.Serializable]: "serializable",
+    };
+
+    public readonly maximumTimeoutSettingMs: number = PostgresDialect.MAXIMUM_TIMEOUT_SETTING_MS;
+
     public parameterPlaceholder(position: number): string
     {
         return `$${position}`;
@@ -96,9 +123,8 @@ export class PostgresDialect implements SqlDialect
 
     /**
      * `begin` with space-separated mode keywords. The isolation
-     * values from the validated as-const union ARE the Postgres
-     * keyword text (`"read committed"`, …), so no mapping layer sits
-     * between the option and the emitted SQL; `readOnly: false`
+     * keyword comes from the closed lookup — never from the incoming
+     * value directly — so this text is fail-closed; `readOnly: false`
      * deliberately emits nothing — modes are additive keywords, and
      * absence leaves the session default in charge.
      */
@@ -108,7 +134,18 @@ export class PostgresDialect implements SqlDialect
 
         if (modes.isolation !== null)
         {
-            modeKeywords.push(`isolation level ${modes.isolation}`);
+            const isolationKeyword: string | undefined = PostgresDialect.ISOLATION_KEYWORDS[modes.isolation];
+
+            if (isolationKeyword === undefined)
+            {
+                throw new SqlCompilationError(
+                    `Isolation level '${String(modes.isolation)}' is not a member of the dialect's keyword ` +
+                    `table — BEGIN takes no bind parameters, so an unknown value must fail here rather ` +
+                    `than become SQL text.`
+                );
+            }
+
+            modeKeywords.push(`isolation level ${isolationKeyword}`);
         }
 
         if (modes.readOnly === true)
@@ -132,11 +169,12 @@ export class PostgresDialect implements SqlDialect
     /**
      * One transaction-scoped setting: `set_config(name, value, true)`
      * reverts at transaction end exactly like `SET LOCAL`. The
-     * setting name is a dialect-owned literal (the three call sites
-     * above), never user input; the validated millisecond value is
-     * the one bind, stringified because `set_config` takes text.
+     * setting name is closed to the dialect-owned union — the type
+     * refuses anything but the three literals — and the validated
+     * millisecond value is the one bind, stringified because
+     * `set_config` takes text.
      */
-    private composeLocalSettingStatement(settingName: string, milliseconds: number): CompiledStatement
+    private composeLocalSettingStatement(settingName: LocalTimeoutSettingName, milliseconds: number): CompiledStatement
     {
         return {
             text: `select set_config('${settingName}', $1, true)`,

@@ -72,7 +72,7 @@ Every option is validated loudly before a socket is touched — a bad value, an 
 | `readOnly` | `BEGIN READ ONLY`, **server-enforced**: any write inside fails with the server's own `25006` — never a client-side guess. |
 | `deferrable` | Legal only with `isolation: IsolationLevel.Serializable` and `readOnly: true` — the one combination Postgres gives it meaning. See [read-only transactions](#read-only-transactions-and-the-read-side). |
 | `retries` | Automatic re-runs on deadlock / serialisation failure. See [automatic retry](#automatic-retry). |
-| `statementTimeoutMs` / `lockTimeoutMs` / `idleInTransactionTimeoutMs` | Transaction-scoped server settings, applied with `SET LOCAL` semantics: they override any session value for this transaction only and **revert at settlement**, so a pooled session is returned exactly as it was borrowed. Per-call `0` keeps its Postgres meaning — that setting disabled for this transaction. |
+| `statementTimeoutMs` / `lockTimeoutMs` / `idleInTransactionTimeoutMs` | Transaction-scoped server settings, applied with `SET LOCAL` semantics: they override any session value for this transaction only and **revert at settlement**, so a pooled session is returned exactly as it was borrowed. Integers in `0 … 2_147_483_647` (the engine's timeout settings are 32-bit); per-call `0` keeps its Postgres meaning — that setting disabled for this transaction. |
 | `afterCommitHookFailure` | Per-call override of the hook-failure policy. See [hooks](#hooks--aftercommit-and-afterrollback). |
 
 The app-wide defaults behind `retries`, `idleInTransactionTimeoutMs`, and `afterCommitHookFailure` live in [`database.transactions`](./configuration.md); every per-call option overrides its setting.

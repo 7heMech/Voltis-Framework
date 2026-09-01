@@ -353,6 +353,32 @@ export class TransactionRunner
     }
 
     /**
+     * Validate a batch's transaction options exactly as running the
+     * batch would — the nested absent-or-equal rules inside an active
+     * transaction, the top-level domains otherwise — WITHOUT opening
+     * anything. `batch()` calls this for an empty statement list:
+     * option validity is data-independent, so an empty list must
+     * refuse the same options a full one would instead of resolving
+     * in silence.
+     */
+    public validateBatchTransactionOptions(
+        options: TransactionOptions | undefined,
+        pinnedSide: ConnectionSide | null
+    ): void
+    {
+        const activeSession = TransactionScope.activeSessionFor(this.connectionName);
+
+        if (activeSession !== null)
+        {
+            this.validateNestedScopeOptions(options, activeSession);
+
+            return;
+        }
+
+        this.validateTopLevelOptions(options, pinnedSide, { allowsRetries: true });
+    }
+
+    /**
      * Settle a manual handle — a thin delegation to the shared
      * settler. `commit()` on a spent handle reports HOW it settled;
      * on an aborted one it is refused WITHOUT settling (the caller
@@ -761,6 +787,20 @@ export class TransactionRunner
         }
 
         this.validateNonNegativeSafeIntegerOption(optionName, candidateValue);
+
+        // The engine's own ceiling completes the honest domain: a
+        // timeout above it would pass the safe-integer check here and
+        // then fail at the server mid-recipe, costing the pooled
+        // connection — a server error naming a Postgres parameter
+        // instead of this option.
+        if (candidateValue > this.dialect.maximumTimeoutSettingMs)
+        {
+            throw new TransactionOptionsInvalidError(
+                `Transaction option '${optionName}' must be at most ${this.dialect.maximumTimeoutSettingMs} ` +
+                `(received ${String(candidateValue)}) — the engine's timeout settings are 32-bit values.`,
+                { optionName }
+            );
+        }
     }
 
     private validateNonNegativeSafeIntegerOption(optionName: string, candidateValue: unknown): void

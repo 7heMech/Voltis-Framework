@@ -206,21 +206,28 @@ export class DatabaseFrameworkModule extends FrameworkModule
      * `database.shutdownDrainGraceMs` at or above the overall shutdown
      * ceiling (`app.shutdown.timeoutMs`, default applied) can never be
      * honoured — the whole sequence shares that ceiling — so it fails
-     * the boot. The framework DEFAULT grace deliberately never fails
-     * this check: a default may not brick a boot because another
-     * namespace was legally tuned down — the drain-time budget clamp
-     * absorbs that combination instead.
+     * the boot. The framework DEFAULT grace never fails this check,
+     * whether it arrives by omission or written out explicitly — the
+     * shipped config files state every default for readability, and a
+     * value the developer did not choose may not brick a boot because
+     * another namespace was legally tuned down. The drain-time budget
+     * clamp absorbs that combination instead.
      */
     private static rejectDrainGraceOutsideShutdownCeiling(databaseConfig: DatabaseConfigShape): void
     {
         const configuredGraceMs = databaseConfig.shutdownDrainGraceMs;
 
-        if (configuredGraceMs === undefined)
+        if (configuredGraceMs === undefined || configuredGraceMs === DatabaseManager.DEFAULT_DRAIN_IN_USE_GRACE_MS)
         {
             return;
         }
 
-        const shutdownCeilingMs = config.get<number>("app.shutdown.timeoutMs", DEFAULT_SHUTDOWN_TIMEOUT_MS);
+        // The `??` matters: a present-but-undefined ceiling key reports
+        // found to the config lookup, which then returns undefined
+        // instead of the fallback — and a comparison against undefined
+        // would silently disarm this check.
+        const shutdownCeilingMs = config.get<number>("app.shutdown.timeoutMs", DEFAULT_SHUTDOWN_TIMEOUT_MS)
+            ?? DEFAULT_SHUTDOWN_TIMEOUT_MS;
 
         if (configuredGraceMs >= shutdownCeilingMs)
         {

@@ -233,6 +233,24 @@ describe("DatabaseConfigValidator", () => {
             expect(failure.configKeyPath).toBe("database.logging.slowTransactionMs");
             expect(failure.message).toContain("it must be a positive integer");
         });
+
+        test("the block is usable one key at a time — slowTransactionMs alone, with slowQueryMs omitted entirely, passes", () => {
+            // Regression: slowQueryMs was the block's one required key,
+            // so turning on ONLY transaction logging was a type error
+            // and a boot failure — making its own documented "Default
+            // null" unreachable.
+            expect(() => validate(configWith({}, { logging: { slowTransactionMs: 2_000 } }))).not.toThrow();
+            expect(() => validate(configWith({}, { logging: {} }))).not.toThrow();
+        });
+
+        test("a non-object logging block fails naming the block's key path — never a TypeError reading keys off null", () => {
+            const nullBlockFailure = captureInvalidError(configWith({}, { logging: null as never }));
+            expect(nullBlockFailure.configKeyPath).toBe("database.logging");
+            expect(nullBlockFailure.message).toContain("must be an object");
+
+            const stringBlockFailure = captureInvalidError(configWith({}, { logging: "verbose" as never }));
+            expect(stringBlockFailure.configKeyPath).toBe("database.logging");
+        });
     });
 
     describe("database.transactions", () => {
@@ -263,6 +281,28 @@ describe("DatabaseConfigValidator", () => {
             const failure = captureInvalidError(configWith({}, { transactions: { idleInTransactionTimeoutMs: 0 } }));
             expect(failure.configKeyPath).toBe("database.transactions.idleInTransactionTimeoutMs");
             expect(failure.message).toContain("it must be a positive integer");
+        });
+
+        test("idleInTransactionTimeoutMs is bounded by the engine's 32-bit setting domain — the maximum passes, one past it fails naming the cap", () => {
+            // Above the int32 ceiling the value would pass a bare
+            // safe-integer check and then fail at the SERVER mid-recipe
+            // — a Postgres error instead of this key path.
+            expect(() => validate(configWith({}, { transactions: { idleInTransactionTimeoutMs: 2_147_483_647 } }))).not.toThrow();
+
+            const failure = captureInvalidError(configWith({}, {
+                transactions: { idleInTransactionTimeoutMs: 2_147_483_648 },
+            }));
+            expect(failure.configKeyPath).toBe("database.transactions.idleInTransactionTimeoutMs");
+            expect(failure.message).toContain("2147483647");
+        });
+
+        test("a non-object transactions block fails naming the block's key path — never a TypeError reading keys off null", () => {
+            const nullBlockFailure = captureInvalidError(configWith({}, { transactions: null as never }));
+            expect(nullBlockFailure.configKeyPath).toBe("database.transactions");
+            expect(nullBlockFailure.message).toContain("must be an object");
+
+            const numberBlockFailure = captureInvalidError(configWith({}, { transactions: 3 as never }));
+            expect(numberBlockFailure.configKeyPath).toBe("database.transactions");
         });
 
         test("afterCommitHookFailure accepts both documented policies and rejects anything else naming them", () => {

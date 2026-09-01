@@ -1,6 +1,14 @@
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 
 /**
+ * The one `code` a `DeadlockDetectedError` carries — this class's
+ * member of the `DatabaseQueryFailureCode` union. A value outside the
+ * union would fail the override's assignability check, so the alias
+ * cannot drift.
+ */
+type DeadlockDetectedCode = "database-deadlock-detected";
+
+/**
  * SQLSTATE 40P01 `deadlock_detected` — the server broke a lock cycle
  * by aborting this transaction as the victim. Retryable by design:
  * Postgres expects the victim to re-run, and the `retries`
@@ -17,7 +25,7 @@ export class DeadlockDetectedError extends QueryExecutionError
 {
     public static override readonly displayName: string = "DeadlockDetectedError";
 
-    public override readonly code: string = "database-deadlock-detected";
+    public override readonly code: DeadlockDetectedCode = "database-deadlock-detected";
 
     public constructor(
         serverMessage: string,

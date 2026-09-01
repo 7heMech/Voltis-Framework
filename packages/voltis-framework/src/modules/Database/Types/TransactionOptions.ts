@@ -61,7 +61,8 @@ export type TransactionOptions = {
     /**
      * Transaction-scoped `statement_timeout` in milliseconds —
      * applied with `SET LOCAL` semantics, overriding any session
-     * value for this transaction only. Non-negative safe integer;
+     * value for this transaction only. Integer in
+     * `0 … 2_147_483_647` (the engine's timeout settings are 32-bit);
      * `0` keeps its Postgres meaning: the timeout disabled for this
      * transaction.
      */
@@ -69,8 +70,8 @@ export type TransactionOptions = {
 
     /**
      * Transaction-scoped `lock_timeout` in milliseconds — never wait
-     * on a lock beyond this. Non-negative safe integer; `0` keeps its
-     * Postgres meaning: disabled for this transaction.
+     * on a lock beyond this. Integer in `0 … 2_147_483_647`; `0`
+     * keeps its Postgres meaning: disabled for this transaction.
      */
     readonly lockTimeoutMs?: number;
 
@@ -78,9 +79,9 @@ export type TransactionOptions = {
      * Transaction-scoped `idle_in_transaction_session_timeout` in
      * milliseconds — the server terminates the session (FATAL 25P03)
      * if the transaction sits idle this long, which is also the deep
-     * safety net for a leaked manual handle. Non-negative safe
-     * integer; `0` keeps its Postgres meaning: disabled for this
-     * transaction.
+     * safety net for a leaked manual handle. Integer in
+     * `0 … 2_147_483_647`; `0` keeps its Postgres meaning: disabled
+     * for this transaction.
      */
     readonly idleInTransactionTimeoutMs?: number;
 

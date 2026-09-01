@@ -7,10 +7,12 @@ import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
+import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { BatchOptions } from "@voltis/modules/Database/Types/BatchOptions";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 ensureTestLoggerBootstrapped();
@@ -344,6 +346,89 @@ describe("batch statements", () => {
 
             expect(results).toEqual([]);
             expect(harness.openedConnections).toHaveLength(0);
+        });
+
+        test("an empty list still validates its options — option validity is data-independent, so nothing resolves in silence", async () => {
+            // Regression: the empty-list short-circuit once ran before
+            // any option validation, so a defeated or invalid option on
+            // a generated-but-empty list resolved clean in dev and
+            // shipped — surfacing only on the first run with rows.
+            const harness = buildHarness();
+
+            let defeatedOptionFailure: unknown = null;
+            try
+            {
+                await harness.connection.batch([], { atomic: false, retries: 2 });
+            }
+            catch (thrown)
+            {
+                defeatedOptionFailure = thrown;
+            }
+            expect(defeatedOptionFailure).toBeInstanceOf(TransactionOptionsInvalidError);
+            expect((defeatedOptionFailure as TransactionOptionsInvalidError).optionName).toBe("retries");
+            expect((defeatedOptionFailure as TransactionOptionsInvalidError).message).toContain("atomic: false");
+
+            let invalidOptionFailure: unknown = null;
+            try
+            {
+                await harness.connection.batch([], { isolation: "snapshot" as never });
+            }
+            catch (thrown)
+            {
+                invalidOptionFailure = thrown;
+            }
+            expect(invalidOptionFailure).toBeInstanceOf(TransactionOptionsInvalidError);
+            expect((invalidOptionFailure as TransactionOptionsInvalidError).optionName).toBe("isolation");
+
+            // Valid options on an empty list still resolve to [] with
+            // zero connections acquired.
+            expect(await harness.connection.batch([], { isolation: "serializable" })).toEqual([]);
+            expect(harness.openedConnections).toHaveLength(0);
+        });
+
+        test("an empty list inside an ambient transaction runs the NESTED option checks — a disagreeing option refuses exactly like a full list", async () => {
+            const harness = buildHarness();
+
+            let observedFailure: unknown = null;
+            await harness.connection.transaction(async () =>
+            {
+                try
+                {
+                    await harness.connection.batch([], { isolation: "serializable" });
+                }
+                catch (thrown)
+                {
+                    observedFailure = thrown;
+                }
+            });
+
+            expect(observedFailure).toBeInstanceOf(TransactionOptionsInvalidError);
+            expect((observedFailure as TransactionOptionsInvalidError).optionName).toBe("isolation");
+            expect((observedFailure as TransactionOptionsInvalidError).message).toContain("absent or equal");
+        });
+
+        test("trx.batch([]) on a settled handle refuses with the settled error — the usability guard survives the empty short-circuit", async () => {
+            const harness = buildHarness();
+            let capturedTransaction: DatabaseTransaction | null = null;
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                capturedTransaction = transaction;
+            });
+
+            let observedFailure: unknown = null;
+            try
+            {
+                // The cast reopens the closure-assigned union — control
+                // flow cannot see the callback's assignment.
+                await (capturedTransaction as DatabaseTransaction | null)?.batch([]);
+            }
+            catch (thrown)
+            {
+                observedFailure = thrown;
+            }
+
+            expect(observedFailure).toBeInstanceOf(TransactionSettledError);
         });
 
         test("a batch inside a savepoint inside a retried transaction — the full composed sequence, attempt by attempt", async () => {

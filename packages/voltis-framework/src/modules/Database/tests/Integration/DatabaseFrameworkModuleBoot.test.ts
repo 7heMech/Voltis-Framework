@@ -310,6 +310,48 @@ describe("DatabaseFrameworkModule integration", () => {
 
             await module.boot(container);
         });
+
+        test("an EXPLICIT grace equal to the framework default is treated as the default — a tuned-down ceiling boots clean with it written out", async () => {
+            // Regression: the shipped config files state every default
+            // explicitly for readability, so `shutdownDrainGraceMs:
+            // 5_000` written out must behave exactly like an omitted
+            // key. When the check compared any explicit value against
+            // the ceiling, a scaffolded app plus a legally tuned-down
+            // APP_SHUTDOWN_TIMEOUT_MS failed the boot over a number
+            // the developer never chose.
+            const { module, container } = registeredModuleWithShutdownCeiling(
+                { ...NO_DATABASE_CONFIG, shutdownDrainGraceMs: DatabaseManager.DEFAULT_DRAIN_IN_USE_GRACE_MS },
+                DatabaseManager.DEFAULT_DRAIN_IN_USE_GRACE_MS
+            );
+
+            await module.boot(container);
+        });
+
+        test("a NON-default explicit grace keeps the rejection — writing out the default is exempt, choosing a value is not", async () => {
+            const { module, container } = registeredModuleWithShutdownCeiling(
+                { ...NO_DATABASE_CONFIG, shutdownDrainGraceMs: 4_999 },
+                4_000
+            );
+
+            await expect(module.boot(container)).rejects.toBeInstanceOf(DatabaseConfigInvalidError);
+        });
+
+        test("a present-but-undefined ceiling key still arms the check against the DEFAULT ceiling — a comparison against undefined must not disarm it", async () => {
+            // Regression: the config lookup reports found for a
+            // present-but-undefined key and returns undefined instead
+            // of the fallback — and `grace >= undefined` is false, so
+            // the check silently no-opped for exactly the config shape
+            // a stray `timeoutMs: env("...")` produces.
+            const repository = installTestConfigRepository();
+            repository.set("database", { ...NO_DATABASE_CONFIG, shutdownDrainGraceMs: 40_000 });
+            repository.set("app", { shutdown: { timeoutMs: undefined } });
+
+            const module = new DatabaseFrameworkModule();
+            const container = createTestServiceContainer();
+            module.register(container);
+
+            await expect(module.boot(container)).rejects.toBeInstanceOf(DatabaseConfigInvalidError);
+        });
     });
 
     describe("lifecycle guards", () => {

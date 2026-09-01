@@ -12,6 +12,15 @@ import type { TransactionBeginModes } from "@voltis/modules/Database/Types/Trans
  */
 export interface SqlDialect
 {
+    /**
+     * The engine's ceiling for a timeout setting, in milliseconds —
+     * the upper bound of the honest domain for every timeout option
+     * the begin recipe emits. Postgres's timeout settings are int32
+     * values, so anything above 2 147 483 647 would pass a bare
+     * safe-integer check and then fail at the server.
+     */
+    readonly maximumTimeoutSettingMs: number;
+
     /** The bind placeholder for a 1-based parameter position (`$3`, `?`, …). */
     parameterPlaceholder(position: number): string;
 

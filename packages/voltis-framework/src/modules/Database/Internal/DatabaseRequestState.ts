@@ -79,36 +79,76 @@ export class DatabaseRequestState
      */
     private rollBackLeakedManualTransactions(): void
     {
-        for (const [handle, registeredAtMonotonicMs] of this.openManualTransactionRegisteredAtMs)
+        try
         {
-            if (handle.isSettled)
+            for (const [handle, registeredAtMonotonicMs] of this.openManualTransactionRegisteredAtMs)
             {
-                continue;
+                // Per-handle isolation: this is a best-effort cleanup
+                // net, so one handle's failure — a throwing property, a
+                // logger in a bad state — must never strand the
+                // remaining leaked connections unswept.
+                try
+                {
+                    this.rollBackOneLeakedTransaction(handle, registeredAtMonotonicMs);
+                }
+                catch (handleSweepFailure)
+                {
+                    this.reportSweepFailure(handle, handleSweepFailure);
+                }
             }
+        }
+        finally
+        {
+            this.openManualTransactionRegisteredAtMs.clear();
+        }
+    }
 
-            const openForMs = Math.round(performance.now() - registeredAtMonotonicMs);
-
-            log().channel("Database").warn(
-                `A manual transaction on '${handle.connectionName}' was still open when its request ` +
-                `settled — rolling it back and returning the connection to the pool. It had been open ` +
-                `for ${openForMs}ms; settle every beginTransaction() handle with commit() or rollback() ` +
-                `before the request ends.`,
-                { connection: handle.connectionName, openForMs }
-            );
-
-            handle.rollback().catch((rollbackFailure: unknown) =>
-            {
-                log().channel("Database").warn(
-                    `Rolling back the leaked manual transaction on '${handle.connectionName}' failed — ` +
-                    `the connection is likely already gone, and its pool heals independently.`,
-                    {
-                        connection: handle.connectionName,
-                        error: rollbackFailure instanceof Error ? rollbackFailure.message : String(rollbackFailure),
-                    }
-                );
-            });
+    private rollBackOneLeakedTransaction(handle: OpenManualTransaction, registeredAtMonotonicMs: number): void
+    {
+        if (handle.isSettled)
+        {
+            return;
         }
 
-        this.openManualTransactionRegisteredAtMs.clear();
+        const openForMs = Math.round(performance.now() - registeredAtMonotonicMs);
+
+        log().channel("Database").warn(
+            `A manual transaction on '${handle.connectionName}' was still open when its request ` +
+            `settled — rolling it back and returning the connection to the pool. It had been open ` +
+            `for ${openForMs}ms; settle every beginTransaction() handle with commit() or rollback() ` +
+            `before the request ends.`,
+            { connection: handle.connectionName, openForMs }
+        );
+
+        handle.rollback().catch((rollbackFailure: unknown) =>
+        {
+            this.reportSweepFailure(handle, rollbackFailure);
+        });
+    }
+
+    /**
+     * The sweep's one failure sink. Reporting itself must not throw —
+     * a logger in a bad state during teardown would otherwise strand
+     * the remaining handles — so a reporting failure falls back to
+     * `reportError`, the same last-resort channel the instance store's
+     * disposal uses.
+     */
+    private reportSweepFailure(handle: OpenManualTransaction, sweepFailure: unknown): void
+    {
+        try
+        {
+            log().channel("Database").warn(
+                `Rolling back the leaked manual transaction on '${handle.connectionName}' failed — ` +
+                `the connection is likely already gone, and its pool heals independently.`,
+                {
+                    connection: handle.connectionName,
+                    error: sweepFailure instanceof Error ? sweepFailure.message : String(sweepFailure),
+                }
+            );
+        }
+        catch (reportingFailure)
+        {
+            reportError(reportingFailure);
+        }
     }
 }

@@ -101,7 +101,7 @@ The contract, stated plainly:
 ## Routing, and two edges
 
 - A batch is **write-natured**: it routes to the write side, a pinned view's pin applies, and sticky read-your-writes is flagged once for the invocation — exactly like the write verbs.
-- **An empty list returns `[]` without touching a socket.** Generated statement lists are legitimately empty sometimes; an empty script is a no-op, not an error.
+- **An empty list returns `[]` without touching a socket** — but its options are still validated first: option validity is data-independent, so `atomic: false` beside a transaction option, or an invalid option value, refuses on an empty list exactly as it would on a full one. Generated statement lists are legitimately empty sometimes; an empty script is a no-op, not an error.
 - A slow statement inside a batch logs through the ordinary [slow-query warning](./monitoring.md#slow-query-logging) — batch statements are bound, so their text is safe to log.
 
 ---

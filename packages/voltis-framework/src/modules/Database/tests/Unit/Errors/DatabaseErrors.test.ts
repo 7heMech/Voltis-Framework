@@ -20,6 +20,7 @@ import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClo
 import { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
+import type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/DatabaseQueryFailureCode";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
@@ -265,6 +266,25 @@ describe("Database module errors", () => {
             const codes = ERROR_CATALOGUE.map((entry) => entry.expectedCode);
 
             expect(new Set(codes).size).toBe(codes.length);
+        });
+
+        test("the query-failure codes keep compile-time narrowing — each subclass declares its own literal and the base the closed union", () => {
+            // The annotations ARE the pin, held by `bun run typecheck`:
+            // widening any of these declarations back to `string` makes
+            // the assignments below illegal. Callers typed against the
+            // codes (exhaustive switches, Record keys) rely on exactly
+            // this narrowing.
+            const queryStatementDetails = { sqlState: null, sql: "select 1", parameterCount: 0 };
+            const deadlockCode: "database-deadlock-detected" =
+                new DeadlockDetectedError("deadlock detected", queryStatementDetails).code;
+            const serializationCode: "database-serialization-failure" =
+                new SerializationFailureError("could not serialize access", queryStatementDetails).code;
+            const familyCode: DatabaseQueryFailureCode =
+                new QueryExecutionError("query failed", queryStatementDetails).code;
+
+            expect(deadlockCode).toBe("database-deadlock-detected");
+            expect(serializationCode).toBe("database-serialization-failure");
+            expect(familyCode).toBe("database-query-failed");
         });
     });
 

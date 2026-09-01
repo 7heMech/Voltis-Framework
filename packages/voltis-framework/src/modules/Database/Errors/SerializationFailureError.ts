@@ -1,6 +1,14 @@
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 
 /**
+ * The one `code` a `SerializationFailureError` carries — this class's
+ * member of the `DatabaseQueryFailureCode` union. A value outside the
+ * union would fail the override's assignability check, so the alias
+ * cannot drift.
+ */
+type SerializationFailureCode = "database-serialization-failure";
+
+/**
  * SQLSTATE 40001 `serialization_failure` — under REPEATABLE READ or
  * SERIALIZABLE, committing this transaction would have broken
  * snapshot or serial-order guarantees, so the server aborted it (SSI
@@ -20,7 +28,7 @@ export class SerializationFailureError extends QueryExecutionError
 {
     public static override readonly displayName: string = "SerializationFailureError";
 
-    public override readonly code: string = "database-serialization-failure";
+    public override readonly code: SerializationFailureCode = "database-serialization-failure";
 
     public constructor(
         serverMessage: string,
