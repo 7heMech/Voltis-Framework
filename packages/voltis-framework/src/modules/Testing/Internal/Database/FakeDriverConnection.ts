@@ -1,11 +1,14 @@
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { FakeDriverCursor } from "@voltis/modules/Testing/Internal/Database/FakeDriverCursor";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { SqlLexer } from "@voltis/modules/Database/Sql/SqlLexer";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
+import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
+import type { FakeDriverCursorScript } from "@voltis/modules/Testing/Internal/Database/FakeDriverCursor";
 
 export type FakeDriverConnectionOptions = {
     /** Rendered into rejection messages; defaults to a fake redacted form. */
@@ -58,10 +61,10 @@ type ScriptedRule = {
  * work with `ConnectionLostError` and never reconnects; `close()` is
  * settle-safe on any state and never announces a death.
  *
- * Recording is ATTEMPT-based: `executedStatements`, `executedRawTexts`
- * and `pingCount` grow on every call, including calls that reject for
- * a dead or closed state — so tests can assert both what ran and what
- * was wrongly attempted.
+ * Recording is ATTEMPT-based: `executedStatements`, `executedRawTexts`,
+ * `pingCount` and `openedCursors` grow on every call, including calls
+ * that reject for a dead or closed state — so tests can assert both
+ * what ran and what was wrongly attempted.
  */
 export class FakeDriverConnection implements DriverConnection
 {
@@ -78,6 +81,7 @@ export class FakeDriverConnection implements DriverConnection
 
     private readonly statementLog: CompiledStatement[] = [];
     private readonly rawTextLog: string[] = [];
+    private readonly openedCursorLog: FakeDriverCursor[] = [];
     private pingAttempts = 0;
     private closeCalls = 0;
 
@@ -102,6 +106,19 @@ export class FakeDriverConnection implements DriverConnection
     public get executedRawTexts(): readonly string[]
     {
         return this.rawTextLog;
+    }
+
+    /**
+     * Every cursor `openCursor()` built, in call order — opens that
+     * then rejected (dead connection, stacked text) included, so a
+     * wrongly attempted open is as assertable as a served one. Each
+     * entry is the live `FakeDriverCursor` instance, carrying its
+     * `statement`, `batchSize`, `readCount`, `closeCount` and
+     * `isClosed`.
+     */
+    public get openedCursors(): readonly FakeDriverCursor[]
+    {
+        return this.openedCursorLog;
     }
 
     public get pingCount(): number
@@ -298,6 +315,78 @@ export class FakeDriverConnection implements DriverConnection
         );
     }
 
+    /**
+     * Mirrors the real adapter's cursor open: an unusable connection
+     * is refused at the call, stacked text is rejected exactly as
+     * `execute()` rejects it (the real portal's Parse is
+     * extended-protocol, so the server refuses stacking by protocol),
+     * and the returned cursor serves the MATCHED script — a result
+     * (or the default) sliced into `batchSize` batches, a scripted
+     * failure rejecting every read. The cursor is recorded on
+     * `openedCursors` before the guards run, keeping recording
+     * attempt-based.
+     */
+    public async openCursor(statement: CompiledStatement, batchSize: number): Promise<DriverCursor>
+    {
+        const cursor = new FakeDriverCursor({
+            statement,
+            batchSize,
+            script: this.resolveCursorScript(statement),
+            resolveConnectionLoss: () => this.resolveConnectionLoss(),
+        });
+
+        this.openedCursorLog.push(cursor);
+        this.rejectWhenUnusable();
+        await this.applyExecuteLatency();
+        this.rejectStackedStatements(statement);
+
+        return cursor;
+    }
+
+    /**
+     * The cursor's view of the script table: the same first-match
+     * rule as `execute()`, collapsed to what a cursor can serve —
+     * rows to slice or a failure to reject with. A parameter echo
+     * serves its one echo row, so the contract suite can prove bound
+     * values travel through the cursor path exactly as through
+     * `execute()`.
+     */
+    private resolveCursorScript(statement: CompiledStatement): FakeDriverCursorScript
+    {
+        const matchedRule = this.scriptedRules.find((rule) => statement.text.includes(rule.textFragment));
+
+        if (matchedRule === undefined)
+        {
+            return {
+                kind: "batches",
+                rows: this.defaultResult.rows,
+                columnNames: this.defaultResult.columnNames,
+            };
+        }
+
+        if (matchedRule.outcome.kind === "failure")
+        {
+            return { kind: "failure", error: matchedRule.outcome.error };
+        }
+
+        if (matchedRule.outcome.kind === "parameter-echo")
+        {
+            const echoColumnName = matchedRule.outcome.columnName;
+
+            return {
+                kind: "batches",
+                rows: [{ [echoColumnName]: statement.parameters.at(0) ?? null }],
+                columnNames: [echoColumnName],
+            };
+        }
+
+        return {
+            kind: "batches",
+            rows: matchedRule.outcome.result.rows,
+            columnNames: matchedRule.outcome.result.columnNames,
+        };
+    }
+
     public async executeRaw(sqlText: string): Promise<void>
     {
         this.rawTextLog.push(sqlText);
@@ -360,13 +449,15 @@ export class FakeDriverConnection implements DriverConnection
      * The real adapter rejects work on a closed or dead client with a
      * connection-loss translation; the fake mirrors that with a fresh
      * error per attempt, the announced death riding in `cause` when
-     * one exists.
+     * one exists. The read has two consumers: this guard throws it,
+     * and the fake cursors reject their reads with it — the same
+     * one-callback shape the real cursor adapter receives.
      */
-    private rejectWhenUnusable(): void
+    private resolveConnectionLoss(): ConnectionLostError | null
     {
         if (this.isClosedDeliberately)
         {
-            throw new ConnectionLostError(
+            return new ConnectionLostError(
                 this.targetDescription,
                 "the fake connection was closed and is not queryable"
             );
@@ -374,11 +465,23 @@ export class FakeDriverConnection implements DriverConnection
 
         if (this.announcedDeath !== null)
         {
-            throw new ConnectionLostError(
+            return new ConnectionLostError(
                 this.targetDescription,
                 "the fake connection has died and is not queryable",
                 { cause: this.announcedDeath }
             );
+        }
+
+        return null;
+    }
+
+    private rejectWhenUnusable(): void
+    {
+        const connectionLoss = this.resolveConnectionLoss();
+
+        if (connectionLoss !== null)
+        {
+            throw connectionLoss;
         }
     }
 

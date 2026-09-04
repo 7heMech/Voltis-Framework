@@ -96,6 +96,7 @@ function gatedCloseConnection(): {
     const connection: DriverConnection = {
         execute: (statement) => underlying.execute(statement),
         executeRaw: (sqlText) => underlying.executeRaw(sqlText),
+        openCursor: (statement, batchSize) => underlying.openCursor(statement, batchSize),
         ping: () => underlying.ping(),
         onDeath: (notifyDeath): void =>
         {
@@ -155,6 +156,7 @@ function gatedPingConnection(): {
     const connection: DriverConnection = {
         execute: (statement) => underlying.execute(statement),
         executeRaw: (sqlText) => underlying.executeRaw(sqlText),
+        openCursor: (statement, batchSize) => underlying.openCursor(statement, batchSize),
         ping: async (): Promise<void> =>
         {
             await pingGate;
@@ -200,6 +202,7 @@ function gatedResetConnection(): {
     const connection: DriverConnection = {
         execute: (statement) => underlying.execute(statement),
         executeRaw: (sqlText) => underlying.executeRaw(sqlText),
+        openCursor: (statement, batchSize) => underlying.openCursor(statement, batchSize),
         ping: () => underlying.ping(),
         onDeath: (notifyDeath): void =>
         {
@@ -909,6 +912,7 @@ describe("ConnectionPool — lifecycle", () => {
             const clockSpendingPingConnection: DriverConnection = {
                 execute: (statement) => underlying.execute(statement),
                 executeRaw: (sqlText) => underlying.executeRaw(sqlText),
+                openCursor: (statement, batchSize) => underlying.openCursor(statement, batchSize),
                 ping: async (): Promise<void> =>
                 {
                     currentMonotonicMs += 60;

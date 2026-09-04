@@ -1,8 +1,12 @@
 import { Client, types as pgTypeRegistry } from "pg";
 import type { ClientConfig, CustomTypesConfig, QueryConfig } from "pg";
+import Cursor from "pg-cursor";
+import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { PgCursorAdapter } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgCursorAdapter";
 import { PgTypeParsers } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgTypeParsers";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
 import type { ConnectionOptions } from "node:tls";
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import { Instant } from "@voltis/modules/DateTime/Instant";
@@ -46,6 +50,13 @@ import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/Re
  *   - the `types` client config is consulted per result field, which
  *     lets the pinned scalar map (`PgTypeParsers`) sit in front of
  *     pg's own registry with everything else delegating to it.
+ *   - a SUBMITTABLE handed to `client.query(...)` (the native cursor
+ *     included) inherits those same parsers with no per-cursor
+ *     wiring: the client assigns its `TypeOverrides` to any
+ *     submittable whose result carries none
+ *     (`query._result._types = this._types` in pg's client), and the
+ *     result selects parsers from that assignment per field — so
+ *     cursor batches decode identically to `execute()` rows.
  *   - pg's `prepareValue` already converts any `ArrayBuffer` view
  *     (`Uint8Array` included) to a `Buffer`, a `bigint` to its
  *     decimal string, a `Date` to a timestamp literal, arrays to
@@ -207,6 +218,47 @@ export class PgClientAdapter implements DriverConnection
     }
 
     /**
+     * Opens a server-side cursor: the statement is parsed and bound
+     * to a named portal over the extended protocol (so the server
+     * rejects stacked text exactly as `execute()`'s pin does), and
+     * batches are pulled through the returned `PgCursorAdapter`.
+     * Rows decode through the client's pinned type parsers with no
+     * cursor-side wiring — see the submittable fact in the class
+     * docblock.
+     *
+     * An unusable connection is refused HERE, at the call — an
+     * explicit guard, so the rejection is not deferred to the first
+     * read — with the library's own lazy rejection (a submittable
+     * queued on a closed client errors on first use) as the backstop
+     * for a connection lost between this guard and the first pull.
+     */
+    public async openCursor(statement: CompiledStatement, batchSize: number): Promise<DriverCursor>
+    {
+        const connectionLoss = this.resolveConnectionLoss();
+
+        if (connectionLoss !== null)
+        {
+            throw connectionLoss;
+        }
+
+        const nativeCursor = new Cursor(
+            statement.text,
+            PgClientAdapter.serialiseBindParameters(statement.parameters)
+        );
+
+        this.client.query(nativeCursor);
+
+        return new PgCursorAdapter({
+            nativeCursor,
+            statement,
+            batchSize,
+            errorTranslator: this.errorTranslator,
+            targetDescription: this.targetDescription,
+            resolveConnectionLoss: () => this.resolveConnectionLoss(),
+        });
+    }
+
+    /**
      * `DISCARD ALL` wipes every kind of session state in one round
      * trip — GUCs, temp tables, prepared statements, LISTEN
      * registrations, session advisory locks, even SET ROLE. Two
@@ -359,6 +411,37 @@ export class PgClientAdapter implements DriverConnection
     {
         this.isClosingDeliberately = true;
         await this.client.end();
+    }
+
+    /**
+     * The connection-usability read the cursor adapter leans on:
+     * `null` while the connection can accept work, otherwise a fresh
+     * `ConnectionLostError` saying why it cannot — a deliberate
+     * `close()` (the pool drain's force-close path sets the flag
+     * before ending the client) or an announced death, which rides as
+     * `cause`. Fresh per call so every rejection carries its own
+     * stack.
+     */
+    private resolveConnectionLoss(): ConnectionLostError | null
+    {
+        if (this.isClosingDeliberately)
+        {
+            return new ConnectionLostError(
+                this.targetDescription,
+                "the connection was closed and is not queryable"
+            );
+        }
+
+        if (this.announcedDeath !== null)
+        {
+            return new ConnectionLostError(
+                this.targetDescription,
+                "the connection has died and is not queryable",
+                { cause: this.announcedDeath }
+            );
+        }
+
+        return null;
     }
 
     private announceDeath(rawError: unknown): void

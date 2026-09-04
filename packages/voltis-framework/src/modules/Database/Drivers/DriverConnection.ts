@@ -1,5 +1,6 @@
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
 
 /**
@@ -26,6 +27,32 @@ export interface DriverConnection
      * for migration scripts.
      */
     executeRaw(sqlText: string): Promise<void>;
+
+    /**
+     * Opens a SERVER-SIDE cursor over one statement, rows pulled in
+     * `batchSize` slices through the returned handle. The portal is
+     * opened by an extended-protocol Parse, which the server rejects
+     * for stacked text exactly as `execute()`'s extended-protocol pin
+     * does — single-statement enforcement stays the SERVER's, by
+     * protocol.
+     *
+     * One native cursor per connection, no interleaving: while a
+     * cursor is open the connection runs nothing else — a plain
+     * statement issued alongside it does not settle until the cursor
+     * closes, and a second cursor queued behind an open one never
+     * becomes usable. Callers own that discipline; the driver does
+     * not police it.
+     *
+     * Failure semantics: a query-class failure surfaces from the
+     * cursor's `read()` and leaves the connection usable; a
+     * connection-class failure marks the connection dead. Either
+     * way the cursor's `close()` is a settled no-op from then on —
+     * a native close waits on a ready signal that a terminated
+     * backend never sends and an errored cursor may never see, so
+     * implementations MUST skip it once the connection is unusable
+     * or a read has failed.
+     */
+    openCursor(statement: CompiledStatement, batchSize: number): Promise<DriverCursor>;
 
     /** A cheap liveness round-trip — the pool's validation probe. */
     ping(): Promise<void>;

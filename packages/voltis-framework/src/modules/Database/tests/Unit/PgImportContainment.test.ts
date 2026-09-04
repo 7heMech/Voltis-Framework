@@ -3,14 +3,16 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 /**
- * This test file pins the **architectural invariant** that `pg` is
- * imported by exactly ONE file in the framework:
+ * This test file pins the **architectural invariant** that `pg` AND
+ * `pg-cursor` are imported by exactly ONE file in the framework:
  * `Database/Drivers/Postgres/Internal/PgClientAdapter.ts` — the same
  * containment the DateTime module applies to luxon. Every other file
- * speaks Voltis types (`DriverConnection`, `CompiledStatement`,
- * `DriverQueryResult`) and the module's own error taxonomy, so a pg
- * upgrade, replacement, or an added MySQL driver never ripples past
- * the adapter seam.
+ * speaks Voltis types (`DriverConnection`, `DriverCursor`,
+ * `CompiledStatement`, `DriverQueryResult`) and the module's own
+ * error taxonomy, so a pg upgrade, replacement, or an added MySQL
+ * driver never ripples past the adapter seam. `PgCursorAdapter`
+ * deliberately types the native cursor STRUCTURALLY rather than
+ * importing it, so even the cursor wrapper stays inside this guard.
  *
  * The scan walks the ENTIRE modules tree, not just Database/ — the
  * invariant is framework-wide, and a stray `import from "pg"` in,
@@ -24,8 +26,16 @@ const ADAPTER_FILE_RELATIVE_PATH = join(
 );
 
 // Both quote styles: the codebase uses double quotes, but a
-// single-quoted import would be the same leak.
-const BANNED_IMPORT_SPECIFIERS = ['from "pg"', "from 'pg'"] as const;
+// single-quoted import would be the same leak. The pg-cursor entries
+// are separate because `from "pg"` does not substring-match
+// `from "pg-cursor"` (the closing quote sits after `pg`) — both
+// specifiers are needed and neither shadows the other.
+const BANNED_IMPORT_SPECIFIERS = [
+    'from "pg"',
+    "from 'pg'",
+    'from "pg-cursor"',
+    "from 'pg-cursor'",
+] as const;
 
 function collectTypeScriptFiles(directory: string): string[]
 {
@@ -67,7 +77,7 @@ function containsBannedImport(source: string): boolean
 
 describe("pg import containment", () =>
 {
-    test("only PgClientAdapter is permitted to import from pg — anywhere in the framework source", () =>
+    test("only PgClientAdapter is permitted to import from pg or pg-cursor — anywhere in the framework source", () =>
     {
         const frameworkFiles = collectTypeScriptFiles(MODULES_ROOT);
 
