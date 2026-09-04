@@ -140,7 +140,7 @@ describe("PostgresDriver session establishment against voltis_test", () => {
         });
     });
 
-    liveTest("statementTimeoutMs is applied server-side and cancels a runaway query as a QUERY failure the connection survives", async () => {
+    liveTest("statementTimeoutMs is applied server-side and cancels a runaway query as StatementTimeoutError — a QUERY failure the connection survives", async () => {
         await withSession({ statementTimeoutMs: 100 }, async (connection) =>
         {
             expect(await currentSetting(connection, "statement_timeout")).toBe("100ms");
@@ -149,8 +149,10 @@ describe("PostgresDriver session establishment against voltis_test", () => {
                 connection.execute({ text: "select pg_sleep(0.5)", parameters: [] })
             );
 
-            // 57014 arrives as plain ERROR severity: a cancelled
-            // statement is a query failure, never a lost connection.
+            // 57014 arrives as plain ERROR severity and is typed
+            // StatementTimeoutError — a cancelled statement is a query
+            // failure the QueryExecutionError family still matches,
+            // never a lost connection.
             expect(reason).toBeInstanceOf(QueryExecutionError);
             expect((reason as QueryExecutionError).sqlState).toBe("57014");
 

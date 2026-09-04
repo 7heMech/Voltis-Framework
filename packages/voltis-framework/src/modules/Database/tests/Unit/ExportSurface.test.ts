@@ -22,10 +22,13 @@ describe("voltis/database export surface", () => {
             "AfterCommitHookFailureMode",
             "AmbiguousColumnError",
             "BootCheckMode",
+            "ChunkBoundary",
+            "ColumnNaming",
             "ConnectionAcquireTimeoutError",
             "ConnectionFailedError",
             "ConnectionLostError",
             "ConnectionSide",
+            "CursorProtection",
             "DB",
             "DatabaseBootCheckFailedError",
             "DatabaseClosedError",
@@ -39,18 +42,30 @@ describe("voltis/database export surface", () => {
             "DatabaseSsl",
             "DeadlockDetectedError",
             "EmptyResultError",
+            "InvalidCursorError",
             "IsolationLevel",
+            "LockNotAvailableError",
+            "LockOutsideTransactionError",
+            "LockStrength",
             "PoolClosedError",
+            "QueryBuildError",
             "QueryExecutionError",
+            "RecordNotFoundError",
+            "SchemaDefinitionError",
             "SerializationFailureError",
             "SessionResetMode",
             "SqlCompilationError",
             "SslMode",
+            "StatementTimeoutError",
+            "StreamIdleTimeoutError",
             "TransactionAbortedError",
             "TransactionOptionsInvalidError",
             "TransactionSettledError",
+            "TransactionStreamOpenError",
             "UnknownConnectionError",
+            "UnrepresentableNumericValueError",
             "UnrepresentableTemporalValueError",
+            "UnrestrictedWriteError",
             "db",
         ]);
     });
@@ -83,6 +98,15 @@ describe("voltis/database export surface", () => {
         });
         expect(databaseBarrel.AfterCommitHookFailureMode).toEqual({ Log: "log", Throw: "throw" });
         expect(databaseBarrel.SessionResetMode).toEqual({ Auto: "auto", Always: "always", Off: "off" });
+        expect(databaseBarrel.LockStrength).toEqual({
+            Update: "update",
+            NoKeyUpdate: "no key update",
+            Share: "share",
+            KeyShare: "key share",
+        });
+        expect(databaseBarrel.ChunkBoundary).toEqual({ Open: "open", Fixed: "fixed" });
+        expect(databaseBarrel.CursorProtection).toEqual({ Encrypted: "encrypted", Signed: "signed", Plain: "plain" });
+        expect(databaseBarrel.ColumnNaming).toEqual({ SnakeCase: "snake-case", AsIs: "as-is" });
     });
 
     test("the tagged-template types are nameable from the barrel — and stay type-only, with no constructor leak", () => {

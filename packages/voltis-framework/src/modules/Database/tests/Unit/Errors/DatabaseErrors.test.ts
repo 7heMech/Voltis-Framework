@@ -8,6 +8,7 @@ import { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/C
 import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
 import { DatabaseBootCheckFailedError } from "@voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
 import { DatabaseConfigMissingError } from "@voltis/modules/Database/Errors/DatabaseConfigMissingError";
@@ -17,16 +18,27 @@ import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/Data
 import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
 import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
+import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
+import { LockNotAvailableError } from "@voltis/modules/Database/Errors/LockNotAvailableError";
+import { LockOutsideTransactionError } from "@voltis/modules/Database/Errors/LockOutsideTransactionError";
 import { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
+import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/DatabaseQueryFailureCode";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
+import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
+import { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamIdleTimeoutError";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
+import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
 import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
+import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
 import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
+import { UnrestrictedWriteError } from "@voltis/modules/Database/Errors/UnrestrictedWriteError";
 import type { PoolStats } from "@voltis/modules/Database/Types/PoolStats";
 
 const REDACTED_TARGET = "postgres://voltis:***@localhost:5432/voltis_dev";
@@ -222,6 +234,88 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: UnrepresentableTemporalValueError,
         expectedCode: "database-temporal-unrepresentable",
         construct: (options) => new UnrepresentableTemporalValueError("date", "infinity", options),
+    },
+    {
+        className: "InvalidCursorError",
+        errorClass: InvalidCursorError,
+        expectedCode: "database-cursor-invalid",
+        construct: (options) => new InvalidCursorError(options),
+    },
+    {
+        className: "LockNotAvailableError",
+        errorClass: LockNotAvailableError,
+        expectedCode: "database-lock-not-available",
+        construct: (options) =>
+            new LockNotAvailableError(
+                "could not obtain lock on row in relation \"accounts\"",
+                { sqlState: "55P03", sql: "select * from accounts where id = $1 for update nowait", parameterCount: 1 },
+                options
+            ),
+    },
+    {
+        className: "LockOutsideTransactionError",
+        errorClass: LockOutsideTransactionError,
+        expectedCode: "database-lock-outside-transaction",
+        construct: (options) => new LockOutsideTransactionError("primary", LockStrength.Update, options),
+    },
+    {
+        className: "QueryBuildError",
+        errorClass: QueryBuildError,
+        expectedCode: "database-query-build-invalid",
+        construct: (options) => new QueryBuildError("values() was given no rows", options),
+    },
+    {
+        className: "RecordNotFoundError",
+        errorClass: RecordNotFoundError,
+        expectedCode: "database-record-not-found",
+        construct: (options) => new RecordNotFoundError("select id from users where id = $1", options),
+    },
+    {
+        className: "SchemaDefinitionError",
+        errorClass: SchemaDefinitionError,
+        expectedCode: "database-schema-definition-invalid",
+        construct: (options) =>
+            new SchemaDefinitionError(
+                "two properties map to the same column name",
+                { tableName: "users", columnName: "user_id" },
+                options
+            ),
+    },
+    {
+        className: "StatementTimeoutError",
+        errorClass: StatementTimeoutError,
+        expectedCode: "database-statement-timeout",
+        construct: (options) =>
+            new StatementTimeoutError(
+                "canceling statement due to statement timeout",
+                { sqlState: "57014", sql: "select pg_sleep($1)", parameterCount: 1 },
+                options
+            ),
+    },
+    {
+        className: "StreamIdleTimeoutError",
+        errorClass: StreamIdleTimeoutError,
+        expectedCode: "database-stream-idle-timeout",
+        construct: (options) =>
+            new StreamIdleTimeoutError(30_000, { sql: "select id from events order by id", parameterCount: 0 }, options),
+    },
+    {
+        className: "TransactionStreamOpenError",
+        errorClass: TransactionStreamOpenError,
+        expectedCode: "database-transaction-stream-open",
+        construct: (options) => new TransactionStreamOpenError("primary", options),
+    },
+    {
+        className: "UnrepresentableNumericValueError",
+        errorClass: UnrepresentableNumericValueError,
+        expectedCode: "database-unrepresentable-numeric-value",
+        construct: (options) => new UnrepresentableNumericValueError("number", "9007199254740993", options),
+    },
+    {
+        className: "UnrestrictedWriteError",
+        errorClass: UnrestrictedWriteError,
+        expectedCode: "database-unrestricted-write-refused",
+        construct: (options) => new UnrestrictedWriteError("delete", "users", options),
     },
 ];
 

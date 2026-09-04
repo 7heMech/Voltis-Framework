@@ -44,6 +44,21 @@ export { TransactionSettledError } from "@voltis/modules/Database/Errors/Transac
 export { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 export { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
 
+// Query-builder errors — declaration and build-time refusals, the
+// typed timeout conditions (subclasses of `QueryExecutionError`),
+// and the stream / pagination failures.
+export { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
+export { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+export { UnrestrictedWriteError } from "@voltis/modules/Database/Errors/UnrestrictedWriteError";
+export { LockOutsideTransactionError } from "@voltis/modules/Database/Errors/LockOutsideTransactionError";
+export { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
+export { LockNotAvailableError } from "@voltis/modules/Database/Errors/LockNotAvailableError";
+export { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
+export { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
+export { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
+export { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamIdleTimeoutError";
+export { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
+
 // `as const` unions — the value reference and the type alias share
 // one name, so a single import binds both.
 export { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
@@ -52,6 +67,10 @@ export { SslMode } from "@voltis/modules/Database/Types/SslMode";
 export { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 export { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
 export { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
+export { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
+export { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
+export { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
+export { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
 
 // Transaction options — TYPE-ONLY: userland annotates and passes
 // plain object literals; the runner validates them at the call site.
@@ -103,4 +122,7 @@ export type {
     CertificateSource,
     DatabaseLoggingConfig,
     DatabaseTransactionsConfig,
+    DatabaseAnnotationsConfig,
+    DatabaseStreamingConfig,
+    DatabasePaginationConfig,
 } from "@voltis/modules/Database/Config/DatabaseConfig";

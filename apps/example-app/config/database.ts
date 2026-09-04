@@ -63,6 +63,37 @@ export const databaseConfig: DatabaseConfigShape = {
         afterCommitHookFailure: 'log',
     },
 
+    /**
+     * Statement annotations — a sqlcommenter-style trailing comment on
+     * every statement (route or command, request id), so pg_stat_activity
+     * and the server log trace a query to its origin.
+     */
+    annotations: {
+        enabled: false,                 // e.g. true
+    },
+
+    /**
+     * Streaming — the idle watchdog for stream() consumers. A stream holds
+     * its connection between pulls; when this window passes with no pull,
+     * the cursor is closed, the connection released, and the next pull
+     * rejects with StreamIdleTimeoutError. null → off: cutting off a slow
+     * consumer is an operator's decision. stream({ idleTimeoutMs })
+     * overrides per call.
+     */
+    streaming: {
+        idleTimeoutMs: null,            // e.g. 30_000
+    },
+
+    /**
+     * Keyset pagination cursors. 'encrypted' (default) hides and binds the
+     * ordering values a cursor carries; 'signed' keeps them readable but
+     * tamper-evident; 'plain' is inspectable and unverified.
+     * paginate({ cursor }) overrides per call.
+     */
+    pagination: {
+        cursor: 'encrypted',            // 'encrypted' | 'signed' | 'plain'
+    },
+
     connections: {
         primary: {
             driver: 'postgres',

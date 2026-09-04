@@ -97,7 +97,7 @@ describe("PgErrorTranslator", () => {
             expect((translated as QueryExecutionError).sqlState).toBe("XX000");
         });
 
-        test("a statement timeout (57014) arrives as plain ERROR and stays a query failure — the docblock's own boundary example", () => {
+        test("a statement timeout (57014) arrives as plain ERROR and stays a query failure — typed StatementTimeoutError, a QueryExecutionError subclass, and the docblock's own boundary example", () => {
             const translated = translateQuery(driverError("canceling statement due to statement timeout", {
                 code: "57014",
                 severity: "ERROR",
