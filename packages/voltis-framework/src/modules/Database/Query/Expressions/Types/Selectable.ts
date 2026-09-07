@@ -8,5 +8,5 @@ import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnSt
  */
 export type Selectable<Aliases extends string> =
     | { readonly $table: Aliases; readonly $column: string; readonly $state: ColumnState }
-    | { readonly $as: string; readonly $type: unknown; readonly $refs: Aliases }
+    | { readonly $as: string; readonly $type: unknown; readonly $refs: Aliases; readonly $mergeAction?: never }
     | { readonly $alias: Aliases; readonly $definitions: ColumnDefinitions };

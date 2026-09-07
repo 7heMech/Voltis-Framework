@@ -17,7 +17,12 @@ export class JsonLeafExpression<Type, Refs extends string>
     extends Expression<Type, Refs>
     implements OrderedOperators<Refs, Type>
 {
-    public declare readonly $family: "jsonb";
+    /**
+     * The LENS family: a leaf compares and orders but is no document, so a column 
+     * over it shows equality and ordering alone. The runtime `family` stays jsonb 
+     * for the projection.
+     */
+    public declare readonly $family: "opaque";
 
     public gt<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>
     {

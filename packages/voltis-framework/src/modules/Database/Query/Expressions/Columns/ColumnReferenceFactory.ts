@@ -1,32 +1,46 @@
 import { ArrayColumn } from "@voltis/modules/Database/Query/Expressions/Columns/ArrayColumn";
 import { BinaryColumn } from "@voltis/modules/Database/Query/Expressions/Columns/BinaryColumn";
 import { BooleanColumn } from "@voltis/modules/Database/Query/Expressions/Columns/BooleanColumn";
+import { ColumnExpressionParts } from "@voltis/modules/Database/Query/Expressions/Internal/ColumnExpressionParts";
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { EnumColumn } from "@voltis/modules/Database/Query/Expressions/Columns/EnumColumn";
 import { EnumColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
+import { EnumExpression } from "@voltis/modules/Database/Query/Expressions/EnumExpression";
 import { JsonColumn } from "@voltis/modules/Database/Query/Expressions/Columns/JsonColumn";
+import { JsonLeafColumn } from "@voltis/modules/Database/Query/Expressions/Columns/JsonLeafColumn";
+import { JsonLeafExpression } from "@voltis/modules/Database/Query/Expressions/JsonLeafExpression";
 import { NumericColumn } from "@voltis/modules/Database/Query/Expressions/Columns/NumericColumn";
 import { OpaqueColumn } from "@voltis/modules/Database/Query/Expressions/Columns/OpaqueColumn";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
 import { TemporalColumn } from "@voltis/modules/Database/Query/Expressions/Columns/TemporalColumn";
 import { TemporalColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
+import { TemporalExpression } from "@voltis/modules/Database/Query/Expressions/TemporalExpression";
 import { TextColumn } from "@voltis/modules/Database/Query/Expressions/Columns/TextColumn";
 import { TextColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TextColumnDefinition";
+import { TextExpression } from "@voltis/modules/Database/Query/Expressions/TextExpression";
 import { TsVectorColumn } from "@voltis/modules/Database/Query/Expressions/Columns/TsVectorColumn";
+import { TsVectorExpression } from "@voltis/modules/Database/Query/Expressions/TsVectorExpression";
 import { VectorColumn } from "@voltis/modules/Database/Query/Expressions/Columns/VectorColumn";
 import { VectorColumnDefinition } from "@voltis/modules/Database/Schema/Columns/VectorColumnDefinition";
+import { VectorExpression } from "@voltis/modules/Database/Query/Expressions/VectorExpression";
+import type { AnyExpression } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
 import type { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDefinition";
 import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
 import type { ColumnIdentity } from "@voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
 
 /**
- * Builds the column class for a declaration, keyed on its family
- * literal and fail-closed: the families that carry facts beyond the
- * literal (a text column's pattern-operator flag, an enum's type, a
- * temporal's kind, a vector's dimensions) are checked for the
- * declaration class that carries them, so a family and a class can
- * never disagree silently.
+ * Builds the column class for a column, keyed on its family literal
+ * and fail-closed. `create` builds a table's column from its
+ * declaration: the families that carry facts beyond the literal (a
+ * text column's pattern-operator flag, an enum's type, a temporal's
+ * kind, a vector's dimensions) are checked for the declaration class
+ * that carries them, so a family and a class can never disagree
+ * silently. `deriveFrom` builds a named query's column from the
+ * expression that produced it, carrying the same facts off the
+ * expression — an enum keeps its casts, a temporal its kind, a JSON
+ * leaf its leaf comparison — so the column behaves as its source did.
  */
 export class ColumnReferenceFactory
 {
@@ -35,32 +49,95 @@ export class ColumnReferenceFactory
         definition: ColumnDefinition<ColumnState, ColumnFamily, string>
     ): ColumnExpression
     {
+        const parts = ColumnExpressionParts.build(identity, definition);
+
         switch (definition.family)
         {
             case ColumnFamily.Numeric:
-                return new NumericColumn(identity, definition as ColumnDefinition<ColumnState, "numeric", string>);
+                return new NumericColumn(identity, parts);
             case ColumnFamily.Text:
-                return new TextColumn(identity, ColumnReferenceFactory.requireClass(definition, TextColumnDefinition, identity));
+                return new TextColumn(
+                    identity,
+                    parts,
+                    ColumnReferenceFactory.requireClass(definition, TextColumnDefinition, identity).hasPatternOperators
+                );
             case ColumnFamily.Enum:
-                return new EnumColumn(identity, ColumnReferenceFactory.requireClass(definition, EnumColumnDefinition, identity));
+                return new EnumColumn(identity, parts, ColumnReferenceFactory.requireClass(definition, EnumColumnDefinition, identity).enumType);
             case ColumnFamily.Boolean:
-                return new BooleanColumn(identity, definition as ColumnDefinition<ColumnState, "boolean", string>);
+                return new BooleanColumn(identity, parts);
             case ColumnFamily.Temporal:
-                return new TemporalColumn(identity, ColumnReferenceFactory.requireClass(definition, TemporalColumnDefinition, identity));
+                return new TemporalColumn(
+                    identity,
+                    parts,
+                    ColumnReferenceFactory.requireClass(definition, TemporalColumnDefinition, identity).temporalKind
+                );
             case ColumnFamily.Jsonb:
-                return new JsonColumn(identity, definition as ColumnDefinition<ColumnState, "jsonb", string>);
+                return new JsonColumn(identity, parts);
             case ColumnFamily.Binary:
-                return new BinaryColumn(identity, definition as ColumnDefinition<ColumnState, "binary", string>);
+                return new BinaryColumn(identity, parts);
             case ColumnFamily.Array:
-                return new ArrayColumn(identity, definition as ColumnDefinition<ColumnState, "array", string>);
+                return new ArrayColumn(identity, parts);
             case ColumnFamily.Vector:
-                return new VectorColumn(identity, ColumnReferenceFactory.requireClass(definition, VectorColumnDefinition, identity));
+                return new VectorColumn(
+                    identity,
+                    parts,
+                    ColumnReferenceFactory.requireClass(definition, VectorColumnDefinition, identity).dimensions
+                );
             case ColumnFamily.Fulltext:
-                return new TsVectorColumn(identity, definition as ColumnDefinition<ColumnState, "fulltext", string>);
+                return new TsVectorColumn(identity, parts, null);
             case ColumnFamily.Opaque:
-                return new OpaqueColumn(identity, definition as ColumnDefinition<ColumnState, "opaque", string>);
+                return new OpaqueColumn(identity, parts);
             default:
                 return ColumnReferenceFactory.unknownFamily(definition.family, identity);
+        }
+    }
+
+    public static deriveFrom(identity: ColumnIdentity<string, string>, source: AnyExpression): ColumnExpression
+    {
+        const parts = ColumnExpressionParts.derive(identity, source);
+
+        // A leaf's runtime family is jsonb for the projection, but a
+        // column over it must compare as the leaf did, not as a
+        // document.
+        if (source instanceof JsonLeafExpression)
+        {
+            return new JsonLeafColumn(identity, parts);
+        }
+
+        switch (source.family)
+        {
+            case ColumnFamily.Numeric:
+                return new NumericColumn(identity, parts);
+            case ColumnFamily.Text:
+                return new TextColumn(identity, parts, source instanceof TextExpression ? source.supportsPatternOperators : true);
+            case ColumnFamily.Enum:
+                if (source instanceof EnumExpression)
+                {
+                    return new EnumColumn(identity, parts, source.enumType);
+                }
+
+                throw new QueryBuildError(
+                    `the column '${identity.propertyName}' of '${identity.tableAlias}' is enum-typed but the expression ` +
+                    `that produced it carries no enum type`
+                );
+            case ColumnFamily.Boolean:
+                return new BooleanColumn(identity, parts);
+            case ColumnFamily.Temporal:
+                return new TemporalColumn(identity, parts, source instanceof TemporalExpression ? source.temporalKind : null);
+            case ColumnFamily.Jsonb:
+                return new JsonColumn(identity, parts);
+            case ColumnFamily.Binary:
+                return new BinaryColumn(identity, parts);
+            case ColumnFamily.Array:
+                return new ArrayColumn(identity, parts);
+            case ColumnFamily.Vector:
+                return new VectorColumn(identity, parts, source instanceof VectorExpression ? source.declaredDimensions : null);
+            case ColumnFamily.Fulltext:
+                return new TsVectorColumn(identity, parts, source instanceof TsVectorExpression ? source.configuration : null);
+            case ColumnFamily.Opaque:
+                return new OpaqueColumn(identity, parts);
+            default:
+                return ColumnReferenceFactory.unknownFamily(source.family, identity);
         }
     }
 

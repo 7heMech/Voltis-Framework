@@ -3,6 +3,8 @@ import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionL
 import { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
 import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
+import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { RoutedQueryTarget } from "@voltis/modules/Database/Internal/RoutedQueryTarget";
 import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
 import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
@@ -21,11 +23,17 @@ import type { ConnectionPoolStats } from "@voltis/modules/Database/Types/PoolSta
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
+import type { FromState } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
+import type { NamedQueryLike } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryLike";
+import type { QueryBuilderServices } from "@voltis/modules/Database/Query/Execution/Types/QueryBuilderServices";
 import type { QueryParameters } from "@voltis/modules/Database/Types/QueryParameters";
 import type { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
 import type { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
+import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
 import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
 import type { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
+import type { WithClauseBuilder } from "@voltis/modules/Database/Query/Builders/WithClauseBuilder";
 
 type DatabaseConnectionDependencies = {
     readonly connectionName: string;
@@ -35,6 +43,7 @@ type DatabaseConnectionDependencies = {
     readonly rawCompiler: RawSqlCompiler;
     readonly taggedCompiler: TaggedSqlCompiler;
     readonly transactionRunner: TransactionRunner;
+    readonly queryBuilderServices: QueryBuilderServices;
     readonly slowQueryThresholdMs: number | null;
     readonly pinnedSide: ConnectionSide | null;
 };
@@ -85,8 +94,16 @@ export class DatabaseConnection
     private readonly rawCompiler: RawSqlCompiler;
     private readonly taggedCompiler: TaggedSqlCompiler;
     private readonly transactionRunner: TransactionRunner;
+    private readonly queryBuilderServices: QueryBuilderServices;
     private readonly slowQueryThresholdMs: number | null;
     private readonly pinnedSide: ConnectionSide | null;
+
+    /**
+     * A FIELD, not a method: the builder verbs are the only members
+     * the facade and handle sweeps see. Its target is this view's own
+     * routed execution — a pinned view's builders carry its pin.
+     */
+    private readonly queryBuilders: QueryBuilderFactory;
 
     private readPinnedView: DatabaseConnection | null = null;
     private writePinnedView: DatabaseConnection | null = null;
@@ -100,8 +117,16 @@ export class DatabaseConnection
         this.rawCompiler = dependencies.rawCompiler;
         this.taggedCompiler = dependencies.taggedCompiler;
         this.transactionRunner = dependencies.transactionRunner;
+        this.queryBuilderServices = dependencies.queryBuilderServices;
         this.slowQueryThresholdMs = dependencies.slowQueryThresholdMs;
         this.pinnedSide = dependencies.pinnedSide;
+        this.queryBuilders = new QueryBuilderFactory({
+            target: new RoutedQueryTarget(
+                dependencies.connectionName,
+                (naturalSide: ConnectionSide, statement: CompiledStatement) => this.runRouted(naturalSide, statement)
+            ),
+            services: dependencies.queryBuilderServices,
+        });
     }
 
     /** The full surface, pinned to the read side. */
@@ -118,6 +143,24 @@ export class DatabaseConnection
         this.writePinnedView ??= this.buildPinnedView(ConnectionSide.Write);
 
         return this.writePinnedView;
+    }
+
+    /**
+     * The query builder's read entry: a typed, immutable select over a
+     * table reference, an aliased table or a named query. Reads route
+     * read; a locking select routes write and is refused outside a
+     * transaction. Inside a `transaction()` callback the terminal joins
+     * the transaction ambiently, exactly like the raw verbs.
+     */
+    public from<Source extends SourceLike>(source: Source): SelectQueryBuilder<FromState<Source>>
+    {
+        return this.queryBuilders.from(source);
+    }
+
+    /** Heads a statement with CTEs — `with(busy).from(busy)`; `with recursive` when any member was declared with `recursive()`. */
+    public with<Members extends readonly NamedQueryLike[]>(...named: Members): WithClauseBuilder<Members[number]["$free"]>
+    {
+        return this.queryBuilders.with(...named);
     }
 
     /** Rows back. Read-routed. */
@@ -481,6 +524,7 @@ export class DatabaseConnection
             rawCompiler: this.rawCompiler,
             taggedCompiler: this.taggedCompiler,
             transactionRunner: this.transactionRunner,
+            queryBuilderServices: this.queryBuilderServices,
             slowQueryThresholdMs: this.slowQueryThresholdMs,
             pinnedSide: side,
         });

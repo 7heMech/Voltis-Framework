@@ -1738,7 +1738,7 @@ export class PostgresQueryGrammar implements QueryGrammar
         if (countArgument !== null)
         {
             throw new QueryBuildError(
-                "count(expression) needs a query without distinct, grouping, having, limits or set operations — " +
+                "count(expression) needs a query without distinct, grouping, having, limits, locks or set operations — " +
                 "those are counted as a whole with count()"
             );
         }
@@ -1761,13 +1761,15 @@ export class PostgresQueryGrammar implements QueryGrammar
         };
     }
 
+    /** Inline `count(*)` keeps the statement's own clauses; a lock is wrapped too, because Postgres refuses a locking clause beside an aggregate. */
     private static countsInline(statement: SelectStatementNode): boolean
     {
         return statement.distinct === null
             && statement.groupBy.length === 0
             && statement.having === null
             && statement.limit === null
-            && statement.offset === null;
+            && statement.offset === null
+            && statement.lock === null;
     }
 
     private static existsStatementFor(statement: SelectStatementNode | SetOperationNode, negated: boolean): SelectStatementNode

@@ -22,7 +22,8 @@ export class TextExpression<Type, Refs extends string, NeverNull extends boolean
 {
     public declare readonly $family: "text";
 
-    private readonly supportsPatternOperators: boolean;
+    /** `false` for a uuid column — text whose pattern operators the lens hides and the runtime refuses. */
+    public readonly supportsPatternOperators: boolean;
 
     public constructor(parts: ExpressionParts<Key>, options: { readonly supportsPatternOperators?: boolean } = {})
     {

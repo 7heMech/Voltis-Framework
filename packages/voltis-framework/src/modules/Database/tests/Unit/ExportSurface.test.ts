@@ -118,6 +118,7 @@ describe("voltis/database export surface", () => {
             "random",
             "rank",
             "real",
+            "recursive",
             "rowNumber",
             "serial",
             "smallint",
@@ -249,6 +250,15 @@ describe("voltis/database export surface", () => {
             "TransactionRunner",
             "TransactionSession",
             "TransactionScope",
+            "PostgresQueryGrammar",
+            "RowAssembler",
+            "RowDecoder",
+            "RoutedQueryTarget",
+            "SessionQueryTarget",
+            "SelectQueryBuilder",
+            "NamedQuery",
+            "WithClauseBuilder",
+            "QueryBuilderFactory",
         ])
         {
             expect(internalName in databaseBarrel).toBe(false);

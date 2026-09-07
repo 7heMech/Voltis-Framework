@@ -12,7 +12,7 @@ import type { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDef
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
 import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
-import type { OperatorsForType } from "@voltis/modules/Database/Query/Expressions/Types/OperatorsForType";
+import type { OperatorsForFamily } from "@voltis/modules/Database/Query/Expressions/Types/OperatorsForFamily";
 import type { SqlTypeNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 
 /**
@@ -23,13 +23,12 @@ import type { SqlTypeNode } from "@voltis/modules/Database/Query/Ast/ExpressionN
 export function cast<Target extends ColumnDefinition<ColumnState, ColumnFamily, string>, Refs extends string>(
     expression: Expression<unknown, Refs, boolean>,
     target: Target
-): OperatorsForType<Target["$state"]["type"], Refs>
+): OperatorsForFamily<Target["$family"], Target["$state"]["type"], Refs>
 {
     const targetType: SqlTypeNode = target instanceof EnumColumnDefinition
         ? { kind: "sql_type", typeName: target.enumType.typeName, schemaName: target.enumType.schemaName, isUserDefined: true, isArray: false }
         : { kind: "sql_type", typeName: target.sqlType, schemaName: null, isUserDefined: false, isArray: false };
-    
-        const parts: ExpressionParts = {
+    const parts: ExpressionParts = {
         node: { kind: "cast", expression: expression.node, targetType },
         referencedAliases: expression.referencedAliases,
         family: target.family,

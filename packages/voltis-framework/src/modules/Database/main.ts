@@ -154,6 +154,11 @@ export { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
 export { mergeAction } from "@voltis/modules/Database/Query/Helpers/mergeAction";
 export { sql } from "@voltis/modules/Database/Query/Helpers/sql";
 
+// The query builder's free function: a recursive CTE declared at the
+// query, not the verb — `with()` emits `with recursive` when any
+// member is one.
+export { recursive } from "@voltis/modules/Database/Query/Helpers/recursive";
+
 // Schema and expression types — TYPE-ONLY: userland names what
 // `table()` returns (`TableReference`) and what an expression is,
 // never constructs either — references come from `table()` /
@@ -223,3 +228,13 @@ export type {
     DatabaseStreamingConfig,
     DatabasePaginationConfig,
 } from "@voltis/modules/Database/Config/DatabaseConfig";
+
+// The query builder's type-only surface — userland names what
+// `from()` returns (`SelectQueryBuilder<State>` for a `pipe` scope),
+// its state, and the option and plan shapes; the builders are always
+// constructed by a connection, a handle or the facade, never by hand.
+export type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+export type { QueryState } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
+export type { LockOptions } from "@voltis/modules/Database/Query/Builders/Types/LockOptions";
+export type { ExplainOptions } from "@voltis/modules/Database/Query/Execution/Types/ExplainOptions";
+export type { ExplainPlan, PlanNode } from "@voltis/modules/Database/Query/Execution/Types/ExplainPlan";

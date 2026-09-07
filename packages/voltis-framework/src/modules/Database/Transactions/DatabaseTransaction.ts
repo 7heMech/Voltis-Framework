@@ -1,5 +1,8 @@
 import { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
 import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { SessionQueryTarget } from "@voltis/modules/Database/Transactions/SessionQueryTarget";
 import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
 import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
 import type { BatchStatement } from "@voltis/modules/Database/Types/BatchStatement";
@@ -8,19 +11,28 @@ import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledS
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
+import type { FromState } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
+import type { NamedQueryLike } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryLike";
+import type { QueryBuilderServices } from "@voltis/modules/Database/Query/Execution/Types/QueryBuilderServices";
 import type { QueryParameters } from "@voltis/modules/Database/Types/QueryParameters";
 import type { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
+import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
 import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
 import type { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 import type { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
 import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import type { WithClauseBuilder } from "@voltis/modules/Database/Query/Builders/WithClauseBuilder";
 
 type DatabaseTransactionDependencies = {
     readonly session: TransactionSession;
     readonly runner: TransactionRunner;
     readonly rawCompiler: RawSqlCompiler;
     readonly taggedCompiler: TaggedSqlCompiler;
+
+    /** `null` only for a hand-built runner without builder services — the builder verbs then refuse loud. */
+    readonly queryBuilderServices: QueryBuilderServices | null;
 };
 
 /**
@@ -55,18 +67,56 @@ export class DatabaseTransaction
     private readonly rawCompiler: RawSqlCompiler;
     private readonly taggedCompiler: TaggedSqlCompiler;
 
+    /** A FIELD, so the handle mirror sees only the builder verbs; `null` refuses them loud. */
+    private readonly queryBuilders: QueryBuilderFactory | null;
+
     public constructor(dependencies: DatabaseTransactionDependencies)
     {
         this.session = dependencies.session;
         this.runner = dependencies.runner;
         this.rawCompiler = dependencies.rawCompiler;
         this.taggedCompiler = dependencies.taggedCompiler;
+        this.queryBuilders = dependencies.queryBuilderServices === null
+            ? null
+            : new QueryBuilderFactory({
+                target: new SessionQueryTarget(
+                    dependencies.session.connectionName,
+                    (statement: CompiledStatement) => this.executeUserStatement(statement)
+                ),
+                services: dependencies.queryBuilderServices,
+            });
     }
 
     /** The connection entry this transaction runs on. */
     public get connectionName(): string
     {
         return this.session.connectionName;
+    }
+
+    /**
+     * The query builder's read entry on the transaction's connection —
+     * `trx.from(users)` runs on the session explicitly, the same
+     * machinery `db().from(users)` joins ambiently inside the callback.
+     */
+    public from<Source extends SourceLike>(source: Source): SelectQueryBuilder<FromState<Source>>
+    {
+        if (this.queryBuilders === null)
+        {
+            throw new QueryBuildError("this transaction handle was built without query-builder services, so from() is unavailable on it");
+        }
+
+        return this.queryBuilders.from(source);
+    }
+
+    /** Heads a statement with CTEs on the transaction's connection. */
+    public with<Members extends readonly NamedQueryLike[]>(...named: Members): WithClauseBuilder<Members[number]["$free"]>
+    {
+        if (this.queryBuilders === null)
+        {
+            throw new QueryBuildError("this transaction handle was built without query-builder services, so with() is unavailable on it");
+        }
+
+        return this.queryBuilders.with(...named);
     }
 
     /** Rows back. Runs on the transaction's connection. */

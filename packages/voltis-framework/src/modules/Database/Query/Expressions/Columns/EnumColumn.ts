@@ -1,15 +1,17 @@
-import { ColumnExpressionParts } from "@voltis/modules/Database/Query/Expressions/Internal/ColumnExpressionParts";
 import { EnumExpression } from "@voltis/modules/Database/Query/Expressions/EnumExpression";
-import type { EnumColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
 import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
 import type { ColumnIdentity } from "@voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import type { EnumTypeIdentity } from "@voltis/modules/Database/Query/Expressions/Types/EnumTypeIdentity";
 
 /**
  * The runtime column reference of the enum family: its family
  * expression's whole surface plus the identity the selection machinery
- * reads — table alias, property name, declaration state and SQL type.
- * `ColumnReference` is the lens over it.
+ * reads — table alias and property name — with the declaration state
+ * and SQL type as phantoms. `ColumnReference` is the lens over it.
+ * Built by `ColumnReferenceFactory`, from a declaration (a table's
+ * column) or from the expression that produced it (a named query's).
  */
 export class EnumColumn<Alias extends string, Name extends string, State extends ColumnState, SqlType extends string>
     extends EnumExpression<CellType<State>, Alias>
@@ -19,13 +21,11 @@ export class EnumColumn<Alias extends string, Name extends string, State extends
 
     public readonly $table: Alias;
     public readonly $column: Name;
-    public readonly $definition: EnumColumnDefinition<State>;
 
-    public constructor(identity: ColumnIdentity<Alias, Name>, definition: EnumColumnDefinition<State>)
+    public constructor(identity: ColumnIdentity<Alias, Name>, parts: ExpressionParts, enumType: EnumTypeIdentity)
     {
-        super(ColumnExpressionParts.build(identity, definition), definition.enumType);
+        super(parts, enumType);
         this.$table = identity.tableAlias;
         this.$column = identity.propertyName;
-        this.$definition = definition;
     }
 }

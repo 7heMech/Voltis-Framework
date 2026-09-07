@@ -5,19 +5,24 @@ import { BindNodes } from "@voltis/modules/Database/Query/Expressions/Internal/B
 import { FamilyExpressionFactory } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
 import { LensCast } from "@voltis/modules/Database/Query/Expressions/Internal/LensCast";
 import type { AnyExpression } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
+import type { BranchFamily, BranchRefs, BranchType, CaseFamily } from "@voltis/modules/Database/Query/Expressions/Types/CaseBranch";
 import type { CaseNode, ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
-import type { OperatorsForType } from "@voltis/modules/Database/Query/Expressions/Types/OperatorsForType";
+import type { OperatorsForFamily } from "@voltis/modules/Database/Query/Expressions/Types/OperatorsForFamily";
 
 /**
  * `caseWhen(condition, value).when(...).else(value)`, typed by its
  * branches: every `when` widens the result by its value's type, and
- * without `else` the result carries `| null`. `else()` closes the
- * expression into the family of the first expression branch (a value
- * branch alone makes it opaque), so a numeric `case` keeps `gt()`.
+ * without `else` the result carries `| null`. The family settles on
+ * the first expression branch (a value branch alone leaves it opaque),
+ * at the type level and at runtime alike, and `else()` closes the
+ * expression into that family's class — so a numeric `case` keeps
+ * `gt()` and an enum `case` keeps its casts.
  */
-export class CaseExpression<Type, Refs extends string> extends Expression<Type | null, Refs>
+export class CaseExpression<Type, Refs extends string, Family extends ColumnFamily = "opaque"> extends Expression<Type | null, Refs>
 {
+    public declare readonly $family: Family;
+
     public readonly caseNode: CaseNode;
 
     public constructor(
@@ -30,10 +35,10 @@ export class CaseExpression<Type, Refs extends string> extends Expression<Type |
     }
 
     /** The first branch — what `caseWhen()` constructs. */
-    public static start<Value, Refs extends string>(
+    public static start<Branch, Refs extends string>(
         condition: BooleanExpression<Refs, boolean>,
-        value: Value | Expression<Value, Refs, boolean>
-    ): CaseExpression<Value, Refs>
+        value: Branch
+    ): CaseExpression<BranchType<Branch>, Refs | BranchRefs<Branch>, BranchFamily<Branch>>
     {
         const source = value instanceof Expression ? value : null;
 
@@ -50,10 +55,10 @@ export class CaseExpression<Type, Refs extends string> extends Expression<Type |
         );
     }
 
-    public when<Value, OtherRefs extends string = never>(
+    public when<Branch, OtherRefs extends string = never>(
         condition: BooleanExpression<OtherRefs, boolean>,
-        value: Value | Expression<Value, OtherRefs, boolean>
-    ): CaseExpression<Type | Value, Refs | OtherRefs>
+        value: Branch
+    ): CaseExpression<Type | BranchType<Branch>, Refs | OtherRefs | BranchRefs<Branch>, CaseFamily<Family, Branch>>
     {
         const source = value instanceof Expression ? value : null;
 
@@ -75,9 +80,9 @@ export class CaseExpression<Type, Refs extends string> extends Expression<Type |
         );
     }
 
-    public else<Value, OtherRefs extends string = never>(
-        value: Value | Expression<Value, OtherRefs, boolean>
-    ): OperatorsForType<Type | Value, Refs | OtherRefs>
+    public else<Branch>(
+        value: Branch
+    ): OperatorsForFamily<CaseFamily<Family, Branch>, Type | BranchType<Branch>, Refs | BranchRefs<Branch>>
     {
         const source = value instanceof Expression ? value : null;
         const familySource = this.familySource ?? source;
@@ -87,6 +92,7 @@ export class CaseExpression<Type, Refs extends string> extends Expression<Type |
             family: familySource?.family ?? ColumnFamily.Opaque,
             decode: familySource?.decode ?? DeclaredDecode.None,
         });
+
         return LensCast.narrow(familySource === null
             ? new Expression(parts)
             : FamilyExpressionFactory.deriveFrom(familySource, parts));

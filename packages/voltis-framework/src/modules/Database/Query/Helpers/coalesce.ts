@@ -6,20 +6,22 @@ import { FamilyExpressionFactory } from "@voltis/modules/Database/Query/Expressi
 import { LensCast } from "@voltis/modules/Database/Query/Expressions/Internal/LensCast";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
+import type { AlternativeFamily, AlternativeRefs, AlternativeType } from "@voltis/modules/Database/Query/Expressions/Types/Alternatives";
+import type { AnyExpression } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
 import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { OperatorsForType } from "@voltis/modules/Database/Query/Expressions/Types/OperatorsForType";
+import type { OperatorsForFamily } from "@voltis/modules/Database/Query/Expressions/Types/OperatorsForFamily";
 
 /** `coalesce(a, b, …)` — the first non-null; in the never-null set, with the family surface of its first expression argument. */
-export function coalesce<Type, Refs extends string>(
-    ...alternatives: readonly (Type | Expression<Type | null, Refs, boolean>)[]
-): OperatorsForType<Type, Refs, true>
+export function coalesce<Alternatives extends readonly unknown[]>(
+    ...alternatives: Alternatives
+): OperatorsForFamily<AlternativeFamily<Alternatives>, AlternativeType<Alternatives[number]>, AlternativeRefs<Alternatives[number]>, true>
 {
     if (alternatives.length === 0)
     {
         throw new QueryBuildError("coalesce() needs at least one argument");
     }
 
-    const source = alternatives.find((alternative): alternative is Expression<Type | null, Refs, boolean> => alternative instanceof Expression) ?? null;
+    const source = alternatives.find((alternative): alternative is AnyExpression => alternative instanceof Expression) ?? null;
     const argumentNodes: ExpressionNode[] = alternatives.map((alternative) =>
         alternative instanceof Expression ? alternative.node : BindNodes.plain(alternative)
     );

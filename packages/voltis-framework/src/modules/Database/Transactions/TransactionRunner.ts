@@ -18,6 +18,7 @@ import type { SavepointHookWatermark } from "@voltis/modules/Database/Transactio
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
 import type { ManualTransactionOptions, TransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
+import type { QueryBuilderServices } from "@voltis/modules/Database/Query/Execution/Types/QueryBuilderServices";
 import type { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
 import type { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
 import type { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
@@ -36,6 +37,13 @@ type TransactionRunnerDependencies = {
     readonly rawCompiler: RawSqlCompiler;
     readonly taggedCompiler: TaggedSqlCompiler;
     readonly container: ServiceContainer;
+
+    /**
+     * The builder services the connection entry shares; a hand-built
+     * runner may omit them, and its handles then refuse the builder
+     * verbs with `QueryBuildError` naming the cause.
+     */
+    readonly queryBuilderServices?: QueryBuilderServices;
     readonly defaultRetries: number;
     readonly configuredIdleInTransactionTimeoutMs: number | null;
     readonly defaultAfterCommitHookFailureMode: AfterCommitHookFailureMode;
@@ -79,6 +87,7 @@ export class TransactionRunner
     private readonly rawCompiler: RawSqlCompiler;
     private readonly taggedCompiler: TaggedSqlCompiler;
     private readonly container: ServiceContainer;
+    private readonly queryBuilderServices: QueryBuilderServices | null;
     private readonly defaultRetries: number;
     private readonly configuredIdleInTransactionTimeoutMs: number | null;
     private readonly defaultAfterCommitHookFailureMode: AfterCommitHookFailureMode;
@@ -96,6 +105,7 @@ export class TransactionRunner
         this.rawCompiler = dependencies.rawCompiler;
         this.taggedCompiler = dependencies.taggedCompiler;
         this.container = dependencies.container;
+        this.queryBuilderServices = dependencies.queryBuilderServices ?? null;
         this.defaultRetries = dependencies.defaultRetries;
         this.configuredIdleInTransactionTimeoutMs = dependencies.configuredIdleInTransactionTimeoutMs;
         this.defaultAfterCommitHookFailureMode = dependencies.defaultAfterCommitHookFailureMode;
@@ -241,6 +251,7 @@ export class TransactionRunner
             runner: this,
             rawCompiler: this.rawCompiler,
             taggedCompiler: this.taggedCompiler,
+            queryBuilderServices: this.queryBuilderServices,
         });
 
         session.bindHandle(handle);
@@ -447,6 +458,7 @@ export class TransactionRunner
             runner: this,
             rawCompiler: this.rawCompiler,
             taggedCompiler: this.taggedCompiler,
+            queryBuilderServices: this.queryBuilderServices,
         });
 
         session.bindHandle(handle);

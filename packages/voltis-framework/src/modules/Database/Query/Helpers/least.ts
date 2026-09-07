@@ -6,28 +6,30 @@ import { FamilyExpressionFactory } from "@voltis/modules/Database/Query/Expressi
 import { LensCast } from "@voltis/modules/Database/Query/Expressions/Internal/LensCast";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
+import type { AlternativeFamily, AlternativeRefs, AlternativeType } from "@voltis/modules/Database/Query/Expressions/Types/Alternatives";
+import type { AnyExpression } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
 import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { OperatorsForType } from "@voltis/modules/Database/Query/Expressions/Types/OperatorsForType";
+import type { OperatorsForFamily } from "@voltis/modules/Database/Query/Expressions/Types/OperatorsForFamily";
 
 /** `least(a, b, …)` — the smallest, NULL only when every argument is; carries the family surface of its first expression argument. */
-export function least<Type, Refs extends string>(
-    ...candidates: readonly (Type | Expression<Type | null, Refs, boolean>)[]
-): OperatorsForType<Type, Refs>
+export function least<Alternatives extends readonly unknown[]>(
+    ...alternatives: Alternatives
+): OperatorsForFamily<AlternativeFamily<Alternatives>, AlternativeType<Alternatives[number]>, AlternativeRefs<Alternatives[number]>, false>
 {
-    if (candidates.length === 0)
+    if (alternatives.length === 0)
     {
         throw new QueryBuildError("least() needs at least one argument");
     }
 
-    const source = candidates.find((candidate): candidate is Expression<Type | null, Refs, boolean> => candidate instanceof Expression) ?? null;
-    const argumentNodes: ExpressionNode[] = candidates.map((candidate) =>
-        candidate instanceof Expression ? candidate.node : BindNodes.plain(candidate)
+    const source = alternatives.find((alternative): alternative is AnyExpression => alternative instanceof Expression) ?? null;
+    const argumentNodes: ExpressionNode[] = alternatives.map((alternative) =>
+        alternative instanceof Expression ? alternative.node : BindNodes.plain(alternative)
     );
     
     const parts = {
         node: { kind: "function" as const, name: SqlFunctionName.Least, arguments: argumentNodes },
         referencedAliases: Expression.mergeAliases(
-            ...candidates.map((candidate) => candidate instanceof Expression ? candidate.referencedAliases : [])
+            ...alternatives.map((alternative) => alternative instanceof Expression ? alternative.referencedAliases : [])
         ),
         family: source?.family ?? ColumnFamily.Opaque,
         decode: source?.decode ?? DeclaredDecode.None,

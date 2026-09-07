@@ -77,14 +77,14 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
         QueryGrammarResolver.resolve(dialect).spliceExpression(this.node, sink);
     }
 
-    public as<Alias extends string>(alias: Alias): AliasedExpression<Alias, Type, Refs, NeverNull>
+    public as<Alias extends string>(alias: Alias): AliasedExpression<Alias, Type, Refs, NeverNull, this["$family"]>
     {
         if (alias.length === 0 || alias.includes("\0"))
         {
             throw new QueryBuildError("an output alias must be a non-empty name without NUL characters");
         }
 
-        return new AliasedExpression(this, alias);
+        return new AliasedExpression<Alias, Type, Refs, NeverNull, this["$family"]>(this, alias);
     }
 
     public eq<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>
@@ -399,13 +399,16 @@ export class OrderExpression<Refs extends string>
  * What `.as(alias)` returns: a select / returning item carrying the
  * aliased expression under its output key. Deliberately NOT an
  * expression — it has no operators, and it carries no `$column`, so the
- * selection machinery keys it by `$as` alone.
+ * selection machinery keys it by `$as` alone. The family rides along as
+ * a phantom so a named query's column over the item keeps the family's
+ * operator surface.
  */
-export class AliasedExpression<Alias extends string, Type, Refs extends string, NeverNull extends boolean>
+export class AliasedExpression<Alias extends string, Type, Refs extends string, NeverNull extends boolean, Family extends ColumnFamily = ColumnFamily>
 {
     public declare readonly $type: Type;
     public declare readonly $refs: Refs;
     public declare readonly $neverNull: NeverNull;
+    public declare readonly $family: Family;
 
     public readonly $as: Alias;
     public readonly node: ExpressionNode;

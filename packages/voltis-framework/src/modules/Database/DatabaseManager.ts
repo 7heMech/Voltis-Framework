@@ -5,9 +5,14 @@ import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/Co
 import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
 import { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
+import { DebugSqlRenderer } from "@voltis/modules/Database/Query/Execution/DebugSqlRenderer";
+import { FragmentSplicer } from "@voltis/modules/Database/Sql/FragmentSplicer";
 import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
+import { PostgresQueryGrammar } from "@voltis/modules/Database/Query/Grammar/PostgresQueryGrammar";
 import { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
 import { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
+import { RowAssembler } from "@voltis/modules/Database/Query/Execution/RowAssembler";
+import { RowDecoder } from "@voltis/modules/Database/Query/Execution/RowDecoder";
 import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
 import { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
 import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
@@ -15,6 +20,7 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { BootCheckReport } from "@voltis/modules/Database/Types/BootCheckReport";
 import type { DatabaseConfigShape, DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/DatabaseShutdownReport";
+import type { QueryBuilderServices } from "@voltis/modules/Database/Query/Execution/Types/QueryBuilderServices";
 import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBudget";
@@ -268,7 +274,18 @@ export class DatabaseManager
         const dialect = new PostgresDialect();
         const router = new ReadWriteRouter(connectionName, hasReadSide, entry.sticky ?? true, this.container);
         const rawCompiler = new RawSqlCompiler(dialect);
-        const taggedCompiler = new TaggedSqlCompiler(dialect);
+
+        // ONE fragment splicer for the tagged compiler and the query
+        // grammar: a `sql` fragment inside a builder and a builder
+        // inside a template renumber their binds through the same walk.
+        const splicer = new FragmentSplicer(dialect);
+        const taggedCompiler = new TaggedSqlCompiler(dialect, splicer);
+        const queryBuilderServices: QueryBuilderServices = {
+            grammar: new PostgresQueryGrammar(dialect, splicer),
+            assembler: new RowAssembler(new RowDecoder()),
+            debugRenderer: new DebugSqlRenderer(),
+            settings: { streamIdleTimeoutMs: this.databaseConfig.streaming?.idleTimeoutMs ?? null },
+        };
         const transactionsConfig = this.databaseConfig.transactions;
 
         // One runner per connection entry — the transaction choke
@@ -284,6 +301,7 @@ export class DatabaseManager
             rawCompiler,
             taggedCompiler,
             container: this.container,
+            queryBuilderServices,
             defaultRetries: transactionsConfig?.defaultRetries ?? 0,
             configuredIdleInTransactionTimeoutMs: transactionsConfig?.idleInTransactionTimeoutMs ?? null,
             defaultAfterCommitHookFailureMode: transactionsConfig?.afterCommitHookFailure ?? AfterCommitHookFailureMode.Log,
@@ -299,6 +317,7 @@ export class DatabaseManager
             rawCompiler,
             taggedCompiler,
             transactionRunner,
+            queryBuilderServices,
             slowQueryThresholdMs: this.databaseConfig.logging?.slowQueryMs ?? null,
             pinnedSide: null,
         });

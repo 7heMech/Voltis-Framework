@@ -11,6 +11,7 @@ import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
 import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
 import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
 import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
+import type { TableFamilies } from "@voltis/modules/Database/Schema/Types/TableFamilies";
 import type { TableSourceNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
 import type { UpdateOf } from "@voltis/modules/Database/Schema/Types/UpdateOf";
 
@@ -33,6 +34,7 @@ export class TableReference<Alias extends string, Definitions extends ColumnDefi
 {
     public declare readonly $definitions: Definitions;
     public declare readonly $row: RowOf<Definitions>;
+    public declare readonly $families: TableFamilies<Definitions>;
     public declare readonly $insert: InsertOf<Definitions>;
     public declare readonly $update: UpdateOf<Definitions>;
     public declare readonly $free: never;
@@ -43,7 +45,11 @@ export class TableReference<Alias extends string, Definitions extends ColumnDefi
     public readonly $columns: readonly ColumnExpression[];
     public readonly $primaryKey: readonly ColumnExpression[];
 
-    private readonly columnsByProperty: ReadonlyMap<string, ColumnExpression>;
+    /** The runtime twin of `$free`: a declared table leaves no reference for an outer query to resolve. */
+    public readonly $freeAliases: readonly string[] = [];
+
+    /** `$`-prefixed like the metadata: the column properties own the plain namespace, so no declared property can clobber it. */
+    private readonly $columnsByProperty: ReadonlyMap<string, ColumnExpression>;
 
     public constructor(definition: TableDefinition, alias: Alias)
     {
@@ -69,7 +75,7 @@ export class TableReference<Alias extends string, Definitions extends ColumnDefi
             Object.defineProperty(this, column.propertyName, { value: reference, enumerable: true, writable: false, configurable: false });
         }
 
-        this.columnsByProperty = columnsByProperty;
+        this.$columnsByProperty = columnsByProperty;
         this.$columns = [...columnsByProperty.values()];
         this.$primaryKey = definition.primaryKey.map((propertyName) => this.$column(propertyName));
     }
@@ -77,7 +83,7 @@ export class TableReference<Alias extends string, Definitions extends ColumnDefi
     /** Programmatic access to one column by its property name. */
     public $column(propertyName: keyof Definitions & string): ColumnExpression
     {
-        const column = this.columnsByProperty.get(propertyName);
+        const column = this.$columnsByProperty.get(propertyName);
 
         if (column === undefined)
         {

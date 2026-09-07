@@ -8,12 +8,17 @@ import type { BatchStatementResult } from "@voltis/modules/Database/Types/BatchS
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { FromState } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
 import type { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
 import type { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
 import type { ManualTransactionOptions, TransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
+import type { NamedQueryLike } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryLike";
 import type { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 import type { QueryParameters } from "@voltis/modules/Database/Types/QueryParameters";
+import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
 import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
+import type { WithClauseBuilder } from "@voltis/modules/Database/Query/Builders/WithClauseBuilder";
 
 /**
  * Static facade for the database — the `DB.select(...)` /
@@ -55,6 +60,18 @@ export abstract class DB
     public static get write(): DatabaseConnection
     {
         return DB.connection().write;
+    }
+
+    /** The query builder's read entry on the default connection: `DB.from(users)`. */
+    public static from<Source extends SourceLike>(source: Source): SelectQueryBuilder<FromState<Source>>
+    {
+        return DB.connection().from(source);
+    }
+
+    /** CTEs on the default connection: `DB.with(busy).from(busy)`. */
+    public static with<Members extends readonly NamedQueryLike[]>(...named: Members): WithClauseBuilder<Members[number]["$free"]>
+    {
+        return DB.connection().with(...named);
     }
 
     public static async select<Row extends DatabaseRow = DatabaseRow>(

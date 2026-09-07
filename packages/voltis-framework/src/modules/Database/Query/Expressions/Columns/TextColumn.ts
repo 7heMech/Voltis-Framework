@@ -1,15 +1,16 @@
-import { ColumnExpressionParts } from "@voltis/modules/Database/Query/Expressions/Internal/ColumnExpressionParts";
 import { TextExpression } from "@voltis/modules/Database/Query/Expressions/TextExpression";
-import type { TextColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TextColumnDefinition";
 import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
 import type { ColumnIdentity } from "@voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
 
 /**
  * The runtime column reference of the text family: its family
  * expression's whole surface plus the identity the selection machinery
- * reads — table alias, property name, declaration state and SQL type.
- * `ColumnReference` is the lens over it.
+ * reads — table alias and property name — with the declaration state
+ * and SQL type as phantoms. `ColumnReference` is the lens over it.
+ * Built by `ColumnReferenceFactory`, from a declaration (a table's
+ * column) or from the expression that produced it (a named query's).
  */
 export class TextColumn<Alias extends string, Name extends string, State extends ColumnState, SqlType extends string>
     extends TextExpression<CellType<State>, Alias>
@@ -19,13 +20,11 @@ export class TextColumn<Alias extends string, Name extends string, State extends
 
     public readonly $table: Alias;
     public readonly $column: Name;
-    public readonly $definition: TextColumnDefinition<State, SqlType>;
 
-    public constructor(identity: ColumnIdentity<Alias, Name>, definition: TextColumnDefinition<State, SqlType>)
+    public constructor(identity: ColumnIdentity<Alias, Name>, parts: ExpressionParts, supportsPatternOperators: boolean)
     {
-        super(ColumnExpressionParts.build(identity, definition), { supportsPatternOperators: definition.hasPatternOperators });
+        super(parts, { supportsPatternOperators });
         this.$table = identity.tableAlias;
         this.$column = identity.propertyName;
-        this.$definition = definition;
     }
 }

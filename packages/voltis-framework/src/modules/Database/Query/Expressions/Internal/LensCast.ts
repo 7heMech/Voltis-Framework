@@ -2,7 +2,7 @@ import type { AnyExpression } from "@voltis/modules/Database/Query/Expressions/F
 
 /**
  * The ONE narrowing site for the conditional-type lenses (`AggregateOf`,
- * `WindowOf`, `OperatorsForType`): the runtime class carries the whole
+ * `WindowOf`, `OperatorsForFamily`): the runtime class carries the whole
  * family surface, and the lens names the subset the argument's family
  * admits — a conditional over a type parameter TypeScript cannot
  * resolve inside the helper, so the assertion lives here, once, the

@@ -4,13 +4,13 @@ import { LensCast } from "@voltis/modules/Database/Query/Expressions/Internal/Le
 import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
 import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { OperatorsForType } from "@voltis/modules/Database/Query/Expressions/Types/OperatorsForType";
+import type { OperatorsForFamily } from "@voltis/modules/Database/Query/Expressions/Types/OperatorsForFamily";
 
 /** `nullif(expression, value)` — NULL when the two are equal; the expression's own family surface, nullable. */
-export function nullif<Type, Refs extends string, OtherRefs extends string = never>(
-    expression: Expression<Type, Refs, boolean>,
-    value: Comparand<Type, OtherRefs>
-): OperatorsForType<Type | null, Refs | OtherRefs>
+export function nullif<Source extends Expression<unknown, string, boolean>, OtherRefs extends string = never>(
+    expression: Source,
+    value: Comparand<Source["$type"], OtherRefs>
+): OperatorsForFamily<Source["$family"], Source["$type"] | null, Source["$refs"] | OtherRefs>
 {
     const valueNode = value instanceof Expression
         ? value.node
