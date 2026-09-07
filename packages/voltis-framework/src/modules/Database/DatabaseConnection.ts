@@ -8,6 +8,7 @@ import { RoutedQueryTarget } from "@voltis/modules/Database/Internal/RoutedQuery
 import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
 import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
+import { LockOutsideTransactionError } from "@voltis/modules/Database/Errors/LockOutsideTransactionError";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { BatchOptions } from "@voltis/modules/Database/Types/BatchOptions";
@@ -572,6 +573,19 @@ export class DatabaseConnection
                 guard: "guarded",
                 countsTowardStatementTotal: true,
             });
+        }
+
+        // A lock a builder declared — at the top level or nested in a
+        // CTE or a subquery, in its own statement or in a template it
+        // was spliced into — is released at statement end outside a
+        // transaction and protects nothing: refused here, on the
+        // connection that would run it, before any socket is touched.
+        // The refusal is also why a locking select needs no write-side
+        // nature of its own: the only place such a statement ever runs
+        // is its transaction's session.
+        if (statement.declaredLock !== undefined)
+        {
+            throw new LockOutsideTransactionError(this.connectionName, statement.declaredLock.strength);
         }
 
         const side = await this.router.resolveSideForOperation(naturalSide, this.pinnedSide);

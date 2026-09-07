@@ -62,7 +62,10 @@ export abstract class StatementBuilder
     /**
      * `EXPLAIN (FORMAT JSON …)` over the statement, parsed. `analyze`
      * executes the statement, so it is allowed on a read only — a
-     * write would be performed behind a debugging verb.
+     * write would be performed behind a debugging verb — and a locking
+     * read analysed outside a transaction is refused exactly as its
+     * `get()` would be. Without `analyze` nothing runs, so the plan of
+     * a locking read is free to inspect anywhere.
      */
     public async explain(options: ExplainOptions = {}): Promise<ExplainPlan>
     {

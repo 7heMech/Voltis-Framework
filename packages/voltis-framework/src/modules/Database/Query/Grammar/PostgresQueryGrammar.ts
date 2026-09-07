@@ -240,7 +240,7 @@ export class PostgresQueryGrammar implements QueryGrammar
         const emission = new StatementEmission(sink, ScopeStack.restricted(options.outerScope ?? []), this.dialect);
         const projection = this.emitStatement(statement, emission, ProjectionAliasing.Internal);
 
-        return { statement: this.finish(sink), projection: PostgresQueryGrammar.toProjectionMap(projection) };
+        return { statement: this.finish(sink, statement), projection: PostgresQueryGrammar.toProjectionMap(projection) };
     }
 
     public compileCount(
@@ -1176,6 +1176,7 @@ export class PostgresQueryGrammar implements QueryGrammar
         }
 
         emission.write(` for ${ClosedVocabulary.require(LockStrength, lock.strength, "lock strength")}`);
+        emission.recordDeclaredLock(lock.strength);
 
         if (lock.of.length > 0)
         {
@@ -1655,7 +1656,7 @@ export class PostgresQueryGrammar implements QueryGrammar
     // Helpers
     // ------------------------------------------------------------------
 
-    private finish(sink: SpliceSink): CompiledStatement
+    private finish(sink: SpliceSink, statement: StatementNode): CompiledStatement
     {
         const text = sink.textPieces.join("");
 
@@ -1666,12 +1667,32 @@ export class PostgresQueryGrammar implements QueryGrammar
             text,
             parameters: sink.parameters,
             dirtiesSessionState: new SqlLexer(text).scan().dirtiesSessionState,
+            ...(sink.declaredLock !== null && PostgresQueryGrammar.lockNeedsTransaction(statement)
+                ? { declaredLock: sink.declaredLock }
+                : {}),
         };
+    }
+
+    /**
+     * Whether a lock written anywhere in the statement would be released
+     * at statement end with nothing done under it: yes for a read (a
+     * select or set operation, however deeply the lock nests); no for a
+     * write, whose own statement spans the lock; and for an explain
+     * only under `analyze`, the one form that executes.
+     */
+    private static lockNeedsTransaction(statement: StatementNode): boolean
+    {
+        if (statement.kind === "explain")
+        {
+            return statement.analyze && PostgresQueryGrammar.lockNeedsTransaction(statement.statement);
+        }
+
+        return statement.kind === "select" || statement.kind === "set_operation";
     }
 
     private static freshSink(): SpliceSink
     {
-        return { textPieces: [], parameters: [] };
+        return { textPieces: [], parameters: [], declaredLock: null };
     }
 
     private static toProjectionMap(emitted: EmittedProjection): ProjectionMap

@@ -2,7 +2,6 @@ import { AliasedExpression, Expression } from "@voltis/modules/Database/Query/Ex
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { JoinKind } from "@voltis/modules/Database/Query/Ast/JoinKind";
-import { LockOutsideTransactionError } from "@voltis/modules/Database/Errors/LockOutsideTransactionError";
 import { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
 import { LockWait } from "@voltis/modules/Database/Query/Ast/LockWait";
 import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
@@ -80,8 +79,12 @@ import type { WithNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
  * refusal (`QueryBuildError`, or the grammar's scope check) for
  * JavaScript callers.
  *
- * Routing nature is DECLARED: a select reads; a locking select writes
- * and is refused outside a transaction before any socket is touched.
+ * Routing nature is DECLARED: a select reads. A lock anywhere in the
+ * statement — its own, a CTE's, a subquery's — is recorded on the
+ * compiled statement by the grammar, and the connection running the
+ * statement refuses it outside a transaction before any socket is
+ * touched; the only place a locking select ever runs is its
+ * transaction's session, which is why it needs no write-side nature.
  */
 export class SelectQueryBuilder<State extends QueryState> extends StatementBuilder implements SqlSpliceable
 {
@@ -582,7 +585,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         const builder = this as unknown as SelectQueryBuilder<State>;
         const item = SelectQueryBuilder.itemFor(expression, "value");
         const compiled = builder.dependencies.services.grammar.compile(builder.projectedAs([item]));
-        const result = await builder.run(compiled, { carriesLock: builder.carriesLock });
+        const result = await builder.run(compiled);
         const cell = SingleValueExtractor.extract(result, compiled.statement.text);
 
         return builder.dependencies.services.assembler.decodeCell(cell, item.expression.decode) as unknown as Type;
@@ -609,7 +612,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     {
         const builder = this as unknown as SelectQueryBuilder<State>;
         const compiled = builder.dependencies.services.grammar.compileCount(builder.node, expression?.node ?? null);
-        const result = await builder.run(compiled, { carriesLock: builder.carriesLock });
+        const result = await builder.run(compiled);
         const cell = SingleValueExtractor.extract(result, compiled.statement.text);
 
         return builder.dependencies.services.assembler.decodeCell(cell, DeclaredDecode.Number) as number;
@@ -640,14 +643,14 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
      * statement supplies the scope a free reference resolves in, so a
      * correlated subquery splices exactly where it could not execute.
      *
-     * The one thing the handover cannot pass on is the lock's
-     * transaction requirement — a template is never parsed to guess
-     * intent, so once the text is written nothing downstream can see
-     * the lock. The refusal fires here or nowhere.
+     * A lock travels with the text: the grammar records any lock clause
+     * it writes on the shared sink, the enclosing compiler carries it
+     * onto the compiled statement, and the connection that runs that
+     * statement refuses it outside a transaction — so a template can be
+     * inspected freely and is judged where it executes, never here.
      */
     public [SPLICE_INTO](sink: SpliceSink, _dialect: SqlDialect): void
     {
-        this.requireTransactionForLock();
         this.dependencies.services.grammar.spliceStatement(this.node, sink);
     }
 
@@ -665,19 +668,15 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         return this.node;
     }
 
+    /** A select reads; a lock it carries is the compiled statement's fact, judged by the connection. */
     protected override get nature(): ConnectionSide
     {
-        return this.carriesLock ? ConnectionSide.Write : ConnectionSide.Read;
+        return ConnectionSide.Read;
     }
 
     // ------------------------------------------------------------------
     // Internal workflow
     // ------------------------------------------------------------------
-
-    private get carriesLock(): boolean
-    {
-        return this.node.kind === "select" && this.node.lock !== null;
-    }
 
     private deriveBuilder<Next extends QueryState>(patch: Partial<SelectShape>): SelectQueryBuilder<Next>
     {
@@ -819,7 +818,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
 
     private async assembled(compiled: CompiledQuery): Promise<readonly DatabaseRow[]>
     {
-        const result = await this.run(compiled, { carriesLock: this.carriesLock });
+        const result = await this.run(compiled);
 
         return this.dependencies.services.assembler.assemble(result, compiled.projection);
     }
@@ -827,37 +826,15 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     private async existence(negated: boolean): Promise<boolean>
     {
         const compiled = this.dependencies.services.grammar.compileExists(this.node, negated);
-        const result = await this.run(compiled, { carriesLock: this.carriesLock });
+        const result = await this.run(compiled);
 
         return SingleValueExtractor.extract(result, compiled.statement.text) === true;
     }
 
-    /**
-     * One execution: a statement carrying a lock is refused outside a
-     * transaction before any socket is touched, and routes as a write;
-     * everything else reads.
-     */
-    private async run(compiled: CompiledQuery, options: { readonly carriesLock: boolean }): Promise<DriverQueryResult>
+    /** One execution on the target under the builder's declared nature; a lock the statement carries is the target connection's to refuse. */
+    private async run(compiled: CompiledQuery): Promise<DriverQueryResult>
     {
-        if (options.carriesLock)
-        {
-            this.requireTransactionForLock();
-        }
-
-        return await this.dependencies.target.execute(
-            compiled.statement,
-            options.carriesLock ? ConnectionSide.Write : ConnectionSide.Read
-        );
-    }
-
-    private requireTransactionForLock(): void
-    {
-        if (this.node.kind !== "select" || this.node.lock === null || this.dependencies.target.isTransaction)
-        {
-            return;
-        }
-
-        throw new LockOutsideTransactionError(this.dependencies.target.connectionName, this.node.lock.strength);
+        return await this.dependencies.target.execute(compiled.statement, this.nature);
     }
 
     private static conjoin(existing: ExpressionNode | null, addition: ExpressionNode): ExpressionNode

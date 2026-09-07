@@ -1,4 +1,5 @@
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
 import type { ScopeStack } from "@voltis/modules/Database/Query/Grammar/ScopeStack";
 import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
 import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
@@ -30,6 +31,12 @@ export class StatementEmission
     {
         this.sink.parameters.push(value);
         this.sink.textPieces.push(this.dialect.parameterPlaceholder(this.sink.parameters.length));
+    }
+
+    /** Records a lock clause written into this statement — the builder's own or a spliced one; the first recorded wins. */
+    public recordDeclaredLock(strength: LockStrength): void
+    {
+        this.sink.declaredLock ??= { strength };
     }
 
     public writeIdentifier(name: string): void

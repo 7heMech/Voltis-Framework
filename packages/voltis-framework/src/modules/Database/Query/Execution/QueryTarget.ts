@@ -10,22 +10,15 @@ import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQue
  * so a builder is one code path with different targets and never
  * sees a pool or a driver.
  *
- * `naturalSide` is the builder's DECLARED nature — a select reads, a
- * locking select and every write write — so routing never sniffs
- * SQL; the target applies the routing priority above it exactly as
- * the raw verbs do.
+ * `naturalSide` is the builder's DECLARED nature — a select reads,
+ * every write writes — so routing never sniffs SQL; the target applies
+ * the routing priority above it exactly as the raw verbs do, and a
+ * lock the compiled statement carries is the target's to refuse
+ * outside a transaction.
  */
 export interface QueryTarget
 {
     readonly connectionName: string;
-
-    /**
-     * Whether a statement issued now would run inside a transaction on
-     * this target: always on a session; on the routed connection, the
-     * ambient check at the moment of asking — what a locking select
-     * consults before any socket is touched.
-     */
-    readonly isTransaction: boolean;
 
     execute(statement: CompiledStatement, naturalSide: ConnectionSide): Promise<DriverQueryResult>;
 }

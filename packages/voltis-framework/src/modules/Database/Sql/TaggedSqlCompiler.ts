@@ -21,23 +21,41 @@ import type { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
  */
 export class TaggedSqlCompiler
 {
+    /** The commands whose own statement spans a lock spliced into them, so the lock needs no transaction of its own. */
+    private static readonly WRITE_COMMANDS: ReadonlySet<string> = new Set(["insert", "update", "delete", "merge"]);
+
     public constructor(dialect: SqlDialect, private readonly splicer: FragmentSplicer = new FragmentSplicer(dialect)) {}
 
     public compile(fragment: SqlFragment): CompiledStatement
     {
-        const sink: SpliceSink = { textPieces: [], parameters: [] };
+        const sink: SpliceSink = { textPieces: [], parameters: [], declaredLock: null };
 
         this.splicer.splice(fragment, sink);
 
         const compiledText = sink.textPieces.join("");
+        const scan = new SqlLexer(compiledText).scan();
 
-        // One scan of the composed text for the session-state flag the
-        // pool's release hygiene reads — a tagged `listen …` or
-        // `set …` dirties a session exactly like its raw-SQL twin.
+        // One scan of the composed text: the session-state flag the
+        // pool's release hygiene reads — a tagged `listen …` or `set …`
+        // dirties a session exactly like its raw-SQL twin — and the
+        // top-level command that decides whether a spliced builder's
+        // lock rides the statement. Inside a write the lock is spanned
+        // by the write's own statement; everywhere else — an
+        // unresolvable command included, the fail-loud direction — it
+        // needs a transaction, and the connection running the statement
+        // refuses it without one.
         return {
             text: compiledText,
             parameters: sink.parameters,
-            dirtiesSessionState: new SqlLexer(compiledText).scan().dirtiesSessionState,
+            dirtiesSessionState: scan.dirtiesSessionState,
+            ...(sink.declaredLock !== null && TaggedSqlCompiler.isWriteCommand(scan.topLevelCommandKeyword) === false
+                ? { declaredLock: sink.declaredLock }
+                : {}),
         };
+    }
+
+    private static isWriteCommand(commandKeyword: string | null): boolean
+    {
+        return commandKeyword !== null && TaggedSqlCompiler.WRITE_COMMANDS.has(commandKeyword);
     }
 }

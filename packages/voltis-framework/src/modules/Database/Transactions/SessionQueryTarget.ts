@@ -8,13 +8,12 @@ import type { QueryTarget } from "@voltis/modules/Database/Query/Execution/Query
  * on the session's one connection through the handle's guarded
  * statement execution — the same serialised queue, aborted and settled
  * guards, and slow-statement reporting every handle statement gets.
- * The nature is irrelevant on a session (one connection, one side);
- * `isTransaction` is simply true.
+ * The nature is irrelevant on a session (one connection, one side),
+ * and a lock the statement carries needs no refusal here: the session
+ * IS the transaction.
  */
 export class SessionQueryTarget implements QueryTarget
 {
-    public readonly isTransaction: boolean = true;
-
     public constructor(
         public readonly connectionName: string,
         private readonly executeUserStatement: (statement: CompiledStatement) => Promise<DriverQueryResult>

@@ -1,4 +1,5 @@
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { DeclaredLock } from "@voltis/modules/Database/Types/DeclaredLock";
 
 /**
  * The intermediate representation every execution path converges on
@@ -27,4 +28,14 @@ export type CompiledStatement = {
      * statements the dialect composes inline are session-clean.
      */
     readonly dirtiesSessionState?: boolean;
+
+    /**
+     * A row lock a builder declared somewhere in the statement, carried
+     * so the connection that runs it can refuse it outside a
+     * transaction (`LockOutsideTransactionError`). Set only for a
+     * select-natured statement: a lock nested inside a write is spanned
+     * by the write's own statement and needs no transaction. Absent ≡
+     * none — raw text and hand-written template SQL never carry it.
+     */
+    readonly declaredLock?: DeclaredLock;
 };

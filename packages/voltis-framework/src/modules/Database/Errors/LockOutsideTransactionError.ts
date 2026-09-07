@@ -2,11 +2,14 @@ import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import type { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
 
 /**
- * A locking select (`lockForUpdate()` and its three siblings) was
- * issued with no transaction active on its target. A row lock outside
- * a transaction is released at statement end and protects nothing —
- * so the builder refuses it before any socket is touched rather than
- * run a statement whose lock is a no-op.
+ * A statement carrying a row lock a builder declared (`lockForUpdate()`
+ * and its three siblings — at the top level, or nested in a CTE or a
+ * subquery, in the builder's own statement or in a template it was
+ * spliced into) was issued with no transaction active on the
+ * connection running it. A row lock outside a transaction is released
+ * at statement end and protects nothing — so the connection refuses it
+ * before any socket is touched rather than run a statement whose lock
+ * is a no-op.
  */
 export class LockOutsideTransactionError extends DatabaseError
 {
