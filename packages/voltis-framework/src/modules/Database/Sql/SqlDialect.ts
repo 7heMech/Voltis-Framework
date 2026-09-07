@@ -32,6 +32,15 @@ export interface SqlDialect
     escapeIdentifier(name: string): string;
 
     /**
+     * Escape ONE identifier — a table, alias, column or type name — as
+     * a single segment, never split on dots: the query grammar's path,
+     * where every name is one identifier by declaration and a dot
+     * inside it is literal. Throws `SqlCompilationError` for what no
+     * engine can carry (an empty name, an embedded NUL).
+     */
+    escapeIdentifierSegment(name: string): string;
+
+    /**
      * The begin recipe: one `BEGIN` carrying the requested mode
      * keywords, followed by one transaction-scoped timeout statement
      * per requested timeout — every setting reverts at transaction

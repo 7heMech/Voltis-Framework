@@ -196,9 +196,12 @@ describe("voltis/database export surface", () => {
         expect(consumeHandle).toBeInstanceOf(Function);
 
         // Runtime half: type-only exports carry no runtime key, so the
-        // constructors stay internal — `TaggedSqlCompiler` dispatches on
-        // `instanceof`, and a userland-constructed instance from a
-        // second bundle copy would silently miss the splice branch.
+        // constructors stay internal — the shared `FragmentSplicer`
+        // recognises identifiers, fragments and handles by `instanceof`,
+        // and a userland-constructed instance from a second bundle copy
+        // would silently miss its branch. (Expressions and table
+        // references take the symbol-keyed splice protocol instead,
+        // which needs no constructor.)
         expect("PendingQuery" in databaseBarrel).toBe(false);
         expect("IdentifierFragment" in databaseBarrel).toBe(false);
         expect("SqlInterpolation" in databaseBarrel).toBe(false);
@@ -230,6 +233,8 @@ describe("voltis/database export surface", () => {
             "AcquireQueue",
             "RawSqlCompiler",
             "TaggedSqlCompiler",
+            "FragmentSplicer",
+            "SPLICE_INTO",
             "SqlLexer",
             "PostgresDialect",
             "ReadWriteRouter",

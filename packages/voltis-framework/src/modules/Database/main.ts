@@ -185,10 +185,15 @@ export type { BatchStatementResult } from "@voltis/modules/Database/Types/BatchS
 // Tagged-template surface — TYPE-ONLY on purpose: userland can name
 // what `sql` returns (`PendingQuery<Row>`), what `identifier()`
 // returns, and what an interpolation accepts, without gaining the
-// constructors. The compiler dispatches on `instanceof`, so a
-// userland-constructed instance from a second bundle copy would
-// silently miss the splice branch — instances always come from the
-// framework's own `sql` / `identifier()`.
+// constructors. Exactly four deliberate paths lead from an
+// interpolation to SQL text: an identifier, a nested fragment, an
+// unconsumed handle — recognised by the shared `FragmentSplicer` with
+// `instanceof` against the framework's own classes, so instances must
+// come from `sql` / `identifier()` (a userland-constructed one from a
+// second bundle copy would silently miss its branch) — and the
+// symbol-keyed splice protocol, by which an expression, a table
+// reference, a column set or a builder writes itself, needing no
+// constructor at all.
 export type { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 export type { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
 export type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";

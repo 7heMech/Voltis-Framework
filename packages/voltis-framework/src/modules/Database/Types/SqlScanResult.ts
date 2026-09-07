@@ -22,6 +22,16 @@ export type SqlScanResult = {
     readonly hasPositionalPlaceholder: boolean;
 
     /**
+     * Every `$n` placeholder with its exact span, in text order — what
+     * a debug renderer slices when it inlines values, so it never
+     * re-parses digits and never touches a `$n` inside a string,
+     * identifier, comment or dollar-quote (the scan already skipped
+     * those). Recorded, not interpreted: the lexer only notes the span
+     * of a token it consumes anyway.
+     */
+    readonly positionalPlaceholders: readonly PositionalPlaceholderOccurrence[];
+
+    /**
      * A semicolon followed by meaningful content exists — the text
      * carries more than one statement. `execute()`'s real single-
      * statement enforcement is the SERVER's, via the pinned extended
@@ -78,5 +88,16 @@ export type NamedParameterOccurrence = {
     readonly startIndex: number;
 
     /** Index one past the name's final character. */
+    readonly endIndex: number;
+};
+
+/** One `$n` occurrence: its 1-based index and its exact span in the scanned text. */
+export type PositionalPlaceholderOccurrence = {
+    readonly index: number;
+
+    /** Index of the leading `$`. */
+    readonly startIndex: number;
+
+    /** Index one past the final digit. */
     readonly endIndex: number;
 };

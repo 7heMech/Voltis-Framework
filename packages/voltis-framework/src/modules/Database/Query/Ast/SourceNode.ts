@@ -1,13 +1,30 @@
+import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import type { ExpressionNode, SqlTypeNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 import type { JoinKind } from "@voltis/modules/Database/Query/Ast/JoinKind";
 import type { SelectStatementNode, SetOperationNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
 
-/** A declared table under an alias; `schema` qualifies when set. */
+/** One declared column as a table source carries it: the property the row is keyed by, the SQL column, and what the decoder needs. */
+export type TableSourceColumnNode = {
+    readonly property: string;
+    readonly column: string;
+    readonly family: ColumnFamily;
+    readonly decode: DeclaredDecode;
+};
+
+/**
+ * A declared table under an alias; `schema` qualifies when set. The
+ * declaration's columns ride along in declaration order — what a
+ * `null` projection expands to — with the primary key's properties,
+ * which decide the nested-null rule for a joined source.
+ */
 export type TableSourceNode = {
     readonly kind: "table";
     readonly name: string;
     readonly schema: string | null;
     readonly alias: string;
+    readonly columns: readonly TableSourceColumnNode[];
+    readonly primaryKey: readonly string[];
 };
 
 /** A named query (`.as(name)`) standing in `from` / a join / `using`; as a CTE member the name alone is emitted. */
@@ -17,11 +34,19 @@ export type SubquerySourceNode = {
     readonly alias: string;
 };
 
+/** One column of a `VALUES` source: its name, the type every cell is cast to, and what the decoder needs when it is projected. */
+export type ValuesSourceColumnNode = {
+    readonly name: string;
+    readonly type: SqlTypeNode;
+    readonly family: ColumnFamily;
+    readonly decode: DeclaredDecode;
+};
+
 /** A typed `VALUES` list — every cell cast so the server can type it under binds. */
 export type ValuesSourceNode = {
     readonly kind: "values";
     readonly alias: string;
-    readonly columns: readonly { readonly name: string; readonly type: SqlTypeNode }[];
+    readonly columns: readonly ValuesSourceColumnNode[];
     readonly rows: readonly (readonly ExpressionNode[])[];
 };
 

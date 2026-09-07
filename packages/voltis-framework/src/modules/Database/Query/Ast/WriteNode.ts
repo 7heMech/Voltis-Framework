@@ -8,9 +8,14 @@ export type AssignmentNode = {
     readonly value: ExpressionNode;
 };
 
+/** What an `on conflict` names: a column list, or a constraint by name; `null` on the node is the bare `on conflict do nothing`. */
+export type OnConflictTargetNode =
+    | { readonly kind: "columns"; readonly columns: readonly string[] }
+    | { readonly kind: "constraint"; readonly name: string };
+
 export type OnConflictNode = {
     readonly kind: "on_conflict";
-    readonly target: readonly string[] | null;
+    readonly target: OnConflictTargetNode | null;
     readonly action:
         | { readonly kind: "do_nothing" }
         | { readonly kind: "do_update"; readonly assignments: readonly AssignmentNode[]; readonly where: ExpressionNode | null };

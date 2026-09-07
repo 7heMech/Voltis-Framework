@@ -1,10 +1,15 @@
 import { ColumnReferenceFactory } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnReferenceFactory";
 import { ColumnSet } from "@voltis/modules/Database/Schema/ColumnSet";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
+import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
 import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
 import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
 import type { InsertOf } from "@voltis/modules/Database/Schema/Types/InsertOf";
 import type { RowOf } from "@voltis/modules/Database/Schema/Types/RowOf";
+import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
+import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
 import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
 import type { TableSourceNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
 import type { UpdateOf } from "@voltis/modules/Database/Schema/Types/UpdateOf";
@@ -18,8 +23,13 @@ import type { UpdateOf } from "@voltis/modules/Database/Schema/Types/UpdateOf";
  * aliases are query-local, the table name is unchanged. The `Table`
  * type is the lens that names the column properties; `table()`
  * performs that ONE cast.
+ *
+ * A table reference implements the splice protocol: interpolated into
+ * a tagged template it writes its escaped, schema-qualified name —
+ * `as "alias"` when aliased — through the dialect's grammar, the same
+ * text the grammar emits for it in a `from` clause.
  */
-export class TableReference<Alias extends string, Definitions extends ColumnDefinitions>
+export class TableReference<Alias extends string, Definitions extends ColumnDefinitions> implements SqlSpliceable
 {
     public declare readonly $definitions: Definitions;
     public declare readonly $row: RowOf<Definitions>;
@@ -102,8 +112,25 @@ export class TableReference<Alias extends string, Definitions extends ColumnDefi
         );
     }
 
+    public [SPLICE_INTO](sink: SpliceSink, dialect: SqlDialect): void
+    {
+        QueryGrammarResolver.resolve(dialect).spliceSource(this.$toSourceNode(), sink);
+    }
+
     public $toSourceNode(): TableSourceNode
     {
-        return { kind: "table", name: this.$name, schema: this.$definition.schema, alias: this.$alias };
+        return {
+            kind: "table",
+            name: this.$name,
+            schema: this.$definition.schema,
+            alias: this.$alias,
+            columns: this.$definition.columns.map((column) => ({
+                property: column.propertyName,
+                column: column.columnName,
+                family: column.definition.family,
+                decode: column.definition.declaredDecode,
+            })),
+            primaryKey: this.$definition.primaryKey,
+        };
     }
 }

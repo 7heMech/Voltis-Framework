@@ -4,6 +4,8 @@ import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDe
 import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
 import { NullPlacement } from "@voltis/modules/Database/Query/Ast/NullPlacement";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
+import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
 import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
 import { UnaryOperator } from "@voltis/modules/Database/Query/Ast/UnaryOperator";
 import type { BindNode, ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
@@ -15,6 +17,9 @@ import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions
 import type { NullableOperators } from "@voltis/modules/Database/Query/Expressions/Types/NullableOperators";
 import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
 import type { SingleColumnQuery } from "@voltis/modules/Database/Query/Expressions/Types/SingleColumnQuery";
+import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
+import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
 
 /**
  * The expression core: `Expression`, `BooleanExpression`,
@@ -34,9 +39,14 @@ import type { SingleColumnQuery } from "@voltis/modules/Database/Query/Expressio
  * decoder read. Every comparison argument is a value (BOUND, always)
  * or an expression (its node, references unioned in); the
  * `bindComparand` hook is where a family adds its cast.
+ *
+ * Every expression implements the splice protocol: interpolated into a
+ * tagged template (`db().sql\`… where ${users.id} = ${id}\``) it
+ * writes its own text through the dialect's grammar into the template's
+ * sink, so its binds continue the template's numbering.
  */
 export class Expression<Type, Refs extends string, NeverNull extends boolean = false, Key extends string | null = string | null>
-    implements EqualityOperators<Refs, Type>, NullableOperators<Refs>
+    implements EqualityOperators<Refs, Type>, NullableOperators<Refs>, SqlSpliceable
 {
     public declare readonly $type: Type;
     public declare readonly $refs: Refs;
@@ -60,6 +70,11 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
         this.decode = parts.decode;
         this.isNeverNull = parts.isNeverNull;
         this.$as = parts.defaultKey;
+    }
+
+    public [SPLICE_INTO](sink: SpliceSink, dialect: SqlDialect): void
+    {
+        QueryGrammarResolver.resolve(dialect).spliceExpression(this.node, sink);
     }
 
     public as<Alias extends string>(alias: Alias): AliasedExpression<Alias, Type, Refs, NeverNull>

@@ -65,9 +65,24 @@ export class PostgresDialect implements SqlDialect
                     );
                 }
 
-                return `"${segment.replaceAll(`"`, `""`)}"`;
+                return this.escapeIdentifierSegment(segment);
             })
             .join(".");
+    }
+
+    public escapeIdentifierSegment(name: string): string
+    {
+        if (name.length === 0)
+        {
+            throw new SqlCompilationError("An identifier cannot be empty.");
+        }
+
+        if (name.includes("\0"))
+        {
+            throw new SqlCompilationError("An identifier cannot contain a NUL character.");
+        }
+
+        return `"${name.replaceAll(`"`, `""`)}"`;
     }
 
     public composeBeginStatements(modes: TransactionBeginModes): readonly CompiledStatement[]

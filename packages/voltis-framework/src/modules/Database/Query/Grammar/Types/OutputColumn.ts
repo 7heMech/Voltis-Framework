@@ -1,0 +1,15 @@
+import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
+
+/**
+ * One column a source exposes to the statement around it: the key the
+ * row carries it under, the name the SQL references it by (a table's
+ * declared column; a subquery's or a values list's output key), and
+ * what the decoder needs when it is projected.
+ */
+export type OutputColumn = {
+    readonly key: string;
+    readonly sqlName: string;
+    readonly family: ColumnFamily;
+    readonly decode: DeclaredDecode;
+};

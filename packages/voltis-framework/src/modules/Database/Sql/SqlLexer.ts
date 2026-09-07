@@ -1,4 +1,4 @@
-import type { NamedParameterOccurrence, SqlScanResult } from "@voltis/modules/Database/Types/SqlScanResult";
+import type { NamedParameterOccurrence, PositionalPlaceholderOccurrence, SqlScanResult } from "@voltis/modules/Database/Types/SqlScanResult";
 
 /**
  * A single-pass scanner over one SQL statement's text — the shared
@@ -18,8 +18,8 @@ import type { NamedParameterOccurrence, SqlScanResult } from "@voltis/modules/Da
  *     mid-word).
  *
  * `scan()` surfaces: every `:name` bind candidate with its exact text
- * span; whether a positional `$n` placeholder appears (named and
- * positional modes must not mix); whether a `returning` keyword token
+ * span; every positional `$n` placeholder with its span (and whether
+ * any appears — named and positional modes must not mix); whether a `returning` keyword token
  * appears at the TOP LEVEL — parenthesis depth zero, so a `returning`
  * inside a CTE body (always parenthesised) never masquerades as the
  * outer statement's clause; the statement's top-level COMMAND keyword,
@@ -40,6 +40,7 @@ export class SqlLexer
 {
     private position = 0;
     private namedParameters: NamedParameterOccurrence[] = [];
+    private positionalPlaceholders: PositionalPlaceholderOccurrence[] = [];
     private hasTopLevelReturningToken = false;
     private hasPositionalPlaceholder = false;
     private hasStatementSeparator = false;
@@ -80,6 +81,7 @@ export class SqlLexer
     {
         this.position = 0;
         this.namedParameters = [];
+        this.positionalPlaceholders = [];
         this.hasTopLevelReturningToken = false;
         this.hasPositionalPlaceholder = false;
         this.hasStatementSeparator = false;
@@ -184,6 +186,7 @@ export class SqlLexer
 
         return {
             namedParameters: this.namedParameters,
+            positionalPlaceholders: this.positionalPlaceholders,
             hasTopLevelReturningToken: this.hasTopLevelReturningToken,
             hasPositionalPlaceholder: this.hasPositionalPlaceholder,
             hasStatementSeparator: this.hasStatementSeparator,
@@ -300,6 +303,8 @@ export class SqlLexer
 
         if (SqlLexer.isDigit(this.sqlText.charAt(this.position + 1)))
         {
+            const startIndex = this.position;
+
             this.hasPositionalPlaceholder = true;
             this.position += 1;
 
@@ -307,6 +312,12 @@ export class SqlLexer
             {
                 this.position += 1;
             }
+
+            this.positionalPlaceholders.push({
+                index: Number(this.sqlText.slice(startIndex + 1, this.position)),
+                startIndex,
+                endIndex: this.position,
+            });
 
             return;
         }
