@@ -8,24 +8,27 @@ import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
  * column builders at declaration, which runs at module load — so the
  * mistake surfaces at boot, never at the first query.
  *
- * `columnName` is `null` for a table-level problem.
+ * `tableName` is `null` for a check that fires before any table
+ * exists (a column builder's own argument check); `columnName` is
+ * `null` for a table-level problem.
  */
 export class SchemaDefinitionError extends DatabaseError
 {
     public static override readonly displayName: string = "SchemaDefinitionError";
 
     public override readonly code = "database-schema-definition-invalid" as const;
-    public readonly tableName: string;
+    public readonly tableName: string | null;
     public readonly columnName: string | null;
 
     public constructor(
         problem: string,
-        location: { readonly tableName: string; readonly columnName: string | null },
+        location: { readonly tableName: string | null; readonly columnName: string | null },
         options?: { cause?: unknown }
     )
     {
         super(
-            `Invalid schema definition for table '${location.tableName}'` +
+            "Invalid schema definition" +
+            `${location.tableName === null ? "" : ` for table '${location.tableName}'`}` +
             `${location.columnName === null ? "" : `, column '${location.columnName}'`}: ${problem}`,
             options
         );

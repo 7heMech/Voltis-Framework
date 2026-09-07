@@ -72,6 +72,98 @@ export { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
 export { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
 export { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
 
+// Schema DSL — `table()` / `alias()` and the column builders. Every
+// declaration check runs at module load, never at first query; the
+// table reference carries one typed column per property plus the
+// `$`-prefixed metadata.
+export { table } from "@voltis/modules/Database/Schema/Helpers/table";
+export { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
+export { smallint } from "@voltis/modules/Database/Schema/Helpers/smallint";
+export { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
+export { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
+export { real } from "@voltis/modules/Database/Schema/Helpers/real";
+export { doublePrecision } from "@voltis/modules/Database/Schema/Helpers/doublePrecision";
+export { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
+export { bigserial } from "@voltis/modules/Database/Schema/Helpers/bigserial";
+export { numeric } from "@voltis/modules/Database/Schema/Helpers/numeric";
+export { text } from "@voltis/modules/Database/Schema/Helpers/text";
+export { varchar } from "@voltis/modules/Database/Schema/Helpers/varchar";
+export { citext } from "@voltis/modules/Database/Schema/Helpers/citext";
+export { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
+export { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
+export { boolean } from "@voltis/modules/Database/Schema/Helpers/boolean";
+export { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
+export { timestamp } from "@voltis/modules/Database/Schema/Helpers/timestamp";
+export { date } from "@voltis/modules/Database/Schema/Helpers/date";
+export { time } from "@voltis/modules/Database/Schema/Helpers/time";
+export { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
+export { json } from "@voltis/modules/Database/Schema/Helpers/json";
+export { bytea } from "@voltis/modules/Database/Schema/Helpers/bytea";
+export { vector } from "@voltis/modules/Database/Schema/Helpers/vector";
+export { tsvector } from "@voltis/modules/Database/Schema/Helpers/tsvector";
+
+// Expression helpers — combinators, aggregates, window functions,
+// scalar functions, the full-text parsers, the `excluded` /
+// `mergeAction` references, and the free `sql` fragment. The free `sql`
+// composes into a query and `db().sql` executes — one concept in two
+// binding contexts, the receiver being the discriminator.
+export { and } from "@voltis/modules/Database/Query/Helpers/and";
+export { or } from "@voltis/modules/Database/Query/Helpers/or";
+export { not } from "@voltis/modules/Database/Query/Helpers/not";
+export { anyOf } from "@voltis/modules/Database/Query/Helpers/anyOf";
+export { allOf } from "@voltis/modules/Database/Query/Helpers/allOf";
+export { noneOf } from "@voltis/modules/Database/Query/Helpers/noneOf";
+export { exists } from "@voltis/modules/Database/Query/Helpers/exists";
+export { notExists } from "@voltis/modules/Database/Query/Helpers/notExists";
+export { count } from "@voltis/modules/Database/Query/Helpers/count";
+export { countDistinct } from "@voltis/modules/Database/Query/Helpers/countDistinct";
+export { sum } from "@voltis/modules/Database/Query/Helpers/sum";
+export { avg } from "@voltis/modules/Database/Query/Helpers/avg";
+export { min } from "@voltis/modules/Database/Query/Helpers/min";
+export { max } from "@voltis/modules/Database/Query/Helpers/max";
+export { boolAnd } from "@voltis/modules/Database/Query/Helpers/boolAnd";
+export { boolOr } from "@voltis/modules/Database/Query/Helpers/boolOr";
+export { stringAgg } from "@voltis/modules/Database/Query/Helpers/stringAgg";
+export { arrayAgg } from "@voltis/modules/Database/Query/Helpers/arrayAgg";
+export { jsonbAgg } from "@voltis/modules/Database/Query/Helpers/jsonbAgg";
+export { coalesce } from "@voltis/modules/Database/Query/Helpers/coalesce";
+export { nullif } from "@voltis/modules/Database/Query/Helpers/nullif";
+export { greatest } from "@voltis/modules/Database/Query/Helpers/greatest";
+export { least } from "@voltis/modules/Database/Query/Helpers/least";
+export { caseWhen } from "@voltis/modules/Database/Query/Helpers/caseWhen";
+export { cast } from "@voltis/modules/Database/Query/Helpers/cast";
+export { now } from "@voltis/modules/Database/Query/Helpers/now";
+export { currentDate } from "@voltis/modules/Database/Query/Helpers/currentDate";
+export { random } from "@voltis/modules/Database/Query/Helpers/random";
+export { rowNumber } from "@voltis/modules/Database/Query/Helpers/rowNumber";
+export { rank } from "@voltis/modules/Database/Query/Helpers/rank";
+export { denseRank } from "@voltis/modules/Database/Query/Helpers/denseRank";
+export { ntile } from "@voltis/modules/Database/Query/Helpers/ntile";
+export { lag } from "@voltis/modules/Database/Query/Helpers/lag";
+export { lead } from "@voltis/modules/Database/Query/Helpers/lead";
+export { firstValue } from "@voltis/modules/Database/Query/Helpers/firstValue";
+export { lastValue } from "@voltis/modules/Database/Query/Helpers/lastValue";
+export { tsQuery } from "@voltis/modules/Database/Query/Helpers/tsQuery";
+export { plainTsQuery } from "@voltis/modules/Database/Query/Helpers/plainTsQuery";
+export { phraseTsQuery } from "@voltis/modules/Database/Query/Helpers/phraseTsQuery";
+export { webSearchTsQuery } from "@voltis/modules/Database/Query/Helpers/webSearchTsQuery";
+export { tsRank } from "@voltis/modules/Database/Query/Helpers/tsRank";
+export { tsRankCd } from "@voltis/modules/Database/Query/Helpers/tsRankCd";
+export { tsHeadline } from "@voltis/modules/Database/Query/Helpers/tsHeadline";
+export { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
+export { mergeAction } from "@voltis/modules/Database/Query/Helpers/mergeAction";
+export { sql } from "@voltis/modules/Database/Query/Helpers/sql";
+
+// Schema and expression types — TYPE-ONLY: userland names what
+// `table()` returns (`TableReference`) and what an expression is,
+// never constructs either — references come from `table()` /
+// `alias()`, expressions from the columns and the helpers.
+export type { Table as TableReference } from "@voltis/modules/Database/Schema/Types/Table";
+export type { Expression, BooleanExpression, OrderExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
+export type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
+export type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
+export type { InferUpdate } from "@voltis/modules/Database/Schema/Types/InferUpdate";
+
 // Transaction options — TYPE-ONLY: userland annotates and passes
 // plain object literals; the runner validates them at the call site.
 export type { TransactionOptions, ManualTransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";

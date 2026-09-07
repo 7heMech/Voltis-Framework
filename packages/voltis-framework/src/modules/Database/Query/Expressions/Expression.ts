@@ -1,0 +1,414 @@
+import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
+import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
+import { NullPlacement } from "@voltis/modules/Database/Query/Ast/NullPlacement";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
+import { UnaryOperator } from "@voltis/modules/Database/Query/Ast/UnaryOperator";
+import type { BindNode, ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { BooleanOperators } from "@voltis/modules/Database/Query/Expressions/Types/BooleanOperators";
+import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
+import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { EqualityOperators } from "@voltis/modules/Database/Query/Expressions/Types/EqualityOperators";
+import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import type { NullableOperators } from "@voltis/modules/Database/Query/Expressions/Types/NullableOperators";
+import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
+import type { SingleColumnQuery } from "@voltis/modules/Database/Query/Expressions/Types/SingleColumnQuery";
+
+/**
+ * The expression core: `Expression`, `BooleanExpression`,
+ * `OrderExpression` and `AliasedExpression` — four classes in ONE
+ * module, deliberately. Every comparison on the base constructs a
+ * `BooleanExpression`, every `asc()` an `OrderExpression`, every
+ * `as()` an `AliasedExpression`, and `BooleanExpression` extends the
+ * base: an ESM base module that imports a module which `extends` it
+ * evaluates that subclass body while the base is still in its
+ * temporal dead zone (a load-order failure, not a type error), so the
+ * mutually-constructing core shares one module. Every other expression
+ * class lives in its own file and extends the base from here.
+ *
+ * An expression is an immutable class instance wrapping a plain AST
+ * node, carrying two phantom types — its result type and the aliases
+ * it references — plus the runtime facts the grammar, projection and
+ * decoder read. Every comparison argument is a value (BOUND, always)
+ * or an expression (its node, references unioned in); the
+ * `bindComparand` hook is where a family adds its cast.
+ */
+export class Expression<Type, Refs extends string, NeverNull extends boolean = false, Key extends string | null = string | null>
+    implements EqualityOperators<Refs, Type>, NullableOperators<Refs>
+{
+    public declare readonly $type: Type;
+    public declare readonly $refs: Refs;
+    public declare readonly $neverNull: NeverNull;
+    public declare readonly $family: ColumnFamily;
+
+    /** The projection key a bare use lands under (`count` for `count()`); `null` means `.as()` is required. */
+    public readonly $as: Key;
+
+    public readonly node: ExpressionNode;
+    public readonly referencedAliases: readonly string[];
+    public readonly family: ColumnFamily;
+    public readonly decode: DeclaredDecode;
+    public readonly isNeverNull: boolean;
+
+    public constructor(parts: ExpressionParts<Key>)
+    {
+        this.node = parts.node;
+        this.referencedAliases = parts.referencedAliases;
+        this.family = parts.family;
+        this.decode = parts.decode;
+        this.isNeverNull = parts.isNeverNull;
+        this.$as = parts.defaultKey;
+    }
+
+    public as<Alias extends string>(alias: Alias): AliasedExpression<Alias, Type, Refs, NeverNull>
+    {
+        if (alias.length === 0 || alias.includes("\0"))
+        {
+            throw new QueryBuildError("an output alias must be a non-empty name without NUL characters");
+        }
+
+        return new AliasedExpression(this, alias);
+    }
+
+    public eq<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>
+    {
+        return this.compare(BinaryOperator.Equal, value);
+    }
+
+    public ne<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>
+    {
+        return this.compare(BinaryOperator.NotEqual, value);
+    }
+
+    public in<OtherRefs extends string = never>(
+        values: readonly Type[] | SingleColumnQuery<Type | null, OtherRefs>
+    ): BooleanExpression<Refs | OtherRefs>
+    {
+        return this.membership(values, false);
+    }
+
+    public notIn<OtherRefs extends string = never>(
+        values: readonly Type[] | SingleColumnQuery<Type | null, OtherRefs>
+    ): BooleanExpression<Refs | OtherRefs>
+    {
+        return this.membership(values, true);
+    }
+
+    public isNull(): BooleanExpression<Refs>
+    {
+        return new BooleanExpression(
+            { kind: "unary", operator: UnaryOperator.IsNull, operand: this.node },
+            this.referencedAliases
+        );
+    }
+
+    public isNotNull(): BooleanExpression<Refs>
+    {
+        return new BooleanExpression(
+            { kind: "unary", operator: UnaryOperator.IsNotNull, operand: this.node },
+            this.referencedAliases
+        );
+    }
+
+    public isDistinctFrom<OtherRefs extends string = never>(
+        value: Comparand<Type, OtherRefs> | null
+    ): BooleanExpression<Refs | OtherRefs>
+    {
+        return this.compare(BinaryOperator.IsDistinctFrom, value);
+    }
+
+    public isNotDistinctFrom<OtherRefs extends string = never>(
+        value: Comparand<Type, OtherRefs> | null
+    ): BooleanExpression<Refs | OtherRefs>
+    {
+        return this.compare(BinaryOperator.IsNotDistinctFrom, value);
+    }
+
+    public asc(): OrderExpression<Refs>
+    {
+        return new OrderExpression(
+            { kind: "order_item", expression: this.node, direction: SortDirection.Ascending, nulls: null },
+            this.referencedAliases
+        );
+    }
+
+    public desc(): OrderExpression<Refs>
+    {
+        return new OrderExpression(
+            { kind: "order_item", expression: this.node, direction: SortDirection.Descending, nulls: null },
+            this.referencedAliases
+        );
+    }
+
+    /**
+     * How a plain VALUE binds when compared against this expression —
+     * the family hook: enums add their type cast, vectors their text
+     * form, JSON leaves the cast the comparand's own type implies. The
+     * base binds as-is; the adapter serialises the datetime primitives.
+     */
+    protected bindComparand(value: DatabaseValue): ExpressionNode
+    {
+        return { kind: "bind", value, castTo: null };
+    }
+
+    /** The whole list as ONE array bind (`= any($n)`); families that cast a value cast the array. */
+    protected bindComparandList(values: readonly DatabaseValue[]): BindNode
+    {
+        return { kind: "bind", value: values, castTo: null };
+    }
+
+    /** A comparison argument's node: an expression contributes its own node, anything else binds. */
+    protected comparandNode(value: unknown): ExpressionNode
+    {
+        if (value instanceof Expression)
+        {
+            return value.node;
+        }
+
+        // The bind boundary: the phantom cell type is, by construction,
+        // a member of the value domain — the declaration lens guarantees
+        // it — so the one widening lives here.
+        return this.bindComparand(value as DatabaseValue);
+    }
+
+    /** This expression's references, unioned with a comparand's when it is an expression. */
+    protected referencesWith(value: unknown): readonly string[]
+    {
+        return value instanceof Expression
+            ? Expression.mergeAliases(this.referencedAliases, value.referencedAliases)
+            : this.referencedAliases;
+    }
+
+    protected compare<OtherRefs extends string>(
+        operator: BinaryOperator,
+        value: Comparand<Type, OtherRefs> | null
+    ): BooleanExpression<Refs | OtherRefs>
+    {
+        return new BooleanExpression(
+            { kind: "binary", operator, left: this.node, right: this.comparandNode(value) },
+            this.referencesWith(value)
+        );
+    }
+
+    /**
+     * This expression's construction parts with the given overrides —
+     * what every derived expression is built from. The default key is
+     * kept unless the overrides set one (`null` for a derived value that
+     * needs `.as()`); TypeScript's spread typing cannot express "the
+     * override wins when given", hence the one cast.
+     */
+    protected partsWith<OverrideKey extends string | null = Key>(
+        overrides: Partial<ExpressionParts<OverrideKey>>
+    ): ExpressionParts<OverrideKey>
+    {
+        return {
+            node: this.node,
+            referencedAliases: this.referencedAliases,
+            family: this.family,
+            decode: this.decode,
+            isNeverNull: this.isNeverNull,
+            defaultKey: this.$as,
+            ...overrides,
+        } as ExpressionParts<OverrideKey>;
+    }
+
+    /** The union of alias lists, order-preserving and de-duplicated. */
+    public static mergeAliases(...lists: readonly (readonly string[])[]): readonly string[]
+    {
+        const merged: string[] = [];
+
+        for (const list of lists)
+        {
+            for (const alias of list)
+            {
+                if (merged.includes(alias) === false)
+                {
+                    merged.push(alias);
+                }
+            }
+        }
+
+        return merged;
+    }
+
+    private membership<OtherRefs extends string>(
+        values: readonly Type[] | SingleColumnQuery<Type | null, OtherRefs>,
+        negated: boolean
+    ): BooleanExpression<Refs | OtherRefs>
+    {
+        if (Array.isArray(values))
+        {
+            // `x <> all(array[1, null])` is NULL for every row — the
+            // classic silent bug — so a null element is refused before
+            // the wire, pointing at the operator that means it.
+            const nullPosition = values.findIndex((element) => element === null);
+
+            if (nullPosition !== -1)
+            {
+                throw new QueryBuildError(
+                    `the list given to ${negated ? "notIn" : "in"}() holds null at position ${nullPosition} — ` +
+                    `a null never matches in a list; test for it with isNull() instead`
+                );
+            }
+
+            return new BooleanExpression(
+                {
+                    kind: "in_list",
+                    expression: this.node,
+                    list: this.bindComparandList(values as unknown as readonly DatabaseValue[]),
+                    negated,
+                },
+                this.referencedAliases
+            );
+        }
+
+        const subquery = values as SingleColumnQuery<Type | null, OtherRefs>;
+
+        return new BooleanExpression(
+            { kind: "in_subquery", expression: this.node, statement: subquery.toSelectNode(), negated },
+            Expression.mergeAliases(this.referencedAliases, subquery.freeAliases)
+        );
+    }
+}
+
+/**
+ * A boolean-valued expression: `where()` material, with the
+ * combinators on the expression itself. `and` / `or`
+ * flatten same-operator nesting so the compiled tree reads as written;
+ * the third generic exists only so a derived nullable boolean keeps its
+ * `| null`.
+ */
+export class BooleanExpression<Refs extends string, NeverNull extends boolean = false, Type extends boolean | null = boolean>
+    extends Expression<Type, Refs, NeverNull>
+    implements BooleanOperators<Refs>
+{
+    public declare readonly $family: "boolean";
+
+    public constructor(
+        node: ExpressionNode,
+        referencedAliases: readonly string[],
+        options: { readonly isNeverNull?: boolean; readonly defaultKey?: string | null } = {}
+    )
+    {
+        super({
+            node,
+            referencedAliases,
+            family: ColumnFamily.Boolean,
+            decode: DeclaredDecode.None,
+            isNeverNull: options.isNeverNull ?? false,
+            defaultKey: options.defaultKey ?? null,
+        });
+    }
+
+    public and<OtherRefs extends string = never>(other: BooleanExpression<OtherRefs, boolean>): BooleanExpression<Refs | OtherRefs>
+    {
+        return this.combine(LogicalOperator.And, other);
+    }
+
+    public or<OtherRefs extends string = never>(other: BooleanExpression<OtherRefs, boolean>): BooleanExpression<Refs | OtherRefs>
+    {
+        return this.combine(LogicalOperator.Or, other);
+    }
+
+    public not(): BooleanExpression<Refs>
+    {
+        return new BooleanExpression(
+            { kind: "unary", operator: UnaryOperator.Not, operand: this.node },
+            this.referencedAliases
+        );
+    }
+
+    public isTrue(): BooleanExpression<Refs>
+    {
+        return new BooleanExpression(
+            { kind: "unary", operator: UnaryOperator.IsTrue, operand: this.node },
+            this.referencedAliases
+        );
+    }
+
+    public isFalse(): BooleanExpression<Refs>
+    {
+        return new BooleanExpression(
+            { kind: "unary", operator: UnaryOperator.IsFalse, operand: this.node },
+            this.referencedAliases
+        );
+    }
+
+    /** The operands this expression contributes to a `logical` node of the given operator — its own, flattened, when it already is one. */
+    public operandsFor(operator: LogicalOperator): readonly ExpressionNode[]
+    {
+        return this.node.kind === "logical" && this.node.operator === operator
+            ? this.node.operands
+            : [this.node];
+    }
+
+    private combine<OtherRefs extends string>(
+        operator: LogicalOperator,
+        other: BooleanExpression<OtherRefs, boolean>
+    ): BooleanExpression<Refs | OtherRefs>
+    {
+        return new BooleanExpression(
+            { kind: "logical", operator, operands: [...this.operandsFor(operator), ...other.operandsFor(operator)] },
+            Expression.mergeAliases(this.referencedAliases, other.referencedAliases)
+        );
+    }
+}
+
+/** An `orderBy()` item: an expression with a direction and, optionally, an explicit null placement. */
+export class OrderExpression<Refs extends string>
+{
+    public declare readonly $refs: Refs;
+    public declare readonly $order: true;
+
+    public constructor(
+        public readonly node: OrderItemNode,
+        public readonly referencedAliases: readonly string[]
+    )
+    {
+    }
+
+    public nullsFirst(): OrderExpression<Refs>
+    {
+        return new OrderExpression({ ...this.node, nulls: NullPlacement.First }, this.referencedAliases);
+    }
+
+    public nullsLast(): OrderExpression<Refs>
+    {
+        return new OrderExpression({ ...this.node, nulls: NullPlacement.Last }, this.referencedAliases);
+    }
+}
+
+/**
+ * What `.as(alias)` returns: a select / returning item carrying the
+ * aliased expression under its output key. Deliberately NOT an
+ * expression — it has no operators, and it carries no `$column`, so the
+ * selection machinery keys it by `$as` alone.
+ */
+export class AliasedExpression<Alias extends string, Type, Refs extends string, NeverNull extends boolean>
+{
+    public declare readonly $type: Type;
+    public declare readonly $refs: Refs;
+    public declare readonly $neverNull: NeverNull;
+
+    public readonly $as: Alias;
+    public readonly node: ExpressionNode;
+    public readonly referencedAliases: readonly string[];
+    public readonly family: ColumnFamily;
+    public readonly decode: DeclaredDecode;
+    public readonly isNeverNull: boolean;
+
+    public constructor(
+        public readonly expression: Expression<Type, Refs, NeverNull>,
+        alias: Alias
+    )
+    {
+        this.$as = alias;
+        this.node = expression.node;
+        this.referencedAliases = expression.referencedAliases;
+        this.family = expression.family;
+        this.decode = expression.decode;
+        this.isNeverNull = expression.isNeverNull;
+    }
+}

@@ -12,12 +12,18 @@ import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpo
  * with an executor. Nesting is by containment: an interpolation may
  * itself be a fragment (or an unconsumed `PendingQuery`), to any
  * depth.
+ *
+ * The interpolation type is a defaulted generic: the tagged compiler's
+ * fragments hold `SqlInterpolation`, and the query builder's typed
+ * `sql` fragment holds the same domain widened by its expression and
+ * table references. One class, one arity invariant, two binding
+ * contexts.
  */
-export class SqlFragment
+export class SqlFragment<Interpolation = SqlInterpolation>
 {
     public constructor(
         public readonly strings: readonly string[],
-        public readonly values: readonly SqlInterpolation[]
+        public readonly values: readonly Interpolation[]
     )
     {
         if (strings.length !== values.length + 1)

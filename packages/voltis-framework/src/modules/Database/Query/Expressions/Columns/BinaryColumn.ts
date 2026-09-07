@@ -1,0 +1,31 @@
+import { ColumnExpressionParts } from "@voltis/modules/Database/Query/Expressions/Internal/ColumnExpressionParts";
+import { BinaryDataExpression } from "@voltis/modules/Database/Query/Expressions/BinaryDataExpression";
+import type { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDefinition";
+import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
+import type { ColumnIdentity } from "@voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
+import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+
+/**
+ * The runtime column reference of the binary family: its family
+ * expression's whole surface plus the identity the selection machinery
+ * reads — table alias, property name, declaration state and SQL type.
+ * `ColumnReference` is the lens over it.
+ */
+export class BinaryColumn<Alias extends string, Name extends string, State extends ColumnState, SqlType extends string>
+    extends BinaryDataExpression<CellType<State>, Alias>
+{
+    public declare readonly $state: State;
+    public declare readonly $sqlType: SqlType;
+
+    public readonly $table: Alias;
+    public readonly $column: Name;
+    public readonly $definition: ColumnDefinition<State, "binary", SqlType>;
+
+    public constructor(identity: ColumnIdentity<Alias, Name>, definition: ColumnDefinition<State, "binary", SqlType>)
+    {
+        super(ColumnExpressionParts.build(identity, definition));
+        this.$table = identity.tableAlias;
+        this.$column = identity.propertyName;
+        this.$definition = definition;
+    }
+}
