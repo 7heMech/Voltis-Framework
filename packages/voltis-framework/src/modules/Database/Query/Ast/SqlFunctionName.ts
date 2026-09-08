@@ -17,6 +17,8 @@ export const SqlFunctionName = {
     Now: "now",
     CurrentDate: "current_date",
     Random: "random",
+    GenRandomUuid: "gen_random_uuid",
+    Uuidv7: "uuidv7",
     ToTsVector: "to_tsvector",
     TsRank: "ts_rank",
     TsRankCd: "ts_rank_cd",

@@ -137,6 +137,8 @@ export { cast } from "@voltis/modules/Database/Query/Helpers/cast";
 export { now } from "@voltis/modules/Database/Query/Helpers/now";
 export { currentDate } from "@voltis/modules/Database/Query/Helpers/currentDate";
 export { random } from "@voltis/modules/Database/Query/Helpers/random";
+export { genRandomUuid } from "@voltis/modules/Database/Query/Helpers/genRandomUuid";
+export { uuidv7 } from "@voltis/modules/Database/Query/Helpers/uuidv7";
 export { rowNumber } from "@voltis/modules/Database/Query/Helpers/rowNumber";
 export { rank } from "@voltis/modules/Database/Query/Helpers/rank";
 export { denseRank } from "@voltis/modules/Database/Query/Helpers/denseRank";
