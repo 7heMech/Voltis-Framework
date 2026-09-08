@@ -123,9 +123,26 @@ with `connection`, `side`, `durationMs`, `statementCount`, and `retryCount` — 
 
 ---
 
+## Statement annotations
+
+With `annotations: { enabled: true }` in `config/database.ts`, every statement Voltis sends — the query verbs, tagged templates, the query builder, batches, transaction statements and the cursor a stream holds open — carries a trailing comment in the sqlcommenter form, so `pg_stat_activity.query`, the server log and `pg_stat_statements` name the app and the origin of each statement:
+
+```sql
+select "users"."id" as "c0" from "users" where "users"."id" = $1 /*application='Shop%20Backend',framework='voltis%3A<version>',request_id='req-7f3',route='users.show'*/
+```
+
+- **`application`** — the app's name, the same value the session's `application_name` carries, so the two agree on who the app is.
+- **`framework`** — `voltis:<version>`, so a server log line names the exact framework build that issued the statement.
+- **`route`** on the HTTP channel (the matched route's name; an unnamed route contributes nothing) or **`command`** on the console channel.
+- **`request_id`** — the logger's request id, whenever one is in scope.
+
+Keys are sorted and values are URL-encoded and single-quoted with `'` escaped as `\'`, exactly as the specification says, so no value can close the comment early. Two more rules follow from the specification: a statement that **already contains a comment** (`--` or `/*` anywhere in its text) is never annotated — a trailing `--` would swallow the annotation, and a statement another layer annotated must not carry two — and an error's statement text carries the annotation, because the annotation is part of the statement. Values are names and ids, never data. `toSql()` and `toDebugSql()` show the compiled statement without it. Off by default, and off is exactly off: the text on the wire is byte-for-byte what the compiler emitted.
+
+---
+
 ## The `Database` log channel
 
-`Database` is a reserved framework channel — everything operational rides it: boot-check outcomes, the production plaintext warning, slow queries and slow transactions, the transaction lifecycle and retry lines, leaked-handle and hook-failure reports, pool-maintenance failures (a reaper backfill that could not create, a validation ping that found a corpse), and shutdown-drain stragglers. Filter or route it like any channel — see [Logging](../logging/index.md). Being reserved, a userland app cannot register its own channel under the same name.
+`Database` is a reserved framework channel — everything operational rides it: boot-check outcomes, the production plaintext warning, slow queries and slow transactions, the transaction lifecycle and retry lines, leaked-handle and hook-failure reports, pool-maintenance failures (a reaper backfill that could not create, a validation ping that found a corpse), and shutdown-drain stragglers. Streams ride it too, because a stream holds a pooled connection between pulls and must never be invisible to the "who is holding the pool?" question: a **debug** line when a stream opens and another when it closes (batches, rows and the span it was open — never the statement text), a **warn** when a stream's open-to-close span exceeds `logging.slowQueryMs` (text and parameter count, under the same redaction rules as a slow query), a **warn** when the idle watchdog closes a stream that went `streaming.idleTimeoutMs` without a pull, and a **warn** when a stream — or a manual transaction — was still open as its request settled and the framework closed it for you. Filter or route it like any channel — see [Logging](../logging/index.md). Being reserved, a userland app cannot register its own channel under the same name.
 
 ---
 

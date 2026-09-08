@@ -1,7 +1,12 @@
 import type { Router } from 'voltis/http';
+import type { Cursor } from 'voltis/database';
 import { Clock } from 'voltis/datetime';
-import { HttpGroup } from 'voltis/http';
-import { DB, IsolationLevel, QueryExecutionError, db } from 'voltis/database';
+import { HttpGroup, HttpStatus } from 'voltis/http';
+import {
+    DB, InvalidCursorError, IsolationLevel, QueryExecutionError, count, db, excluded, mergeAction, text, valuesSource,
+} from 'voltis/database';
+import { demoTeams, demoTeamsCreateStatement } from '@modules/DatabaseDemo/Infrastructure/Persistence/Schema/DemoTeamsTable';
+import { demoUsers, demoUsersCreateStatement } from '@modules/DatabaseDemo/Infrastructure/Persistence/Schema/DemoUsersTable';
 
 /**
  * Routes showcasing the database surface, split by HTTP semantics:
@@ -23,8 +28,33 @@ import { DB, IsolationLevel, QueryExecutionError, db } from 'voltis/database';
  *   what boot already assembled — the configured connection names,
  *   the boot check's verdict and the pool counters — so the database
  *   surface can be inspected on a machine with no server listening.
+ *
+ * The `/database/query-builder` group is the typed query builder over
+ * the two demo tables declared in `Infrastructure/Persistence/Schema/`:
+ *
+ * - `GET /database/query-builder/compile` is SOCKET-FREE — it builds a
+ *   joined read and an upsert from the boot-time declarations and
+ *   returns their compiled forms, then proves cursor decode by handing
+ *   `paginate()` a string that is not a cursor. The minified build
+ *   smoke test asserts on it.
+ * - `GET /database/query-builder` is the read tour — joins, a filtered
+ *   count, grouping and `first()`.
+ * - `POST /database/query-builder` is the write tour — an upsert with
+ *   `excluded()`, a `merge` over a typed `VALUES` source reporting
+ *   `mergeAction()`, and an update with `returning()`.
+ * - `GET /database/query-builder/stream` pulls three rows from a
+ *   `stream()` and breaks out, showing the connection released.
+ * - `GET /database/query-builder/page` is keyset pagination: a page of
+ *   two, and `?after=<cursor>` for the next.
  */
 export function registerDatabaseDemoRoutes(router: Router): void
+{
+    registerDirectSqlRoutes(router);
+    registerQueryBuilderRoutes(router);
+}
+
+/** The direct-SQL surface: verbs, tagged templates, transactions and the socket-free wiring report. */
+function registerDirectSqlRoutes(router: Router): void
 {
     router.group({ prefix: '/database', middleware: [HttpGroup.Web] }, (group) =>
     {
@@ -196,5 +226,221 @@ export function registerDatabaseDemoRoutes(router: Router): void
                 poolStats: DB.stats(),
             });
         }).name('database.wiring');
+    });
+}
+
+/**
+ * Demo bootstrap only — `create table if not exists` keeps the routes
+ * copy-paste runnable on an empty database; `table()` declares the
+ * shape the builder types against and emits no DDL. Real apps own their
+ * schema in migrations, once the framework ships them.
+ */
+async function ensureQueryBuilderDemoTables(): Promise<void>
+{
+    await db().statement(demoTeamsCreateStatement(demoTeams.$name));
+    await db().statement(demoUsersCreateStatement(demoUsers.$name));
+}
+
+/** The typed query builder over the two demo declarations. */
+function registerQueryBuilderRoutes(router: Router): void
+{
+    router.group({ prefix: '/database/query-builder', middleware: [HttpGroup.Web] }, (group) =>
+    {
+        // Opens NO socket. The declarations are evaluated at module load,
+        // the statements compile in-process, and the cursor decode runs
+        // — and fails loud — before the paginator would ever acquire a
+        // connection. That is what the minified build smoke test needs:
+        // the schema DSL, the grammar, the container-resolved cursor
+        // codec and the error class, all post-mangle, with no server.
+        group.get('/compile', async (context) =>
+        {
+            const read = db().from(demoUsers)
+                .leftJoin(demoTeams, demoTeams.id.eq(demoUsers.teamId))
+                .select(demoUsers.id, demoUsers.email, demoTeams.name.as('team'))
+                .where(demoUsers.plan.eq('pro'))
+                .orderBy(demoUsers.createdAt.desc())
+                .limit(5);
+
+            const upsert = db().insert(demoUsers)
+                .values({ email: 'ada@example.com', plan: 'pro' })
+                .onConflict(demoUsers.email)
+                .doUpdate({ set: { plan: excluded(demoUsers.plan) } });
+
+            // A cursor is a branded string minted by paginate(); a bare
+            // string forced past the brand is exactly what a tampered or
+            // foreign cursor looks like at runtime, and decode refuses it.
+            let cursorRejection: string | null = null;
+            try
+            {
+                await db().from(demoUsers).orderBy(demoUsers.id.asc()).paginate({ size: 5, after: 'not-a-cursor' as Cursor });
+            }
+            catch (thrown)
+            {
+                cursorRejection = thrown instanceof InvalidCursorError ? thrown.code : 'unexpected failure class';
+            }
+
+            return context.response.json({
+                declarations: {
+                    users: { table: demoUsers.$name, columns: demoUsers.$columns.map((column) => column.$column) },
+                    teams: { table: demoTeams.$name, columns: demoTeams.$columns.map((column) => column.$column) },
+                },
+                read: read.toSql(),
+                upsert: upsert.toSql(),
+                cursorRejection: cursorRejection,
+            });
+        }).name('database.queryBuilder.compile');
+
+        // The read tour — safe method, reads only (the bootstrap DDL is
+        // idempotent). Seed rows with the POST below first.
+        group.get('/', async (context) =>
+        {
+            await ensureQueryBuilderDemoTables();
+
+            const members = await db().from(demoUsers)
+                .leftJoin(demoTeams, demoTeams.id.eq(demoUsers.teamId))
+                .select(demoUsers.id, demoUsers.email, demoUsers.plan, demoTeams.name.as('team'))
+                .orderBy(demoUsers.id.asc())
+                .limit(10)
+                .get();
+
+            const proCount = await db().from(demoUsers).where(demoUsers.plan.eq('pro')).count();
+
+            const perTeam = await db().from(demoUsers)
+                .innerJoin(demoTeams, demoTeams.id.eq(demoUsers.teamId))
+                .select(demoTeams.name.as('team'), count().as('members'))
+                .groupBy(demoTeams.name)
+                .orderBy(demoTeams.name.asc())
+                .get();
+
+            const newest = await db().from(demoUsers).orderBy(demoUsers.createdAt.desc(), demoUsers.id.desc()).first();
+
+            return context.response.json({
+                members: members,
+                proCount: proCount,
+                perTeam: perTeam,
+                newest: newest,
+                poolStats: DB.stats(),
+            });
+        }).name('database.queryBuilder.read');
+
+        // The write tour, on POST:
+        //
+        //   curl -X POST http://localhost:8080/database/query-builder
+        group.post('/', async (context) =>
+        {
+            await ensureQueryBuilderDemoTables();
+
+            // An upsert whose conflict arm keeps the row — `returning()`
+            // then reports the existing row on a repeat run.
+            const [team] = await db().insert(demoTeams)
+                .values({ name: 'platform' })
+                .onConflict(demoTeams.name)
+                .doUpdate({ set: { name: excluded(demoTeams.name) } })
+                .returning()
+                .get();
+
+            // Many rows in one statement; `excluded()` carries the
+            // proposed row's values into the conflict arm.
+            const upserted = await db().insert(demoUsers)
+                .values([
+                    { email: 'ada@example.com', plan: 'pro', teamId: team?.id ?? null },
+                    { email: 'grace@example.com', teamId: team?.id ?? null },
+                ])
+                .onConflict(demoUsers.email)
+                .doUpdateFromExcluded(demoUsers.plan, demoUsers.teamId)
+                .returning(demoUsers.id, demoUsers.email, demoUsers.plan)
+                .get();
+
+            // A merge over a typed VALUES source: matched rows update,
+            // unmatched rows insert, and `mergeAction()` says which.
+            const incoming = valuesSource('incoming', { email: text(), plan: text().oneOf(['free', 'pro']) }, [
+                { email: 'grace@example.com', plan: 'pro' },
+                { email: 'linus@example.com', plan: 'free' },
+            ]);
+            const merged = await db().merge(demoUsers)
+                .using(incoming, demoUsers.email.eq(incoming.email))
+                .whenMatched().thenUpdate({ plan: incoming.plan })
+                .whenNotMatched().thenInsert({ email: incoming.email, plan: incoming.plan })
+                .returning(mergeAction().as('action'), demoUsers.email)
+                .get();
+
+            const updated = await db().update(demoUsers)
+                .set({ teamId: team?.id ?? null })
+                .where(demoUsers.teamId.isNull())
+                .returning(demoUsers.email, demoUsers.teamId)
+                .get();
+
+            return context.response.json({
+                team: team,
+                upserted: upserted,
+                merged: merged,
+                updated: updated,
+                poolStats: DB.stats(),
+            });
+        }).name('database.queryBuilder.write');
+
+        // A stream holds its connection between pulls; breaking out of
+        // the loop closes the cursor and releases it — the pool stats
+        // in the response show it back.
+        group.get('/stream', async (context) =>
+        {
+            await ensureQueryBuilderDemoTables();
+
+            const stream = db().from(demoUsers).orderBy(demoUsers.id.asc()).stream({ batchSize: 2 });
+            const emails: string[] = [];
+            let stoppedEarly = false;
+
+            for await (const user of stream)
+            {
+                emails.push(user.email);
+
+                if (emails.length === 3)
+                {
+                    stoppedEarly = true;
+                    break;
+                }
+            }
+
+            return context.response.json({
+                streamed: emails.length,
+                stoppedEarly: stoppedEarly,
+                emails: emails,
+                streamOpenAfterBreak: stream.isOpen,
+                poolStats: DB.stats(),
+            });
+        }).name('database.queryBuilder.stream');
+
+        // Keyset pagination — a page of two, ordered by id; follow
+        // `nextCursor` with ?after=<cursor>. A cursor that is not one of
+        // ours (or belongs to another query) is refused as a 400.
+        group.get('/page', async (context) =>
+        {
+            await ensureQueryBuilderDemoTables();
+
+            const after = context.request.query.get('after');
+
+            try
+            {
+                const page = await db().from(demoUsers)
+                    .orderBy(demoUsers.id.asc())
+                    .paginate({ size: 2, ...(typeof after === 'string' ? { after: after as Cursor } : {}) });
+
+                return context.response.json({
+                    items: page.items,
+                    hasMore: page.hasMore,
+                    nextCursor: page.nextCursor,
+                    previousCursor: page.previousCursor,
+                });
+            }
+            catch (thrown)
+            {
+                if (thrown instanceof InvalidCursorError)
+                {
+                    return context.response.json({ error: thrown.message, code: thrown.code }, HttpStatus.BAD_REQUEST);
+                }
+
+                throw thrown;
+            }
+        }).name('database.queryBuilder.page');
     });
 }

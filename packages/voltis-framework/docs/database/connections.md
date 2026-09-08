@@ -111,7 +111,7 @@ Postgres schema resolution order — PATH, but for schemas — as an array of na
 
 ### `statementTimeoutMs`
 
-A **server-side** kill switch for runaway queries on this entry's sessions, in milliseconds. When a query exceeds it, the *server* cancels the statement: the query rejects with `QueryExecutionError` (SQLSTATE `57014`, "canceling statement due to statement timeout"), and — because cancellation is a query-level event — **the connection survives** and returns to the pool healthy. `null` means no server-side timeout.
+A **server-side** kill switch for runaway queries on this entry's sessions, in milliseconds. When a query exceeds it, the *server* cancels the statement: the query rejects with [`StatementTimeoutError`](./errors.md#statementtimeouterror) (a `QueryExecutionError` subclass carrying SQLSTATE `57014`, "canceling statement due to statement timeout"), and — because cancellation is a query-level event — **the connection survives** and returns to the pool healthy. `null` means no server-side timeout.
 
 This is a different instrument from the pool's `acquireTimeoutMs` (how long a caller waits for a connection) — one bounds waiting for capacity, the other bounds the query itself.
 

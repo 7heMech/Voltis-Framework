@@ -77,6 +77,37 @@ export const databaseConfig: DatabaseConfigShape = {
         afterCommitHookFailure: 'log',
     },
 
+    /**
+     * Statement annotations — a sqlcommenter-style trailing comment on
+     * every statement (route or command, request id), so pg_stat_activity
+     * and the server log trace a query to its origin.
+     */
+    annotations: {
+        enabled: false,                 // e.g. true
+    },
+
+    /**
+     * Streaming — the idle watchdog for stream() consumers. A stream holds
+     * its connection between pulls; when this window passes with no pull,
+     * the cursor is closed, the connection released, and the next pull
+     * rejects with StreamIdleTimeoutError. null → off: cutting off a slow
+     * consumer is an operator's decision. stream({ idleTimeoutMs })
+     * overrides per call.
+     */
+    streaming: {
+        idleTimeoutMs: null,            // e.g. 30_000
+    },
+
+    /**
+     * Keyset pagination cursors. 'encrypted' (default) hides and binds the
+     * ordering values a cursor carries; 'signed' keeps them readable but
+     * tamper-evident; 'plain' is inspectable and unverified.
+     * paginate({ cursor }) overrides per call.
+     */
+    pagination: {
+        cursor: 'encrypted',            // 'encrypted' | 'signed' | 'plain'
+    },
+
     connections: {
         primary: {
             driver: 'postgres',
@@ -283,9 +314,10 @@ The session settings — `applicationName`, `searchPath`, `statementTimeoutMs` �
 2. **`database.default` is honest** — `null`, or a non-empty string naming a configured entry. Naming an unknown entry fails, with the configured names listed in the error.
 3. **`database.bootCheck` is a legal mode** (`"off"` | `"warn"` | `"require"`), and `bootCheckTimeoutMs` / `logging.slowQueryMs` / `logging.slowTransactionMs`, when set to a number, are positive integers (the two logging thresholds also accept `null` — that signal off). `shutdownDrainGraceMs`, when set, is a non-negative integer (`0` = force-close immediately at shutdown) — and the module's `boot()` hook additionally rejects an explicit value at or above `app.shutdown.timeoutMs`, a grace the shutdown ceiling could never honour. Writing out the framework default (`5_000`) is exempt from that rejection — the shipped config files state every default for readability, and a value you did not choose never fails the boot; the drain-time clamp owns that combination.
 4. **The `transactions` settings are in their honest domains** — `defaultRetries`, when set, a non-negative integer (`0` = retry off); `idleInTransactionTimeoutMs`, when set, a positive integer at most `2_147_483_647` (the engine's timeout settings are 32-bit) or `null` (off — a config `0` would be a second spelling of `null`, so only the per-call transaction option carries Postgres's `0` = "disabled" meaning); `afterCommitHookFailure`, when set, `"log"` or `"throw"`.
-5. **Every connection entry is structurally sound** — `driver` is exactly `'postgres'`; `sticky`, when set, is a boolean; a declared `read` / `write` side is a non-empty object (an empty side declares nothing); `read.hosts`, when set, is a non-empty list of non-empty strings and does not combine with a read-side `host` or with a `url` anywhere on the **merged** read side — a base-level `url` counts, since it would win target resolution and leave the replicas never contacted (clear it for reads with `read: { url: null, hosts: [...] }`); the same rule guards every **side-declared identity field** (`host` / `port` / `database` / `username` / `password`) on either side — an override a winning url would silently discard fails loud under its own key path instead; every `ssl` block (entry-level and per side) has a legal `mode`, certificate material shaped as exactly one of `{ path }` or `{ pem }` (non-empty), and a client certificate paired with its key — `cert` and `key` both set, or neither.
-6. **The merged pool settings are validated per side, post-merge** — so a side override cannot smuggle in a value the entry-level check never saw. The `pool` block itself — entry-level and per side — must be a plain object (a `null`, number, or array block fails on the block's own key path); `min` and the idle/ping ages must be non-negative integers; `max`, `acquireTimeoutMs`, and `maxLifetimeSeconds` positive integers; `min` may not exceed `max`; `resetSessionOnRelease` must be `"auto"`, `"always"` or `"off"` (the `SessionResetMode` union exported from `voltis/database`). The offending key is reported on its resolved path, e.g. `database.connections.primary.pool (read side).max`.
-7. **A socket-free dry run of target resolution, per configured side.** The driver resolves each side's target as a pure computation — no socket — so a malformed URL, an out-of-range port, a bad `statementTimeoutMs`, an unusable `searchPath` entry, or a NUL character in the `database` / `username` / `applicationName` (the values that land verbatim in Postgres's NUL-terminated startup packet, where an embedded NUL would inject startup parameters) fails the boot with the driver's own error naming the connection and problem, rather than surfacing at the first physical connection.
+5. **The three observability and behaviour blocks are legal where present** — each of `annotations`, `streaming` and `pagination` is optional as a whole, and optional within itself, so a config file that omits one gets the block's stated defaults rather than a failure. Present, each is a plain object: `annotations.enabled` a boolean (omitted ≡ `false`); `streaming.idleTimeoutMs` a positive integer at most `2_147_483_647` — the window is a JavaScript timer, and a larger delay fires immediately — or `null` (omitted ≡ `null`, the watchdog off); `pagination.cursor` one of `"encrypted"` / `"signed"` / `"plain"` (omitted ≡ `"encrypted"`).
+6. **Every connection entry is structurally sound** — `driver` is exactly `'postgres'`; `sticky`, when set, is a boolean; a declared `read` / `write` side is a non-empty object (an empty side declares nothing); `read.hosts`, when set, is a non-empty list of non-empty strings and does not combine with a read-side `host` or with a `url` anywhere on the **merged** read side — a base-level `url` counts, since it would win target resolution and leave the replicas never contacted (clear it for reads with `read: { url: null, hosts: [...] }`); the same rule guards every **side-declared identity field** (`host` / `port` / `database` / `username` / `password`) on either side — an override a winning url would silently discard fails loud under its own key path instead; every `ssl` block (entry-level and per side) has a legal `mode`, certificate material shaped as exactly one of `{ path }` or `{ pem }` (non-empty), and a client certificate paired with its key — `cert` and `key` both set, or neither.
+7. **The merged pool settings are validated per side, post-merge** — so a side override cannot smuggle in a value the entry-level check never saw. The `pool` block itself — entry-level and per side — must be a plain object (a `null`, number, or array block fails on the block's own key path); `min` and the idle/ping ages must be non-negative integers; `max`, `acquireTimeoutMs`, and `maxLifetimeSeconds` positive integers; `min` may not exceed `max`; `resetSessionOnRelease` must be `"auto"`, `"always"` or `"off"` (the `SessionResetMode` union exported from `voltis/database`). The offending key is reported on its resolved path, e.g. `database.connections.primary.pool (read side).max`.
+8. **A socket-free dry run of target resolution, per configured side.** The driver resolves each side's target as a pure computation — no socket — so a malformed URL, an out-of-range port, a bad `statementTimeoutMs`, an unusable `searchPath` entry, or a NUL character in the `database` / `username` / `applicationName` (the values that land verbatim in Postgres's NUL-terminated startup packet, where an embedded NUL would inject startup parameters) fails the boot with the driver's own error naming the connection and problem, rather than surfacing at the first physical connection.
 
 The shape checks throw `DatabaseConfigInvalidError` with the offending `configKeyPath`; the target dry run surfaces the driver's own resolution error — a `ConnectionFailedError` naming the connection entry and side plus the problem (`the connection URL is malformed`, and so on), never echoing the URL or password itself. Reachability is deliberately **not** checked here — that is the boot health check's job, and its strictness is your `bootCheck` policy. See [Monitoring](./monitoring.md).
 

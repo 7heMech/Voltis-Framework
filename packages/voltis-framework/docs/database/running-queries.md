@@ -91,6 +91,8 @@ The `::int` cast above matters: `count(*)` is a Postgres `int8`, which arrives a
 
 Write verbs route to the write side — always.
 
+> **These verbs also take a declared table.** `insert` / `update` / `delete` are overloaded: given SQL text they run it and return a count, as below; given a `table()` declaration they return the typed query builder instead — `db().insert(users).values({ … })`. `db().from(...)`, `db().with(...)`, `db().merge(...)` and `db().truncate(...)` are builder-only entry points beside them. Both forms compile to the same statement and route identically; the builder's pages land with the next documentation pass.
+
 ### `insert(sql, parameters?)` / `update(sql, parameters?)` / `delete(sql, parameters?)`
 
 Each returns the server-reported affected row count:
