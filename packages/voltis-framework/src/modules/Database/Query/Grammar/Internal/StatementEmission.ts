@@ -1,3 +1,4 @@
+import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
 import type { ScopeStack } from "@voltis/modules/Database/Query/Grammar/ScopeStack";
@@ -31,6 +32,12 @@ export class StatementEmission
     {
         this.sink.parameters.push(value);
         this.sink.textPieces.push(this.dialect.parameterPlaceholder(this.sink.parameters.length));
+    }
+
+    /** Marks the parameter just bound as an encrypted column's plaintext — called right after `bind()`, so the position is the sink's current length. */
+    public recordEncryptedParameter(encryption: ColumnEncryption): void
+    {
+        this.sink.encryptedParameters.push({ index: this.sink.parameters.length, encryption });
     }
 
     /** Records a lock clause written into this statement — the builder's own or a spliced one; the first recorded wins. */

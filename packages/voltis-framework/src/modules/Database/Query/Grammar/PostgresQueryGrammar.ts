@@ -858,6 +858,7 @@ export class PostgresQueryGrammar implements QueryGrammar
                     family: column.family,
                     decode: column.decode,
                     hidden: false,
+                    ...(column.encryption === undefined ? {} : { encryption: column.encryption }),
                 });
             }
 
@@ -1271,6 +1272,11 @@ export class PostgresQueryGrammar implements QueryGrammar
     {
         emission.bind(node.value);
 
+        if (node.encryption !== undefined)
+        {
+            emission.recordEncryptedParameter(node.encryption);
+        }
+
         if (node.castTo !== null)
         {
             emission.write(`::${this.typeText(node.castTo, emission)}`);
@@ -1678,6 +1684,7 @@ export class PostgresQueryGrammar implements QueryGrammar
             ...(sink.declaredLock !== null && PostgresQueryGrammar.lockNeedsTransaction(statement)
                 ? { declaredLock: sink.declaredLock }
                 : {}),
+            ...(sink.encryptedParameters.length > 0 ? { encryptedParameters: sink.encryptedParameters } : {}),
         };
     }
 
@@ -1700,7 +1707,7 @@ export class PostgresQueryGrammar implements QueryGrammar
 
     private static freshSink(): SpliceSink
     {
-        return { textPieces: [], parameters: [], declaredLock: null };
+        return { textPieces: [], parameters: [], declaredLock: null, encryptedParameters: [] };
     }
 
     private static toProjectionMap(emitted: EmittedProjection): ProjectionMap
@@ -1713,6 +1720,7 @@ export class PostgresQueryGrammar implements QueryGrammar
                 family: item.family,
                 decode: item.decode,
                 hidden: item.hidden,
+                ...(item.encryption === undefined ? {} : { encryption: item.encryption }),
             })),
             emitted.sources
         );
@@ -1732,6 +1740,7 @@ export class PostgresQueryGrammar implements QueryGrammar
             family: item.family,
             decode: item.decode,
             hidden: item.hidden,
+            ...(item.encryption === undefined ? {} : { encryption: item.encryption }),
         };
     }
 
@@ -1900,6 +1909,7 @@ export class PostgresQueryGrammar implements QueryGrammar
                     sqlName: column.column,
                     family: column.family,
                     decode: column.decode,
+                    ...(column.encryption === undefined ? {} : { encryption: column.encryption }),
                 }));
             case "subquery_source": {
                 // A source naming a declared CTE exposes the DECLARATION's
@@ -1949,14 +1959,26 @@ export class PostgresQueryGrammar implements QueryGrammar
 
             return statement.returning
                 .filter((item) => item.hidden === false)
-                .map((item) => ({ key: item.outputKey, sqlName: item.outputKey, family: item.family, decode: item.decode }));
+                .map((item) => ({
+                    key: item.outputKey,
+                    sqlName: item.outputKey,
+                    family: item.family,
+                    decode: item.decode,
+                    ...(item.encryption === undefined ? {} : { encryption: item.encryption }),
+                }));
         }
 
         if (statement.projection !== null)
         {
             return statement.projection
                 .filter((item) => item.hidden === false)
-                .map((item) => ({ key: item.outputKey, sqlName: item.outputKey, family: item.family, decode: item.decode }));
+                .map((item) => ({
+                    key: item.outputKey,
+                    sqlName: item.outputKey,
+                    family: item.family,
+                    decode: item.decode,
+                    ...(item.encryption === undefined ? {} : { encryption: item.encryption }),
+                }));
         }
 
         if (statement.joins.length > 0)

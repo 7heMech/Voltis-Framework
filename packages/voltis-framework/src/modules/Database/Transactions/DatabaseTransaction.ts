@@ -88,7 +88,8 @@ export class DatabaseTransaction
             : new QueryBuilderFactory({
                 target: new SessionQueryTarget(
                     dependencies.session,
-                    (statement: CompiledStatement) => this.executeUserStatement(statement)
+                    (statement: CompiledStatement) => this.executeUserStatement(statement),
+                    dependencies.queryBuilderServices.columnCipher
                 ),
                 services: dependencies.queryBuilderServices,
             });

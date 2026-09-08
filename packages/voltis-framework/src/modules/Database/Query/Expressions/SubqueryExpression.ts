@@ -1,4 +1,5 @@
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
 import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import type { SelectStatementNode, SetOperationNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
@@ -24,7 +25,7 @@ export class SubqueryExpression<Type, Refs extends string> extends Expression<Ty
     public constructor(
         statement: SelectStatementNode | SetOperationNode,
         freeAliases: readonly string[],
-        cell: { readonly family: ColumnFamily; readonly decode: DeclaredDecode }
+        cell: { readonly family: ColumnFamily; readonly decode: DeclaredDecode; readonly encryption?: ColumnEncryption }
     )
     {
         super({
@@ -34,6 +35,7 @@ export class SubqueryExpression<Type, Refs extends string> extends Expression<Ty
             decode: cell.decode,
             isNeverNull: false,
             defaultKey: null,
+            ...(cell.encryption === undefined ? {} : { encryption: cell.encryption }),
         });
         this.statement = statement;
         this.freeAliases = freeAliases;

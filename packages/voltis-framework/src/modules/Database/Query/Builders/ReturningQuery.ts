@@ -104,7 +104,7 @@ export class ReturningQuery<Row extends object, Families extends SourceFamilies 
         const result = await query.run(compiled);
         const cell = SingleValueExtractor.extract(result, compiled.statement.text);
 
-        return query.dependencies.services.assembler.decodeCell(cell, entry.decode) as unknown as SingleValueOf<Row>;
+        return await query.dependencies.services.assembler.assembleCell(cell, entry) as unknown as SingleValueOf<Row>;
     }
 
     /** The one returned column of every row. */
@@ -171,8 +171,7 @@ export class ReturningQuery<Row extends object, Families extends SourceFamilies 
     private async assembled(compiled: CompiledQuery): Promise<readonly DatabaseRow[]>
     {
         const result = await this.run(compiled);
-
-        return this.dependencies.services.assembler.assemble(result, compiled.projection);
+        return await this.dependencies.services.assembler.assemble(result, compiled.projection);
     }
 
     private async run(compiled: CompiledQuery): Promise<DriverQueryResult>

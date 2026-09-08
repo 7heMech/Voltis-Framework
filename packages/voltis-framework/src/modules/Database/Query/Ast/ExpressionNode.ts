@@ -1,5 +1,6 @@
 import type { AggregateName } from "@voltis/modules/Database/Query/Ast/AggregateName";
 import type { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
+import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { DatePartField } from "@voltis/modules/Database/Query/Ast/DatePartField";
 import type { FragmentInterpolation } from "@voltis/modules/Database/Query/Expressions/Types/FragmentInterpolation";
@@ -51,6 +52,9 @@ export type BindNode = {
     readonly kind: "bind";
     readonly value: DatabaseValue;
     readonly castTo: SqlTypeNode | null;
+
+    /** Set when the value is an encrypted column's PLAINTEXT: the execution boundary encrypts it before any driver sees it. */
+    readonly encryption?: ColumnEncryption;
 };
 
 /** The `DEFAULT` keyword in an insert's value list. */

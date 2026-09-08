@@ -8,6 +8,7 @@ import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/Que
 import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
 import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
 import { UnaryOperator } from "@voltis/modules/Database/Query/Ast/UnaryOperator";
+import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
 import type { BindNode, ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 import type { BooleanOperators } from "@voltis/modules/Database/Query/Expressions/Types/BooleanOperators";
 import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
@@ -62,6 +63,9 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
     public readonly decode: DeclaredDecode;
     public readonly isNeverNull: boolean;
 
+    /** The cipher facts of an encrypted column's cell, carried by the column and whatever carries its cell onward; `null` for everything else. */
+    public readonly encryption: ColumnEncryption | null;
+
     public constructor(parts: ExpressionParts<Key>)
     {
         this.node = parts.node;
@@ -69,6 +73,7 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
         this.family = parts.family;
         this.decode = parts.decode;
         this.isNeverNull = parts.isNeverNull;
+        this.encryption = parts.encryption ?? null;
         this.$as = parts.defaultKey;
     }
 
@@ -188,6 +193,18 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
         return this.bindComparand(value as DatabaseValue);
     }
 
+    /**
+     * The node a value takes when ASSIGNED to this expression — a
+     * write's route, distinct from a comparison's so a family can
+     * accept a value it refuses to compare against: an encrypted
+     * column takes a plain value to encrypt and compares against
+     * nothing. The base assigns exactly as it compares.
+     */
+    protected assignmentNode(value: unknown): ExpressionNode
+    {
+        return this.comparandNode(value);
+    }
+
     /** This expression's references, unioned with a comparand's when it is an expression. */
     protected referencesWith(value: unknown): readonly string[]
     {
@@ -231,15 +248,16 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
 
     /** The union of alias lists, order-preserving and de-duplicated. */
     /**
-     * The node a value takes when it is assigned to or compared with
-     * `expression`: an expression contributes its own node, anything
-     * else binds under the family's cast — the write builders' route to
-     * the protected comparand hook, so an insert row or a `set` value
-     * binds exactly as a `where` comparand does.
+     * The node a value takes when it is assigned to `expression`: an
+     * expression contributes its own node, anything else binds under
+     * the family's cast — the write builders' route to the protected
+     * assignment hook, so an insert row or a `set` value binds exactly
+     * as a `where` comparand does, except where a family assigns
+     * differently from how it compares.
      */
     public static valueNodeFor(expression: Expression<unknown, string, boolean>, value: unknown): ExpressionNode
     {
-        return expression.comparandNode(value);
+        return expression.assignmentNode(value);
     }
 
     public static mergeAliases(...lists: readonly (readonly string[])[]): readonly string[]
@@ -428,6 +446,7 @@ export class AliasedExpression<Alias extends string, Type, Refs extends string, 
     public readonly family: ColumnFamily;
     public readonly decode: DeclaredDecode;
     public readonly isNeverNull: boolean;
+    public readonly encryption: ColumnEncryption | null;
 
     public constructor(
         public readonly expression: Expression<Type, Refs, NeverNull>,
@@ -440,5 +459,6 @@ export class AliasedExpression<Alias extends string, Type, Refs extends string, 
         this.family = expression.family;
         this.decode = expression.decode;
         this.isNeverNull = expression.isNeverNull;
+        this.encryption = expression.encryption;
     }
 }

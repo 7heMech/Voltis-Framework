@@ -1,3 +1,4 @@
+import type { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
 import type { CursorCodec } from "@voltis/modules/Database/Query/Execution/CursorCodec";
 import type { DebugSqlRenderer } from "@voltis/modules/Database/Query/Execution/DebugSqlRenderer";
 import type { QueryBuilderSettings } from "@voltis/modules/Database/Query/Execution/Types/QueryBuilderSettings";
@@ -17,5 +18,6 @@ export type QueryBuilderServices = {
     readonly debugRenderer: DebugSqlRenderer;
     readonly cursorCodec: CursorCodec;
     readonly annotator: StatementAnnotator;
+    readonly columnCipher: ColumnCipher;
     readonly settings: QueryBuilderSettings;
 };

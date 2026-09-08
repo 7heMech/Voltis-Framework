@@ -1,6 +1,7 @@
 import { PooledStreamLease } from "@voltis/modules/Database/Internal/PooledStreamLease";
 import { SessionStreamLease } from "@voltis/modules/Database/Transactions/SessionStreamLease";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
+import type { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
 import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
@@ -18,6 +19,7 @@ export type RoutedQueryTargetDependencies = {
     readonly pinnedSide: ConnectionSide | null;
     readonly poolForSide: (side: ConnectionSide) => ConnectionPool;
     readonly annotator: StatementAnnotator;
+    readonly cipher: ColumnCipher;
 };
 
 /**
@@ -40,9 +42,15 @@ export class RoutedQueryTarget implements QueryTarget
         this.dependencies = dependencies;
     }
 
+    /**
+     * The execution boundary for encrypted columns: the binds the grammar
+     * marked as an encrypted column's plaintext become tokens here, before
+     * routing — a statement without such binds passes through as the
+     * same object. Nothing later in the path encrypts.
+     */
     public async execute(statement: CompiledStatement, naturalSide: ConnectionSide): Promise<DriverQueryResult>
     {
-        return await this.dependencies.runRouted(naturalSide, statement);
+        return await this.dependencies.runRouted(naturalSide, await this.dependencies.cipher.encryptMarkedBinds(statement));
     }
 
     /**
@@ -68,7 +76,7 @@ export class RoutedQueryTarget implements QueryTarget
 
         if (ambientSession !== null)
         {
-            return new SessionStreamLease(ambientSession, statement, options.batchSize);
+            return new SessionStreamLease(ambientSession, statement, options.batchSize, this.dependencies.cipher);
         }
 
         return new PooledStreamLease({
@@ -79,6 +87,7 @@ export class RoutedQueryTarget implements QueryTarget
             pinnedSide: this.dependencies.pinnedSide,
             poolForSide: this.dependencies.poolForSide,
             annotator: this.dependencies.annotator,
+            cipher: this.dependencies.cipher,
         });
     }
 }

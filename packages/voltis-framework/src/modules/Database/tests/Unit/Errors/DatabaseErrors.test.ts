@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
 import { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
+import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
 import { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
 import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
@@ -77,6 +78,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         expectedCode: "database-ambiguous-column",
         construct: (options) =>
             new AmbiguousColumnError("id", "select a.id, b.id from authors a join books b on b.author_id = a.id", options),
+    },
+    {
+        className: "ColumnDecryptionError",
+        errorClass: ColumnDecryptionError,
+        expectedCode: "database-column-decryption-failed",
+        construct: (options) => new ColumnDecryptionError("patients.journal", options),
     },
     {
         className: "ConnectionAcquireTimeoutError",

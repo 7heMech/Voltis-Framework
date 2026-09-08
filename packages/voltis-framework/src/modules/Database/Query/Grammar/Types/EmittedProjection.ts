@@ -1,3 +1,4 @@
+import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
 import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
@@ -17,6 +18,9 @@ export type EmittedItem = {
     readonly family: ColumnFamily;
     readonly decode: DeclaredDecode;
     readonly hidden: boolean;
+
+    /** Set for an encrypted column's cell: what it decrypts under after assembly. */
+    readonly encryption?: ColumnEncryption;
 };
 
 /** What emitting a statement yields beside its text: the items of its select list (or returning clause) and, for a nested shape, its sources. */

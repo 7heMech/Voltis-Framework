@@ -1,3 +1,4 @@
+import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
 import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import type { ExpressionNode, SqlTypeNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
@@ -10,6 +11,9 @@ export type TableSourceColumnNode = {
     readonly column: string;
     readonly family: ColumnFamily;
     readonly decode: DeclaredDecode;
+
+    /** Set for an encrypted column: what its projected cells decrypt under. */
+    readonly encryption?: ColumnEncryption;
 };
 
 /**

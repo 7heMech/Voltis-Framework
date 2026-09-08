@@ -1,4 +1,5 @@
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import type { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
 import type { DriverCursorBatch } from "@voltis/modules/Database/Types/DriverCursorBatch";
@@ -26,7 +27,8 @@ export class SessionStreamLease implements StreamConnectionLease
     public constructor(
         private readonly session: TransactionSession,
         private readonly statement: CompiledStatement,
-        private readonly batchSize: number
+        private readonly batchSize: number,
+        private readonly cipher: ColumnCipher
     )
     {
     }
@@ -46,7 +48,10 @@ export class SessionStreamLease implements StreamConnectionLease
         try
         {
             cursor = await this.session.enqueueStreamWork(
-                () => this.session.pooledConnection.driverConnection.openCursor(this.session.annotator.annotate(this.statement), this.batchSize),
+                async () => this.session.pooledConnection.driverConnection.openCursor(
+                    this.session.annotator.annotate(await this.cipher.encryptMarkedBinds(this.statement)),
+                    this.batchSize
+                ),
                 { allowAborted: false }
             );
         }

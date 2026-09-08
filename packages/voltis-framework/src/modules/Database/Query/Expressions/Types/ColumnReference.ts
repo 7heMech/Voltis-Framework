@@ -3,6 +3,7 @@ import type { BooleanOperators } from "@voltis/modules/Database/Query/Expression
 import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
 import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+import type { EncryptedColumn } from "@voltis/modules/Database/Query/Expressions/Columns/EncryptedColumn";
 import type { EqualityOperators } from "@voltis/modules/Database/Query/Expressions/Types/EqualityOperators";
 import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import type { FullTextOperators } from "@voltis/modules/Database/Query/Expressions/Types/FullTextOperators";
@@ -39,9 +40,14 @@ export type ColumnCore<Alias extends string, Name extends string, State extends 
  * selected per family, each branch a conditional over ONE literal. The
  * runtime column classes carry the whole family surface and
  * `implements` these interfaces; this type is the lens over them, the
- * same discipline as row generics.
+ * same discipline as row generics. The encrypted family is its own
+ * lens: its class refuses the comparison and ordering members with
+ * `never` parameters, so nothing needs hiding.
  */
 export type ColumnReference<Alias extends string, Name extends string, State extends ColumnState, Family extends ColumnFamily, SqlType extends string> =
+    Family extends "encrypted" ? EncryptedColumn<Alias, Name, State, SqlType> : PlainColumnReference<Alias, Name, State, Family, SqlType>;
+
+type PlainColumnReference<Alias extends string, Name extends string, State extends ColumnState, Family extends ColumnFamily, SqlType extends string> =
     & ColumnCore<Alias, Name, State, Family, SqlType>
     & EqualityOperators<Alias, State["type"]>
     & NullableOperators<Alias>

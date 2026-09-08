@@ -19,10 +19,12 @@ import type { VectorExpression } from "@voltis/modules/Database/Query/Expression
  * exactly the surface the object has — a derived enum keeps its enum
  * casts, a derived text value its patterns, and a value whose family
  * is unknown (a union, or nothing but bound values) keeps equality
- * alone.
+ * alone. An encrypted family derives to `never`: nothing computes
+ * over ciphertext, and the runtime refuses the call.
  */
 export type OperatorsForFamily<Family extends ColumnFamily, Type, Refs extends string, NeverNull extends boolean = false> =
-    Family extends "numeric" ? NumericExpression<Type, Refs, NeverNull>
+    Family extends "encrypted" ? never
+        : Family extends "numeric" ? NumericExpression<Type, Refs, NeverNull>
         : Family extends "text" ? TextExpression<Type, Refs, NeverNull>
             : Family extends "boolean" ? BooleanExpression<Refs, NeverNull, Extract<Type, boolean | null>>
                 : Family extends "temporal" ? TemporalExpression<Type, Refs, NeverNull>

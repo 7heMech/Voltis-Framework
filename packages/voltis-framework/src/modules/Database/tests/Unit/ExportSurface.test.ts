@@ -23,6 +23,7 @@ describe("voltis/database export surface", () => {
             "AmbiguousColumnError",
             "BootCheckMode",
             "ChunkBoundary",
+            "ColumnDecryptionError",
             "ColumnNaming",
             "ConnectionAcquireTimeoutError",
             "ConnectionFailedError",
@@ -284,6 +285,9 @@ describe("voltis/database export surface", () => {
             "StreamSlot",
             "TimerDelayCeiling",
             "StatementAnnotator",
+            "ColumnCipher",
+            "EncryptedColumnDefinition",
+            "EncryptedColumn",
         ])
         {
             expect(internalName in databaseBarrel).toBe(false);

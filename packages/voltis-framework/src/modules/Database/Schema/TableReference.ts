@@ -1,5 +1,6 @@
 import { ColumnReferenceFactory } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnReferenceFactory";
 import { ColumnSet } from "@voltis/modules/Database/Schema/ColumnSet";
+import { EncryptedColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EncryptedColumnDefinition";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
 import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
@@ -68,7 +69,8 @@ export class TableReference<Alias extends string, Definitions extends ColumnDefi
         {
             const reference = ColumnReferenceFactory.create(
                 { tableAlias: alias, propertyName: column.propertyName, columnName: column.columnName },
-                column.definition
+                column.definition,
+                definition.name
             );
 
             columnsByProperty.set(column.propertyName, reference);
@@ -135,6 +137,9 @@ export class TableReference<Alias extends string, Definitions extends ColumnDefi
                 column: column.columnName,
                 family: column.definition.family,
                 decode: column.definition.declaredDecode,
+                ...(column.definition instanceof EncryptedColumnDefinition
+                    ? { encryption: column.definition.encryptionFor(this.$name, column.columnName) }
+                    : {}),
             })),
             primaryKey: this.$definition.primaryKey,
         };

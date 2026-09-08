@@ -10,6 +10,9 @@ import type { ColumnExpression } from "@voltis/modules/Database/Query/Expression
  */
 export class ExcludedReference<Type> extends Expression<Type, never>
 {
+    /** The phantom the write types read: the one expression an encrypted column accepts is `excluded()` of itself. */
+    public declare readonly $excluded: true;
+
     public constructor(column: ColumnExpression)
     {
         if (column.node.kind !== "column")
@@ -24,6 +27,7 @@ export class ExcludedReference<Type> extends Expression<Type, never>
             decode: column.decode,
             isNeverNull: false,
             defaultKey: null,
+            ...(column.encryption === null ? {} : { encryption: column.encryption }),
         });
     }
 }

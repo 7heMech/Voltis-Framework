@@ -58,6 +58,7 @@ export { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFo
 export { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
 export { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamIdleTimeoutError";
 export { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
+export { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
 
 // `as const` unions — the value reference and the type alias share
 // one name, so a single import binds both.
@@ -169,6 +170,7 @@ export type { Expression, BooleanExpression, OrderExpression } from "@voltis/mod
 export type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
 export type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 export type { InferUpdate } from "@voltis/modules/Database/Schema/Types/InferUpdate";
+export type { EncryptedColumnOptions } from "@voltis/modules/Database/Schema/Types/EncryptedColumnOptions";
 
 // Transaction options — TYPE-ONLY: userland annotates and passes
 // plain object literals; the runner validates them at the call site.

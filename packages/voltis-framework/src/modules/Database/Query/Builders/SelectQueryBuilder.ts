@@ -528,6 +528,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         return new SubqueryExpression<SingleCellOf<State>, State["free"]>(builder.node, builder.freeAliases, {
             family: item.expression.family,
             decode: item.expression.decode,
+            ...(item.expression.encryption === null ? {} : { encryption: item.expression.encryption }),
         });
     }
 
@@ -603,8 +604,9 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         const compiled = builder.dependencies.services.grammar.compile(builder.projectedAs([item]));
         const result = await builder.run(compiled);
         const cell = SingleValueExtractor.extract(result, compiled.statement.text);
+        const [entry] = compiled.projection.visibleEntries();
 
-        return builder.dependencies.services.assembler.decodeCell(cell, item.expression.decode) as unknown as Type;
+        return await builder.dependencies.services.assembler.assembleCell(cell, entry) as unknown as Type;
     }
 
     /** One value per row under the expression's decode. */
@@ -995,8 +997,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     private async assembled(compiled: CompiledQuery): Promise<readonly DatabaseRow[]>
     {
         const result = await this.run(compiled);
-
-        return this.dependencies.services.assembler.assemble(result, compiled.projection);
+        return await this.dependencies.services.assembler.assemble(result, compiled.projection);
     }
 
     private async existence(negated: boolean): Promise<boolean>

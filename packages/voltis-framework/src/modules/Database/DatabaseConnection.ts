@@ -136,6 +136,7 @@ export class DatabaseConnection
                 pinnedSide: dependencies.pinnedSide,
                 poolForSide: (side: ConnectionSide) => this.poolForSide(side),
                 annotator: dependencies.queryBuilderServices.annotator,
+                cipher: dependencies.queryBuilderServices.columnCipher,
             }),
             services: dependencies.queryBuilderServices,
         });

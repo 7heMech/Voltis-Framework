@@ -81,6 +81,12 @@ export class FamilyExpressionFactory
                 throw new QueryBuildError(
                     "an enum-typed derived value needs its enum type — derive it from an enum column or cast to an enum declaration"
                 );
+            case ColumnFamily.Encrypted:
+                throw new QueryBuildError(
+                    "an encrypted column cannot take part in an expression — the database holds only its ciphertext, so a " +
+                    "coalesce, nullif, greatest, least, case or cast over it would compute on the token; read the rows and " +
+                    "compute in the application"
+                );
             default:
                 return FamilyExpressionFactory.unknownFamily(family);
         }

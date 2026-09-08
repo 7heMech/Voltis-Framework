@@ -17,6 +17,7 @@ export const ColumnFamily = {
     Vector: "vector",
     Fulltext: "fulltext",
     Opaque: "opaque",
+    Encrypted: "encrypted",
 } as const;
 
 export type ColumnFamily = typeof ColumnFamily[keyof typeof ColumnFamily];

@@ -1,3 +1,4 @@
+import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
 import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 
@@ -12,4 +13,7 @@ export type OutputColumn = {
     readonly sqlName: string;
     readonly family: ColumnFamily;
     readonly decode: DeclaredDecode;
+
+    /** Set for an encrypted column's cell: what it decrypts under after assembly. */
+    readonly encryption?: ColumnEncryption;
 };

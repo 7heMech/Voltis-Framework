@@ -2,6 +2,7 @@ import type { ArrayColumn } from "@voltis/modules/Database/Query/Expressions/Col
 import type { BinaryColumn } from "@voltis/modules/Database/Query/Expressions/Columns/BinaryColumn";
 import type { BooleanColumn } from "@voltis/modules/Database/Query/Expressions/Columns/BooleanColumn";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+import type { EncryptedColumn } from "@voltis/modules/Database/Query/Expressions/Columns/EncryptedColumn";
 import type { EnumColumn } from "@voltis/modules/Database/Query/Expressions/Columns/EnumColumn";
 import type { JsonColumn } from "@voltis/modules/Database/Query/Expressions/Columns/JsonColumn";
 import type { JsonLeafColumn } from "@voltis/modules/Database/Query/Expressions/Columns/JsonLeafColumn";
@@ -25,4 +26,5 @@ export type ColumnExpression =
     | ArrayColumn<string, string, ColumnState, string>
     | VectorColumn<string, string, ColumnState, string>
     | TsVectorColumn<string, string, ColumnState, string>
-    | OpaqueColumn<string, string, ColumnState, string>;
+    | OpaqueColumn<string, string, ColumnState, string>
+    | EncryptedColumn<string, string, ColumnState, string>;

@@ -1,4 +1,5 @@
 import { FragmentSplicer } from "@voltis/modules/Database/Sql/FragmentSplicer";
+import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
 import { SqlLexer } from "@voltis/modules/Database/Sql/SqlLexer";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
@@ -28,9 +29,22 @@ export class TaggedSqlCompiler
 
     public compile(fragment: SqlFragment): CompiledStatement
     {
-        const sink: SpliceSink = { textPieces: [], parameters: [], declaredLock: null };
+        const sink: SpliceSink = { textPieces: [], parameters: [], declaredLock: null, encryptedParameters: [] };
 
         this.splicer.splice(fragment, sink);
+
+        // The template path binds exactly what it was given and runs
+        // through the raw verbs, which never encrypt — a spliced builder
+        // carrying an encrypted column's plaintext would reach the wire
+        // in the clear.
+        if (sink.encryptedParameters.length > 0)
+        {
+            throw new SqlCompilationError(
+                "a statement that binds an encrypted column's value cannot be spliced into a tagged template: the template " +
+                "path binds parameters as written and never encrypts them — run the statement through the builder, which " +
+                "encrypts at execution"
+            );
+        }
 
         const compiledText = sink.textPieces.join("");
         const scan = new SqlLexer(compiledText).scan();

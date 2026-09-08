@@ -204,7 +204,7 @@ export class ResultStream<Row extends object> implements AsyncIterable<Row>, Asy
 
             this.batchCount += 1;
             this.rowCount += batch.rows.length;
-            this.bufferedRows = this.assembler.assemble({ rows: batch.rows, columnNames: batch.columnNames, affectedCount: null }, this.projection);
+            this.bufferedRows = await this.assembler.assemble({ rows: batch.rows, columnNames: batch.columnNames, affectedCount: null }, this.projection);
             this.bufferIndex = 0;
             this.isExhausted = batch.rows.length === 0;
         }

@@ -1,3 +1,4 @@
+import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
 import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import type { ExpressionNode, WindowSpecNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
@@ -19,6 +20,9 @@ export type ProjectionItemNode = {
     readonly family: ColumnFamily;
     readonly decode: DeclaredDecode;
     readonly hidden: boolean;
+
+    /** Set when the item projects an encrypted column: what its cells decrypt under. */
+    readonly encryption?: ColumnEncryption;
 };
 
 export type OrderItemNode = {

@@ -1,4 +1,5 @@
 import { SessionStreamLease } from "@voltis/modules/Database/Transactions/SessionStreamLease";
+import type { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
@@ -22,7 +23,8 @@ export class SessionQueryTarget implements QueryTarget
 
     public constructor(
         private readonly session: TransactionSession,
-        private readonly executeUserStatement: (statement: CompiledStatement) => Promise<DriverQueryResult>
+        private readonly executeUserStatement: (statement: CompiledStatement) => Promise<DriverQueryResult>,
+        private readonly cipher: ColumnCipher
     )
     {
         this.connectionName = session.connectionName;
@@ -30,12 +32,12 @@ export class SessionQueryTarget implements QueryTarget
 
     public async execute(statement: CompiledStatement, _naturalSide: ConnectionSide): Promise<DriverQueryResult>
     {
-        return await this.executeUserStatement(statement);
+        return await this.executeUserStatement(await this.cipher.encryptMarkedBinds(statement));
     }
 
     /** The session's own connection: the cursor opens and every read runs on its serialised queue, and it holds the session's one stream slot. */
     public openStream(statement: CompiledStatement, options: ResolvedStreamOptions): StreamConnectionLease
     {
-        return new SessionStreamLease(this.session, statement, options.batchSize);
+        return new SessionStreamLease(this.session, statement, options.batchSize, this.cipher);
     }
 }

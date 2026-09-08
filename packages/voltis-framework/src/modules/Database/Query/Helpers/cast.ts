@@ -1,9 +1,11 @@
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { EncryptedColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EncryptedColumnDefinition";
 import { EnumColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
 import { EnumExpression } from "@voltis/modules/Database/Query/Expressions/EnumExpression";
 import { FamilyExpressionFactory } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
 import { LensCast } from "@voltis/modules/Database/Query/Expressions/Internal/LensCast";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SqlTypeNodeFactory } from "@voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
 import { TemporalColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
 import { TemporalExpression } from "@voltis/modules/Database/Query/Expressions/TemporalExpression";
@@ -25,6 +27,16 @@ export function cast<Target extends ColumnDefinition<ColumnState, ColumnFamily, 
     target: Target
 ): OperatorsForFamily<Target["$family"], Target["$state"]["type"], Refs>
 {
+    if (expression.family === ColumnFamily.Encrypted)
+    {
+        throw new QueryBuildError("cast() cannot cast an encrypted column — the database holds only its ciphertext");
+    }
+
+    if (target instanceof EncryptedColumnDefinition)
+    {
+        throw new QueryBuildError("cast() cannot cast to an encrypted declaration — encryption happens at the execution boundary, never in the database");
+    }
+
     const parts: ExpressionParts = {
         node: { kind: "cast", expression: expression.node, targetType: SqlTypeNodeFactory.forDefinition(target) },
         referencedAliases: expression.referencedAliases,

@@ -1,3 +1,4 @@
+import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
 import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 
@@ -14,4 +15,7 @@ export type ProjectionEntry = {
     readonly family: ColumnFamily;
     readonly decode: DeclaredDecode;
     readonly hidden: boolean;
+
+    /** Set for an encrypted column's cell: what it decrypts under after assembly. */
+    readonly encryption?: ColumnEncryption;
 };

@@ -1,4 +1,5 @@
 import { ColumnReferenceFactory } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnReferenceFactory";
+import { EncryptedColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EncryptedColumnDefinition";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
@@ -73,9 +74,21 @@ export class ValuesSource<Alias extends string, Definitions extends ColumnDefini
             }
 
             const definition = definitions[propertyName];
+
+            // A values list is bound as written and never crosses the
+            // execution boundary as a column's value.
+            if (definition instanceof EncryptedColumnDefinition)
+            {
+                throw new QueryBuildError(
+                    `a values source cannot declare an encrypted column — '${propertyName}' of '${alias}' would bind its rows in the ` +
+                    "clear; keep plaintext out of a values source and insert it with values() instead"
+                );
+            }
+
             const column = ColumnReferenceFactory.create(
                 { tableAlias: alias, propertyName, columnName: propertyName },
-                definition
+                definition,
+                alias
             );
 
             columns.push(column);

@@ -2,6 +2,7 @@ import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionL
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
 import { StreamReleaseOutcome } from "@voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
+import type { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
 import type { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
@@ -20,6 +21,7 @@ export type PooledStreamLeaseDependencies = {
     readonly pinnedSide: ConnectionSide | null;
     readonly poolForSide: (side: ConnectionSide) => ConnectionPool;
     readonly annotator: StatementAnnotator;
+    readonly cipher: ColumnCipher;
 };
 
 /**
@@ -46,6 +48,7 @@ export class PooledStreamLease implements StreamConnectionLease
     private readonly pinnedSide: ConnectionSide | null;
     private readonly poolForSide: (side: ConnectionSide) => ConnectionPool;
     private readonly annotator: StatementAnnotator;
+    private readonly cipher: ColumnCipher;
 
     private pool: ConnectionPool | null = null;
     private pooledConnection: PooledConnection | null = null;
@@ -61,6 +64,7 @@ export class PooledStreamLease implements StreamConnectionLease
         this.pinnedSide = dependencies.pinnedSide;
         this.poolForSide = dependencies.poolForSide;
         this.annotator = dependencies.annotator;
+        this.cipher = dependencies.cipher;
     }
 
     public async acquire(stream: OpenStream): Promise<DriverCursor>
@@ -74,7 +78,7 @@ export class PooledStreamLease implements StreamConnectionLease
 
         try
         {
-            this.cursor = await pooledConnection.driverConnection.openCursor(this.annotator.annotate(this.statement), this.batchSize);
+            this.cursor = await pooledConnection.driverConnection.openCursor(this.annotator.annotate(await this.cipher.encryptMarkedBinds(this.statement)), this.batchSize);
         }
         catch (openFailure)
         {

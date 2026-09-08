@@ -79,6 +79,7 @@ export class SelectionResolver
             family: item.expression.family,
             decode: item.expression.decode,
             hidden: item.hidden,
+            ...(item.expression.encryption === null ? {} : { encryption: item.expression.encryption }),
         };
     }
 

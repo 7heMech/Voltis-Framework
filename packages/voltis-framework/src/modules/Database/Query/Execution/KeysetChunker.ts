@@ -166,7 +166,7 @@ export class KeysetChunker
         };
         const compiled = this.context.dependencies.services.grammar.compile(batchNode);
         const result = await this.context.dependencies.target.execute(compiled.statement, ConnectionSide.Read);
-        const rows = this.context.dependencies.services.assembler.assemble(result, compiled.projection);
+        const rows = await this.context.dependencies.services.assembler.assemble(result, compiled.projection);
         const lastDriverRow = result.rows.at(-1);
 
         return {

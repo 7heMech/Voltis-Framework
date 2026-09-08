@@ -2,6 +2,7 @@ import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/After
 import { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
+import { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
 import { CursorCodec } from "@voltis/modules/Database/Query/Execution/CursorCodec";
 import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
 import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
@@ -283,9 +284,12 @@ export class DatabaseManager
         // inside a template renumber their binds through the same walk.
         const splicer = new FragmentSplicer(dialect);
         const taggedCompiler = new TaggedSqlCompiler(dialect, splicer);
+        // One cipher per connection entry: the assembler decrypts with it and the
+        // execution boundary encrypts with it, so both sides share one lockbox memo.
+        const columnCipher = new ColumnCipher(this.container);
         const queryBuilderServices: QueryBuilderServices = {
             grammar: new PostgresQueryGrammar(dialect, splicer),
-            assembler: new RowAssembler(new RowDecoder()),
+            assembler: new RowAssembler(new RowDecoder(), columnCipher),
             debugRenderer: new DebugSqlRenderer(),
             cursorCodec: new CursorCodec(this.container, this.databaseConfig.pagination?.cursor ?? CursorProtection.Encrypted),
             // The same name the connection's `application_name` carries,
@@ -295,6 +299,7 @@ export class DatabaseManager
                 enabled: this.databaseConfig.annotations?.enabled ?? false,
                 applicationName: this.fallbackApplicationName,
             }),
+            columnCipher,
             settings: {
                 streamIdleTimeoutMs: this.databaseConfig.streaming?.idleTimeoutMs ?? null,
                 slowQueryThresholdMs: this.databaseConfig.logging?.slowQueryMs ?? null,

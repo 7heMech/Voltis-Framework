@@ -3,6 +3,8 @@ import { BinaryColumn } from "@voltis/modules/Database/Query/Expressions/Columns
 import { BooleanColumn } from "@voltis/modules/Database/Query/Expressions/Columns/BooleanColumn";
 import { ColumnExpressionParts } from "@voltis/modules/Database/Query/Expressions/Internal/ColumnExpressionParts";
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
+import { EncryptedColumn } from "@voltis/modules/Database/Query/Expressions/Columns/EncryptedColumn";
+import { EncryptedColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EncryptedColumnDefinition";
 import { EnumColumn } from "@voltis/modules/Database/Query/Expressions/Columns/EnumColumn";
 import { EnumColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
 import { EnumExpression } from "@voltis/modules/Database/Query/Expressions/EnumExpression";
@@ -46,10 +48,11 @@ export class ColumnReferenceFactory
 {
     public static create(
         identity: ColumnIdentity<string, string>,
-        definition: ColumnDefinition<ColumnState, ColumnFamily, string>
+        definition: ColumnDefinition<ColumnState, ColumnFamily, string>,
+        tableName: string
     ): ColumnExpression
     {
-        const parts = ColumnExpressionParts.build(identity, definition);
+        const parts = ColumnExpressionParts.build(identity, definition, tableName);
 
         switch (definition.family)
         {
@@ -87,6 +90,10 @@ export class ColumnReferenceFactory
                 return new TsVectorColumn(identity, parts, null);
             case ColumnFamily.Opaque:
                 return new OpaqueColumn(identity, parts);
+            case ColumnFamily.Encrypted:
+                ColumnReferenceFactory.requireClass(definition, EncryptedColumnDefinition, identity);
+
+                return new EncryptedColumn(identity, parts);
             default:
                 return ColumnReferenceFactory.unknownFamily(definition.family, identity);
         }
@@ -136,6 +143,8 @@ export class ColumnReferenceFactory
                 return new TsVectorColumn(identity, parts, source instanceof TsVectorExpression ? source.configuration : null);
             case ColumnFamily.Opaque:
                 return new OpaqueColumn(identity, parts);
+            case ColumnFamily.Encrypted:
+                return new EncryptedColumn(identity, parts);
             default:
                 return ColumnReferenceFactory.unknownFamily(source.family, identity);
         }
