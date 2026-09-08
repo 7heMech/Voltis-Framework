@@ -135,6 +135,7 @@ export class DatabaseConnection
                 router: dependencies.router,
                 pinnedSide: dependencies.pinnedSide,
                 poolForSide: (side: ConnectionSide) => this.poolForSide(side),
+                annotator: dependencies.queryBuilderServices.annotator,
             }),
             services: dependencies.queryBuilderServices,
         });
@@ -358,7 +359,7 @@ export class DatabaseConnection
 
         try
         {
-            await pooledConnection.driverConnection.executeRaw(sql);
+            await pooledConnection.driverConnection.executeRaw(this.queryBuilderServices.annotator.annotateRawText(sql));
         }
         catch (queryFailure)
         {
@@ -653,7 +654,7 @@ export class DatabaseConnection
 
         try
         {
-            const result = await pooledConnection.driverConnection.execute(statement);
+            const result = await pooledConnection.driverConnection.execute(this.queryBuilderServices.annotator.annotate(statement));
 
             // Outside a transaction each statement is its own implicit
             // transaction, so only a SUCCEEDED session-state statement
@@ -743,7 +744,9 @@ export class DatabaseConnection
 
                 try
                 {
-                    const result = await pooledConnection.driverConnection.execute(compiledStatement);
+                    const result = await pooledConnection.driverConnection.execute(
+                        this.queryBuilderServices.annotator.annotate(compiledStatement)
+                    );
 
                     statementResults.push({ rows: result.rows, affectedCount: result.affectedCount });
                 }

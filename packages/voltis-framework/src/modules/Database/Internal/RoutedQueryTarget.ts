@@ -8,6 +8,7 @@ import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQue
 import type { QueryTarget } from "@voltis/modules/Database/Query/Execution/QueryTarget";
 import type { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
 import type { ResolvedStreamOptions } from "@voltis/modules/Database/Query/Execution/Types/ResolvedStreamOptions";
+import type { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
 import type { StreamConnectionLease } from "@voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
 
 export type RoutedQueryTargetDependencies = {
@@ -16,6 +17,7 @@ export type RoutedQueryTargetDependencies = {
     readonly router: ReadWriteRouter;
     readonly pinnedSide: ConnectionSide | null;
     readonly poolForSide: (side: ConnectionSide) => ConnectionPool;
+    readonly annotator: StatementAnnotator;
 };
 
 /**
@@ -76,6 +78,7 @@ export class RoutedQueryTarget implements QueryTarget
             router: this.dependencies.router,
             pinnedSide: this.dependencies.pinnedSide,
             poolForSide: this.dependencies.poolForSide,
+            annotator: this.dependencies.annotator,
         });
     }
 }

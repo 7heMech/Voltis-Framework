@@ -7,6 +7,7 @@ import { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
 import { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
+import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
@@ -94,6 +95,7 @@ export class TransactionRunner
     private readonly slowQueryThresholdMs: number | null;
     private readonly sleepFn: (delayMs: number) => Promise<void>;
     private readonly settler: TransactionSettler;
+    private readonly annotator: StatementAnnotator;
 
     public constructor(dependencies: TransactionRunnerDependencies)
     {
@@ -117,6 +119,7 @@ export class TransactionRunner
             dialect: dependencies.dialect,
             slowTransactionThresholdMs: dependencies.slowTransactionThresholdMs,
         });
+        this.annotator = this.queryBuilderServices?.annotator ?? StatementAnnotator.disabled();
     }
 
     /**
@@ -245,6 +248,7 @@ export class TransactionRunner
             beginModes,
             afterCommitHookFailureMode: hookFailureMode,
             slowQueryThresholdMs: this.slowQueryThresholdMs,
+            annotator: this.annotator,
         });
         const handle = new ManualDatabaseTransaction({
             session,
@@ -457,6 +461,7 @@ export class TransactionRunner
             beginModes,
             afterCommitHookFailureMode: hookFailureMode,
             slowQueryThresholdMs: this.slowQueryThresholdMs,
+            annotator: this.annotator,
         });
         const handle = new DatabaseTransaction({
             session,
@@ -616,7 +621,7 @@ export class TransactionRunner
         {
             for (const beginStatement of this.dialect.composeBeginStatements(beginModes))
             {
-                await pooledConnection.driverConnection.execute(beginStatement);
+                await pooledConnection.driverConnection.execute(this.annotator.annotate(beginStatement));
             }
         }
         catch (beginFailure)

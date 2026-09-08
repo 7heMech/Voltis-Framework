@@ -4,6 +4,7 @@ import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConn
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
+import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
 import { StreamSlot } from "@voltis/modules/Database/Transactions/StreamSlot";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
@@ -26,6 +27,9 @@ type TransactionSessionDependencies = {
     readonly beginModes: TransactionBeginModes;
     readonly afterCommitHookFailureMode: AfterCommitHookFailureMode;
     readonly slowQueryThresholdMs: number | null;
+
+    /** Optional so a hand-built session (the two test bags) annotates nothing; the runner always passes the entry's. */
+    readonly annotator?: StatementAnnotator;
 };
 
 /** The hook-queue lengths at a savepoint scope's entry — see {@link TransactionSession.hookQueueWatermark}. */
@@ -71,6 +75,9 @@ export class TransactionSession
     public readonly afterCommitHookFailureMode: AfterCommitHookFailureMode;
     public readonly startedAtMonotonicMs: number;
 
+    /** Every statement this session sends — the stream lease's cursor open included — passes through it last. */
+    public readonly annotator: StatementAnnotator;
+
     private readonly slowQueryThresholdMs: number | null;
 
     private executionQueueTail: Promise<unknown> = Promise.resolve();
@@ -96,6 +103,7 @@ export class TransactionSession
         this.beginModes = dependencies.beginModes;
         this.afterCommitHookFailureMode = dependencies.afterCommitHookFailureMode;
         this.slowQueryThresholdMs = dependencies.slowQueryThresholdMs;
+        this.annotator = dependencies.annotator ?? StatementAnnotator.disabled();
         this.startedAtMonotonicMs = performance.now();
     }
 
@@ -219,7 +227,7 @@ export class TransactionSession
 
             try
             {
-                const result = await this.pooledConnection.driverConnection.execute(statement);
+                const result = await this.pooledConnection.driverConnection.execute(this.annotator.annotate(statement));
 
                 if (context.countsTowardStatementTotal)
                 {
@@ -276,7 +284,7 @@ export class TransactionSession
 
             try
             {
-                await this.pooledConnection.driverConnection.executeRaw(sqlText);
+                await this.pooledConnection.driverConnection.executeRaw(this.annotator.annotateRawText(sqlText));
                 this.executedStatementTotal += 1;
                 // Always-dirty surface: a raw script's session effects
                 // are arbitrary and unscannable.
@@ -568,7 +576,7 @@ export class TransactionSession
 
                 try
                 {
-                    await this.pooledConnection.driverConnection.execute(statementToSend);
+                    await this.pooledConnection.driverConnection.execute(this.annotator.annotate(statementToSend));
                 }
                 catch (terminalFailure)
                 {

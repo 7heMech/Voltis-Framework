@@ -283,6 +283,7 @@ describe("voltis/database export surface", () => {
             "SessionStreamLease",
             "StreamSlot",
             "TimerDelayCeiling",
+            "StatementAnnotator",
         ])
         {
             expect(internalName in databaseBarrel).toBe(false);

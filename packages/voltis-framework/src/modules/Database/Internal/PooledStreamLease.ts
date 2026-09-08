@@ -9,6 +9,7 @@ import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
 import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
 import type { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
 import type { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
+import type { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
 import type { StreamConnectionLease } from "@voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
 
 export type PooledStreamLeaseDependencies = {
@@ -18,6 +19,7 @@ export type PooledStreamLeaseDependencies = {
     readonly router: ReadWriteRouter;
     readonly pinnedSide: ConnectionSide | null;
     readonly poolForSide: (side: ConnectionSide) => ConnectionPool;
+    readonly annotator: StatementAnnotator;
 };
 
 /**
@@ -43,6 +45,7 @@ export class PooledStreamLease implements StreamConnectionLease
     private readonly router: ReadWriteRouter;
     private readonly pinnedSide: ConnectionSide | null;
     private readonly poolForSide: (side: ConnectionSide) => ConnectionPool;
+    private readonly annotator: StatementAnnotator;
 
     private pool: ConnectionPool | null = null;
     private pooledConnection: PooledConnection | null = null;
@@ -57,6 +60,7 @@ export class PooledStreamLease implements StreamConnectionLease
         this.router = dependencies.router;
         this.pinnedSide = dependencies.pinnedSide;
         this.poolForSide = dependencies.poolForSide;
+        this.annotator = dependencies.annotator;
     }
 
     public async acquire(stream: OpenStream): Promise<DriverCursor>
@@ -70,7 +74,7 @@ export class PooledStreamLease implements StreamConnectionLease
 
         try
         {
-            this.cursor = await pooledConnection.driverConnection.openCursor(this.statement, this.batchSize);
+            this.cursor = await pooledConnection.driverConnection.openCursor(this.annotator.annotate(this.statement), this.batchSize);
         }
         catch (openFailure)
         {

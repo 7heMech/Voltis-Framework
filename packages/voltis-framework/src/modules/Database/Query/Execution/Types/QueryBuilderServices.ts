@@ -3,6 +3,7 @@ import type { DebugSqlRenderer } from "@voltis/modules/Database/Query/Execution/
 import type { QueryBuilderSettings } from "@voltis/modules/Database/Query/Execution/Types/QueryBuilderSettings";
 import type { QueryGrammar } from "@voltis/modules/Database/Query/Grammar/QueryGrammar";
 import type { RowAssembler } from "@voltis/modules/Database/Query/Execution/RowAssembler";
+import type { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
 
 /**
  * The builder-side services one connection entry shares: built once
@@ -15,5 +16,6 @@ export type QueryBuilderServices = {
     readonly assembler: RowAssembler;
     readonly debugRenderer: DebugSqlRenderer;
     readonly cursorCodec: CursorCodec;
+    readonly annotator: StatementAnnotator;
     readonly settings: QueryBuilderSettings;
 };

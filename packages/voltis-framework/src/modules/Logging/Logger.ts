@@ -213,6 +213,24 @@ export class Logger implements LoggerContract
         return this.requestIdProcessor.runWithRequestId(requestId, callback);
     }
 
+    /**
+     * The request id the ambient `runWithRequestId` scope carries — the
+     * one every record inside the scope is tagged with — or `null`
+     * outside any scope and when the processor is disabled. The read
+     * beside the write, so a consumer that wants to carry the id
+     * somewhere records cannot go (a statement annotation) reads the
+     * same source the records do.
+     */
+    public currentRequestId(): string | null
+    {
+        if (this.requestIdProcessor === null)
+        {
+            return null;
+        }
+
+        return this.requestIdProcessor.currentRequestId();
+    }
+
     public setDefaultChannel(channelName: string): this
     {
         this.defaultChannelName = channelName;

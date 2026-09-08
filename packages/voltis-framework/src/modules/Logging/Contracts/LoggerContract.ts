@@ -17,6 +17,9 @@ export interface LoggerContract
 
     runWithRequestId<CallbackReturn>(requestId: string, callback: () => CallbackReturn): CallbackReturn;
 
+    /** The request id the ambient `runWithRequestId` scope carries — `null` outside one, or when the processor is off. */
+    currentRequestId(): string | null;
+
     debug(message: string, context?: Readonly<Record<string, unknown>>): void;
     info(message: string, context?: Readonly<Record<string, unknown>>): void;
     notice(message: string, context?: Readonly<Record<string, unknown>>): void;

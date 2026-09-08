@@ -46,7 +46,7 @@ export class SessionStreamLease implements StreamConnectionLease
         try
         {
             cursor = await this.session.enqueueStreamWork(
-                () => this.session.pooledConnection.driverConnection.openCursor(this.statement, this.batchSize),
+                () => this.session.pooledConnection.driverConnection.openCursor(this.session.annotator.annotate(this.statement), this.batchSize),
                 { allowAborted: false }
             );
         }

@@ -15,6 +15,7 @@ import { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
 import { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
 import { RowAssembler } from "@voltis/modules/Database/Query/Execution/RowAssembler";
 import { RowDecoder } from "@voltis/modules/Database/Query/Execution/RowDecoder";
+import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
 import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
 import { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
 import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
@@ -287,6 +288,13 @@ export class DatabaseManager
             assembler: new RowAssembler(new RowDecoder()),
             debugRenderer: new DebugSqlRenderer(),
             cursorCodec: new CursorCodec(this.container, this.databaseConfig.pagination?.cursor ?? CursorProtection.Encrypted),
+            // The same name the connection's `application_name` carries,
+            // so the annotation and `pg_stat_activity` agree on who the
+            // app is.
+            annotator: new StatementAnnotator({
+                enabled: this.databaseConfig.annotations?.enabled ?? false,
+                applicationName: this.fallbackApplicationName,
+            }),
             settings: {
                 streamIdleTimeoutMs: this.databaseConfig.streaming?.idleTimeoutMs ?? null,
                 slowQueryThresholdMs: this.databaseConfig.logging?.slowQueryMs ?? null,
