@@ -17,6 +17,13 @@ import type { QueryBuilderServices } from "@voltis/modules/Database/Query/Execut
 import type { QueryParameters } from "@voltis/modules/Database/Types/QueryParameters";
 import type { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
 import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import type { DeleteQueryBuilder } from "@voltis/modules/Database/Query/Builders/DeleteQueryBuilder";
+import type { InsertQueryBuilder } from "@voltis/modules/Database/Query/Builders/InsertQueryBuilder";
+import type { MergeUsingStep } from "@voltis/modules/Database/Query/Builders/MergeUsingStep";
+import type { SourceEntryOf, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { TruncateOptions } from "@voltis/modules/Database/Query/Builders/Types/TruncateOptions";
+import type { TruncateStatement } from "@voltis/modules/Database/Query/Builders/TruncateStatement";
+import type { UpdateQueryBuilder } from "@voltis/modules/Database/Query/Builders/UpdateQueryBuilder";
 import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
 import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
 import type { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
@@ -159,21 +166,88 @@ export class DatabaseTransaction
     }
 
     /** Affected row count. */
-    public async insert(sql: string, parameters?: QueryParameters): Promise<number>
+    public insert(sql: string, parameters?: QueryParameters): Promise<number>;
+    /** The insert builder on the transaction's connection. */
+    public insert<Target extends WriteTarget>(target: Target): InsertQueryBuilder<Target>;
+    public insert(sqlOrTarget: string | WriteTarget, parameters?: QueryParameters): Promise<number> | InsertQueryBuilder<WriteTarget>
     {
-        return await this.runForAffectedCount(sql, parameters);
+        if (typeof sqlOrTarget === "string")
+        {
+            return this.runForAffectedCount(sqlOrTarget, parameters);
+        }
+
+        if (this.queryBuilders === null)
+        {
+            throw new QueryBuildError("this transaction handle was built without query-builder services, so insert() is unavailable on it");
+        }
+
+        return this.queryBuilders.insert(sqlOrTarget);
     }
 
     /** Affected row count. */
-    public async update(sql: string, parameters?: QueryParameters): Promise<number>
+    public update(sql: string, parameters?: QueryParameters): Promise<number>;
+    /** The update builder on the transaction's connection. */
+    public update<Target extends WriteTarget>(target: Target): UpdateQueryBuilder<Target, readonly [SourceEntryOf<Target>]>;
+    public update(
+        sqlOrTarget: string | WriteTarget,
+        parameters?: QueryParameters
+    ): Promise<number> | UpdateQueryBuilder<WriteTarget, readonly [SourceEntryOf<WriteTarget>]>
     {
-        return await this.runForAffectedCount(sql, parameters);
+        if (typeof sqlOrTarget === "string")
+        {
+            return this.runForAffectedCount(sqlOrTarget, parameters);
+        }
+
+        if (this.queryBuilders === null)
+        {
+            throw new QueryBuildError("this transaction handle was built without query-builder services, so update() is unavailable on it");
+        }
+
+        return this.queryBuilders.update(sqlOrTarget);
     }
 
     /** Affected row count. */
-    public async delete(sql: string, parameters?: QueryParameters): Promise<number>
+    public delete(sql: string, parameters?: QueryParameters): Promise<number>;
+    /** The delete builder on the transaction's connection. */
+    public delete<Target extends WriteTarget>(target: Target): DeleteQueryBuilder<Target, readonly [SourceEntryOf<Target>]>;
+    public delete(
+        sqlOrTarget: string | WriteTarget,
+        parameters?: QueryParameters
+    ): Promise<number> | DeleteQueryBuilder<WriteTarget, readonly [SourceEntryOf<WriteTarget>]>
     {
-        return await this.runForAffectedCount(sql, parameters);
+        if (typeof sqlOrTarget === "string")
+        {
+            return this.runForAffectedCount(sqlOrTarget, parameters);
+        }
+
+        if (this.queryBuilders === null)
+        {
+            throw new QueryBuildError("this transaction handle was built without query-builder services, so delete() is unavailable on it");
+        }
+
+        return this.queryBuilders.delete(sqlOrTarget);
+    }
+
+    /** The merge builder on the transaction's connection. */
+    public merge<Target extends WriteTarget>(target: Target): MergeUsingStep<Target>
+    {
+        if (this.queryBuilders === null)
+        {
+            throw new QueryBuildError("this transaction handle was built without query-builder services, so merge() is unavailable on it");
+        }
+
+        return this.queryBuilders.merge(target);
+    }
+
+    /** `truncate table` on the transaction's connection. */
+    public truncate(target: WriteTarget, options: TruncateOptions = {}): TruncateStatement
+    {
+        if (this.queryBuilders === null)
+        {
+            throw new QueryBuildError("this transaction handle was built without query-builder services, so truncate() is unavailable on it");
+        }
+
+        return this.queryBuilders.truncate(target, options);
     }
 
     /**

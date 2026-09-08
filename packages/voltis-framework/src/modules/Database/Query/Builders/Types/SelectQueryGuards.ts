@@ -49,6 +49,12 @@ export type SingleColumnGuard<State extends QueryState, Self> =
 /** The one cell type of a single-column query. */
 export type SingleCellOf<State extends QueryState> = FlatRowOf<State>[keyof FlatRowOf<State>];
 
+/** A write's `returning` handing back one value per row needs exactly one returned key. */
+export type SingleKeyGuard<Row extends object, Self> = IsSingleMember<keyof Row> extends true ? Self : never;
+
+/** The one value type of a single-key row. */
+export type SingleValueOf<Row extends object> = Row[keyof Row];
+
 /** A set operation needs two flat rows, the other side's assignable to this side's. */
 export type CompatibleRowsGuard<State extends QueryState, Other extends QueryState, Self> =
     [FlatRowOf<State>] extends [never]

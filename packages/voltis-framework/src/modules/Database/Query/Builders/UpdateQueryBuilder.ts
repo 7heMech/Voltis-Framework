@@ -1,0 +1,202 @@
+import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { ReturningQuery } from "@voltis/modules/Database/Query/Builders/ReturningQuery";
+import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
+import { UnrestrictedWriteError } from "@voltis/modules/Database/Errors/UnrestrictedWriteError";
+import { WriteValueBinder } from "@voltis/modules/Database/Query/Builders/Internal/WriteValueBinder";
+import type { AssignmentNode } from "@voltis/modules/Database/Query/Ast/WriteNode";
+import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
+import type { DuplicateKeyGuard } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryGuards";
+import type { NumericColumnOfTarget, ReturningFamiliesOf, ReturningRowOf, ScopeOf, SourceEntryOf, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
+import type { QuerySource, SourceFamilies } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
+import type { Selectable } from "@voltis/modules/Database/Query/Expressions/Types/Selectable";
+import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
+import type { StatementNode, UpdateStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import type { UpdateValues } from "@voltis/modules/Database/Query/Builders/Types/WriteValues";
+import type { WithNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
+
+type UpdateShape = {
+    readonly node: UpdateStatementNode;
+    readonly referencedAliases: readonly string[];
+    readonly isUnrestrictedAllowed: boolean;
+};
+
+/**
+ * `update(table)`: `set` with values or expressions, `increment` /
+ * `decrement` as sugar over `column.plus(n)`, `from(source)` for the
+ * join update, AND-chained `where`, and `returning()` or `execute()`.
+ * No `where` and no `allowUnrestricted()` is `UnrestrictedWriteError`
+ * at execution, before any socket — a guard against forgetting, not
+ * against intent. Immutable and write-natured like every builder.
+ */
+export class UpdateQueryBuilder<Target extends WriteTarget, Sources extends readonly QuerySource[]> extends StatementBuilder
+{
+    public readonly node: UpdateStatementNode;
+
+    private readonly target: Target;
+    private readonly referencedAliases: readonly string[];
+    private readonly isUnrestrictedAllowed: boolean;
+
+    public constructor(dependencies: QueryBuilderDependencies, target: Target, shape: UpdateShape)
+    {
+        super(dependencies);
+        this.target = target;
+        this.node = shape.node;
+        this.referencedAliases = shape.referencedAliases;
+        this.isUnrestrictedAllowed = shape.isUnrestrictedAllowed;
+    }
+
+    public static over<Target extends WriteTarget>(
+        dependencies: QueryBuilderDependencies,
+        target: Target,
+        withNode: WithNode | null
+    ): UpdateQueryBuilder<Target, readonly [SourceEntryOf<Target>]>
+    {
+        return new UpdateQueryBuilder(dependencies, target, {
+            node: { kind: "update", with: withNode, target: target.$toSourceNode(), assignments: [], from: [], where: null, returning: null },
+            referencedAliases: [],
+            isUnrestrictedAllowed: false,
+        });
+    }
+
+    /** Typed by `$update`; values may be expressions over the target and any `from` source. */
+    public set(values: UpdateValues<Target["$definitions"], ScopeOf<Sources>>): UpdateQueryBuilder<Target, Sources>
+    {
+        const bound = WriteValueBinder.assignments(this.target, values, "set()");
+
+        return this.withAssignments(bound.assignments, bound.referencedAliases);
+    }
+
+    /** `set column = column + amount` — combine with `returning(column)` for the new value in one round trip. */
+    public increment(column: NumericColumnOfTarget<Target>, amount: number = 1): UpdateQueryBuilder<Target, Sources>
+    {
+        return this.adjust(column, amount, "increment()");
+    }
+
+    public decrement(column: NumericColumnOfTarget<Target>, amount: number = 1): UpdateQueryBuilder<Target, Sources>
+    {
+        return this.adjust(column, -amount, "decrement()");
+    }
+
+    /** Postgres's `update … from`: the join update; `where` may then reference the source. */
+    public from<Source extends SourceLike>(source: Source): UpdateQueryBuilder<Target, readonly [...Sources, SourceEntryOf<Source>]>
+    {
+        return new UpdateQueryBuilder<Target, readonly [...Sources, SourceEntryOf<Source>]>(this.dependencies, this.target, {
+            node: { ...this.node, from: [...this.node.from, source.$toSourceNode()] },
+            referencedAliases: Expression.mergeAliases(this.referencedAliases, source.$freeAliases),
+            isUnrestrictedAllowed: this.isUnrestrictedAllowed,
+        });
+    }
+
+    /** AND-chained; an expression referencing a table outside the update's scope is refused at the call. */
+    public where<Refs extends ScopeOf<Sources>>(condition: Expression<boolean | null, Refs, boolean>): UpdateQueryBuilder<Target, Sources>
+    {
+        return this.derive({
+            node: { ...this.node, where: StatementBuilder.conjoin(this.node.where, condition.node) },
+            referencedAliases: Expression.mergeAliases(this.referencedAliases, condition.referencedAliases),
+            isUnrestrictedAllowed: this.isUnrestrictedAllowed,
+        });
+    }
+
+    /** States in code that touching every row is meant. */
+    public allowUnrestricted(): UpdateQueryBuilder<Target, Sources>
+    {
+        return this.derive({ node: this.node, referencedAliases: this.referencedAliases, isUnrestrictedAllowed: true });
+    }
+
+    public returning(): ReturningQuery<Target["$row"], Target["$families"]>;
+    public returning<Items extends readonly Selectable<ScopeOf<Sources>>[]>(
+        this: DuplicateKeyGuard<Items, UpdateQueryBuilder<Target, Sources>>,
+        ...items: Items
+    ): ReturningQuery<ReturningRowOf<Sources, Items>, ReturningFamiliesOf<Sources, Items>>;
+    public returning<Row extends object, Families extends SourceFamilies>(...items: readonly unknown[]): ReturningQuery<Row, Families>
+    {
+        return ReturningQuery.over<Row, Families>(this.dependencies, this.node, this.target, items, () => this.assertSafeToExecute());
+    }
+
+    /** Runs the update; the affected row count. */
+    public async execute(): Promise<number>
+    {
+        this.assertSafeToExecute();
+
+        const compiled = this.compile();
+        const result = await this.dependencies.target.execute(compiled.statement, this.nature);
+
+        return result.affectedCount ?? 0;
+    }
+
+    protected override compile(): CompiledQuery
+    {
+        return this.dependencies.services.grammar.compile(this.node);
+    }
+
+    protected override statementNode(): StatementNode
+    {
+        return this.node;
+    }
+
+    protected override get nature(): ConnectionSide
+    {
+        return ConnectionSide.Write;
+    }
+
+    protected override assertSafeToExecute(): void
+    {
+        if (this.node.where === null && this.isUnrestrictedAllowed === false)
+        {
+            throw new UnrestrictedWriteError("update", this.target.$name);
+        }
+    }
+
+    private adjust(column: NumericColumnOfTarget<Target>, amount: number, verb: string): UpdateQueryBuilder<Target, Sources>
+    {
+        if (column.$table !== this.target.$alias)
+        {
+            throw new QueryBuildError(`${verb} takes a column of '${this.target.$alias}' — received a column of '${column.$table}'`);
+        }
+
+        if (Number.isFinite(amount) === false)
+        {
+            throw new QueryBuildError(`${verb} takes a finite amount — received ${String(amount)}`);
+        }
+
+        const reference = this.target.$column(column.$column);
+
+        if ((reference instanceof NumericExpression) === false)
+        {
+            throw new QueryBuildError(`${verb} takes a numeric column — '${column.$column}' is not one`);
+        }
+
+        return this.withAssignments(
+            [{ kind: "assignment", column: WriteValueBinder.columnNameOf(this.target, column.$column), value: reference.plus(amount).node }],
+            reference.referencedAliases
+        );
+    }
+
+    private withAssignments(additions: readonly AssignmentNode[], referencedAliases: readonly string[]): UpdateQueryBuilder<Target, Sources>
+    {
+        const assignedColumns = new Set(this.node.assignments.map((assignment) => assignment.column));
+
+        for (const addition of additions)
+        {
+            if (assignedColumns.has(addition.column))
+            {
+                throw new QueryBuildError(`the update already sets '${addition.column}'`);
+            }
+        }
+
+        return this.derive({
+            node: { ...this.node, assignments: [...this.node.assignments, ...additions] },
+            referencedAliases: Expression.mergeAliases(this.referencedAliases, referencedAliases),
+            isUnrestrictedAllowed: this.isUnrestrictedAllowed,
+        });
+    }
+
+    private derive(shape: UpdateShape): UpdateQueryBuilder<Target, Sources>
+    {
+        return new UpdateQueryBuilder<Target, Sources>(this.dependencies, this.target, shape);
+    }
+}

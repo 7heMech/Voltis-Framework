@@ -87,6 +87,13 @@ export type TruncateStatementNode = {
     readonly cascade: boolean;
 };
 
+/** The statements a `returning` clause can hang on. */
+export type WriteStatementNode =
+    | InsertStatementNode
+    | UpdateStatementNode
+    | DeleteStatementNode
+    | MergeStatementNode;
+
 export type ExplainStatementNode = {
     readonly kind: "explain";
     readonly statement: Exclude<StatementNode, ExplainStatementNode>;

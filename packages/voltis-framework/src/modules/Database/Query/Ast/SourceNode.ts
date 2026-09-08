@@ -2,7 +2,7 @@ import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnF
 import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import type { ExpressionNode, SqlTypeNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 import type { JoinKind } from "@voltis/modules/Database/Query/Ast/JoinKind";
-import type { SelectStatementNode, SetOperationNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import type { SelectStatementNode, SetOperationNode, WriteStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
 
 /** One declared column as a table source carries it: the property the row is keyed by, the SQL column, and what the decoder needs. */
 export type TableSourceColumnNode = {
@@ -27,10 +27,15 @@ export type TableSourceNode = {
     readonly primaryKey: readonly string[];
 };
 
-/** A named query (`.as(name)`) standing in `from` / a join / `using`; as a CTE member the name alone is emitted. */
+/**
+ * A named query (`.as(name)`) standing in `from` / a join / `using`; as
+ * a CTE member the name alone is emitted. A write with a returning
+ * clause is a data-modifying query: it stands only as a CTE member and
+ * is refused wherever it would have to be inlined.
+ */
 export type SubquerySourceNode = {
     readonly kind: "subquery_source";
-    readonly statement: SelectStatementNode | SetOperationNode;
+    readonly statement: SelectStatementNode | SetOperationNode | WriteStatementNode;
     readonly alias: string;
 };
 
@@ -67,7 +72,7 @@ export type JoinNode = {
 export type CteNode = {
     readonly kind: "cte";
     readonly name: string;
-    readonly statement: SelectStatementNode | SetOperationNode;
+    readonly statement: SelectStatementNode | SetOperationNode | WriteStatementNode;
     readonly recursive: boolean;
     readonly columnNames: readonly string[] | null;
 };

@@ -78,6 +78,7 @@ export { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
 // `$`-prefixed metadata.
 export { table } from "@voltis/modules/Database/Schema/Helpers/table";
 export { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
+export { valuesSource } from "@voltis/modules/Database/Schema/Helpers/valuesSource";
 export { smallint } from "@voltis/modules/Database/Schema/Helpers/smallint";
 export { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 export { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
@@ -236,5 +237,11 @@ export type {
 export type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
 export type { QueryState } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
 export type { LockOptions } from "@voltis/modules/Database/Query/Builders/Types/LockOptions";
+export type { InsertQueryBuilder } from "@voltis/modules/Database/Query/Builders/InsertQueryBuilder";
+export type { UpdateQueryBuilder } from "@voltis/modules/Database/Query/Builders/UpdateQueryBuilder";
+export type { DeleteQueryBuilder } from "@voltis/modules/Database/Query/Builders/DeleteQueryBuilder";
+export type { MergeQueryBuilder } from "@voltis/modules/Database/Query/Builders/MergeQueryBuilder";
+export type { ReturningQuery } from "@voltis/modules/Database/Query/Builders/ReturningQuery";
+export type { TruncateOptions } from "@voltis/modules/Database/Query/Builders/Types/TruncateOptions";
 export type { ExplainOptions } from "@voltis/modules/Database/Query/Execution/Types/ExplainOptions";
 export type { ExplainPlan, PlanNode } from "@voltis/modules/Database/Query/Execution/Types/ExplainPlan";

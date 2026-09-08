@@ -2,7 +2,7 @@ import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
 import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
 
 /** The property names an insert MUST supply: neither nullable, nor defaulted, nor serial. */
-type RequiredInsertKeys<Definitions extends ColumnDefinitions> = {
+export type RequiredInsertKeys<Definitions extends ColumnDefinitions> = {
     [Name in keyof Definitions]: Definitions[Name]["$state"]["hasDefault"] extends true
         ? never
         : Definitions[Name]["$state"]["nullable"] extends true

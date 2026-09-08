@@ -1,15 +1,15 @@
-import { AliasedExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { JoinKind } from "@voltis/modules/Database/Query/Ast/JoinKind";
 import { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
 import { LockWait } from "@voltis/modules/Database/Query/Ast/LockWait";
-import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
 import { NamedQuery } from "@voltis/modules/Database/Query/Builders/NamedQuery";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryOptionValidator } from "@voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
 import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
 import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
+import { SelectionResolver } from "@voltis/modules/Database/Query/Builders/Internal/SelectionResolver";
 import { SetOperator } from "@voltis/modules/Database/Query/Ast/SetOperator";
 import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
 import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
@@ -36,18 +36,15 @@ import type {
     SingleCellOf,
     SingleColumnGuard,
 } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryGuards";
-import type { AnyExpression } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
 import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
 import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 import type { FlatFamiliesOf, FlatRowOf, ResultOf } from "@voltis/modules/Database/Query/Builders/Types/QueryResult";
 import type { LockOptions } from "@voltis/modules/Database/Query/Builders/Types/LockOptions";
 import type { NamedQueryLike } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryLike";
 import type { NamedQueryTable } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryColumns";
 import type { OrderExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import type { ProjectionItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
 import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
 import type { QueryState } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
 import type { SelectStatementNode, SetOperationNode, StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
@@ -262,7 +259,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         const select = this.requireSelectNode("where()");
 
         return this.deriveBuilder<AfterWhere<State, Refs>>({
-            node: { ...select, where: SelectQueryBuilder.conjoin(select.where, condition.node) },
+            node: { ...select, where: StatementBuilder.conjoin(select.where, condition.node) },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, condition.referencedAliases),
         });
     }
@@ -282,7 +279,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         const select = this.requireSelectNode("having()");
 
         return this.deriveBuilder<AfterWhere<State, Refs>>({
-            node: { ...select, having: SelectQueryBuilder.conjoin(select.having, condition.node) },
+            node: { ...select, having: StatementBuilder.conjoin(select.having, condition.node) },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, condition.referencedAliases),
         });
     }
@@ -583,7 +580,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     ): Promise<Type>
     {
         const builder = this as unknown as SelectQueryBuilder<State>;
-        const item = SelectQueryBuilder.itemFor(expression, "value");
+        const item = SelectionResolver.itemFor(expression, "value");
         const compiled = builder.dependencies.services.grammar.compile(builder.projectedAs([item]));
         const result = await builder.run(compiled);
         const cell = SingleValueExtractor.extract(result, compiled.statement.text);
@@ -598,7 +595,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     ): Promise<readonly Type[]>
     {
         const builder = this as unknown as SelectQueryBuilder<State>;
-        const item = SelectQueryBuilder.itemFor(expression, "value");
+        const item = SelectionResolver.itemFor(expression, "value");
         const rows = await builder.fetchRows(builder.projectedAs([item]));
 
         return rows.map((row) => row[item.key]) as unknown as readonly Type[];
@@ -723,13 +720,13 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     private replaceSelection<Next extends QueryState>(existing: readonly SelectedItem[], items: readonly unknown[]): SelectQueryBuilder<Next>
     {
         const select = this.requireSelectNode("select()");
-        const additions = SelectQueryBuilder.resolveSelectables(items);
+        const additions = SelectionResolver.resolve(items, "select()");
         const merged = [...existing, ...additions];
 
-        SelectQueryBuilder.requireDistinctKeys(merged);
+        SelectionResolver.requireDistinctKeys(merged, "the select list");
 
         return this.deriveBuilder<Next>({
-            node: { ...select, projection: merged.map((item) => SelectQueryBuilder.projectionItemOf(item)) },
+            node: { ...select, projection: merged.map((item) => SelectionResolver.projectionItemOf(item)) },
             selectedItems: merged,
             referencedAliases: Expression.mergeAliases(
                 this.referencedAliases,
@@ -808,7 +805,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
 
     private projectedAs(items: readonly SelectedItem[]): SelectStatementNode
     {
-        return { ...this.requireSelectNode("value()"), projection: items.map((item) => SelectQueryBuilder.projectionItemOf(item)) };
+        return { ...this.requireSelectNode("value()"), projection: items.map((item) => SelectionResolver.projectionItemOf(item)) };
     }
 
     private async fetchRows(node: SelectStatementNode | SetOperationNode): Promise<readonly DatabaseRow[]>
@@ -835,108 +832,5 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     private async run(compiled: CompiledQuery): Promise<DriverQueryResult>
     {
         return await this.dependencies.target.execute(compiled.statement, this.nature);
-    }
-
-    private static conjoin(existing: ExpressionNode | null, addition: ExpressionNode): ExpressionNode
-    {
-        if (existing === null)
-        {
-            return addition;
-        }
-
-        const operandsOf = (node: ExpressionNode): readonly ExpressionNode[] =>
-            node.kind === "logical" && node.operator === LogicalOperator.And ? node.operands : [node];
-
-        return { kind: "logical", operator: LogicalOperator.And, operands: [...operandsOf(existing), ...operandsOf(addition)] };
-    }
-
-    private static resolveSelectables(items: readonly unknown[]): readonly SelectedItem[]
-    {
-        const resolved: SelectedItem[] = [];
-
-        for (const item of items)
-        {
-            if (item instanceof AliasedExpression)
-            {
-                resolved.push({ key: item.$as, expression: item.expression, hidden: false });
-            }
-            else if (item instanceof Expression)
-            {
-                resolved.push({ key: SelectQueryBuilder.ownKeyOf(item), expression: item, hidden: false });
-            }
-            else if (SelectQueryBuilder.isColumnSource(item))
-            {
-                for (const column of item.$columns)
-                {
-                    resolved.push({ key: column.$column, expression: column, hidden: false });
-                }
-            }
-            else
-            {
-                throw new QueryBuildError(
-                    "select() takes column references, aliased expressions, free functions, table references and column sets"
-                );
-            }
-        }
-
-        return resolved;
-    }
-
-    /** The key an expression lands under on its own: a column's property, a free function's default key — anything else needs `.as()`. */
-    private static ownKeyOf(expression: AnyExpression): string
-    {
-        if ("$column" in expression && typeof expression.$column === "string")
-        {
-            return expression.$column;
-        }
-
-        if (expression.$as !== null)
-        {
-            return expression.$as;
-        }
-
-        throw new QueryBuildError(
-            "a select item needs an output key — give the expression an alias with .as(name); columns and free functions carry their own"
-        );
-    }
-
-    /** `value()` / `pluck()` accept any expression: its own key when it has one, a fallback otherwise — the key never reaches the caller. */
-    private static itemFor(expression: AnyExpression, fallbackKey: string): SelectedItem
-    {
-        const ownKey = "$column" in expression && typeof expression.$column === "string" ? expression.$column : expression.$as;
-
-        return { key: ownKey ?? fallbackKey, expression, hidden: false };
-    }
-
-    private static isColumnSource(item: unknown): item is { readonly $columns: readonly ColumnExpression[] }
-    {
-        return typeof item === "object" && item !== null && "$columns" in item && Array.isArray(item.$columns);
-    }
-
-    private static requireDistinctKeys(items: readonly SelectedItem[]): void
-    {
-        const seenKeys = new Set<string>();
-
-        for (const item of items)
-        {
-            if (seenKeys.has(item.key))
-            {
-                throw new QueryBuildError(`the select list lands two items on the output key '${item.key}' — alias one of them`);
-            }
-
-            seenKeys.add(item.key);
-        }
-    }
-
-    private static projectionItemOf(item: SelectedItem): ProjectionItemNode
-    {
-        return {
-            kind: "projection_item",
-            expression: item.expression.node,
-            outputKey: item.key,
-            family: item.expression.family,
-            decode: item.expression.decode,
-            hidden: item.hidden,
-        };
     }
 }

@@ -68,7 +68,7 @@ describe("the transaction handle mirrors the connection query surface", () => {
 
         // Anti-vacuous floor: the sweep must actually be seeing the
         // verb surface, not an accidentally empty list.
-        expect(connectionSurface.length).toBeGreaterThanOrEqual(16);
+        expect(connectionSurface.length).toBeGreaterThanOrEqual(18);
 
         for (const memberName of connectionSurface)
         {
@@ -80,7 +80,7 @@ describe("the transaction handle mirrors the connection query surface", () => {
         const handleSurface = publicMemberNamesOf(DatabaseTransaction.prototype, HANDLE_INTERNAL_MEMBER_NAMES);
         const connectionMemberNames = new Set(Object.keys(Object.getOwnPropertyDescriptors(DatabaseConnection.prototype)));
 
-        expect(handleSurface.length).toBeGreaterThanOrEqual(16);
+        expect(handleSurface.length).toBeGreaterThanOrEqual(18);
 
         for (const memberName of handleSurface)
         {

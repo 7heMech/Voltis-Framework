@@ -122,12 +122,18 @@ export class JsonExpression<Type, Refs extends string, NeverNull extends boolean
         return this.rewrite({ kind: "binary", operator: BinaryOperator.JsonDeletePath, left: this.node, right: JsonExpression.textArrayBind(keys) });
     }
 
-    /** A whole document or fragment, bound and cast `::jsonb`. */
+    /**
+     * A whole document or fragment, bound as JSON text and cast
+     * `::jsonb`. Encoded here, once: the driver sends a string as it is
+     * and a JavaScript array as a Postgres array literal, neither of
+     * which is JSON — so a leaf value or a list would fail the cast at
+     * the server unless every site encodes before binding.
+     */
     public static jsonBind(value: DatabaseValue): BindNode
     {
         return {
             kind: "bind",
-            value,
+            value: JSON.stringify(value),
             castTo: { kind: "sql_type", typeName: "jsonb", schemaName: null, isUserDefined: false, isArray: false },
         };
     }

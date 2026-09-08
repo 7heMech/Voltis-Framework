@@ -167,7 +167,7 @@ describe("DB facade", () => {
 
             // Anti-vacuous floor: the sweep must actually be seeing
             // the verb surface, not an accidentally empty list.
-            expect(publicSurfaceNames.length).toBeGreaterThanOrEqual(17);
+            expect(publicSurfaceNames.length).toBeGreaterThanOrEqual(19);
 
             for (const memberName of publicSurfaceNames)
             {

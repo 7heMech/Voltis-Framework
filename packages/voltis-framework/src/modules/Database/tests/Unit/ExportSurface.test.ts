@@ -136,6 +136,7 @@ describe("voltis/database export surface", () => {
             "tsRankCd",
             "tsvector",
             "uuid",
+            "valuesSource",
             "varchar",
             "vector",
             "webSearchTsQuery",
@@ -259,6 +260,19 @@ describe("voltis/database export surface", () => {
             "NamedQuery",
             "WithClauseBuilder",
             "QueryBuilderFactory",
+            "InsertQueryBuilder",
+            "InsertColumnsStep",
+            "OnConflictArmBuilder",
+            "UpdateQueryBuilder",
+            "DeleteQueryBuilder",
+            "MergeUsingStep",
+            "MergeQueryBuilder",
+            "MergeArmBuilder",
+            "ReturningQuery",
+            "TruncateStatement",
+            "ValuesSource",
+            "SelectionResolver",
+            "WriteValueBinder",
         ])
         {
             expect(internalName in databaseBarrel).toBe(false);

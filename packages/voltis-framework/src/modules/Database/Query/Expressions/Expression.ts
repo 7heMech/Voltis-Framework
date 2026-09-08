@@ -230,6 +230,18 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
     }
 
     /** The union of alias lists, order-preserving and de-duplicated. */
+    /**
+     * The node a value takes when it is assigned to or compared with
+     * `expression`: an expression contributes its own node, anything
+     * else binds under the family's cast — the write builders' route to
+     * the protected comparand hook, so an insert row or a `set` value
+     * binds exactly as a `where` comparand does.
+     */
+    public static valueNodeFor(expression: Expression<unknown, string, boolean>, value: unknown): ExpressionNode
+    {
+        return expression.comparandNode(value);
+    }
+
     public static mergeAliases(...lists: readonly (readonly string[])[]): readonly string[]
     {
         const merged: string[] = [];

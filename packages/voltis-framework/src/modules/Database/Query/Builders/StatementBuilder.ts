@@ -1,11 +1,13 @@
 import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
 import { ExplainPlanParser } from "@voltis/modules/Database/Query/Execution/ExplainPlanParser";
+import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
 import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { ExplainOptions } from "@voltis/modules/Database/Query/Execution/Types/ExplainOptions";
+import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 import type { ExplainPlan } from "@voltis/modules/Database/Query/Execution/Types/ExplainPlan";
 import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
 import type { StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
@@ -60,12 +62,13 @@ export abstract class StatementBuilder
     }
 
     /**
-     * `EXPLAIN (FORMAT JSON …)` over the statement, parsed. `analyze`
-     * executes the statement, so it is allowed on a read only — a
-     * write would be performed behind a debugging verb — and a locking
-     * read analysed outside a transaction is refused exactly as its
-     * `get()` would be. Without `analyze` nothing runs, so the plan of
-     * a locking read is free to inspect anywhere.
+     * `EXPLAIN (FORMAT JSON …)` over the statement, parsed. Plans are
+     * free everywhere. Executing for actual timings is an explicit ask:
+     * `analyze` on a read, `analyzeAndWrite` on a write — the write is
+     * performed for real, so it is never the default and the two options
+     * name different things. A locking read analysed outside a
+     * transaction is refused exactly as its `get()` would be, and a
+     * write's own execution guard runs before it is analysed.
      */
     public async explain(options: ExplainOptions = {}): Promise<ExplainPlan>
     {
@@ -77,18 +80,38 @@ export abstract class StatementBuilder
         }
 
         const analyze = options.analyze ?? false;
+        const analyzeAndWrite = options.analyzeAndWrite ?? false;
+        const isRead = statement.kind === "select" || statement.kind === "set_operation";
 
-        if (analyze && statement.kind !== "select" && statement.kind !== "set_operation")
+        if (analyze && analyzeAndWrite)
+        {
+            throw new QueryBuildError("explain() takes analyze or analyzeAndWrite, never both — analyze is a read's option, analyzeAndWrite a write's");
+        }
+
+        if (analyze && isRead === false)
         {
             throw new QueryBuildError(
-                "explain({ analyze: true }) would execute the statement — only a read may be analysed; explain the write without analyze"
+                "explain({ analyze: true }) would perform this write behind a debugging verb — opt in with explain({ analyzeAndWrite: true }), " +
+                "inside a transaction you roll back when the plan is all you want"
             );
+        }
+
+        if (analyzeAndWrite && isRead)
+        {
+            throw new QueryBuildError("explain({ analyzeAndWrite: true }) is a write's option — a read performs no write; ask for analyze");
+        }
+
+        const executes = analyze || analyzeAndWrite;
+
+        if (executes)
+        {
+            this.assertSafeToExecute();
         }
 
         const compiled = this.dependencies.services.grammar.compile({
             kind: "explain",
             statement,
-            analyze,
+            analyze: executes,
             buffers: options.buffers ?? false,
             verbose: options.verbose ?? false,
         });
@@ -101,6 +124,30 @@ export abstract class StatementBuilder
 
     protected abstract statementNode(): StatementNode;
 
-    /** The builder's declared routing nature: a select reads, a locking select and every write write. */
+    /** The builder's declared routing nature: a select reads, every write writes. */
     protected abstract get nature(): ConnectionSide;
+
+    /**
+     * Runs before the statement executes — never before it is merely
+     * compiled, so inspection stays free. A read has nothing to guard;
+     * an update or delete refuses to touch every row unless told to.
+     */
+    protected assertSafeToExecute(): void
+    {
+        // Nothing to guard on the base statement.
+    }
+
+    /** AND-chains a condition onto an existing predicate, flattening a same-operator `and` so the tree stays one level deep. */
+    protected static conjoin(existing: ExpressionNode | null, addition: ExpressionNode): ExpressionNode
+    {
+        if (existing === null)
+        {
+            return addition;
+        }
+
+        const operandsOf = (node: ExpressionNode): readonly ExpressionNode[] =>
+            node.kind === "logical" && node.operator === LogicalOperator.And ? node.operands : [node];
+
+        return { kind: "logical", operator: LogicalOperator.And, operands: [...operandsOf(existing), ...operandsOf(addition)] };
+    }
 }

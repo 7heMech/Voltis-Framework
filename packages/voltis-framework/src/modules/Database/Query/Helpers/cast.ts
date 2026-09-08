@@ -4,6 +4,7 @@ import { EnumColumnDefinition } from "@voltis/modules/Database/Schema/Columns/En
 import { EnumExpression } from "@voltis/modules/Database/Query/Expressions/EnumExpression";
 import { FamilyExpressionFactory } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
 import { LensCast } from "@voltis/modules/Database/Query/Expressions/Internal/LensCast";
+import { SqlTypeNodeFactory } from "@voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
 import { TemporalColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
 import { TemporalExpression } from "@voltis/modules/Database/Query/Expressions/TemporalExpression";
 import { VectorColumnDefinition } from "@voltis/modules/Database/Schema/Columns/VectorColumnDefinition";
@@ -13,7 +14,6 @@ import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnSt
 import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
 import type { OperatorsForFamily } from "@voltis/modules/Database/Query/Expressions/Types/OperatorsForFamily";
-import type { SqlTypeNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 
 /**
  * `cast(expression, columnBuilder)` — the target is a column
@@ -25,11 +25,8 @@ export function cast<Target extends ColumnDefinition<ColumnState, ColumnFamily, 
     target: Target
 ): OperatorsForFamily<Target["$family"], Target["$state"]["type"], Refs>
 {
-    const targetType: SqlTypeNode = target instanceof EnumColumnDefinition
-        ? { kind: "sql_type", typeName: target.enumType.typeName, schemaName: target.enumType.schemaName, isUserDefined: true, isArray: false }
-        : { kind: "sql_type", typeName: target.sqlType, schemaName: null, isUserDefined: false, isArray: false };
     const parts: ExpressionParts = {
-        node: { kind: "cast", expression: expression.node, targetType },
+        node: { kind: "cast", expression: expression.node, targetType: SqlTypeNodeFactory.forDefinition(target) },
         referencedAliases: expression.referencedAliases,
         family: target.family,
         decode: target.family === ColumnFamily.Vector ? DeclaredDecode.Vector : target.declaredDecode,

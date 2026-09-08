@@ -4,7 +4,7 @@ import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/Que
 import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
 import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
 import type { CteNode, SubquerySourceNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
-import type { SelectStatementNode, SetOperationNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import type { SelectStatementNode, SetOperationNode, WriteStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
 import type { SelectedItem } from "@voltis/modules/Database/Query/Builders/Types/SelectedItem";
 import type { SourceFamilies } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
 import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
@@ -18,7 +18,9 @@ import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol"
  * keeps that expression's family, casts and decode — plus the
  * `$`-prefixed metadata that can never collide with a key (an output
  * key may not start with `$`). Used without `with()` it inlines as a
- * subquery; with it, it is a CTE — one `.as()`, two placements. The
+ * subquery; with it, it is a CTE — one `.as()`, two placements. Over a
+ * write's returning clause it is a data-modifying CTE, which stands
+ * only inside `with()` and is refused wherever it would inline. The
  * `NamedQueryTable` type is the lens that names the column properties;
  * `as()` performs that ONE cast.
  *
@@ -38,11 +40,11 @@ export class NamedQuery<Alias extends string, Row extends object, Families exten
     /** The runtime twin of `$free`: the aliases the query leaves for an outer query to resolve. */
     public readonly $freeAliases: readonly string[];
 
-    private readonly $statement: SelectStatementNode | SetOperationNode;
+    private readonly $statement: SelectStatementNode | SetOperationNode | WriteStatementNode;
 
     public constructor(
         alias: Alias,
-        statement: SelectStatementNode | SetOperationNode,
+        statement: SelectStatementNode | SetOperationNode | WriteStatementNode,
         columns: readonly ColumnExpression[],
         freeAliases: readonly string[],
         isRecursive: boolean
@@ -75,7 +77,7 @@ export class NamedQuery<Alias extends string, Row extends object, Families exten
     /** A named query over a select's flat items: one column per visible key, derived from the expression behind it. */
     public static over(
         alias: string,
-        statement: SelectStatementNode | SetOperationNode,
+        statement: SelectStatementNode | SetOperationNode | WriteStatementNode,
         items: readonly SelectedItem[],
         freeAliases: readonly string[],
         isRecursive: boolean

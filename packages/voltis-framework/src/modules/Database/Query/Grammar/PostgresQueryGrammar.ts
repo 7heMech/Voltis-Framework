@@ -70,6 +70,7 @@ import type {
     StatementNode,
     TruncateStatementNode,
     UpdateStatementNode,
+    WriteStatementNode,
 } from "@voltis/modules/Database/Query/Ast/StatementNode";
 import type { EmittedItem, EmittedProjection } from "@voltis/modules/Database/Query/Grammar/Types/EmittedProjection";
 import type { ExpressionEmitterTable, StatementEmitterTable } from "@voltis/modules/Database/Query/Grammar/Types/EmitterTables";
@@ -309,7 +310,7 @@ export class PostgresQueryGrammar implements QueryGrammar
     }
 
     /** A statement standing inside another: aliased by output key, its projection of no interest to the enclosing map. */
-    private emitNestedStatement(statement: SelectStatementNode | SetOperationNode, emission: StatementEmission): void
+    private emitNestedStatement(statement: SelectStatementNode | SetOperationNode | WriteStatementNode, emission: StatementEmission): void
     {
         this.emitStatement(statement, emission, ProjectionAliasing.OutputKey);
     }
@@ -939,6 +940,13 @@ export class PostgresQueryGrammar implements QueryGrammar
                 {
                     emission.writeIdentifier(source.alias);
                     return;
+                }
+
+                if (PostgresQueryGrammar.isRead(source.statement) === false)
+                {
+                    throw new QueryBuildError(
+                        `the named query '${source.alias}' is a data-modifying statement — it stands only in a with clause; declare it with with()`
+                    );
                 }
 
                 emission.write("(");
@@ -1710,6 +1718,11 @@ export class PostgresQueryGrammar implements QueryGrammar
         );
     }
 
+    private static isRead(statement: SelectStatementNode | SetOperationNode | WriteStatementNode): statement is SelectStatementNode | SetOperationNode
+    {
+        return statement.kind === "select" || statement.kind === "set_operation";
+    }
+
     private static emittedItemFor(item: ProjectionItemNode, index: number, aliasing: ProjectionAliasing): EmittedItem
     {
         return {
@@ -1915,11 +1928,28 @@ export class PostgresQueryGrammar implements QueryGrammar
      * their keys. A joined query with nothing selected has a nested
      * shape and no row to expose.
      */
-    private outputColumnsOfStatement(statement: SelectStatementNode | SetOperationNode, emission: StatementEmission): readonly OutputColumn[]
+    private outputColumnsOfStatement(
+        statement: SelectStatementNode | SetOperationNode | WriteStatementNode,
+        emission: StatementEmission
+    ): readonly OutputColumn[]
     {
         if (statement.kind === "set_operation")
         {
             return this.outputColumnsOfStatement(statement.left, emission);
+        }
+
+        if (statement.kind !== "select")
+        {
+            // A data-modifying query exposes what it returns — and
+            // nothing without a returning clause.
+            if (statement.returning === null)
+            {
+                throw new QueryBuildError("a data-modifying named query needs a returning clause to expose a row — add returning()");
+            }
+
+            return statement.returning
+                .filter((item) => item.hidden === false)
+                .map((item) => ({ key: item.outputKey, sqlName: item.outputKey, family: item.family, decode: item.decode }));
         }
 
         if (statement.projection !== null)

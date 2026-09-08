@@ -31,6 +31,13 @@ import type { QueryParameters } from "@voltis/modules/Database/Types/QueryParame
 import type { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
 import type { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
 import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import type { DeleteQueryBuilder } from "@voltis/modules/Database/Query/Builders/DeleteQueryBuilder";
+import type { InsertQueryBuilder } from "@voltis/modules/Database/Query/Builders/InsertQueryBuilder";
+import type { MergeUsingStep } from "@voltis/modules/Database/Query/Builders/MergeUsingStep";
+import type { SourceEntryOf, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { TruncateOptions } from "@voltis/modules/Database/Query/Builders/Types/TruncateOptions";
+import type { TruncateStatement } from "@voltis/modules/Database/Query/Builders/TruncateStatement";
+import type { UpdateQueryBuilder } from "@voltis/modules/Database/Query/Builders/UpdateQueryBuilder";
 import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
 import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
 import type { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
@@ -206,21 +213,63 @@ export class DatabaseConnection
     }
 
     /** Affected row count. Write-routed. */
-    public async insert(sql: string, parameters?: QueryParameters): Promise<number>
+    public insert(sql: string, parameters?: QueryParameters): Promise<number>;
+    /** The insert builder over a declared table — `db().insert(users).values(...)` — write-routed like the raw verb. */
+    public insert<Target extends WriteTarget>(target: Target): InsertQueryBuilder<Target>;
+    public insert(sqlOrTarget: string | WriteTarget, parameters?: QueryParameters): Promise<number> | InsertQueryBuilder<WriteTarget>
     {
-        return await this.runWriteForAffectedCount(sql, parameters);
+        if (typeof sqlOrTarget === "string")
+        {
+            return this.runWriteForAffectedCount(sqlOrTarget, parameters);
+        }
+
+        return this.queryBuilders.insert(sqlOrTarget);
     }
 
     /** Affected row count. Write-routed. */
-    public async update(sql: string, parameters?: QueryParameters): Promise<number>
+    public update(sql: string, parameters?: QueryParameters): Promise<number>;
+    /** The update builder over a declared table — `db().update(users).set(...).where(...)` — write-routed like the raw verb. */
+    public update<Target extends WriteTarget>(target: Target): UpdateQueryBuilder<Target, readonly [SourceEntryOf<Target>]>;
+    public update(
+        sqlOrTarget: string | WriteTarget,
+        parameters?: QueryParameters
+    ): Promise<number> | UpdateQueryBuilder<WriteTarget, readonly [SourceEntryOf<WriteTarget>]>
     {
-        return await this.runWriteForAffectedCount(sql, parameters);
+        if (typeof sqlOrTarget === "string")
+        {
+            return this.runWriteForAffectedCount(sqlOrTarget, parameters);
+        }
+
+        return this.queryBuilders.update(sqlOrTarget);
     }
 
     /** Affected row count. Write-routed. */
-    public async delete(sql: string, parameters?: QueryParameters): Promise<number>
+    public delete(sql: string, parameters?: QueryParameters): Promise<number>;
+    /** The delete builder over a declared table — `db().delete(users).where(...)` — write-routed like the raw verb. */
+    public delete<Target extends WriteTarget>(target: Target): DeleteQueryBuilder<Target, readonly [SourceEntryOf<Target>]>;
+    public delete(
+        sqlOrTarget: string | WriteTarget,
+        parameters?: QueryParameters
+    ): Promise<number> | DeleteQueryBuilder<WriteTarget, readonly [SourceEntryOf<WriteTarget>]>
     {
-        return await this.runWriteForAffectedCount(sql, parameters);
+        if (typeof sqlOrTarget === "string")
+        {
+            return this.runWriteForAffectedCount(sqlOrTarget, parameters);
+        }
+
+        return this.queryBuilders.delete(sqlOrTarget);
+    }
+
+    /** The merge builder over a declared table — `db().merge(stock).using(incoming, on)` — write-routed. */
+    public merge<Target extends WriteTarget>(target: Target): MergeUsingStep<Target>
+    {
+        return this.queryBuilders.merge(target);
+    }
+
+    /** `truncate table` over a declared table — write-routed; the option names are the Postgres keywords. */
+    public truncate(target: WriteTarget, options: TruncateOptions = {}): TruncateStatement
+    {
+        return this.queryBuilders.truncate(target, options);
     }
 
     /**
