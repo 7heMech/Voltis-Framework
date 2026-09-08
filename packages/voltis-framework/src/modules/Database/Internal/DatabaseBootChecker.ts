@@ -145,7 +145,21 @@ export class DatabaseBootChecker
         }
         finally
         {
-            await probeConnection.close();
+            try
+            {
+                await probeConnection.close();
+            }
+            catch (closeFailure)
+            {
+                // The probe already answered; a close that had to be
+                // forced past its deadline says something about the
+                // socket, not about reachability — reported, never
+                // allowed to overturn the probe's own result.
+                log().channel("Database").warn(
+                    `Closing the boot-check probe connection to ${ConnectionTargetDescriber.describeTarget(target)} was forced.`,
+                    { error: closeFailure instanceof Error ? closeFailure.message : String(closeFailure) }
+                );
+            }
         }
     }
 

@@ -353,6 +353,11 @@ export class TransactionRunner
                 throw new TransactionAbortedError(this.connectionName, { cause: abortedCause });
             }
 
+            // A stream opened inside the scope still holds the session's
+            // queue; the control statements below are statements like
+            // any other and would be refused behind it.
+            await session.closeOpenStreamBeforeControl();
+
             const releaseStatement = this.dialect.composeReleaseSavepointStatement(savepointName);
 
             await session.executeStatement(
@@ -532,6 +537,12 @@ export class TransactionRunner
 
         try
         {
+            // `ROLLBACK TO SAVEPOINT` destroys any cursor opened inside
+            // the scope server-side anyway; closing it first is what
+            // lets the recovery statements through the stream-open
+            // refusal.
+            await session.closeOpenStreamBeforeControl();
+
             const rollbackToStatement = this.dialect.composeRollbackToSavepointStatement(savepointName);
             const releaseStatement = this.dialect.composeReleaseSavepointStatement(savepointName);
 

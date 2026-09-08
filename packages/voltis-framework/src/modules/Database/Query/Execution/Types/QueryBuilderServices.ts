@@ -1,3 +1,4 @@
+import type { CursorCodec } from "@voltis/modules/Database/Query/Execution/CursorCodec";
 import type { DebugSqlRenderer } from "@voltis/modules/Database/Query/Execution/DebugSqlRenderer";
 import type { QueryBuilderSettings } from "@voltis/modules/Database/Query/Execution/Types/QueryBuilderSettings";
 import type { QueryGrammar } from "@voltis/modules/Database/Query/Grammar/QueryGrammar";
@@ -13,5 +14,6 @@ export type QueryBuilderServices = {
     readonly grammar: QueryGrammar;
     readonly assembler: RowAssembler;
     readonly debugRenderer: DebugSqlRenderer;
+    readonly cursorCodec: CursorCodec;
     readonly settings: QueryBuilderSettings;
 };

@@ -1,9 +1,12 @@
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { TimerDelayCeiling } from "@voltis/modules/Database/Internal/TimerDelayCeiling";
 
 /**
  * Validates the builder's per-call numeric options against their honest
  * domains, refusing with `QueryBuildError` naming the option: `limit` and
- * `offset` are non-negative safe integers. The floor is
+ * `offset` are non-negative safe integers, a batch, chunk or page size
+ * is a positive one, and a client-side timer window is additionally
+ * bounded by what a timer can actually carry. The floor is
  * `Number.isSafeInteger`, never bare `isInteger` — a value past 2^53
  * has already lost integer precision, and past 1e21 it would reach the
  * wire in exponential notation.
@@ -20,13 +23,69 @@ export class QueryOptionValidator
         return value;
     }
 
-    // TODO: no call sites yet — the positive-integer options (batch size, chunk
-    // size, page size, page number) arrive with the chunking and pagination rungs.
     public static requirePositiveSafeInteger(value: number, optionName: string): number
     {
         if (Number.isSafeInteger(value) === false || value <= 0)
         {
             throw new QueryBuildError(`${optionName} takes a positive safe integer — received ${String(value)}`);
+        }
+
+        return value;
+    }
+
+    /**
+     * A client-side timer window: a positive safe integer no larger
+     * than what a `setTimeout` delay can carry, or `null` for off. A
+     * `0` is refused rather than read as a second spelling of off —
+     * the same domain the config-level window is validated against.
+     */
+    public static requireTimerDelayOrNull(value: number | null, optionName: string): number | null
+    {
+        if (value === null)
+        {
+            return null;
+        }
+
+        QueryOptionValidator.requirePositiveSafeInteger(value, optionName);
+
+        if (value > TimerDelayCeiling.MAXIMUM_DELAY_MS)
+        {
+            throw new QueryBuildError(
+                `${optionName} takes at most ${TimerDelayCeiling.MAXIMUM_DELAY_MS} — the window is a JavaScript timer and a ` +
+                `longer delay would fire at once (received ${String(value)})`
+            );
+        }
+
+        return value;
+    }
+
+    /** A per-call option drawn from a closed `as const` vocabulary — the member itself, or a refusal naming the option. */
+    public static requireMemberOf<Vocabulary extends Record<string, string>>(
+        vocabulary: Vocabulary,
+        value: unknown,
+        optionName: string
+    ): Vocabulary[keyof Vocabulary]
+    {
+        const members = Object.values(vocabulary);
+
+        if (typeof value !== "string" || members.includes(value) === false)
+        {
+            throw new QueryBuildError(`${optionName} takes one of ${members.map((member) => `'${member}'`).join(", ")} — received ${String(value)}`);
+        }
+
+        return value as Vocabulary[keyof Vocabulary];
+    }
+
+    /**
+     * A cursor option's TYPE — a string is the only thing that can be
+     * a cursor at all; whether it is a valid one is the codec's
+     * question and answered as `InvalidCursorError`, never here.
+     */
+    public static requireCursorToken(value: unknown, optionName: string): string
+    {
+        if (typeof value !== "string")
+        {
+            throw new QueryBuildError(`${optionName} takes a cursor minted by paginate() — received ${typeof value}`);
         }
 
         return value;

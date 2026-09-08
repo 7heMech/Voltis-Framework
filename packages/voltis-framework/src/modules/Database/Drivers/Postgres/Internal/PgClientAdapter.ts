@@ -83,6 +83,14 @@ import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/Re
  *     the query was already sent — which is what lets `ping()` and
  *     `resetSession()` bound housekeeping wedged on a half-open
  *     socket.
+ *   - `end()` has two branches. With a query ACTIVE (a suspended
+ *     cursor between reads counts) it destroys the socket outright,
+ *     so a stream's pending read rejects `Connection terminated` and
+ *     the promise settles at once. With none it is GRACEFUL: it
+ *     writes Terminate, half-closes the socket, and waits for the
+ *     peer's close — which a half-open link never sends until the
+ *     OS abandons retransmission, minutes later. `close()` bounds
+ *     that branch below.
  */
 export class PgClientAdapter implements DriverConnection
 {
@@ -407,10 +415,80 @@ export class PgClientAdapter implements DriverConnection
         return socketStream?.encrypted === true;
     }
 
+    /**
+     * Deliberate teardown, bounded like every other housekeeping
+     * round trip: the pool awaits close on the reaper's sweep and on
+     * the drain's idle pass, so a graceful end stalled on a half-open
+     * socket has to end here rather than at the OS's TCP timeout.
+     * Past the housekeeping deadline the socket is destroyed — pg's
+     * own end-of-connection bookkeeping then settles its `end()`
+     * promise — and the stall is reported as a rejection: the
+     * connection is closed either way, and the rejection is what
+     * carries "this socket was half-open" to the pool's maintenance
+     * channel. Without a configured connect timeout the wait is
+     * unbounded, exactly as the ping's and the reset's are.
+     */
     public async close(): Promise<void>
     {
         this.isClosingDeliberately = true;
-        await this.client.end();
+
+        const ending = this.client.end();
+
+        if (this.housekeepingQueryTimeoutMs === null)
+        {
+            await ending;
+
+            return;
+        }
+
+        const gracefulEnd = await PgClientAdapter.settlesWithin(ending, this.housekeepingQueryTimeoutMs);
+
+        if (gracefulEnd === "settled")
+        {
+            return;
+        }
+
+        this.destroySocket();
+        await ending;
+
+        throw new ConnectionLostError(
+            this.targetDescription,
+            `the graceful close did not complete within ${this.housekeepingQueryTimeoutMs}ms — the peer never closed its ` +
+            `side, so the socket was destroyed`
+        );
+    }
+
+    /**
+     * pg's own force path — what `end()` does itself when a query is
+     * active — reached through the same private seam `isEncrypted()`
+     * reads. Destroying the socket makes pg emit its end-of-connection
+     * event, which is what a pending `end()` promise waits on.
+     */
+    private destroySocket(): void
+    {
+        const socketStream = (this.client as unknown as {
+            connection?: { stream?: { destroy(): void } };
+        }).connection?.stream;
+
+        socketStream?.destroy();
+    }
+
+    private static async settlesWithin(work: Promise<unknown>, deadlineMs: number): Promise<"settled" | "expired">
+    {
+        let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+        const expiry = new Promise<"expired">((resolveExpiry) =>
+        {
+            deadlineTimer = setTimeout(() => resolveExpiry("expired"), deadlineMs);
+        });
+
+        try
+        {
+            return await Promise.race([work.then((): "settled" => "settled"), expiry]);
+        }
+        finally
+        {
+            clearTimeout(deadlineTimer);
+        }
     }
 
     /**

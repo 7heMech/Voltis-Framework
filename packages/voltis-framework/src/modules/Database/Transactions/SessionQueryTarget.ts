@@ -1,7 +1,11 @@
+import { SessionStreamLease } from "@voltis/modules/Database/Transactions/SessionStreamLease";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
 import type { QueryTarget } from "@voltis/modules/Database/Query/Execution/QueryTarget";
+import type { ResolvedStreamOptions } from "@voltis/modules/Database/Query/Execution/Types/ResolvedStreamOptions";
+import type { StreamConnectionLease } from "@voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
+import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
 
 /**
  * The transaction handle's `QueryTarget`: every builder statement runs
@@ -14,15 +18,24 @@ import type { QueryTarget } from "@voltis/modules/Database/Query/Execution/Query
  */
 export class SessionQueryTarget implements QueryTarget
 {
+    public readonly connectionName: string;
+
     public constructor(
-        public readonly connectionName: string,
+        private readonly session: TransactionSession,
         private readonly executeUserStatement: (statement: CompiledStatement) => Promise<DriverQueryResult>
     )
     {
+        this.connectionName = session.connectionName;
     }
 
     public async execute(statement: CompiledStatement, _naturalSide: ConnectionSide): Promise<DriverQueryResult>
     {
         return await this.executeUserStatement(statement);
+    }
+
+    /** The session's own connection: the cursor opens and every read runs on its serialised queue, and it holds the session's one stream slot. */
+    public openStream(statement: CompiledStatement, options: ResolvedStreamOptions): StreamConnectionLease
+    {
+        return new SessionStreamLease(this.session, statement, options.batchSize);
     }
 }

@@ -137,8 +137,14 @@ export abstract class StatementBuilder
         // Nothing to guard on the base statement.
     }
 
-    /** AND-chains a condition onto an existing predicate, flattening a same-operator `and` so the tree stays one level deep. */
-    protected static conjoin(existing: ExpressionNode | null, addition: ExpressionNode): ExpressionNode
+    /**
+     * AND-chains a condition onto an existing predicate, flattening a
+     * same-operator `and` so the tree stays one level deep. Public
+     * because the keyset walks build their own statement nodes beside
+     * the builders and must narrow a query's `where` by exactly these
+     * rules — one owner for predicate conjunction, not two.
+     */
+    public static conjoin(existing: ExpressionNode | null, addition: ExpressionNode): ExpressionNode
     {
         if (existing === null)
         {

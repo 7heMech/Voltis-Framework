@@ -2,4 +2,7 @@
 export type QueryBuilderSettings = {
     /** `database.streaming.idleTimeoutMs` — the idle watchdog's default window for `stream()`; `null` is off. */
     readonly streamIdleTimeoutMs: number | null;
+
+    /** `database.logging.slowQueryMs` — a stream reports its whole open span against this, as a statement reports its own; `null` is off. */
+    readonly slowQueryThresholdMs: number | null;
 };

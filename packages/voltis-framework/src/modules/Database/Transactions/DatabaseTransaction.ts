@@ -87,7 +87,7 @@ export class DatabaseTransaction
             ? null
             : new QueryBuilderFactory({
                 target: new SessionQueryTarget(
-                    dependencies.session.connectionName,
+                    dependencies.session,
                     (statement: CompiledStatement) => this.executeUserStatement(statement)
                 ),
                 services: dependencies.queryBuilderServices,

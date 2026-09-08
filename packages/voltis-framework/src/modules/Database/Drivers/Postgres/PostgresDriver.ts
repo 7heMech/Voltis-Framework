@@ -78,7 +78,10 @@ export class PostgresDriver implements DatabaseDriver
             catch (setupError)
             {
                 // Never hand back a half-established session. close() is
-                // settle-safe even when the failure killed the socket.
+                // settle-safe even when the failure killed the socket, and
+                // bounded when it did not — though a stall is not reachable
+                // here: the server has just answered the statement that
+                // failed, so its side of the socket is open.
                 await adapter.close();
                 throw setupError;
             }

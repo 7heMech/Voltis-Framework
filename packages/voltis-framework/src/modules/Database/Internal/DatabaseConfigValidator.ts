@@ -3,6 +3,7 @@ import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
 import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
+import { TimerDelayCeiling } from "@voltis/modules/Database/Internal/TimerDelayCeiling";
 import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
 import { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
 import { SslMode } from "@voltis/modules/Database/Types/SslMode";
@@ -31,16 +32,6 @@ import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDr
  */
 export class DatabaseConfigValidator
 {
-    /**
-     * The JavaScript timer ceiling: a `setTimeout` delay above
-     * 2^31 - 1 milliseconds overflows and fires at once, so a
-     * client-side window past it would be a silent zero. The same
-     * number as the engine's timeout-setting ceiling, for a different
-     * reason — this one bounds the stream watchdog's timer, not a
-     * server setting.
-     */
-    private static readonly MAXIMUM_TIMER_DELAY_MS = 2_147_483_647;
-
     public static validate(databaseConfig: DatabaseConfigShape, driver: DatabaseDriver, fallbackApplicationName: string): void
     {
         const configuredConnectionNames = Object.keys(databaseConfig.connections);
@@ -263,12 +254,12 @@ export class DatabaseConfigValidator
                 "database.streaming.idleTimeoutMs"
             );
 
-            if (streamingConfig.idleTimeoutMs > DatabaseConfigValidator.MAXIMUM_TIMER_DELAY_MS)
+            if (streamingConfig.idleTimeoutMs > TimerDelayCeiling.MAXIMUM_DELAY_MS)
             {
                 throw new DatabaseConfigInvalidError(
                     "database.streaming.idleTimeoutMs",
                     `received ${streamingConfig.idleTimeoutMs} — the window is a JavaScript timer, whose ` +
-                    `delay ceiling is ${DatabaseConfigValidator.MAXIMUM_TIMER_DELAY_MS}; a longer delay would fire at once.`
+                    `delay ceiling is ${TimerDelayCeiling.MAXIMUM_DELAY_MS}; a longer delay would fire at once.`
                 );
             }
         }

@@ -144,7 +144,7 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
     public asc(): OrderExpression<Refs>
     {
         return new OrderExpression(
-            { kind: "order_item", expression: this.node, direction: SortDirection.Ascending, nulls: null },
+            { kind: "order_item", expression: this.node, direction: SortDirection.Ascending, nulls: null, isNeverNull: this.isNeverNull },
             this.referencedAliases
         );
     }
@@ -152,7 +152,7 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
     public desc(): OrderExpression<Refs>
     {
         return new OrderExpression(
-            { kind: "order_item", expression: this.node, direction: SortDirection.Descending, nulls: null },
+            { kind: "order_item", expression: this.node, direction: SortDirection.Descending, nulls: null, isNeverNull: this.isNeverNull },
             this.referencedAliases
         );
     }

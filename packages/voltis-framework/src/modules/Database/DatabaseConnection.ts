@@ -129,10 +129,13 @@ export class DatabaseConnection
         this.slowQueryThresholdMs = dependencies.slowQueryThresholdMs;
         this.pinnedSide = dependencies.pinnedSide;
         this.queryBuilders = new QueryBuilderFactory({
-            target: new RoutedQueryTarget(
-                dependencies.connectionName,
-                (naturalSide: ConnectionSide, statement: CompiledStatement) => this.runRouted(naturalSide, statement)
-            ),
+            target: new RoutedQueryTarget({
+                connectionName: dependencies.connectionName,
+                runRouted: (naturalSide: ConnectionSide, statement: CompiledStatement) => this.runRouted(naturalSide, statement),
+                router: dependencies.router,
+                pinnedSide: dependencies.pinnedSide,
+                poolForSide: (side: ConnectionSide) => this.poolForSide(side),
+            }),
             services: dependencies.queryBuilderServices,
         });
     }

@@ -89,6 +89,14 @@ export interface DriverConnection
      */
     resetSession(): Promise<void>;
 
-    /** Deliberate teardown. Safe on an already-dead connection. */
+    /**
+     * Deliberate teardown. Safe on an already-dead connection, and
+     * idempotent. Implementations MUST bound it as they bound
+     * `resetSession()`: the pool awaits close on the reaper's sweep and
+     * on the drain's idle pass, so a graceful close stalled on a
+     * half-open socket has to be forced past a deadline and REJECT to
+     * say so — the connection is closed either way; the rejection is
+     * what reaches the pool's maintenance channel.
+     */
     close(): Promise<void>;
 }

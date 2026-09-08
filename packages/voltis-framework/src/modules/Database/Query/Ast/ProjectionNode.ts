@@ -26,6 +26,16 @@ export type OrderItemNode = {
     readonly expression: ExpressionNode;
     readonly direction: SortDirection;
     readonly nulls: NullPlacement | null;
+
+    /**
+     * Whether the ordered expression can never be NULL — carried from
+     * the expression that produced the item, because the node alone
+     * cannot say. A keyset walk refuses an ordering that can be NULL:
+     * a row comparison against NULL is unknown, so the walk would skip
+     * rows silently. The grammar ignores it; `order by` emits the
+     * same text either way.
+     */
+    readonly isNeverNull: boolean;
 };
 
 /** `distinct` when `on` is empty; `distinct on (…)` otherwise. */

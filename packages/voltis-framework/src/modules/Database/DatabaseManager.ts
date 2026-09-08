@@ -2,6 +2,8 @@ import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/After
 import { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
+import { CursorCodec } from "@voltis/modules/Database/Query/Execution/CursorCodec";
+import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
 import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
 import { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
@@ -284,7 +286,11 @@ export class DatabaseManager
             grammar: new PostgresQueryGrammar(dialect, splicer),
             assembler: new RowAssembler(new RowDecoder()),
             debugRenderer: new DebugSqlRenderer(),
-            settings: { streamIdleTimeoutMs: this.databaseConfig.streaming?.idleTimeoutMs ?? null },
+            cursorCodec: new CursorCodec(this.container, this.databaseConfig.pagination?.cursor ?? CursorProtection.Encrypted),
+            settings: {
+                streamIdleTimeoutMs: this.databaseConfig.streaming?.idleTimeoutMs ?? null,
+                slowQueryThresholdMs: this.databaseConfig.logging?.slowQueryMs ?? null,
+            },
         };
         const transactionsConfig = this.databaseConfig.transactions;
 

@@ -273,6 +273,16 @@ describe("voltis/database export surface", () => {
             "ValuesSource",
             "SelectionResolver",
             "WriteValueBinder",
+            "ResultStream",
+            "CursorCodec",
+            "KeysetPaginator",
+            "KeysetChunker",
+            "KeysetPredicate",
+            "KeysetProjection",
+            "PooledStreamLease",
+            "SessionStreamLease",
+            "StreamSlot",
+            "TimerDelayCeiling",
         ])
         {
             expect(internalName in databaseBarrel).toBe(false);

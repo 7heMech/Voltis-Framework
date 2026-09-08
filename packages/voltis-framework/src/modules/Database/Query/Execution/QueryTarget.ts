@@ -1,6 +1,8 @@
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
+import type { ResolvedStreamOptions } from "@voltis/modules/Database/Query/Execution/Types/ResolvedStreamOptions";
+import type { StreamConnectionLease } from "@voltis/modules/Database/Query/Execution/Types/StreamConnectionLease";
 
 /**
  * What a builder executes against — the one contract behind
@@ -21,4 +23,15 @@ export interface QueryTarget
     readonly connectionName: string;
 
     execute(statement: CompiledStatement, naturalSide: ConnectionSide): Promise<DriverQueryResult>;
+
+    /**
+     * The connection a stream will hold, as a lease the stream draws
+     * on at its FIRST PULL — nothing is acquired here. The target
+     * decides which kind of lease the stream gets, because that is the
+     * same decision it makes for a statement: a transaction's session
+     * lends its own connection and serialises the cursor's work on its
+     * queue; outside one, a pooled connection is acquired for the
+     * stream's lifetime and returned when it ends.
+     */
+    openStream(statement: CompiledStatement, options: ResolvedStreamOptions): StreamConnectionLease;
 }

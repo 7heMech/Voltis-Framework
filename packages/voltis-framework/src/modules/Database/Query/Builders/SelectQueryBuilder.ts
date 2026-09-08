@@ -2,12 +2,15 @@ import { Expression } from "@voltis/modules/Database/Query/Expressions/Expressio
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { JoinKind } from "@voltis/modules/Database/Query/Ast/JoinKind";
+import { KeysetChunker } from "@voltis/modules/Database/Query/Execution/KeysetChunker";
+import { KeysetPaginator } from "@voltis/modules/Database/Query/Execution/KeysetPaginator";
 import { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
 import { LockWait } from "@voltis/modules/Database/Query/Ast/LockWait";
 import { NamedQuery } from "@voltis/modules/Database/Query/Builders/NamedQuery";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryOptionValidator } from "@voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
 import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
+import { ResultStream } from "@voltis/modules/Database/Query/Execution/ResultStream";
 import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
 import { SelectionResolver } from "@voltis/modules/Database/Query/Builders/Internal/SelectionResolver";
 import { SetOperator } from "@voltis/modules/Database/Query/Ast/SetOperator";
@@ -36,15 +39,22 @@ import type {
     SingleCellOf,
     SingleColumnGuard,
 } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryGuards";
+import type { ChunkOptions } from "@voltis/modules/Database/Query/Builders/Types/ChunkOptions";
 import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
 import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
+import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 import type { FlatFamiliesOf, FlatRowOf, ResultOf } from "@voltis/modules/Database/Query/Builders/Types/QueryResult";
+import type { KeysetContext } from "@voltis/modules/Database/Query/Execution/Types/KeysetContext";
 import type { LockOptions } from "@voltis/modules/Database/Query/Builders/Types/LockOptions";
 import type { NamedQueryLike } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryLike";
 import type { NamedQueryTable } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryColumns";
+import type { OffsetPage } from "@voltis/modules/Database/Query/Builders/Types/OffsetPage";
+import type { OffsetPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/OffsetPaginateOptions";
 import type { OrderExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { Page } from "@voltis/modules/Database/Query/Builders/Types/Page";
+import type { PaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/PaginateOptions";
 import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
 import type { QueryState } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
 import type { SelectStatementNode, SetOperationNode, StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
@@ -55,6 +65,7 @@ import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/S
 import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
 import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
 import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
+import type { StreamOptions } from "@voltis/modules/Database/Query/Builders/Types/StreamOptions";
 import type { WindowSpec } from "@voltis/modules/Database/Query/Expressions/Types/WindowSpec";
 import type { WithNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
 
@@ -85,6 +96,14 @@ import type { WithNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
  */
 export class SelectQueryBuilder<State extends QueryState> extends StatementBuilder implements SqlSpliceable
 {
+    /**
+     * Rows per server round trip when `stream()` is given no
+     * `batchSize`: large enough that a wide scan is not a round trip
+     * per handful of rows, small enough that one batch is never a
+     * surprising amount of memory.
+     */
+    public static readonly DEFAULT_STREAM_BATCH_SIZE: number = 500;
+
     public declare readonly $state: State;
     public declare readonly $free: State["free"];
 
@@ -608,11 +627,113 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     ): Promise<number>
     {
         const builder = this as unknown as SelectQueryBuilder<State>;
-        const compiled = builder.dependencies.services.grammar.compileCount(builder.node, expression?.node ?? null);
-        const result = await builder.run(compiled);
-        const cell = SingleValueExtractor.extract(result, compiled.statement.text);
 
-        return builder.dependencies.services.assembler.decodeCell(cell, DeclaredDecode.Number) as number;
+        return await builder.countRows(expression?.node ?? null);
+    }
+
+    /**
+     * A server-side cursor over the query: rows arrive a batch at a
+     * time and are handed out one at a time, so a result set larger
+     * than memory is a `for await` loop rather than an array. LAZY —
+     * nothing is acquired until the first pull — and the connection is
+     * held for as long as the iteration lasts, which is what `chunk()`
+     * exists to avoid when a consumer does slow work per row.
+     *
+     * A locking select cannot be streamed: the lock would be held for
+     * the whole iteration, and the statement is refused outside a
+     * transaction regardless.
+     */
+    public stream(
+        this: ExecutableGuard<State, SelectQueryBuilder<State>>,
+        options: StreamOptions = {}
+    ): ResultStream<ResultOf<State>>
+    {
+        const builder = this as unknown as SelectQueryBuilder<State>;
+
+        // The lens cast again: the stream hands back honest rows keyed
+        // by property names; the state's row type narrows the view.
+        return builder.openStream(options) as unknown as ResultStream<ResultOf<State>>;
+    }
+
+    /**
+     * Keyset batches that hold NO connection between them: each batch
+     * is its own statement, keyed by the source table's primary key
+     * (or by `by`, which must end in it). Right for slow per-row work
+     * and for walks that outlive any sensible cursor lifetime; the
+     * cost is a statement per batch and rows that may shift under a
+     * walk that runs long. `ChunkBoundary.Fixed` pins the walk to the
+     * rows that existed when it started, so a consumer inserting into
+     * the same table still terminates.
+     */
+    public chunk(
+        this: ExecutableGuard<State, SelectQueryBuilder<State>>,
+        size: number,
+        options?: ChunkOptions<State>
+    ): AsyncGenerator<readonly ResultOf<State>[], void, undefined>;
+    /** The callback form: returning `false` stops the walk. */
+    public chunk(
+        this: ExecutableGuard<State, SelectQueryBuilder<State>>,
+        size: number,
+        callback: (batch: readonly ResultOf<State>[]) => Promise<boolean | void> | boolean | void,
+        options?: ChunkOptions<State>
+    ): Promise<void>;
+    public chunk(
+        this: ExecutableGuard<State, SelectQueryBuilder<State>>,
+        size: number,
+        callbackOrOptions?: ((batch: readonly ResultOf<State>[]) => Promise<boolean | void> | boolean | void) | ChunkOptions<State>,
+        trailingOptions?: ChunkOptions<State>
+    ): AsyncGenerator<readonly ResultOf<State>[], void, undefined> | Promise<void>
+    {
+        const builder = this as unknown as SelectQueryBuilder<State>;
+        const hasCallback = typeof callbackOrOptions === "function";
+        const chunker = new KeysetChunker(
+            builder.keysetContext("chunk()"),
+            QueryOptionValidator.requirePositiveSafeInteger(size, "size"),
+            KeysetChunker.resolveOptions((hasCallback ? trailingOptions : callbackOrOptions) ?? {})
+        );
+
+        if (hasCallback === false)
+        {
+            return chunker.batches() as AsyncGenerator<readonly ResultOf<State>[], void, undefined>;
+        }
+
+        return chunker.each(callbackOrOptions as (batch: readonly DatabaseRow[]) => Promise<boolean | void> | boolean | void);
+    }
+
+    /**
+     * One keyset page: the query's own ordering is the keyset, the
+     * first source's primary key is appended as the tie-breaker unless
+     * the ordering already ends in it, and the page carries the
+     * cursors to walk on from either end. Every ordering expression
+     * must be one that can never be NULL.
+     */
+    public async paginate(
+        this: ExecutableGuard<State, SelectQueryBuilder<State>>,
+        options: PaginateOptions
+    ): Promise<Page<ResultOf<State>>>
+    {
+        const builder = this as unknown as SelectQueryBuilder<State>;
+        const paginator = new KeysetPaginator(builder.keysetContext("paginate()"));
+
+        return await paginator.paginate(options) as unknown as Page<ResultOf<State>>;
+    }
+
+    /**
+     * The offset fallback, for the page-number UI keyset pagination
+     * cannot express. Its costs are the documented ones: a deep page
+     * makes the server walk and discard every row before it, and rows
+     * inserted or removed between pages shift the window. `withTotal`
+     * adds the query's own `count()`.
+     */
+    public async paginateByOffset(
+        this: ExecutableGuard<State, SelectQueryBuilder<State>>,
+        options: OffsetPaginateOptions
+    ): Promise<OffsetPage<ResultOf<State>>>
+    {
+        const builder = this as unknown as SelectQueryBuilder<State>;
+        const paginator = new KeysetPaginator(builder.keysetContext("paginateByOffset()"));
+
+        return await paginator.paginateByOffset(options, () => builder.countRows(null)) as unknown as OffsetPage<ResultOf<State>>;
     }
 
     public async exists(this: ExecutableGuard<State, SelectQueryBuilder<State>>): Promise<boolean>
@@ -806,6 +927,64 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     private projectedAs(items: readonly SelectedItem[]): SelectStatementNode
     {
         return { ...this.requireSelectNode("value()"), projection: items.map((item) => SelectionResolver.projectionItemOf(item)) };
+    }
+
+    /**
+     * What a keyset walk is built from. A set operation is refused: it
+     * has no `where` for the walk's own comparison to narrow, and its
+     * sides are separate queries with no shared key.
+     */
+    private keysetContext(verb: string): KeysetContext
+    {
+        return {
+            dependencies: this.dependencies,
+            node: this.requireSelectNode(verb),
+            sources: this.sources,
+            selectedItems: this.selectedItems,
+        };
+    }
+
+    private openStream(options: StreamOptions): ResultStream<DatabaseRow>
+    {
+        const batchSize = options.batchSize === undefined
+            ? SelectQueryBuilder.DEFAULT_STREAM_BATCH_SIZE
+            : QueryOptionValidator.requirePositiveSafeInteger(options.batchSize, "batchSize");
+        const idleTimeoutMs = options.idleTimeoutMs === undefined
+            ? this.dependencies.services.settings.streamIdleTimeoutMs
+            : QueryOptionValidator.requireTimerDelayOrNull(options.idleTimeoutMs, "idleTimeoutMs");
+        const compiled = this.dependencies.services.grammar.compile(this.node);
+
+        // The lock fact is the compiled statement's, exactly as the
+        // connection judges it — a lock nested in a CTE or a subquery
+        // counts, and a stream never passes through the connection's
+        // own refusal, so it is judged here.
+        if (compiled.statement.declaredLock !== undefined)
+        {
+            throw new QueryBuildError(
+                "a locking select cannot be streamed — the lock would be held for as long as the consumer iterates, and a " +
+                "locking statement is refused outside a transaction anyway; read the rows with get() inside the transaction"
+            );
+        }
+
+        return new ResultStream({
+            lease: this.dependencies.target.openStream(compiled.statement, { batchSize, idleTimeoutMs }),
+            projection: compiled.projection,
+            assembler: this.dependencies.services.assembler,
+            connectionName: this.dependencies.target.connectionName,
+            statementDescription: { sql: compiled.statement.text, parameterCount: compiled.statement.parameters.length },
+            idleTimeoutMs,
+            slowQueryThresholdMs: this.dependencies.services.settings.slowQueryThresholdMs,
+        });
+    }
+
+    /** `select count(*)` over the query, decoded under the safe-integer guard — one owner for `count()` and an offset page's total. */
+    private async countRows(countArgument: ExpressionNode | null): Promise<number>
+    {
+        const compiled = this.dependencies.services.grammar.compileCount(this.node, countArgument);
+        const result = await this.run(compiled);
+        const cell = SingleValueExtractor.extract(result, compiled.statement.text);
+
+        return this.dependencies.services.assembler.decodeCell(cell, DeclaredDecode.Number) as number;
     }
 
     private async fetchRows(node: SelectStatementNode | SetOperationNode): Promise<readonly DatabaseRow[]>
