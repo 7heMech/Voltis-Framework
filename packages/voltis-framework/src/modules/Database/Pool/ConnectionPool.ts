@@ -395,10 +395,14 @@ export class ConnectionPool
             () => new PoolClosedError(this.connectionName, this.side)
         );
 
-        for (const idleConnection of this.idleConnections.splice(0))
-        {
-            await this.closeConnection(idleConnection);
-        }
+        // The splice is the claim on every idle connection at once, so
+        // their closes run CONCURRENTLY: each close is bounded at the
+        // adapter, and a serial pass would pay that bound once per
+        // half-open socket — N sockets, N deadlines — before the grace
+        // window even opened. `closeConnection` never rejects (a
+        // failure is reported, not thrown), so nothing here can fail
+        // part-way.
+        await Promise.all(this.idleConnections.splice(0).map((idleConnection) => this.closeConnection(idleConnection)));
 
         await this.waitForOutstandingConnections(inUseGraceMs);
 
