@@ -741,7 +741,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     ): Promise<Page<ResultOf<State>>>
     {
         const builder = this as unknown as SelectQueryBuilder<State>;
-        const paginator = new KeysetPaginator(builder.keysetContext("paginate()"));
+        const paginator = new KeysetPaginator(builder.keysetContext("paginate()"), "paginate()");
 
         return await paginator.paginate(options) as unknown as Page<ResultOf<State>>;
     }
@@ -759,7 +759,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     ): Promise<OffsetPage<ResultOf<State>>>
     {
         const builder = this as unknown as SelectQueryBuilder<State>;
-        const paginator = new KeysetPaginator(builder.keysetContext("paginateByOffset()"));
+        const paginator = new KeysetPaginator(builder.keysetContext("paginateByOffset()"), "paginateByOffset()");
 
         return await paginator.paginateByOffset(options, () => builder.countRows(null)) as unknown as OffsetPage<ResultOf<State>>;
     }

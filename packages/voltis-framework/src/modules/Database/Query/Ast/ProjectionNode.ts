@@ -6,6 +6,7 @@ import type { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
 import type { LockWait } from "@voltis/modules/Database/Query/Ast/LockWait";
 import type { NullPlacement } from "@voltis/modules/Database/Query/Ast/NullPlacement";
 import type { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
+import type { TemporalKind } from "@voltis/modules/Database/Schema/Types/TemporalKind";
 
 /**
  * One projected item: the expression, the key the output row carries it
@@ -40,6 +41,17 @@ export type OrderItemNode = {
      * same text either way.
      */
     readonly isNeverNull: boolean;
+
+    /**
+     * The temporal kind of the ordered expression when it is one —
+     * carried from the expression exactly as `isNeverNull` is, and
+     * read by the keyset walks alone: a temporal key's boundary is
+     * projected as the server's own text and bound back under this
+     * kind's SQL type, so it travels at the column's full precision
+     * instead of the datetime primitives' millisecond resolution. The
+     * grammar ignores it.
+     */
+    readonly temporalKind: TemporalKind | null;
 };
 
 /** `distinct` when `on` is empty; `distinct on (…)` otherwise. */

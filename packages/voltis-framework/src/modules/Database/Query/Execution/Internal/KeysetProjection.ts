@@ -2,13 +2,17 @@ import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SelectionResolver } from "@voltis/modules/Database/Query/Builders/Internal/SelectionResolver";
+import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
+import { SqlTypeNodeFactory } from "@voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
 import { TableReference } from "@voltis/modules/Database/Schema/TableReference";
+import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
 import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 import type { KeysetContext } from "@voltis/modules/Database/Query/Execution/Types/KeysetContext";
-import type { ProjectionItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
+import type { KeysetJoinShape } from "@voltis/modules/Database/Query/Execution/Internal/KeysetJoinShape";
+import type { OrderItemNode, ProjectionItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
 import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
 
 /**
@@ -16,9 +20,17 @@ import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/S
  * (the select list, or the single source's columns), the HIDDEN
  * entries that carry every key value of every row so the boundary of
  * the next batch or page can be read without the value joining the
- * row, and the nullability judgement — a keyset comparison against
- * NULL loses rows silently, so a key that can be NULL is refused up
- * front.
+ * row, the tie-breaker items a primary key contributes, and the
+ * nullability judgement — a keyset comparison against NULL loses rows
+ * silently, so a key that can be NULL is refused up front.
+ *
+ * A TEMPORAL key's hidden entry is projected as the server's own text
+ * (`created_at::text`) rather than the parsed value: the datetime
+ * primitives carry milliseconds and the column carries microseconds,
+ * and a boundary that lost its microseconds either repeats the
+ * boundary row or skips everything sharing its millisecond. The text
+ * round-trips exactly, and the predicate binds it back under the
+ * key's own SQL type.
  */
 export class KeysetProjection
 {
@@ -44,14 +56,14 @@ export class KeysetProjection
         return only.$columns.map((column) => SelectionResolver.projectionItemOf({ key: column.$column, expression: column, hidden: false }));
     }
 
-    /** One hidden item per key expression, keyed by position; the assembler strips them and the walk reads them by their projection alias. */
-    public static hiddenItems(keys: readonly ExpressionNode[]): readonly ProjectionItemNode[]
+    /** One hidden item per key, keyed by position; the assembler strips them and the walk reads them by their projection alias. */
+    public static hiddenItems(keys: readonly OrderItemNode[]): readonly ProjectionItemNode[]
     {
-        return keys.map((expression, index): ProjectionItemNode => ({
+        return keys.map((key, index): ProjectionItemNode => ({
             kind: "projection_item",
-            expression,
+            expression: KeysetProjection.boundaryExpressionOf(key),
             outputKey: `${KeysetProjection.HIDDEN_KEY_PREFIX}${index}`,
-            family: ColumnFamily.Opaque,
+            family: key.temporalKind === null ? ColumnFamily.Opaque : ColumnFamily.Text,
             decode: DeclaredDecode.None,
             hidden: true,
         }));
@@ -74,13 +86,31 @@ export class KeysetProjection
     }
 
     /**
-     * Whether a key expression can never be NULL: an expression that
-     * declares itself never-null (a `coalesce`, a primary key), or a
-     * declared NOT NULL column of a table source. A named query's
-     * columns and every other expression are treated as nullable —
-     * `coalesce()` is the way to promise otherwise.
+     * A primary-key column as a walk's order item: the column's own
+     * item — which carries its temporal kind when it has one — marked
+     * never-null, because a primary key is.
      */
-    public static isNeverNull(expression: ExpressionNode, isNeverNullExpression: boolean, sources: readonly SourceLike[]): boolean
+    public static tieBreakerItem(column: ColumnExpression, direction: SortDirection): OrderItemNode
+    {
+        const ordered = direction === SortDirection.Ascending ? column.asc() : column.desc();
+
+        return { ...ordered.node, isNeverNull: true };
+    }
+
+    /**
+     * Whether a key expression can never be NULL in the JOINED result:
+     * an expression that declares itself never-null (a `coalesce` over
+     * one never-null argument, a primary key), or a declared NOT NULL
+     * column of a table source that no outer join makes nullable. A
+     * named query's columns and every other expression are treated as
+     * nullable — `coalesce()` is the way to promise otherwise.
+     */
+    public static isNeverNull(
+        expression: ExpressionNode,
+        isNeverNullExpression: boolean,
+        sources: readonly SourceLike[],
+        joinShape: KeysetJoinShape
+    ): boolean
     {
         if (isNeverNullExpression)
         {
@@ -88,6 +118,13 @@ export class KeysetProjection
         }
 
         if (expression.kind !== "column")
+        {
+            return false;
+        }
+
+        // Declared NOT NULL or not, the unmatched side of an outer join
+        // is NULL in the result the walk compares.
+        if (joinShape.isNullable(expression.table))
         {
             return false;
         }
@@ -109,5 +146,16 @@ export class KeysetProjection
         const definition = tableSource.$definition.column(expression.property).definition;
 
         return definition.isNullable === false || definition.isPrimary;
+    }
+
+    /** A temporal key's boundary travels as the server's own text; every other key as the value the driver hands back. */
+    private static boundaryExpressionOf(key: OrderItemNode): ExpressionNode
+    {
+        if (key.temporalKind === null)
+        {
+            return key.expression;
+        }
+
+        return { kind: "cast", expression: key.expression, targetType: SqlTypeNodeFactory.builtIn("text") };
     }
 }

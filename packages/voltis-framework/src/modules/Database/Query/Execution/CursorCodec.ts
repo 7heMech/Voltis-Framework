@@ -45,7 +45,7 @@ export class CursorCodec
     private static readonly PAYLOAD_VERSION = 1;
     private static readonly FINGERPRINT_LENGTH = 16;
     private static readonly PLAIN_TOKEN_PATTERN = /^[A-Za-z0-9_-]+$/;
-    private static readonly CELL_TAGS: ReadonlySet<string> = new Set(["null", "string", "number", "boolean", "bigint", "instant", "date", "datetime", "time"]);
+    private static readonly CELL_TAGS: ReadonlySet<string> = new Set(["null", "string", "number", "boolean", "bigint"]);
 
     private lockboxPromise: Promise<BoundLockbox> | null = null;
 
@@ -226,7 +226,16 @@ export class CursorCodec
         }
     }
 
-    /** An ordering value as the cursor carries it, chosen by the value's identity; a kind a keyset cannot compare is refused at build time. */
+    /**
+     * An ordering value as the cursor carries it, chosen by the value's
+     * identity. A datetime primitive is refused rather than carried: the
+     * primitives hold milliseconds and the column holds microseconds, so
+     * a boundary that travelled as one would repeat or skip the rows
+     * sharing its millisecond. A temporal KEY never gets here — its
+     * boundary is projected as the server's own text — so a temporal
+     * value can only arrive from an expression the walk cannot type,
+     * and the refusal names the way to type it.
+     */
     private static encodeCell(value: DatabaseValue): EncodedCell
     {
         if (value === null)
@@ -259,34 +268,16 @@ export class CursorCodec
             return { t: "bigint", v: value.toString() };
         }
 
-        if (value instanceof Instant)
+        if (value instanceof Instant || value instanceof LocalDate || value instanceof LocalDateTime || value instanceof LocalTime || value instanceof Date)
         {
-            return { t: "instant", v: value.toIso({ precision: IsoPrecision.Milliseconds }) };
-        }
-
-        if (value instanceof LocalDate)
-        {
-            return { t: "date", v: value.toIso() };
-        }
-
-        if (value instanceof LocalDateTime)
-        {
-            return { t: "datetime", v: value.toIso({ precision: IsoPrecision.Milliseconds }) };
-        }
-
-        if (value instanceof LocalTime)
-        {
-            return { t: "time", v: value.toIso({ precision: IsoPrecision.Milliseconds }) };
-        }
-
-        if (value instanceof Date)
-        {
-            return { t: "instant", v: value.toISOString() };
+            throw new QueryBuildError(
+                "a temporal keyset ordering value must travel as the server's own text to keep its precision — order by a declared " +
+                "temporal column, or cast the expression to a temporal declaration with cast(), so the walk knows its kind"
+            );
         }
 
         throw new QueryBuildError(
-            "a keyset ordering value must be a scalar — text, number, boolean, bigint or a datetime primitive; " +
-            "order by such a column to paginate"
+            "a keyset ordering value must be a scalar — text, number, boolean or bigint; order by such a column to paginate"
         );
     }
 
@@ -306,14 +297,6 @@ export class CursorCodec
                     return cell.v;
                 case "bigint":
                     return BigInt(cell.v);
-                case "instant":
-                    return Instant.fromIso(cell.v);
-                case "date":
-                    return LocalDate.parse(cell.v);
-                case "datetime":
-                    return LocalDateTime.parse(cell.v);
-                case "time":
-                    return LocalTime.parse(cell.v);
                 default:
                     return CursorCodec.unknownCell(cell);
             }
@@ -325,7 +308,7 @@ export class CursorCodec
                 throw parseFailure;
             }
 
-            // A temporal that will not parse is a bad cursor like any
+            // A bigint that will not parse is a bad cursor like any
             // other; the parser's own message stays out of it.
             throw new InvalidCursorError();
         }

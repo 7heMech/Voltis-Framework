@@ -5,6 +5,7 @@ import { DatePartField } from "@voltis/modules/Database/Query/Ast/DatePartField"
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
 import { TemporalKind } from "@voltis/modules/Database/Schema/Types/TemporalKind";
 import { TemporalPartNodes } from "@voltis/modules/Database/Query/Expressions/Internal/TemporalPartNodes";
 import { ZonedTemporalExpression } from "@voltis/modules/Database/Query/Expressions/ZonedTemporalExpression";
@@ -13,6 +14,7 @@ import type { Duration } from "@voltis/modules/DateTime/Duration";
 import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
 import type { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import type { LocalTime } from "@voltis/modules/DateTime/LocalTime";
+import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
 import type { OrderedOperators } from "@voltis/modules/Database/Query/Expressions/Types/OrderedOperators";
 
 /**
@@ -36,6 +38,12 @@ export class TemporalExpression<Type, Refs extends string, NeverNull extends boo
     )
     {
         super(parts);
+    }
+
+    /** The order item carries the kind, so a keyset boundary over this value is cast back to its own SQL type. */
+    protected override orderItem(direction: SortDirection): OrderItemNode
+    {
+        return { ...super.orderItem(direction), temporalKind: this.temporalKind };
     }
 
     public gt<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>

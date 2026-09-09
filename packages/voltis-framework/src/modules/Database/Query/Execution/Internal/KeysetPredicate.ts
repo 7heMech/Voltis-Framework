@@ -1,6 +1,7 @@
 import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
 import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
 import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
+import { SqlTypeNodeFactory } from "@voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
 import type { BindNode, ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
@@ -12,6 +13,11 @@ import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/Projectio
  * evaluates lexicographically; a mixed ordering expands to the
  * equivalent `(a > $1) or (a = $1 and b < $2) or …`, since row
  * comparison cannot express a direction per column.
+ *
+ * A temporal key's boundary cell is the server's own text (see
+ * `KeysetProjection`), so it binds back under the key's SQL type —
+ * `$n::timestamptz` — and the comparison is exact to the microsecond.
+ * The key itself stays bare on the left, so an index on it still serves.
  */
 export class KeysetPredicate
 {
@@ -25,7 +31,7 @@ export class KeysetPredicate
         {
             return KeysetPredicate.rowComparison(
                 directions[0] === SortDirection.Ascending ? BinaryOperator.GreaterThan : BinaryOperator.LessThan,
-                orderBy.map((item) => item.expression),
+                orderBy,
                 cells
             );
         }
@@ -36,13 +42,13 @@ export class KeysetPredicate
                 kind: "binary",
                 operator: directions[index] === SortDirection.Ascending ? BinaryOperator.GreaterThan : BinaryOperator.LessThan,
                 left: item.expression,
-                right: KeysetPredicate.bind(cells[index]),
+                right: KeysetPredicate.bind(cells[index], item),
             };
             const equalPrefix = orderBy.slice(0, index).map((earlier, earlierIndex): ExpressionNode => ({
                 kind: "binary",
                 operator: BinaryOperator.Equal,
                 left: earlier.expression,
-                right: KeysetPredicate.bind(cells[earlierIndex]),
+                right: KeysetPredicate.bind(cells[earlierIndex], earlier),
             }));
 
             return equalPrefix.length === 0
@@ -56,29 +62,34 @@ export class KeysetPredicate
     }
 
     /** `keys <= boundary`, the fixed-boundary cap of a chunk walk over an ascending key tuple. */
-    public static atOrBefore(keys: readonly ExpressionNode[], cells: readonly DatabaseValue[]): ExpressionNode
+    public static atOrBefore(keys: readonly OrderItemNode[], cells: readonly DatabaseValue[]): ExpressionNode
     {
         return KeysetPredicate.rowComparison(BinaryOperator.LessThanOrEqual, keys, cells);
     }
 
-    private static rowComparison(operator: BinaryOperator, expressions: readonly ExpressionNode[], cells: readonly DatabaseValue[]): ExpressionNode
+    private static rowComparison(operator: BinaryOperator, items: readonly OrderItemNode[], cells: readonly DatabaseValue[]): ExpressionNode
     {
-        if (expressions.length === 1)
+        if (items.length === 1)
         {
-            return { kind: "binary", operator, left: expressions[0], right: KeysetPredicate.bind(cells[0]) };
+            return { kind: "binary", operator, left: items[0].expression, right: KeysetPredicate.bind(cells[0], items[0]) };
         }
 
         return {
             kind: "binary",
             operator,
-            left: { kind: "row", items: expressions },
-            right: { kind: "row", items: cells.map((cell) => KeysetPredicate.bind(cell)) },
+            left: { kind: "row", items: items.map((item) => item.expression) },
+            right: { kind: "row", items: cells.map((cell, index) => KeysetPredicate.bind(cell, items[index])) },
         };
     }
 
-    private static bind(value: DatabaseValue): BindNode
+    /** A boundary cell as a bind: a temporal key's text under the key's own SQL type, every other cell as it is. */
+    private static bind(value: DatabaseValue, item: OrderItemNode): BindNode
     {
-        return { kind: "bind", value, castTo: null };
+        return {
+            kind: "bind",
+            value,
+            castTo: item.temporalKind === null ? null : SqlTypeNodeFactory.forTemporalKind(item.temporalKind),
+        };
     }
 
     private static flip(direction: SortDirection): SortDirection

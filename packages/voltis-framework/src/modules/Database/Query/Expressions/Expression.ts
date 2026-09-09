@@ -149,18 +149,24 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
 
     public asc(): OrderExpression<Refs>
     {
-        return new OrderExpression(
-            { kind: "order_item", expression: this.node, direction: SortDirection.Ascending, nulls: null, isNeverNull: this.isNeverNull },
-            this.referencedAliases
-        );
+        return new OrderExpression(this.orderItem(SortDirection.Ascending), this.referencedAliases);
     }
 
     public desc(): OrderExpression<Refs>
     {
-        return new OrderExpression(
-            { kind: "order_item", expression: this.node, direction: SortDirection.Descending, nulls: null, isNeverNull: this.isNeverNull },
-            this.referencedAliases
-        );
+        return new OrderExpression(this.orderItem(SortDirection.Descending), this.referencedAliases);
+    }
+
+    /**
+     * The order item this expression produces — the hook a family
+     * overrides to carry the facts the node alone cannot say. The base
+     * marks whether the value can never be NULL; the temporal family
+     * adds its kind, so a keyset walk can carry the boundary at full
+     * precision.
+     */
+    protected orderItem(direction: SortDirection): OrderItemNode
+    {
+        return { kind: "order_item", expression: this.node, direction, nulls: null, isNeverNull: this.isNeverNull, temporalKind: null };
     }
 
     /**

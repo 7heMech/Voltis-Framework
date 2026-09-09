@@ -3,6 +3,7 @@ import { DatePartField } from "@voltis/modules/Database/Query/Ast/DatePartField"
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
+import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
 import { TemporalExpression } from "@voltis/modules/Database/Query/Expressions/TemporalExpression";
 import { TemporalKind } from "@voltis/modules/Database/Schema/Types/TemporalKind";
 import { TemporalPartNodes } from "@voltis/modules/Database/Query/Expressions/Internal/TemporalPartNodes";
@@ -11,6 +12,7 @@ import type { DatePartOperators, DateTimeProjectionOperators, TimePartOperators 
 import type { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import type { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
 import type { LocalTime } from "@voltis/modules/DateTime/LocalTime";
+import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
 
 /**
  * `(instant at time zone $n)` — a wall-clock datetime in that zone,
@@ -35,6 +37,12 @@ export class ZonedTemporalExpression<Refs extends string>
             isNeverNull: false,
             defaultKey: null,
         });
+    }
+
+    /** A zoned wall-clock datetime orders as a `timestamp`: the kind its keyset boundary casts back to. */
+    protected override orderItem(direction: SortDirection): OrderItemNode
+    {
+        return { ...super.orderItem(direction), temporalKind: TemporalKind.LocalDateTime };
     }
 
     public date(): TemporalExpression<LocalDate, Refs>

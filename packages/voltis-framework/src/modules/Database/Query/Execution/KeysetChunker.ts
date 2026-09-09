@@ -1,5 +1,8 @@
 import { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
+import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { KeysetJoinShape } from "@voltis/modules/Database/Query/Execution/Internal/KeysetJoinShape";
 import { KeysetPredicate } from "@voltis/modules/Database/Query/Execution/Internal/KeysetPredicate";
 import { KeysetProjection } from "@voltis/modules/Database/Query/Execution/Internal/KeysetProjection";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
@@ -37,17 +40,20 @@ type FetchedBatch = {
  * Keyset batches that hold NO connection between batches: each batch
  * is a fresh statement — `where (keys) > (last keys) order by keys
  * limit size` — keyed by the source table's primary key, or by an
- * explicit tuple that ends in it. The walk stops when a batch comes
- * back shorter than its size. `ChunkBoundary.Fixed` reads the largest
- * key first and caps every batch at it, so the walk terminates even
- * when the consumer inserts into the same table; the default open
- * boundary picks up rows appearing beyond the cursor as it goes.
+ * explicit tuple that ends in it, with the primary key of every
+ * inner-joined table appended so a joined row stays unique. The walk
+ * stops when a batch comes back shorter than its size.
+ * `ChunkBoundary.Fixed` reads the largest key first and caps every
+ * batch at it, so the walk terminates even when the consumer inserts
+ * into the same table; the default open boundary picks up rows
+ * appearing beyond the cursor as it goes.
  *
  * Refused at build time: a set operation or a `distinct` (neither has
  * a stable per-row key to walk), an ordering, limit or offset the walk
  * owns itself, a first source that is not a declared table with a
- * primary key, a `by` tuple that does not end in that primary key, and
- * any key that can be NULL.
+ * primary key, a `by` tuple that does not end in that primary key, an
+ * encrypted key, any key that can be NULL, and a join shape the walk
+ * cannot key (`KeysetJoinShape`).
  */
 export class KeysetChunker
 {
@@ -136,17 +142,17 @@ export class KeysetChunker
 
     private async fetch(lastCells: readonly DatabaseValue[] | null, cap: readonly DatabaseValue[] | null): Promise<FetchedBatch>
     {
-        const keyNodes = this.keys.map((key) => key.node);
+        const keyOrdering = this.keyOrdering();
         const conditions: ExpressionNode[] = [];
 
         if (lastCells !== null)
         {
-            conditions.push(KeysetPredicate.beyond(this.keyOrdering(), lastCells, false));
+            conditions.push(KeysetPredicate.beyond(keyOrdering, lastCells, false));
         }
 
         if (cap !== null)
         {
-            conditions.push(KeysetPredicate.atOrBefore(keyNodes, cap));
+            conditions.push(KeysetPredicate.atOrBefore(keyOrdering, cap));
         }
 
         let where = this.context.node.where;
@@ -158,9 +164,9 @@ export class KeysetChunker
 
         const batchNode: SelectStatementNode = {
             ...this.context.node,
-            projection: [...this.visibleItems, ...KeysetProjection.hiddenItems(keyNodes)],
+            projection: [...this.visibleItems, ...KeysetProjection.hiddenItems(keyOrdering)],
             where,
-            orderBy: this.keyOrdering(),
+            orderBy: keyOrdering,
             limit: this.size,
             offset: null,
         };
@@ -178,17 +184,10 @@ export class KeysetChunker
     /** The largest key tuple the query matches — one indexed statement; `null` when it matches no row. */
     private async readBoundary(): Promise<readonly DatabaseValue[] | null>
     {
-        const keyNodes = this.keys.map((key) => key.node);
         const boundaryNode: SelectStatementNode = {
             ...this.context.node,
-            projection: KeysetProjection.hiddenItems(keyNodes),
-            orderBy: keyNodes.map((expression): OrderItemNode => ({
-                kind: "order_item",
-                expression,
-                direction: SortDirection.Descending,
-                nulls: null,
-                isNeverNull: true,
-            })),
+            projection: KeysetProjection.hiddenItems(this.keyOrdering()),
+            orderBy: this.keys.map((key) => KeysetProjection.tieBreakerItem(key, SortDirection.Descending)),
             limit: 1,
             offset: null,
         };
@@ -199,15 +198,10 @@ export class KeysetChunker
         return boundaryRow === undefined ? null : KeysetProjection.keyCellsOf(boundaryRow, compiled);
     }
 
+    /** The walk's key tuple ascending — every key passed the never-null judgement, so the items say so. */
     private keyOrdering(): readonly OrderItemNode[]
     {
-        return this.keys.map((key): OrderItemNode => ({
-            kind: "order_item",
-            expression: key.node,
-            direction: SortDirection.Ascending,
-            nulls: null,
-            isNeverNull: true,
-        }));
+        return this.keys.map((key) => KeysetProjection.tieBreakerItem(key, SortDirection.Ascending));
     }
 
     private resolveKeys(by: ResolvedChunkOptions["by"]): readonly ColumnExpression[]
@@ -249,15 +243,27 @@ export class KeysetChunker
             );
         }
 
+        const joinShape = KeysetJoinShape.resolve("chunk()", node, this.context.sources);
+
         for (const key of keys)
         {
-            if (KeysetProjection.isNeverNull(key.node, false, this.context.sources) === false)
+            if (key.family === ColumnFamily.Encrypted)
+            {
+                throw new QueryBuildError(
+                    `chunk({ by }) cannot key on ${Expression.describeEncrypted(key)} — ciphertext has no meaningful order, so the walk ` +
+                    "could neither order nor compare it"
+                );
+            }
+
+            if (KeysetProjection.isNeverNull(key.node, false, this.context.sources, joinShape) === false)
             {
                 throw new QueryBuildError(`chunk() cannot walk a key that can be NULL — '${key.$column}' is nullable; key on not-null columns`);
             }
         }
 
-        return keys;
+        // An inner join fans the base table's rows out; the joined
+        // tables' primary keys make each joined row unique again.
+        return [...keys, ...joinShape.joinedTieBreakers];
     }
 
     private static ownColumnOf(
