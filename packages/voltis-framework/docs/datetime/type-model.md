@@ -32,6 +32,8 @@ If you can't tell which one fits, the question is usually "is there a zone invol
 
 `Instant` stores epoch milliseconds and nothing else. It has no year, no month, no hour — those fields require a zone to mean anything, and an instant doesn't have one. To read calendar fields, convert to a `ZonedDateTime` via `instant.atZone(zone)`.
 
+> **Planned: microsecond precision.** `Instant`, `LocalDateTime` and `LocalTime` carry **milliseconds** in this release; a fraction with more digits is truncated on parse. This is a known, temporary limitation, and a later release lifts all three to microseconds without changing their API. It matters most beside a database: Postgres stores timestamps at microsecond precision, so a value the *server* generated reads back truncated — declare temporal columns at precision 3 until the primitives catch up. The Database module's [Temporal precision](../database/values-and-types.md#temporal-precision-declare-columns-at-precision-3) section explains the rule and what it protects.
+
 ```typescript
 import { type IanaTimeZone, Instant } from 'voltis/datetime';
 

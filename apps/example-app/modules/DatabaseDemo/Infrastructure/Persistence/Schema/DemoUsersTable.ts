@@ -27,5 +27,7 @@ export function demoUsersCreateStatement(tableName: string): string
     return `create table if not exists ${tableName} (`
         + 'id serial primary key, email text not null unique, '
         + "plan text not null default 'free' check (plan in ('free', 'pro')), "
-        + 'team_id integer, created_at timestamptz not null default now())';
+        // Precision 3: the server rounds `now()` to the millisecond the
+        // primitives carry, so a generated timestamp reads back equal.
+        + 'team_id integer, created_at timestamptz(3) not null default now())';
 }

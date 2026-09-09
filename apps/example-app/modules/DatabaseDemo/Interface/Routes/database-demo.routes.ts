@@ -93,7 +93,7 @@ function registerDirectSqlRoutes(router: Router): void
             // framework ships them), never inline with request handling.
             await db().statement(
                 'create table if not exists voltis_scratch_demo '
-                + '(id serial primary key, note text not null, created_at timestamptz not null default now())'
+                + '(id serial primary key, note text not null, created_at timestamptz(3) not null default now())'
             );
 
             // A write with RETURNING, using named parameters — the house
@@ -118,7 +118,7 @@ function registerDirectSqlRoutes(router: Router): void
         {
             await db().statement(
                 'create table if not exists voltis_scratch_demo '
-                + '(id serial primary key, note text not null, created_at timestamptz not null default now())'
+                + '(id serial primary key, note text not null, created_at timestamptz(3) not null default now())'
             );
 
             // 1. COMMIT — the callback's return value passes through.

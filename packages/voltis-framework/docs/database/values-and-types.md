@@ -91,7 +91,30 @@ Voltis **pins its own parsers** for the precision-critical scalars rather than t
 
 > **json / jsonb reads are prototype-safe.** jsonb columns hold user-submitted documents by design, so every read — scalar `json` / `jsonb` and the elements of `json[]` / `jsonb[]` alike — runs through [`PrototypeSafeJson`](../utilities/prototype-safe-json.md) with the **strip** action: an own `__proto__` key, or a `constructor` key whose object value owns `prototype`, is removed before the value leaves the driver. A stored document containing one of those keys arrives without them (a deliberate, documented security normalisation — the removed shapes are pollution vectors, not usable data), and a planted document can never make its row unreadable or hand a later `Object.assign` / deep-merge something to detonate. Innocent shapes — a `"constructor"` string field, a standalone `"prototype"` key — pass untouched. The write side is unaffected: what you bind is what is stored.
 
-> **Temporal reads are strict, and strictly honest.** Fractional seconds carry **millisecond** precision — Postgres microseconds truncate to the primitives' resolution (cast `::text` when full microseconds matter). Values the primitives cannot represent — `infinity` / `-infinity`, BC dates, and `time`'s `24:00:00` — **fail loud** with `UnrepresentableTemporalValueError` rather than being silently bent into a nearby value; the query rejects and the connection survives. The session pins `datestyle=ISO` at establishment so the text forms these parsers read are negotiated, never a server locale's. On the write side the primitives bind as **native temporal literals** — a `date` column stores a real date, never a JSON string.
+> **Temporal reads are strict, and strictly honest.** Fractional seconds carry **millisecond** precision — the resolution of `Instant`, `LocalDateTime` and `LocalTime` — so a column holding microseconds (Postgres's default, precision 6) reads back truncated to three digits. Declare temporal columns at **precision 3** and every round trip is exact; see [Temporal precision](#temporal-precision-declare-columns-at-precision-3) below, because this is the one place a server-generated value can quietly stop equalling itself. Values the primitives cannot represent — `infinity` / `-infinity`, BC dates, and `time`'s `24:00:00` — **fail loud** with `UnrepresentableTemporalValueError` rather than being silently bent into a nearby value; the query rejects and the connection survives. The session pins `datestyle=ISO` at establishment so the text forms these parsers read are negotiated, never a server locale's. On the write side the primitives bind as **native temporal literals** — a `date` column stores a real date, never a JSON string.
+
+### Temporal precision: declare columns at precision 3
+
+Postgres stores `timestamptz`, `timestamp` and `time` at **microsecond** precision by default — precision 6. Voltis's datetime primitives carry **milliseconds**. Those two facts meet in exactly one place: a value generated *by the server* and then read back.
+
+- **Every value Voltis writes is exact.** The primitives bind as millisecond literals (`2026-01-01T12:00:00.123Z`), the column stores precisely that, and it reads back equal. Comparisons against a value your code holds — `gt`, `between`, `eq` with `Instant.now()` or a request value — run at the server, at full precision, against your exact value. All of these work at any column precision.
+- **A server-generated value is not.** `default now()`, `now()` inside a statement, `clock_timestamp()` and triggers write microseconds (`.123456`). The primitive reads `.123`, so the value you now hold is no longer the value in the row: `where(users.updatedAt.eq(row.updatedAt))` matches **nothing**, and every read-then-compare on such a column — an optimistic-concurrency check, "rows since this row" — silently misses.
+
+The fix is the column's own precision. Declare temporal columns at **precision 3**, and the server rounds whatever it generates to milliseconds on write — nothing is ever stored that the primitives cannot carry back:
+
+```sql
+create table users (
+    id         bigserial primary key,
+    created_at timestamptz(3) not null default now(),
+    updated_at timestamptz(3) not null default now()
+);
+```
+
+`timestamp(3)` and `time(3)` work the same way; `date` has no fractional part. What precision 3 gives up is ordering between rows written within the same millisecond — which nothing should depend on, and which keyset pagination already settles with its primary-key tie-breaker.
+
+When a column must stay at precision 6 — a table another writer owns — three rules keep you safe: compare with `gt` / `gte` / `lt` / `lte` against values your code holds rather than `eq` against a value read from that column; use a version column, not a timestamp, for optimistic concurrency; and cast `::text` in a raw statement when the full six digits matter to you. **Keyset pagination is exact at either precision**: `paginate()` and `chunk()` carry a temporal boundary as the server's own literal, never through the primitives, so a walk over a precision-6 column visits every row exactly once.
+
+> **Planned: microsecond precision for the datetime primitives — this limitation is temporary.** The millisecond ceiling belongs to `Instant`, `LocalDateTime` and `LocalTime`, not to the database: Postgres stores and returns all six digits today, and the query builder already carries them where it must. A later release lifts the primitives to microseconds. From that release on, a precision-6 column round-trips exactly, `eq()` against a value read back from a `default now()` column holds at any precision, and the precision-3 guidance above becomes a choice rather than a rule. **Until then, treat precision 3 as the contract** — it is the one setting under which every read-then-compare is exact today.
 
 ### Delegated types (same contract, driver-parsed)
 
