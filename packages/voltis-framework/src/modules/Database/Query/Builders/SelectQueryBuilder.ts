@@ -1,4 +1,5 @@
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { JoinKind } from "@voltis/modules/Database/Query/Ast/JoinKind";
@@ -30,6 +31,7 @@ import type {
     AfterWhere,
     FromState,
 } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
+import type { AnyExpression } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
 import type {
     AddSelectGuard,
     CompatibleRowsGuard,
@@ -37,6 +39,7 @@ import type {
     ExecutableGuard,
     FlatRowGuard,
     SingleCellOf,
+    SingleCiphertextMarkOf,
     SingleColumnGuard,
 } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryGuards";
 import type { ChunkOptions } from "@voltis/modules/Database/Query/Builders/Types/ChunkOptions";
@@ -67,7 +70,7 @@ import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
 import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
 import type { StreamOptions } from "@voltis/modules/Database/Query/Builders/Types/StreamOptions";
 import type { WindowSpec } from "@voltis/modules/Database/Query/Expressions/Types/WindowSpec";
-import type { WithNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
+import type { SourceNode, WithNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
 
 /**
  * The read builder: an immutable description of one select — every
@@ -249,6 +252,12 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     {
         const select = this.requireSelectNode("distinct()");
 
+        SelectQueryBuilder.requireUnencryptedProjection(
+            "distinct()",
+            select,
+            "never collapse into one row; de-duplicate in the application, or leave the column out of the select list"
+        );
+
         return this.deriveBuilder<State>({ node: { ...select, distinct: { kind: "distinct", on: [] } } });
     }
 
@@ -261,6 +270,12 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         {
             throw new QueryBuildError("distinctOn() needs at least one expression");
         }
+
+        SelectQueryBuilder.requireUnencryptedExpressions(
+            "distinctOn()",
+            expressions,
+            "never collapse into one row; de-duplicate in the application"
+        );
 
         return this.deriveBuilder<AfterWhere<State, Refs>>({
             node: { ...select, distinct: { kind: "distinct", on: expressions.map((expression) => expression.node) } },
@@ -286,6 +301,12 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     public groupBy<Refs extends string>(...expressions: readonly Expression<unknown, Refs, boolean>[]): SelectQueryBuilder<AfterWhere<State, Refs>>
     {
         const select = this.requireSelectNode("groupBy()");
+
+        SelectQueryBuilder.requireUnencryptedExpressions(
+            "groupBy()",
+            expressions,
+            "never share a group; group in the application"
+        );
 
         return this.deriveBuilder<AfterWhere<State, Refs>>({
             node: { ...select, groupBy: [...select.groupBy, ...expressions.map((expression) => expression.node)] },
@@ -513,7 +534,9 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     }
 
     /** Exactly one selected column: a value-typed subquery for `in()`, comparisons and scalar select items. */
-    public single(this: SingleColumnGuard<State, SelectQueryBuilder<State>>): SubqueryExpression<SingleCellOf<State>, State["free"]>
+    public single(
+        this: SingleColumnGuard<State, SelectQueryBuilder<State>>
+    ): SubqueryExpression<SingleCellOf<State>, State["free"]> & SingleCiphertextMarkOf<State>
     {
         const builder = this as unknown as SelectQueryBuilder<State>;
         const items = builder.flatItems();
@@ -524,12 +547,15 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         }
 
         const [item] = items;
-
-        return new SubqueryExpression<SingleCellOf<State>, State["free"]>(builder.node, builder.freeAliases, {
+        const subquery = new SubqueryExpression<SingleCellOf<State>, State["free"]>(builder.node, builder.freeAliases, {
             family: item.expression.family,
             decode: item.expression.decode,
             ...(item.expression.encryption === null ? {} : { encryption: item.expression.encryption }),
         });
+
+        // The lens cast: the ciphertext mark is a phantom the state
+        // decides; the runtime object carries the cipher facts either way.
+        return subquery as SubqueryExpression<SingleCellOf<State>, State["free"]> & SingleCiphertextMarkOf<State>;
     }
 
     /** The runtime behind `as()` and `recursive()`; `as()` adds the flat-row type guard. */
@@ -882,6 +908,16 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
 
     private combine<Next extends QueryState, Other extends QueryState>(operator: SetOperator, other: SelectQueryBuilder<Other>): SelectQueryBuilder<Next>
     {
+        const dedupingVerb = SelectQueryBuilder.dedupingVerbOf(operator);
+
+        if (dedupingVerb !== null)
+        {
+            const consequence = `never collapse into one row; use ${dedupingVerb.replace("()", "All()")}, or leave the column out of the select list`;
+
+            SelectQueryBuilder.requireUnencryptedProjection(dedupingVerb, this.node, consequence);
+            SelectQueryBuilder.requireUnencryptedProjection(dedupingVerb, other.node, consequence);
+        }
+
         return this.deriveBuilder<Next>({
             node: { kind: "set_operation", with: null, operator, left: this.node, right: other.node, orderBy: [], limit: null, offset: null },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, other.freeAliases),
@@ -929,6 +965,94 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     private projectedAs(items: readonly SelectedItem[]): SelectStatementNode
     {
         return { ...this.requireSelectNode("value()"), projection: items.map((item) => SelectionResolver.projectionItemOf(item)) };
+    }
+
+    // ------------------------------------------------------------------
+    // The dedupe and grouping refusal for encrypted columns: ciphertext
+    // is randomised per encryption, so equal plaintexts never compare
+    // equal at the server — a distinct, a group or a deduping set
+    // operation over one is valid SQL with a silently wrong answer.
+    // ------------------------------------------------------------------
+
+    private static requireUnencryptedExpressions(verb: string, expressions: readonly AnyExpression[], consequence: string): void
+    {
+        const encrypted = expressions.find((expression) => expression.family === ColumnFamily.Encrypted);
+
+        if (encrypted !== undefined)
+        {
+            throw SelectQueryBuilder.dedupeRefusal(verb, Expression.describeEncrypted(encrypted), consequence);
+        }
+    }
+
+    private static requireUnencryptedProjection(verb: string, node: SelectStatementNode | SetOperationNode, consequence: string): void
+    {
+        const encrypted = SelectQueryBuilder.projectedCellsOf(node).find((cell) => cell.family === ColumnFamily.Encrypted);
+
+        if (encrypted !== undefined)
+        {
+            throw SelectQueryBuilder.dedupeRefusal(verb, `the encrypted column '${encrypted.name}'`, consequence);
+        }
+    }
+
+    private static dedupeRefusal(verb: string, subject: string, consequence: string): QueryBuildError
+    {
+        return new QueryBuildError(`${verb} cannot use ${subject} — ciphertext is randomised per encryption, so equal plaintexts ${consequence}`);
+    }
+
+    /** The verb of a set operation that de-duplicates; `null` for the `All` forms, which keep every row and need no guard. */
+    private static dedupingVerbOf(operator: SetOperator): string | null
+    {
+        switch (operator)
+        {
+            case SetOperator.Union:
+                return "union()";
+            case SetOperator.Intersect:
+                return "intersect()";
+            case SetOperator.Except:
+                return "except()";
+            default:
+                return null;
+        }
+    }
+
+    /** Every cell a statement projects, down to the leaves of a set operation: the select list, or the sources' declared columns when nothing was selected. */
+    private static projectedCellsOf(node: SelectStatementNode | SetOperationNode): readonly { readonly name: string; readonly family: ColumnFamily }[]
+    {
+        if (node.kind === "set_operation")
+        {
+            return [...SelectQueryBuilder.projectedCellsOf(node.left), ...SelectQueryBuilder.projectedCellsOf(node.right)];
+        }
+
+        if (node.projection !== null)
+        {
+            return node.projection.filter((item) => item.hidden === false).map((item) => ({ name: item.outputKey, family: item.family }));
+        }
+
+        const sources = node.from === null ? [] : [node.from, ...node.joins.map((join) => join.source)];
+
+        return sources.flatMap((source) => SelectQueryBuilder.sourceCellsOf(source));
+    }
+
+    private static sourceCellsOf(source: SourceNode): readonly { readonly name: string; readonly family: ColumnFamily }[]
+    {
+        switch (source.kind)
+        {
+            case "table":
+                return source.columns.map((column) => ({ name: column.property, family: column.family }));
+            case "values":
+                return source.columns.map((column) => ({ name: column.name, family: column.family }));
+            case "subquery_source":
+                return source.statement.kind === "select" || source.statement.kind === "set_operation"
+                    ? SelectQueryBuilder.projectedCellsOf(source.statement)
+                    : [];
+            default:
+                return SelectQueryBuilder.unknownSource(source);
+        }
+    }
+
+    private static unknownSource(source: never): never
+    {
+        throw new QueryBuildError(`unknown source kind '${String((source as { readonly kind?: unknown }).kind)}'`);
     }
 
     /**

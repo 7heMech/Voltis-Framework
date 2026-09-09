@@ -21,6 +21,8 @@ export function least<Alternatives extends readonly unknown[]>(
         throw new QueryBuildError("least() needs at least one argument");
     }
 
+    FamilyExpressionFactory.requireUnencrypted("least()", alternatives);
+
     const source = alternatives.find((alternative): alternative is AnyExpression => alternative instanceof Expression) ?? null;
     const argumentNodes: ExpressionNode[] = alternatives.map((alternative) =>
         alternative instanceof Expression ? alternative.node : BindNodes.plain(alternative)

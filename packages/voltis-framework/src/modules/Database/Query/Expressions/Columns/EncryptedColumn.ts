@@ -1,6 +1,7 @@
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { EncryptedPlaintextKind } from "@voltis/modules/Database/Types/ColumnEncryption";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
 import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
 import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
 import type { ColumnIdentity } from "@voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
@@ -8,6 +9,8 @@ import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnSt
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
+import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
 
 /**
  * The column reference of the encrypted family — its own lens as well
@@ -18,8 +21,11 @@ import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions
  * they throw, so a call past the types meets the same wall. Refused:
  * a comparison by value (a plaintext bound for the server to compare
  * against tokens matches nothing and would cross the wire in the
- * clear), an ordering (tokens have no meaningful order), and every
- * expression over it (the family factory refuses those).
+ * clear), an ordering (tokens have no meaningful order), every
+ * expression over it (the family factory refuses those, in every
+ * argument position, and the base refuses it as an operand), and a
+ * splice into a tagged template or `sql` fragment (the template path
+ * binds as written and never encrypts).
  *
  * Assignment is the one direction a plain value is welcome: it binds
  * carrying the column's cipher facts, and the execution boundary
@@ -34,6 +40,9 @@ export class EncryptedColumn<Alias extends string, Name extends string, State ex
     public declare readonly $state: State;
     public declare readonly $family: "encrypted";
     public declare readonly $sqlType: SqlType;
+
+    /** The ciphertext mark: every position that cannot take ciphertext refuses this column at compile time — see `CiphertextMark`. */
+    public declare readonly $ciphertext: true;
 
     public readonly $table: Alias;
     public readonly $column: Name;
@@ -97,6 +106,20 @@ export class EncryptedColumn<Alias extends string, Name extends string, State ex
     public override desc(): never
     {
         throw this.refusal("cannot order rows — ciphertext has no meaningful order; order by another column");
+    }
+
+    /**
+     * Refused: a tagged template or `sql` fragment splices a column as
+     * its identifier, and the text around it binds as written — never
+     * encrypting, never decrypting — so it would compute over the
+     * ciphertext or compare a plaintext against it in the clear.
+     */
+    public override [SPLICE_INTO](_sink: SpliceSink, _dialect: SqlDialect): never
+    {
+        throw this.refusal(
+            "cannot be spliced into a tagged template or sql fragment — the template binds as written and never encrypts, so it " +
+            "would compute over the ciphertext or compare a plaintext against it in the clear; read the rows and work in the application"
+        );
     }
 
     protected override bindComparand(_value: DatabaseValue): never

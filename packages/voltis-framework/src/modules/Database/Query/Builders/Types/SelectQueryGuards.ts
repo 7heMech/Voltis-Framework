@@ -1,5 +1,6 @@
+import type { CiphertextMark } from "@voltis/modules/Database/Query/Expressions/Types/CiphertextMark";
 import type { DuplicateExpandedKeys, ExpandTables, SelectKey } from "@voltis/modules/Database/Query/Builders/Types/SelectionOf";
-import type { FlatRowOf } from "@voltis/modules/Database/Query/Builders/Types/QueryResult";
+import type { FlatFamiliesOf, FlatRowOf } from "@voltis/modules/Database/Query/Builders/Types/QueryResult";
 import type { QueryState } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
 
 /**
@@ -48,6 +49,12 @@ export type SingleColumnGuard<State extends QueryState, Self> =
 
 /** The one cell type of a single-column query. */
 export type SingleCellOf<State extends QueryState> = FlatRowOf<State>[keyof FlatRowOf<State>];
+
+/** The one family of a single-column query — beside the cell type, what `single()` judges ciphertext by. */
+export type SingleFamilyOf<State extends QueryState> = FlatFamiliesOf<State>[keyof FlatFamiliesOf<State>];
+
+/** `single()`'s mark when its one column is encrypted: the subquery is then refused wherever ciphertext is — a comparison, an `in()` list. */
+export type SingleCiphertextMarkOf<State extends QueryState> = SingleFamilyOf<State> extends "encrypted" ? CiphertextMark : unknown;
 
 /** A write's `returning` handing back one value per row needs exactly one returned key. */
 export type SingleKeyGuard<Row extends object, Self> = IsSingleMember<keyof Row> extends true ? Self : never;

@@ -17,6 +17,7 @@ import type { EqualityOperators } from "@voltis/modules/Database/Query/Expressio
 import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
 import type { NullableOperators } from "@voltis/modules/Database/Query/Expressions/Types/NullableOperators";
 import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
+import type { SelectStatementNode, SetOperationNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
 import type { SingleColumnQuery } from "@voltis/modules/Database/Query/Expressions/Types/SingleColumnQuery";
 import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
 import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
@@ -179,11 +180,13 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
         return { kind: "bind", value: values, castTo: null };
     }
 
-    /** A comparison argument's node: an expression contributes its own node, anything else binds. */
+    /** A comparison argument's node: an expression contributes its own node — never an encrypted one — and anything else binds. */
     protected comparandNode(value: unknown): ExpressionNode
     {
         if (value instanceof Expression)
         {
+            Expression.requireUnencryptedOperand(value);
+
             return value.node;
         }
 
@@ -278,6 +281,88 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
         return merged;
     }
 
+    /** An encrypted expression for a refusal message: the column by name when it is a column reference, a derived value otherwise. */
+    public static describeEncrypted(expression: Expression<unknown, string, boolean>): string
+    {
+        if ("$column" in expression && typeof expression.$column === "string" && "$table" in expression && typeof expression.$table === "string")
+        {
+            return `the encrypted column '${expression.$column}' of '${expression.$table}'`;
+        }
+
+        return "an encrypted column's value";
+    }
+
+    /**
+     * The OPERAND half of the encrypted-column refusal. The column
+     * refuses its own members, but a comparison or computation whose
+     * OTHER side is an encrypted column would splice its ciphertext in
+     * just the same — `email.eq(ssn)` can only match nothing,
+     * `email.concat(ssn)` would return the token typed as text. Every
+     * operand position funnels through `comparandNode`, so one check
+     * here closes them all; the assignment route inherits it, and
+     * `excluded()` of the same encrypted column stays the one expression
+     * an encrypted column itself accepts, on its own override.
+     */
+    private static requireUnencryptedOperand(operand: Expression<unknown, string, boolean>): void
+    {
+        if (operand.family !== ColumnFamily.Encrypted)
+        {
+            return;
+        }
+
+        throw new QueryBuildError(
+            `${Expression.describeEncrypted(operand)} cannot be an operand — the database holds only its ciphertext, so the ` +
+            "comparison or computation would work on the token; read the rows and compare in the application, or keep a " +
+            "searchable column beside it"
+        );
+    }
+
+    /**
+     * The subquery form of the operand refusal: `email.in(select ssn …)`
+     * would match plaintexts against tokens and find nothing. The column
+     * a single-column select yields is its projected item — or the one
+     * source's first declared column when nothing was selected.
+     */
+    private static requireUnencryptedSingleColumn(statement: SelectStatementNode | SetOperationNode, verb: string): void
+    {
+        if (Expression.singleColumnFamilyOf(statement) === ColumnFamily.Encrypted)
+        {
+            throw new QueryBuildError(
+                `${verb} cannot match against a subquery that selects an encrypted column — the database holds only its ciphertext, ` +
+                "so no plaintext would ever match; read the rows and compare in the application"
+            );
+        }
+    }
+
+    private static singleColumnFamilyOf(statement: SelectStatementNode | SetOperationNode): ColumnFamily | null
+    {
+        if (statement.kind === "set_operation")
+        {
+            return Expression.singleColumnFamilyOf(statement.left);
+        }
+
+        if (statement.projection !== null)
+        {
+            return statement.projection.find((item) => item.hidden === false)?.family ?? null;
+        }
+
+        const source = statement.from;
+
+        if (source === null)
+        {
+            return null;
+        }
+
+        if (source.kind === "subquery_source")
+        {
+            return source.statement.kind === "select" || source.statement.kind === "set_operation"
+                ? Expression.singleColumnFamilyOf(source.statement)
+                : null;
+        }
+
+        return source.columns.at(0)?.family ?? null;
+    }
+
     private membership<OtherRefs extends string>(
         values: readonly Type[] | SingleColumnQuery<Type | null, OtherRefs>,
         negated: boolean
@@ -310,9 +395,12 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
         }
 
         const subquery = values as SingleColumnQuery<Type | null, OtherRefs>;
+        const statement = subquery.toSelectNode();
+
+        Expression.requireUnencryptedSingleColumn(statement, negated ? "notIn()" : "in()");
 
         return new BooleanExpression(
-            { kind: "in_subquery", expression: this.node, statement: subquery.toSelectNode(), negated },
+            { kind: "in_subquery", expression: this.node, statement, negated },
             Expression.mergeAliases(this.referencedAliases, subquery.freeAliases)
         );
     }

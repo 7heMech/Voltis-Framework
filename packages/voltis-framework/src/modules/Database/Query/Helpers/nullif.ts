@@ -12,6 +12,8 @@ export function nullif<Source extends Expression<unknown, string, boolean>, Othe
     value: Comparand<Source["$type"], OtherRefs>
 ): OperatorsForFamily<Source["$family"], Source["$type"] | null, Source["$refs"] | OtherRefs>
 {
+    FamilyExpressionFactory.requireUnencrypted("nullif()", [expression, value]);
+
     const valueNode = value instanceof Expression
         ? value.node
         : { kind: "bind" as const, value: value as DatabaseValue, castTo: null };

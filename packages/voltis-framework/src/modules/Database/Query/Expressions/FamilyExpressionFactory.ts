@@ -21,7 +21,9 @@ export type AnyExpression = Expression<unknown, string, boolean>;
  * (never a class name) and fail-closed. `deriveFrom` carries the
  * facts a family needs beyond its literal (the enum type, the
  * temporal kind, the vector dimensions, the full-text configuration)
- * over from the source expression.
+ * over from the source expression. `requireUnencrypted` is the
+ * refusal every composition runs FIRST, over every argument — the
+ * family source is one argument among them, never the only guard.
  */
 export class FamilyExpressionFactory
 {
@@ -82,14 +84,39 @@ export class FamilyExpressionFactory
                     "an enum-typed derived value needs its enum type — derive it from an enum column or cast to an enum declaration"
                 );
             case ColumnFamily.Encrypted:
-                throw new QueryBuildError(
-                    "an encrypted column cannot take part in an expression — the database holds only its ciphertext, so a " +
-                    "coalesce, nullif, greatest, least, case or cast over it would compute on the token; read the rows and " +
-                    "compute in the application"
-                );
+                throw FamilyExpressionFactory.encryptedRefusal("a derived expression");
             default:
                 return FamilyExpressionFactory.unknownFamily(family);
         }
+    }
+
+    /**
+     * The argument-position refusal every composition passes BEFORE it
+     * picks a family source: an encrypted column in ANY argument — not
+     * only the first — would compute over ciphertext on the read side,
+     * and bind a plaintext beside the token in the clear on the write
+     * side. Values pass; only an expression can carry the family.
+     */
+    public static requireUnencrypted(verb: string, candidates: readonly unknown[]): void
+    {
+        for (const candidate of candidates)
+        {
+            if (candidate instanceof Expression && candidate.family === ColumnFamily.Encrypted)
+            {
+                throw FamilyExpressionFactory.encryptedRefusal(verb, candidate);
+            }
+        }
+    }
+
+    private static encryptedRefusal(subject: string, candidate: AnyExpression | null = null): QueryBuildError
+    {
+        const described = candidate === null ? "an encrypted column's value" : Expression.describeEncrypted(candidate);
+
+        return new QueryBuildError(
+            `${subject} cannot take ${described} — the database holds only its ciphertext, ` +
+            "so the expression would compute on the token, and a plaintext bound beside it would cross the wire in the clear; " +
+            "read the rows and compute in the application"
+        );
     }
 
     private static unknownFamily(family: never): never

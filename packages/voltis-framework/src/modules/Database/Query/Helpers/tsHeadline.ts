@@ -1,6 +1,7 @@
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { FamilyExpressionFactory } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
 import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
 import { TextExpression } from "@voltis/modules/Database/Query/Expressions/TextExpression";
 import { TsQueryExpression } from "@voltis/modules/Database/Query/Expressions/TsQueryExpression";
@@ -14,6 +15,8 @@ export function tsHeadline<Refs extends string, OtherRefs extends string = never
     configuration: string | null = null
 ): TextExpression<string | null, Refs | OtherRefs, false, "tsHeadline">
 {
+    FamilyExpressionFactory.requireUnencrypted("tsHeadline()", [document]);
+
     const queryExpression = query instanceof TsQueryExpression
         ? query
         : TsQueryExpression.parse(TsQueryParser.WebSearch, configuration, query);

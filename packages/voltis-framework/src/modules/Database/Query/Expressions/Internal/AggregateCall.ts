@@ -16,7 +16,8 @@ export class AggregateCall
     ): AggregateExpression<Type, Refs, NeverNull, Key>
     {
         // Counting a column counts its non-null cells, which ciphertext
-        // answers honestly; every other aggregate would compute over it.
+        // answers honestly; every other aggregate would compute over it,
+        // and `distinct()` refuses on the expression itself.
         if (argument !== null && argument.family === ColumnFamily.Encrypted && name !== AggregateName.Count)
         {
             throw new QueryBuildError(`${name}() cannot aggregate an encrypted column — the database holds only its ciphertext; read the rows and aggregate in the application`);
@@ -29,6 +30,6 @@ export class AggregateCall
             decode: cell.decode,
             isNeverNull: cell.isNeverNull,
             defaultKey,
-        });
+        }, argument?.family ?? null);
     }
 }

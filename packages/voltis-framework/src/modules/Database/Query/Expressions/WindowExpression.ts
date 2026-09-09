@@ -1,4 +1,5 @@
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { FrameBoundKind } from "@voltis/modules/Database/Query/Ast/FrameBoundKind";
 import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
@@ -54,6 +55,17 @@ export class WindowExpression<Type, Refs extends string, NeverNull extends boole
 
         const partitionBy = window.partitionBy ?? [];
         const orderBy = window.orderBy ?? [];
+        const encryptedPartition = partitionBy.find((expression) => expression.family === ColumnFamily.Encrypted);
+
+        // Ciphertext is randomised per encryption: partitioned by it,
+        // every row forms its own partition — valid SQL, wrong answer.
+        if (encryptedPartition !== undefined)
+        {
+            throw new QueryBuildError(
+                `a window cannot partition by ${Expression.describeEncrypted(encryptedPartition)} — ciphertext is randomised per ` +
+                "encryption, so every row would form its own partition; partition by another column"
+            );
+        }
 
         return {
             over: {

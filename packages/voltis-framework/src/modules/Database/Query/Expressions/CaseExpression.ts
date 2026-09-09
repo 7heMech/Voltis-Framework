@@ -40,6 +40,8 @@ export class CaseExpression<Type, Refs extends string, Family extends ColumnFami
         value: Branch
     ): CaseExpression<BranchType<Branch>, Refs | BranchRefs<Branch>, BranchFamily<Branch>>
     {
+        FamilyExpressionFactory.requireUnencrypted("caseWhen()", [value]);
+
         const source = value instanceof Expression ? value : null;
 
         return new CaseExpression(
@@ -60,6 +62,8 @@ export class CaseExpression<Type, Refs extends string, Family extends ColumnFami
         value: Branch
     ): CaseExpression<Type | BranchType<Branch>, Refs | OtherRefs | BranchRefs<Branch>, CaseFamily<Family, Branch>>
     {
+        FamilyExpressionFactory.requireUnencrypted("when()", [value]);
+
         const source = value instanceof Expression ? value : null;
 
         return new CaseExpression(
@@ -84,6 +88,8 @@ export class CaseExpression<Type, Refs extends string, Family extends ColumnFami
         value: Branch
     ): OperatorsForFamily<CaseFamily<Family, Branch>, Type | BranchType<Branch>, Refs | BranchRefs<Branch>>
     {
+        FamilyExpressionFactory.requireUnencrypted("else()", [value]);
+
         const source = value instanceof Expression ? value : null;
         const familySource = this.familySource ?? source;
         const parts = this.partsWith({

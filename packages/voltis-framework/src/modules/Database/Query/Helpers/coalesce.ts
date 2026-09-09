@@ -21,6 +21,8 @@ export function coalesce<Alternatives extends readonly unknown[]>(
         throw new QueryBuildError("coalesce() needs at least one argument");
     }
 
+    FamilyExpressionFactory.requireUnencrypted("coalesce()", alternatives);
+
     const source = alternatives.find((alternative): alternative is AnyExpression => alternative instanceof Expression) ?? null;
     const argumentNodes: ExpressionNode[] = alternatives.map((alternative) =>
         alternative instanceof Expression ? alternative.node : BindNodes.plain(alternative)

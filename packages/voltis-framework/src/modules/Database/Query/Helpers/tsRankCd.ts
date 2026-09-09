@@ -1,6 +1,7 @@
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { FamilyExpressionFactory } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
 import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
 import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
 import { TsQueryExpression } from "@voltis/modules/Database/Query/Expressions/TsQueryExpression";
@@ -13,6 +14,8 @@ export function tsRankCd<Refs extends string, OtherRefs extends string = never>(
     query: string | TsQueryExpression<OtherRefs>
 ): NumericExpression<number, Refs | OtherRefs, false, "tsRankCd">
 {
+    FamilyExpressionFactory.requireUnencrypted("tsRankCd()", [vector]);
+
     const queryExpression = query instanceof TsQueryExpression
         ? query
         : TsQueryExpression.parse(TsQueryParser.WebSearch, vector.configuration, query);

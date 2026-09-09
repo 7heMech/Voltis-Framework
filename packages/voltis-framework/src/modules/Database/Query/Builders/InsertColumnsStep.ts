@@ -1,4 +1,3 @@
-import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { WriteValueBinder } from "@voltis/modules/Database/Query/Builders/Internal/WriteValueBinder";
 import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
@@ -41,20 +40,6 @@ export class InsertColumnsStep<Target extends WriteTarget, Columns extends reado
     {
         const step = this as unknown as InsertColumnsStep<Target, Columns>;
         const listedProperties = step.columns.map((column) => column.$column);
-        const encryptedColumn = step.target.$columns.find(
-            (column) => listedProperties.includes(column.$column) && column.family === ColumnFamily.Encrypted
-        );
-
-        // The select's rows never pass through the execution boundary as
-        // values: whatever it produces lands in the column as it is.
-        if (encryptedColumn !== undefined)
-        {
-            throw new QueryBuildError(
-                `columns(...).from(select) cannot fill the encrypted column '${encryptedColumn.$column}' — the select's rows are stored ` +
-                "as the database computes them, never encrypted; insert the rows with values() instead"
-            );
-        }
-
         const selectedProperties = select.toNamedQuery("insert_source", { isRecursive: false }).$columns.map((column) => column.$column);
         const isSameList = selectedProperties.length === listedProperties.length
             && selectedProperties.every((property, index) => property === listedProperties[index]);

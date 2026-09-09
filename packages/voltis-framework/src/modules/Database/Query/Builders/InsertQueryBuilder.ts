@@ -1,3 +1,4 @@
+import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { InsertColumnsStep } from "@voltis/modules/Database/Query/Builders/InsertColumnsStep";
@@ -110,13 +111,20 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
         return new InsertColumnsStep(this, this.target, columns);
     }
 
-    /** The continuation of `columns(...).from(select)` — the step's, not userland's. */
+    /**
+     * The continuation of `columns(...).from(select)` — the step's, not
+     * userland's, but public, so the guards hold HERE for every caller:
+     * the insert has no rows yet, and no listed column is encrypted.
+     */
     public withSelect(
         columnNames: readonly string[],
         select: SelectStatementNode | SetOperationNode,
         selectFreeAliases: readonly string[]
     ): InsertQueryBuilder<Target>
     {
+        this.requireNoSource("columns(...).from(select)");
+        this.requireUnencryptedColumns(columnNames);
+
         return this.derive({
             node: { ...this.node, columns: columnNames, select },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, selectFreeAliases),
@@ -238,6 +246,22 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
         if (column.$table !== this.target.$alias)
         {
             throw new QueryBuildError(`${verb} takes columns of '${this.target.$alias}' — received a column of '${column.$table}'`);
+        }
+    }
+
+    /** The select's rows never pass through the execution boundary as values: whatever it produces lands in the column as it is. */
+    private requireUnencryptedColumns(columnNames: readonly string[]): void
+    {
+        const encryptedColumn = this.target.$columns.find(
+            (column) => column.family === ColumnFamily.Encrypted && columnNames.includes(WriteValueBinder.columnNameOf(this.target, column.$column))
+        );
+
+        if (encryptedColumn !== undefined)
+        {
+            throw new QueryBuildError(
+                `columns(...).from(select) cannot fill the encrypted column '${encryptedColumn.$column}' — the select's rows are stored ` +
+                "as the database computes them, never encrypted; insert the rows with values() instead"
+            );
         }
     }
 }

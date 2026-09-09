@@ -2,6 +2,7 @@ import { AggregateExpression } from "@voltis/modules/Database/Query/Expressions/
 import { AggregateName } from "@voltis/modules/Database/Query/Ast/AggregateName";
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { FamilyExpressionFactory } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
 import { LensCast } from "@voltis/modules/Database/Query/Expressions/Internal/LensCast";
 import type { AggregateOf } from "@voltis/modules/Database/Query/Expressions/Types/AggregateLens";
 import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
@@ -12,6 +13,8 @@ export function stringAgg<Refs extends string>(
     delimiter: string
 ): AggregateOf<"text", string | null, Refs, false, "stringAgg">
 {
+    FamilyExpressionFactory.requireUnencrypted("stringAgg()", [expression]);
+
     return LensCast.narrow(new AggregateExpression<string | null, Refs, false, "stringAgg">({
         node: {
             kind: "aggregate",
@@ -25,5 +28,5 @@ export function stringAgg<Refs extends string>(
         decode: DeclaredDecode.None,
         isNeverNull: false,
         defaultKey: "stringAgg",
-    }));
+    }, expression.family));
 }

@@ -1,5 +1,7 @@
 import { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { WindowExpression } from "@voltis/modules/Database/Query/Expressions/WindowExpression";
 import type { AggregateNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
@@ -17,10 +19,14 @@ export class AggregateExpression<Type, Refs extends string, NeverNull extends bo
 {
     public readonly aggregateNode: AggregateNode;
 
-    public constructor(parts: ExpressionParts<Key> & { readonly node: AggregateNode })
+    /** The aggregated expression's family, `null` for `count(*)` — what `distinct()` judges: ciphertext cannot be de-duplicated. */
+    private readonly argumentFamily: ColumnFamily | null;
+
+    public constructor(parts: ExpressionParts<Key> & { readonly node: AggregateNode }, argumentFamily: ColumnFamily | null)
     {
         super(parts);
         this.aggregateNode = parts.node;
+        this.argumentFamily = argumentFamily;
     }
 
     /** `filter (where …)` — aggregates only the rows the condition admits. */
@@ -31,15 +37,24 @@ export class AggregateExpression<Type, Refs extends string, NeverNull extends bo
         return new AggregateExpression({
             ...this.partsWith({ referencedAliases: Expression.mergeAliases(this.referencedAliases, condition.referencedAliases) }),
             node: { ...this.aggregateNode, filter: condition.node },
-        });
+        }, this.argumentFamily);
     }
 
+    /** `count(distinct …)` and friends; refused over an encrypted column, whose every token is distinct. */
     public distinct(): AggregateExpression<Type, Refs, NeverNull, Key>
     {
+        if (this.argumentFamily === ColumnFamily.Encrypted)
+        {
+            throw new QueryBuildError(
+                "distinct() cannot de-duplicate an encrypted column's cells — ciphertext is randomised per encryption, so every token is " +
+                "distinct and count(distinct …) would be the row count; count the distinct plaintexts in the application"
+            );
+        }
+
         return new AggregateExpression({
             ...this.partsWith({}),
             node: { ...this.aggregateNode, distinct: true },
-        });
+        }, this.argumentFamily);
     }
 
     /** The aggregate over a window — a window function whose name is the aggregate's. */
