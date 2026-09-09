@@ -38,6 +38,17 @@ type StreamPhase = "created" | "open" | "closed";
  * the connection, warns (text and count), and makes the next pull
  * reject with `StreamIdleTimeoutError`. It holds nothing open and
  * never keeps the process alive.
+ *
+ * EVERY unit of cursor work is serialised on one chain — the pulls,
+ * the close that ends them, and the idle watchdog's expiry alike. A
+ * release must never overlap a read still on the socket: outside a
+ * transaction it would hand the next waiter a connection with a live
+ * portal on it, and the release itself would race an unfinished
+ * exchange. Inside a transaction the session queue serialises the
+ * cursor's own work, but the stream's release is the stream's, so the
+ * invariant lives HERE, where both leases inherit it rather than
+ * each implementing it. It is also what makes settling single-flight:
+ * every `settle()` call site runs on the chain, so no two can overlap.
  */
 export class ResultStream<Row extends object> implements AsyncIterable<Row>, AsyncIterator<Row>, OpenStream
 {
@@ -56,6 +67,15 @@ export class ResultStream<Row extends object> implements AsyncIterable<Row>, Asy
     private bufferIndex = 0;
     private isExhausted = false;
     private pullChain: Promise<unknown> = Promise.resolve();
+
+    /**
+     * Bumped whenever the rows this stream is holding stop being part
+     * of an answer it can finish — a settle, or a transaction taking
+     * its cursor away. A pull captures it before its awaits and
+     * re-reads it after, so a batch that arrives into a stream that
+     * moved on underneath it is discarded rather than handed out.
+     */
+    private generation = 0;
     private idleTimer: ReturnType<typeof setTimeout> | null = null;
     private wasClosedByIdleTimeout = false;
     private openedAtMonotonicMs: number | null = null;
@@ -86,11 +106,22 @@ export class ResultStream<Row extends object> implements AsyncIterable<Row>, Asy
     /** Pulls are serialised: two overlapping `next()` calls resolve in order over one cursor. */
     public next(): Promise<IteratorResult<Row>>
     {
-        const pull = this.pullChain.then(() => this.pull(), () => this.pull());
+        return this.enqueue(() => this.pull());
+    }
 
-        this.pullChain = pull.then(() => undefined, () => undefined);
+    /**
+     * Queue one unit of cursor work behind whatever is already in
+     * flight. A failed unit does not break the chain — the next unit
+     * runs either way, and learns what happened from the stream's own
+     * state rather than from its predecessor's outcome.
+     */
+    private enqueue<ResultType>(work: () => Promise<ResultType>): Promise<ResultType>
+    {
+        const queued = this.pullChain.then(work, work);
 
-        return pull;
+        this.pullChain = queued.then(() => undefined, () => undefined);
+
+        return queued;
     }
 
     /** The consumer stopped early — what `for await` calls on `break`, `return` and a thrown loop body. */
@@ -108,10 +139,18 @@ export class ResultStream<Row extends object> implements AsyncIterable<Row>, Asy
         throw error;
     }
 
-    /** Close the cursor and release the connection; a stream never opened releases nothing. Idempotent. */
+    /**
+     * Close the cursor and release the connection; a stream never
+     * opened releases nothing. Idempotent, and QUEUED behind whatever
+     * pull is in flight — a release that overtook a read would return
+     * a connection whose socket still carries an unfinished exchange.
+     * So a `close()` during a pull resolves when that pull is done,
+     * which is what `for await` + `break`, a cancel-by-timeout, and
+     * the request-settlement leak net all rely on.
+     */
     public async close(): Promise<void>
     {
-        await this.settle(StreamReleaseOutcome.Returned, null);
+        await this.enqueue(() => this.settle(StreamReleaseOutcome.Returned, null));
     }
 
     /**
@@ -123,50 +162,84 @@ export class ResultStream<Row extends object> implements AsyncIterable<Row>, Asy
      */
     public dropFetchedRows(): void
     {
+        // Before the first pull completes there is no cursor to lose
+        // and nothing fetched to drop; a control statement racing the
+        // open must not make the first batch look stale.
+        if (this.phase !== "open")
+        {
+            return;
+        }
+
+        this.generation += 1;
         this.bufferedRows = [];
         this.bufferIndex = 0;
         this.isExhausted = false;
     }
 
+    /**
+     * One pull, re-attempted when the stream moves underneath it. Each
+     * attempt re-reads the stream's state from the top, so a mutation
+     * that landed during an await is met by the guards rather than
+     * papered over: a settled stream ends, and a cursor a transaction
+     * took away sends the next read back to the session, whose own
+     * settled and aborted guards answer. Only a mutation continues the
+     * loop, and each mutation moves the stream closer to a terminal
+     * state, so it cannot spin.
+     */
     private async pull(): Promise<IteratorResult<Row>>
     {
-        this.clearIdleTimer();
-
-        if (this.wasClosedByIdleTimeout)
+        for (;;)
         {
-            // The window is non-null by construction: the timer that set
-            // this flag only exists under a window.
-            throw new StreamIdleTimeoutError(this.idleTimeoutMs ?? 0, this.statementDescription);
-        }
+            this.clearIdleTimer();
 
-        if (this.phase === "closed")
-        {
+            if (this.wasClosedByIdleTimeout)
+            {
+                // The window is non-null by construction: the timer that set
+                // this flag only exists under a window.
+                throw new StreamIdleTimeoutError(this.idleTimeoutMs ?? 0, this.statementDescription);
+            }
+
+            if (this.phase === "closed")
+            {
+                return { done: true, value: undefined };
+            }
+
+            const generationAtEntry = this.generation;
+
+            if (this.phase === "created")
+            {
+                await this.open();
+            }
+
+            if (this.bufferIndex >= this.bufferedRows.length && this.isExhausted === false)
+            {
+                await this.readBatch();
+            }
+
+            // The stream moved on while this attempt was awaiting — its
+            // transaction dropped the fetched rows, so `readBatch()` let
+            // the batch it was carrying fall. Starting the attempt again
+            // is what sends the next read to the cursor that is gone,
+            // where the session's own guards answer.
+            if (this.generation !== generationAtEntry)
+            {
+                continue;
+            }
+
+            if (this.bufferIndex < this.bufferedRows.length)
+            {
+                const row = this.bufferedRows[this.bufferIndex];
+
+                this.bufferIndex += 1;
+                this.armIdleTimer();
+
+                return { done: false, value: row as unknown as Row };
+            }
+
+            await this.settle(StreamReleaseOutcome.Exhausted, null);
+
             return { done: true, value: undefined };
         }
-
-        if (this.phase === "created")
-        {
-            await this.open();
-        }
-
-        if (this.bufferIndex >= this.bufferedRows.length && this.isExhausted === false)
-        {
-            await this.readBatch();
-        }
-
-        if (this.bufferIndex < this.bufferedRows.length)
-        {
-            const row = this.bufferedRows[this.bufferIndex];
-
-            this.bufferIndex += 1;
-            this.armIdleTimer();
-
-            return { done: false, value: row as unknown as Row };
-        }
-
-        await this.settle(StreamReleaseOutcome.Exhausted, null);
-
-        return { done: true, value: undefined };
     }
 
     private async open(): Promise<void>
@@ -198,13 +271,28 @@ export class ResultStream<Row extends object> implements AsyncIterable<Row>, Asy
             throw new Error("ResultStream has no cursor while open — the lease must hand one back from acquire().");
         }
 
+        const generationAtRead = this.generation;
+
         try
         {
             const batch = await this.cursor.read();
+            const assembledRows = await this.assembler.assemble(
+                { rows: batch.rows, columnNames: batch.columnNames, affectedCount: null },
+                this.projection
+            );
+
+            // The stream moved on while the read was on the wire: the
+            // batch belongs to a cursor a transaction took away, so it
+            // never reaches the buffer — `pull()` re-reads, and the
+            // session answers for the cursor that is gone.
+            if (this.generation !== generationAtRead)
+            {
+                return;
+            }
 
             this.batchCount += 1;
             this.rowCount += batch.rows.length;
-            this.bufferedRows = await this.assembler.assemble({ rows: batch.rows, columnNames: batch.columnNames, affectedCount: null }, this.projection);
+            this.bufferedRows = assembledRows;
             this.bufferIndex = 0;
             this.isExhausted = batch.rows.length === 0;
         }
@@ -224,6 +312,7 @@ export class ResultStream<Row extends object> implements AsyncIterable<Row>, Asy
 
         const wasOpen = this.phase === "open";
 
+        this.generation += 1;
         this.phase = "closed";
         this.clearIdleTimer();
         this.bufferedRows = [];
@@ -270,11 +359,20 @@ export class ResultStream<Row extends object> implements AsyncIterable<Row>, Asy
     /**
      * The watchdog fired between pulls: the consumer holds a
      * connection it has stopped reading from. Closed and released
-     * here; the consumer learns from its next pull.
+     * here — on the chain, like every other release — and the consumer
+     * learns from its next pull.
      */
     private async expireForIdleness(): Promise<void>
     {
-        if (this.phase !== "open")
+        await this.enqueue(() => this.expireIfStillIdle());
+    }
+
+    private async expireIfStillIdle(): Promise<void>
+    {
+        // A pull ran while this expiry waited its turn on the chain, so
+        // the stream is not idle after all — and that pull armed the
+        // window that governs it now.
+        if (this.phase !== "open" || this.idleTimer !== null)
         {
             return;
         }
