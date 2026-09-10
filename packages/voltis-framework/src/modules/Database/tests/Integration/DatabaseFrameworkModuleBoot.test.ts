@@ -9,6 +9,7 @@ import { DatabaseFrameworkModule } from "@voltis/modules/Database/DatabaseFramew
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
+import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { hasGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
@@ -19,6 +20,7 @@ import {
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 
 // The boot checker reports through the Database log channel; without
@@ -59,6 +61,58 @@ const REFUSED_PORT_CONFIG: DatabaseConfigShape = {
     },
 };
 
+/**
+ * A reachable connection entry. Its target is never dialled — the
+ * cases that use it run the module over a scripted driver — so the
+ * host is a name, not a place.
+ */
+const SCRIPTED_SERVER_CONFIG: DatabaseConfigShape = {
+    default: "primary",
+    bootCheck: "warn",
+    connections: {
+        primary: {
+            driver: "postgres",
+            host: "primary.internal",
+            database: "app_db",
+            username: "app_user",
+        },
+    },
+};
+
+/**
+ * The module over a driver the test scripts. `createDriver()` is a
+ * SEAM, and this subclass is its only user: the version floor aborts
+ * the boot on what a server answers, which no supported database can
+ * be made to say, so without it those aborts would be the module's
+ * only untested lines.
+ */
+class ScriptedDriverDatabaseFrameworkModule extends DatabaseFrameworkModule
+{
+    public constructor(private readonly scriptedDriver: DatabaseDriver)
+    {
+        super();
+    }
+
+    protected override createDriver(): DatabaseDriver
+    {
+        return this.scriptedDriver;
+    }
+}
+
+/** A server that answers the boot probe with the version the case is about. */
+function driverReportingVersion(versionNum: string): FakeDriver
+{
+    return new FakeDriver({
+        configureNewConnection: (connection) =>
+        {
+            connection.scriptResultFor("select version()", {
+                rows: [{ version: "PostgreSQL 17.13 (Ubuntu 17.13-1) on aarch64-unknown-linux-gnu", version_num: versionNum }],
+                affectedCount: 1,
+            });
+        },
+    });
+}
+
 function installDatabaseConfig(databaseConfig: DatabaseConfigShape): void
 {
     const repository = installTestConfigRepository();
@@ -77,6 +131,35 @@ function registeredModule(databaseConfig: DatabaseConfigShape): {
     module.register(container);
 
     return { module, container };
+}
+
+function registeredScriptedModule(databaseConfig: DatabaseConfigShape, driver: DatabaseDriver): {
+    module: DatabaseFrameworkModule;
+    container: ServiceContainer;
+}
+{
+    installDatabaseConfig(databaseConfig);
+
+    const module = new ScriptedDriverDatabaseFrameworkModule(driver);
+    const container = createTestServiceContainer();
+
+    module.register(container);
+
+    return { module, container };
+}
+
+async function captureBootError(module: DatabaseFrameworkModule, container: ServiceContainer): Promise<unknown>
+{
+    try
+    {
+        await module.boot(container);
+    }
+    catch (thrown)
+    {
+        return thrown;
+    }
+
+    return null;
 }
 
 function captureRegisterError(databaseTreeValue?: unknown): unknown
@@ -229,6 +312,86 @@ describe("DatabaseFrameworkModule integration", () => {
             await module.boot(container);
 
             const manager = await container.resolve(DatabaseManager);
+            expect(manager.bootCheckReport()).toEqual({ kind: "check-off", connectionNames: ["primary"] });
+        });
+    });
+
+
+    describe("boot() — the version floor aborts under EVERY mode", () => {
+        test.each([
+            ["warn", "warn"],
+            ["require", "require"],
+        ])("%s mode aborts on a server below the floor — compatibility is not a matter of policy", async (_label, bootCheck) => {
+            const { module, container } = registeredScriptedModule(
+                { ...SCRIPTED_SERVER_CONFIG, bootCheck: bootCheck as DatabaseConfigShape["bootCheck"] },
+                driverReportingVersion("170013")
+            );
+            const failure = await captureBootError(module, container);
+
+            expect(failure).toBeInstanceOf(DatabaseBootCheckFailedError);
+            expect((failure as DatabaseBootCheckFailedError).reason).toBe("unsupported");
+            expect((failure as DatabaseBootCheckFailedError).connectionName).toBe("primary");
+            expect((failure as Error).message).toContain("aborts under every 'database.bootCheck' mode");
+        });
+
+        test("a server whose version cannot be read aborts the same way — an unreadable version is not a supported one", async () => {
+            const { module, container } = registeredScriptedModule(
+                SCRIPTED_SERVER_CONFIG,
+                driverReportingVersion("eighteen")
+            );
+            const failure = await captureBootError(module, container);
+
+            expect(failure).toBeInstanceOf(DatabaseBootCheckFailedError);
+            expect((failure as DatabaseBootCheckFailedError).reason).toBe("unsupported");
+            expect((failure as Error).message).toContain("reported no parseable server_version_num");
+        });
+
+        test("the outcome is recorded on the manager BEFORE the abort, so the status box can still name what was found", async () => {
+            const { module, container } = registeredScriptedModule(
+                SCRIPTED_SERVER_CONFIG,
+                driverReportingVersion("170013")
+            );
+
+            await captureBootError(module, container);
+
+            const manager = await container.resolve(DatabaseManager);
+            const report = manager.bootCheckReport();
+
+            expect(report?.kind).toBe("checked");
+            expect(report?.kind === "checked" ? report.outcomes[0] : null).toMatchObject({
+                connectionName: "primary",
+                status: "unsupported",
+                serverVersionNum: 170013,
+            });
+        });
+
+        test("a server at the floor boots clean — the abort above is the floor firing, not the scripted driver failing", async () => {
+            const { module, container } = registeredScriptedModule(
+                SCRIPTED_SERVER_CONFIG,
+                driverReportingVersion("180000")
+            );
+
+            expect(await captureBootError(module, container)).toBeNull();
+
+            const manager = await container.resolve(DatabaseManager);
+            const report = manager.bootCheckReport();
+
+            expect(report?.kind === "checked" ? report.outcomes[0].status : null).toBe("connected");
+        });
+
+        test("off mode boots an unsupported server clean — only the probe finds the floor, and off skips the probe", async () => {
+            // The documented consequence of turning the check off: the
+            // floor is a compatibility contract the probe enforces, so
+            // opting out of the probe opts out of the contract.
+            const { module, container } = registeredScriptedModule(
+                { ...SCRIPTED_SERVER_CONFIG, bootCheck: "off" },
+                driverReportingVersion("170013")
+            );
+
+            expect(await captureBootError(module, container)).toBeNull();
+
+            const manager = await container.resolve(DatabaseManager);
+
             expect(manager.bootCheckReport()).toEqual({ kind: "check-off", connectionNames: ["primary"] });
         });
     });

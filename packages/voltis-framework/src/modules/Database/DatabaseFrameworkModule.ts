@@ -15,6 +15,7 @@ import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/Data
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
 import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBudget";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
@@ -78,7 +79,7 @@ export class DatabaseFrameworkModule extends FrameworkModule
     public static readonly displayName: string = "DatabaseFrameworkModule";
 
     private manager: DatabaseManager | null = null;
-    private driver: PostgresDriver | null = null;
+    private driver: DatabaseDriver | null = null;
 
     public override register(container: ServiceContainer): void
     {
@@ -93,7 +94,7 @@ export class DatabaseFrameworkModule extends FrameworkModule
         const databaseConfig = config.getOrFail<DatabaseConfigShape>("database");
         const fallbackApplicationName = config.get<string>("app.name", FALLBACK_APPLICATION_NAME);
 
-        const driver = new PostgresDriver();
+        const driver = this.createDriver();
         DatabaseConfigValidator.validate(databaseConfig, driver, fallbackApplicationName);
 
         const manager = new DatabaseManager(databaseConfig, container, fallbackApplicationName, driver);
@@ -127,6 +128,22 @@ export class DatabaseFrameworkModule extends FrameworkModule
             () => new DatabaseRequestState(),
             "DatabaseRequestState"
         );
+    }
+
+    /**
+     * The driver every connection this module wires runs on.
+     *
+     * A test SEAM, not an extension point: `PostgresDriver` is the one
+     * shipped driver and userland has no business swapping it. The
+     * override exists for the one boot decision that only a SERVER's
+     * answer can reach — a version below the floor, which aborts the
+     * boot under every `bootCheck` mode and which no supported
+     * database can be made to report. An unreachable target needs no
+     * seam: a refused port proves it with the real driver.
+     */
+    protected createDriver(): DatabaseDriver
+    {
+        return new PostgresDriver();
     }
 
     public override async boot(_container: ServiceContainer): Promise<void>
