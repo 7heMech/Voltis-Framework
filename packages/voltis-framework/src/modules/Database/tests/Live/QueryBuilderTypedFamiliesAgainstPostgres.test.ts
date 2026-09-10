@@ -4,6 +4,7 @@ import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/L
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
 import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { cast } from "@voltis/modules/Database/Query/Helpers/cast";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
 import { json } from "@voltis/modules/Database/Schema/Helpers/json";
@@ -198,6 +199,21 @@ describe("typed column families against Postgres", () => {
             );
 
             expect(matched).toBe(1);
+        });
+
+        liveTest("a nested array is measured by casting the descended leaf back to a document", async () => {
+            // A descended leaf is a VALUE, not a document, so the
+            // document operators are not on it; the cast is the
+            // supported way back to them, and it emits the server's
+            // own jsonb_array_length over the descent.
+            const length = await withConnection(
+                async (connection) => await connection
+                    .from(documents)
+                    .where(documents.plan.eq("pro"))
+                    .value(cast(documents.doc.field("items"), jsonb()).arrayLength())
+            );
+
+            expect(length).toBe(3);
         });
 
         liveTest("the server has NO equality operator for json — which is why the column's own surface refuses it", async () => {
