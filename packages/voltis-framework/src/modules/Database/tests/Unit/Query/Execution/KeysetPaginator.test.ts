@@ -1,0 +1,400 @@
+import { describe, expect, test } from "bun:test";
+
+import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
+import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { RecordingQueryTarget, driverResult } from "@voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
+import { archive, posts, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies, withEncryption } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import type { Cursor } from "@voltis/modules/Database/Query/Execution/Types/Cursor";
+import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+
+/**
+ * `paginate()` walks by keyset and mints a cursor for each edge of the
+ * page it returned. The invariant this file exists to hold: a cursor
+ * is present exactly when its flag is true, in BOTH directions — the
+ * single `hasMore` it replaced meant "after" on a forward walk and
+ * "before" on a backward one, which no generic pagination component
+ * could read without also knowing which way it had walked.
+ *
+ * All three protections are exercised, because the security refusals
+ * live in the two protected ones and nothing else covers them in a
+ * suite that runs without a server.
+ */
+
+const ARCHIVE_COLUMNS = ["c0", "c1", "c2", "c3", "c4", "c5"];
+const ALL_IDS: readonly number[] = [1, 2, 3, 4, 5, 6];
+
+function archiveRow(id: number): DatabaseRow
+{
+    return { c0: id, c1: `user-${id}`, c2: "free", c3: null, c4: null, c5: id };
+}
+
+/** A target that answers each page from its own binds: everything past the boundary, in the direction the predicate asked for. */
+function walkingTarget(ids: readonly number[] = ALL_IDS): RecordingQueryTarget
+{
+    const target = new RecordingQueryTarget();
+
+    target.scriptResponderFor("from \"archive\"", (statement) => {
+        const numbers = statement.parameters.filter((parameter): parameter is number => typeof parameter === "number");
+        const limit = numbers.at(-1) ?? ids.length;
+        const boundary = numbers.length > 1 ? numbers[0] : null;
+
+        if (boundary === null)
+        {
+            return driverResult(ids.slice(0, limit).map(archiveRow), ARCHIVE_COLUMNS);
+        }
+
+        const matching = statement.text.includes("> $1")
+            ? ids.filter((id) => id > boundary)
+            : ids.filter((id) => id < boundary).reverse();
+
+        return driverResult(matching.slice(0, limit).map(archiveRow), ARCHIVE_COLUMNS);
+    });
+
+    return target;
+}
+
+function buildersOver(target: RecordingQueryTarget, protection: CursorProtection = CursorProtection.Plain): QueryBuilderFactory
+{
+    return new QueryBuilderFactory(
+        buildQueryBuilderDependencies(target, { container: withEncryption(createTestServiceContainer()), cursorProtection: protection })
+    );
+}
+
+function idsOf(items: readonly DatabaseRow[]): readonly number[]
+{
+    return items.map((row) => (row as { readonly id: number }).id);
+}
+
+async function captureRejection(work: () => Promise<unknown>): Promise<Error>
+{
+    try
+    {
+        await work();
+    }
+    catch (thrown)
+    {
+        return thrown as Error;
+    }
+
+    throw new Error("expected the page to reject, but it resolved");
+}
+
+function requireCursor(cursor: Cursor | null, description: string): Cursor
+{
+    if (cursor === null)
+    {
+        throw new Error(`expected ${description}, but the page carried none`);
+    }
+
+    return cursor;
+}
+
+describe("KeysetPaginator", () => {
+    describe("the page it returns", () => {
+        test("the first forward page carries its rows and a next cursor", async () => {
+            const builders = buildersOver(walkingTarget());
+            const page = await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 });
+
+            expect(idsOf(page.items)).toEqual([1, 2]);
+            expect(page.hasNext).toBe(true);
+            expect(page.nextCursor).not.toBeNull();
+        });
+
+        test("Regression: the first page has NO previous — it was not reached through a cursor", async () => {
+            // A single `hasMore` flag could not say this: it meant
+            // "after" walking forward and "before" walking back.
+            const builders = buildersOver(walkingTarget());
+            const page = await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 });
+
+            expect(page.hasPrevious).toBe(false);
+            expect(page.previousCursor).toBeNull();
+        });
+
+        test("a page reached through a cursor HAS a previous, because the page it came from existed", async () => {
+            const builders = buildersOver(walkingTarget());
+            const first = await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 });
+            const second = await builders.from(archive).orderBy(archive.id.asc())
+                .paginate({ size: 2, after: requireCursor(first.nextCursor, "a next cursor on the first page") });
+
+            expect(idsOf(second.items)).toEqual([3, 4]);
+            expect(second.hasPrevious).toBe(true);
+            expect(second.previousCursor).not.toBeNull();
+        });
+
+        test("the invariant holds on every page: a cursor is present exactly when its flag is true", async () => {
+            const builders = buildersOver(walkingTarget());
+            const first = await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 });
+            const second = await builders.from(archive).orderBy(archive.id.asc())
+                .paginate({ size: 2, after: requireCursor(first.nextCursor, "a next cursor") });
+
+            for (const page of [first, second])
+            {
+                expect(page.nextCursor !== null).toBe(page.hasNext);
+                expect(page.previousCursor !== null).toBe(page.hasPrevious);
+            }
+        });
+
+        test("a page over rows that all fit carries no next cursor", async () => {
+            const builders = buildersOver(walkingTarget([1, 2]));
+            const page = await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 5 });
+
+            expect(page.hasNext).toBe(false);
+            expect(page.nextCursor).toBeNull();
+        });
+
+        test("an empty first page carries neither cursor — there is no page on either side", async () => {
+            const builders = buildersOver(walkingTarget([]));
+            const page = await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 });
+
+            expect(page.items).toEqual([]);
+            expect(page.hasNext).toBe(false);
+            expect(page.hasPrevious).toBe(false);
+        });
+
+        test("the rows carry NO hidden keyset cell", async () => {
+            const builders = buildersOver(walkingTarget());
+            const page = await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 1 });
+
+            expect(Object.keys(page.items[0])).toEqual(["id", "email", "plan", "createdAt", "teamId"]);
+        });
+    });
+
+    describe("every protection round-trips", () => {
+        test.each([
+            [CursorProtection.Plain],
+            [CursorProtection.Signed],
+            [CursorProtection.Encrypted],
+        ])("a %s cursor is minted and read back by the same walk", async (protection) => {
+            const builders = buildersOver(walkingTarget(), protection);
+            const first = await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 });
+            const second = await builders.from(archive).orderBy(archive.id.asc())
+                .paginate({ size: 2, after: requireCursor(first.nextCursor, "a next cursor") });
+
+            expect(idsOf(second.items)).toEqual([3, 4]);
+        });
+
+        test("a per-call protection overrides the connection's default", async () => {
+            const builders = buildersOver(walkingTarget(), CursorProtection.Plain);
+            const signed = await builders.from(archive).orderBy(archive.id.asc())
+                .paginate({ size: 2, cursor: CursorProtection.Signed });
+
+            expect(requireCursor(signed.nextCursor, "a signed cursor")).toStartWith("vs1.");
+        });
+
+        test("a PLAIN cursor is inspectable, while an encrypted one is not", async () => {
+            const plainBuilders = buildersOver(walkingTarget(), CursorProtection.Plain);
+            const encryptedBuilders = buildersOver(walkingTarget(), CursorProtection.Encrypted);
+
+            const plainToken = requireCursor(
+                (await plainBuilders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 })).nextCursor,
+                "a plain cursor"
+            );
+            const encryptedToken = requireCursor(
+                (await encryptedBuilders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 })).nextCursor,
+                "an encrypted cursor"
+            );
+
+            expect(Buffer.from(plainToken, "base64url").toString("utf8")).toContain("\"version\":1");
+            expect(encryptedToken).not.toContain("version");
+        });
+    });
+
+    describe("cursors a walk must refuse", () => {
+        test.each([
+            [CursorProtection.Plain],
+            [CursorProtection.Signed],
+            [CursorProtection.Encrypted],
+        ])("a garbage token under %s is one detail-free InvalidCursorError", async (protection) => {
+            const builders = buildersOver(walkingTarget(), protection);
+            const error = await captureRejection(() =>
+                builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2, after: "not-a-cursor" as Cursor })
+            );
+
+            expect(error).toBeInstanceOf(InvalidCursorError);
+            expect(error.cause).toBeUndefined();
+        });
+
+        test("a token minted for a DIFFERENT query shape is refused", async () => {
+            const builders = buildersOver(walkingTarget());
+            const minted = requireCursor(
+                (await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 })).nextCursor,
+                "a next cursor"
+            );
+
+            const error = await captureRejection(() =>
+                builders.from(archive).where(archive.plan.eq("pro")).orderBy(archive.id.asc()).paginate({ size: 2, after: minted })
+            );
+
+            expect(error).toBeInstanceOf(InvalidCursorError);
+        });
+
+        test("Regression: a token minted under one SCOPE is refused under another, and under none", async () => {
+            const builders = buildersOver(walkingTarget());
+            const tenantCursor = requireCursor(
+                (await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2, scope: "tenant-a" })).nextCursor,
+                "a scoped cursor"
+            );
+
+            const otherTenant = await captureRejection(() =>
+                builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2, after: tenantCursor, scope: "tenant-b" })
+            );
+            const unscoped = await captureRejection(() =>
+                builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2, after: tenantCursor })
+            );
+
+            expect(otherTenant).toBeInstanceOf(InvalidCursorError);
+            expect(unscoped).toBeInstanceOf(InvalidCursorError);
+        });
+
+        test("Regression: a nextCursor passed as `before` is refused BY NAME — the direction is load-bearing", async () => {
+            const builders = buildersOver(walkingTarget());
+            const forward = requireCursor(
+                (await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 })).nextCursor,
+                "a next cursor"
+            );
+
+            const error = await captureRejection(() =>
+                builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2, before: forward })
+            );
+
+            expect(error.message).toContain("was minted as a nextCursor");
+            expect(error.message).toContain("pass it as after");
+        });
+
+        test("an invalid cursor is refused BEFORE any statement executes", async () => {
+            const target = walkingTarget();
+            const builders = buildersOver(target);
+
+            await captureRejection(() =>
+                builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2, after: "not-a-cursor" as Cursor })
+            );
+
+            expect(target.executedStatements).toHaveLength(0);
+        });
+
+        test("both cursors at once is refused — a page is walked in one direction", async () => {
+            const builders = buildersOver(walkingTarget());
+            const first = await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 });
+            const cursor = requireCursor(first.nextCursor, "a next cursor");
+
+            const error = await captureRejection(() =>
+                builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2, after: cursor, before: cursor })
+            );
+
+            expect(error.message).toContain("paginate() takes after or before, never both");
+        });
+    });
+
+    describe("what a keyset walk refuses about the QUERY, before it reads a token", () => {
+        test("Regression: the walk is judged on its SHAPE first, so a bad query fails on the query, not on the token", async () => {
+            // Judging the token first would answer "invalid cursor" for
+            // a query that could never be walked at all.
+            const builders = buildersOver(walkingTarget());
+            const distinct = builders.from(archive).select(archive.plan).distinct();
+
+            const error = await captureRejection(() =>
+                (distinct as never as { paginate(options: unknown): Promise<unknown> })
+                    .paginate({ size: 2, after: "not-a-cursor" })
+            );
+
+            expect(error).toBeInstanceOf(QueryBuildError);
+            expect(error.message).toContain("cannot walk a distinct query");
+        });
+
+        test("Regression: a DISTINCT query is refused — the hidden keyset columns change what it collapses", async () => {
+            const builders = buildersOver(walkingTarget());
+            const distinct = builders.from(archive).select(archive.plan).distinct();
+            const error = await captureRejection(() =>
+                (distinct as never as { paginate(options: unknown): Promise<unknown> }).paginate({ size: 2 })
+            );
+
+            expect(error.message).toContain("paginate() cannot walk a distinct query");
+            expect(error.message).toContain("de-duplicate inside a named query and walk over that");
+        });
+
+        test("an ordering that can be NULL is refused, naming the join shape as well as the declaration", async () => {
+            const builders = buildersOver(walkingTarget());
+            const error = await captureRejection(() =>
+                builders.from(users).orderBy(users.name.asc()).paginate({ size: 2 })
+            );
+
+            expect(error.message).toContain("paginate() needs an ordering that can never be NULL");
+            expect(error.message).toContain("of a source no outer join makes nullable");
+        });
+
+        test("a limit the walker owns is refused on the query", async () => {
+            const builders = buildersOver(walkingTarget());
+            const error = await captureRejection(() =>
+                builders.from(archive).orderBy(archive.id.asc()).limit(5).paginate({ size: 2 })
+            );
+
+            expect(error.message).toContain("paginate() owns the query's limit and offset");
+        });
+
+        test("a scope that is not a non-empty string is refused", async () => {
+            const builders = buildersOver(walkingTarget());
+            const error = await captureRejection(() =>
+                builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2, scope: "" })
+            );
+
+            expect(error.message).toContain("scope takes a non-empty string");
+        });
+    });
+
+    describe("paginateByOffset()", () => {
+        test("answers a page carrying its own number and size", async () => {
+            const builders = buildersOver(walkingTarget());
+            const page = await builders.from(archive).orderBy(archive.id.asc()).paginateByOffset({ page: 1, size: 2 });
+
+            expect(page.page).toBe(1);
+            expect(page.size).toBe(2);
+        });
+
+        test("hasPrevious comes from the page NUMBER, not from a cursor", async () => {
+            const builders = buildersOver(walkingTarget());
+            const first = await builders.from(archive).orderBy(archive.id.asc()).paginateByOffset({ page: 1, size: 2 });
+
+            expect(first.hasPrevious).toBe(false);
+        });
+
+        test("total is null unless it was asked for — absence is stated, never guessed", async () => {
+            const builders = buildersOver(walkingTarget());
+            const page = await builders.from(archive).orderBy(archive.id.asc()).paginateByOffset({ page: 1, size: 2 });
+
+            expect(page.total).toBeNull();
+        });
+
+        test("Regression: it walks a NULLABLE ordering, which the keyset rule would have refused", async () => {
+            // The offset page needs a deterministic ordering, never a
+            // NULL-free one: it compares no rows to each other, so the
+            // keyset-only refusal was closing the very escape hatch the
+            // offset path exists to be.
+            const target = new RecordingQueryTarget();
+
+            target.scriptDefaultResult(driverResult([], []));
+
+            const builders = new QueryBuilderFactory(buildQueryBuilderDependencies(target));
+
+            await builders.from(users).orderBy(users.name.asc()).paginateByOffset({ page: 1, size: 2 });
+
+            expect(target.executedStatements).toHaveLength(1);
+        });
+
+        test("Regression: the join-shape refusals do NOT reach it — an offset page compares no rows", async () => {
+            const target = new RecordingQueryTarget();
+
+            target.scriptDefaultResult(driverResult([], []));
+
+            const builders = new QueryBuilderFactory(buildQueryBuilderDependencies(target));
+            const joined = builders.from(posts).fullJoin(users, posts.userId.eq(users.id as never)).select(posts.id, posts.title);
+
+            await joined.orderBy(posts.id.asc()).paginateByOffset({ page: 1, size: 2 });
+
+            expect(target.executedStatements).toHaveLength(1);
+        });
+    });
+});

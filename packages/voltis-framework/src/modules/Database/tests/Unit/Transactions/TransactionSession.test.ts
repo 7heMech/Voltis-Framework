@@ -14,6 +14,7 @@ import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecut
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
+import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
 import {
     CapturingTransport,
     installCapturingLogger,
@@ -22,6 +23,8 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { FakeDriverConnectionOptions } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
+import type { StatementDescription } from "@voltis/modules/Database/Query/Execution/Types/StatementDescription";
 import type { TransactionStatementContext } from "@voltis/modules/Database/Types/TransactionStatementContext";
 
 const POOL_CONFIG_ENTRY: DatabaseConnectionConfig = {
@@ -103,6 +106,29 @@ function queryFailure(fragmentText: string): QueryExecutionError
         "scripted failure",
         { sqlState: "23505", sql: fragmentText, parameterCount: 0 }
     );
+}
+
+function streamDescription(): StatementDescription
+{
+    return { sql: "select id from users", parameterCount: 0 };
+}
+
+/** The stream as the session sees it — what matters is being TOLD its cursor is gone. */
+function recordingStream(): OpenStream & { readonly dropCount: number }
+{
+    let dropCount = 0;
+
+    return {
+        connectionName: "session-unit",
+        isOpen: true,
+        statementDescription: streamDescription(),
+        close: async (): Promise<void> => undefined,
+        dropFetchedRows: (): void => { dropCount += 1; },
+        get dropCount(): number
+        {
+            return dropCount;
+        },
+    };
 }
 
 let restoreLogger: (() => void) | null = null;
@@ -607,6 +633,160 @@ describe("TransactionSession", () => {
             );
             expect(overrideReports).toHaveLength(1);
             expect(overrideReports[0]?.context["sql"]).toBe(TransactionSession.UNSAFE_RAW_SLOW_LOG_TEXT);
+        });
+    });
+
+    describe("the stream slot", () => {
+        test("one stream at a time: a second claim is refused rather than queued behind an iteration that may never end", () => {
+            const harness = buildSessionHarness();
+
+            harness.session.claimStreamSlot(streamDescription());
+
+            expect(() => harness.session.claimStreamSlot(streamDescription())).toThrow(TransactionStreamOpenError);
+            expect(harness.session.hasOpenStream).toBe(true);
+        });
+
+        test("a stale slot cannot clear its successor — only the holder releases the slot", () => {
+            // A control statement takes the slot and a later stream
+            // claims a fresh one; the first stream's release must not
+            // then free the second stream's claim.
+            const harness = buildSessionHarness();
+            const staleSlot = harness.session.claimStreamSlot(streamDescription());
+
+            harness.session.releaseStreamSlot(staleSlot);
+            harness.session.claimStreamSlot(streamDescription());
+            harness.session.releaseStreamSlot(staleSlot);
+
+            expect(harness.session.hasOpenStream).toBe(true);
+        });
+
+        test("an ordinary statement is refused while the slot is held, and runs again once it is released", async () => {
+            const harness = buildSessionHarness();
+            const slot = harness.session.claimStreamSlot(streamDescription());
+
+            expect(() => harness.session.executeStatement(statement("select 1"), guardedContext()))
+                .toThrow(TransactionStreamOpenError);
+
+            harness.session.releaseStreamSlot(slot);
+            await harness.session.executeStatement(statement("select 1"), guardedContext());
+
+            expect(harness.executedTexts()).toEqual(["select 1"]);
+        });
+
+        test("a savepoint boundary closes the cursor, tells the stream its rows are gone, and warns with the statement and its count", async () => {
+            const capturedLogs = captureLogs();
+            const harness = buildSessionHarness();
+            const slot = harness.session.claimStreamSlot(streamDescription());
+            const stream = recordingStream();
+
+            slot.bindCursor(await harness.fakeConnection.openCursor(statement("select id from users"), 10));
+            slot.bindStream(stream);
+
+            await harness.session.closeOpenStreamBeforeControl();
+            await log().flush();
+
+            expect(harness.fakeConnection.openedCursors[0].isClosed).toBe(true);
+            expect(stream.dropCount).toBe(1);
+            expect(slot.wasClosedByControl).toBe(true);
+            expect(harness.session.hasOpenStream).toBe(false);
+
+            const [warning] = capturedLogs.records().filter((record) => record.message.includes("a savepoint boundary"));
+
+            expect(warning.context).toMatchObject({ sql: "select id from users", parameterCount: 0 });
+        });
+
+        test("settlement closes an open stream too, naming the commit or rollback it reached", async () => {
+            const capturedLogs = captureLogs();
+            const harness = buildSessionHarness();
+            const slot = harness.session.claimStreamSlot(streamDescription());
+
+            slot.bindCursor(await harness.fakeConnection.openCursor(statement("select id from users"), 10));
+            slot.bindStream(recordingStream());
+
+            await harness.session.settleWith(statement("commit"), "committed");
+            await log().flush();
+
+            expect(harness.fakeConnection.openedCursors[0].isClosed).toBe(true);
+            expect(capturedLogs.records().some(
+                (record) => record.message.includes("its own commit or rollback")
+            )).toBe(true);
+        });
+
+        test("a cursor close that FAILS marks the connection dead — it is never returned with a live cursor on it", async () => {
+            const capturedLogs = captureLogs();
+            const harness = buildSessionHarness();
+
+            harness.fakeConnection.scriptCursorCloseFailure(new Error("the portal close failed"));
+
+            const slot = harness.session.claimStreamSlot(streamDescription());
+
+            slot.bindCursor(await harness.fakeConnection.openCursor(statement("select id from users"), 10));
+            slot.bindStream(recordingStream());
+
+            await harness.session.closeOpenStreamBeforeControl();
+            await log().flush();
+
+            expect(harness.pooledConnection.state).toBe(PooledConnectionState.Dead);
+            expect(capturedLogs.records().some(
+                (record) => record.message.includes("Closing the transaction's open stream")
+            )).toBe(true);
+        });
+
+        test("a boundary with no stream open closes nothing and warns about nothing", async () => {
+            const capturedLogs = captureLogs();
+            const harness = buildSessionHarness();
+
+            await harness.session.closeOpenStreamBeforeControl();
+            await log().flush();
+
+            expect(capturedLogs.records().some((record) => record.message.includes("still open when the transaction"))).toBe(false);
+        });
+
+        test("a stream's own work bypasses the stream-open refusal — the slot IS its claim on the queue", async () => {
+            const harness = buildSessionHarness();
+
+            harness.session.claimStreamSlot(streamDescription());
+
+            expect(await harness.session.enqueueStreamWork(async () => "read", { allowAborted: false })).toBe("read");
+        });
+
+        test("a settled session refuses a stream's work outright, whatever it is allowed to tolerate", async () => {
+            // Settlement surrenders the slot and warns as it goes; the
+            // warning is the case above's subject, not this one's.
+            captureLogs();
+
+            const harness = buildSessionHarness();
+
+            harness.session.claimStreamSlot(streamDescription());
+            await harness.session.settleWith(null, "rolled back");
+
+            expect(() => harness.session.enqueueStreamWork(async () => "read", { allowAborted: true }))
+                .toThrow(TransactionSettledError);
+        });
+
+        test("an aborted session refuses a read but ALLOWS a close — a cursor on an aborted transaction is what still needs closing", async () => {
+            const harness = buildSessionHarness();
+
+            harness.fakeConnection.scriptFailureFor("boom", queryFailure("boom"));
+
+            await expect(harness.session.executeStatement(statement("boom"), guardedContext()))
+                .rejects.toBeInstanceOf(QueryExecutionError);
+
+            expect(() => harness.session.enqueueStreamWork(async () => "read", { allowAborted: false }))
+                .toThrow(TransactionAbortedError);
+            expect(await harness.session.enqueueStreamWork(async () => "closed", { allowAborted: true })).toBe("closed");
+        });
+
+        test("a connection-class abort refuses even the close — there is no session left to send it to", async () => {
+            const harness = buildSessionHarness();
+
+            harness.fakeConnection.simulateDeath();
+
+            await expect(harness.session.executeStatement(statement("anything"), guardedContext()))
+                .rejects.toBeInstanceOf(ConnectionLostError);
+
+            expect(() => harness.session.enqueueStreamWork(async () => "closed", { allowAborted: true }))
+                .toThrow(TransactionAbortedError);
         });
     });
 });

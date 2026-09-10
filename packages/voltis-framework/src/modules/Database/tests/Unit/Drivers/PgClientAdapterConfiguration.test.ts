@@ -5,6 +5,7 @@ import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
 import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
 import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
+import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { PgClientAdapter } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgClientAdapter";
 import { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
@@ -66,6 +67,39 @@ function installQueryCapture(adapter: PgClientAdapter): { capturedQueryArguments
     };
 
     return capture;
+}
+
+/**
+ * Replaces the adapter's private pg client with a stub whose `end()`
+ * the test settles by hand, and whose socket destroy resolves that
+ * same end — the real shape, where destroying the stream is what
+ * finally settles a graceful end the peer never answered.
+ */
+function installCloseCapture(adapter: PgClientAdapter, options: { readonly settlesImmediately: boolean }): {
+    destroyCount: () => number;
+    settleEnd: () => void;
+}
+{
+    let destroyCalls = 0;
+    let settleEnd: () => void = (): void => undefined;
+    const ending = options.settlesImmediately
+        ? Promise.resolve()
+        : new Promise<void>((resolveEnd) => { settleEnd = resolveEnd; });
+
+    (adapter as unknown as { client: unknown }).client = {
+        end: (): Promise<void> => ending,
+        connection: {
+            stream: {
+                destroy: (): void =>
+                {
+                    destroyCalls += 1;
+                    settleEnd();
+                },
+            },
+        },
+    };
+
+    return { destroyCount: (): number => destroyCalls, settleEnd: (): void => settleEnd() };
 }
 
 describe("PgClientAdapter — client configuration", () => {
@@ -320,6 +354,52 @@ describe("PgClientAdapter — client configuration", () => {
             expect(capturedQuery.values[4]).toEqual(["2026-08-27", null]);
             expect(capturedQuery.values[5]).toBe(boundDate);
             expect(capturedQuery.values[6]).toBe(boundDocument);
+        });
+    });
+
+    describe("the bounded close", () => {
+        // pg's graceful end waits for the PEER to close its side, which
+        // a half-open socket never does. The same housekeeping budget
+        // that bounds the ping bounds the close, and past it the socket
+        // is destroyed and the failure REPORTED — the pool's
+        // maintenance channel is what hears that a connection went
+        // down hard.
+
+        test("an end the peer answers inside the window resolves, and the socket is never destroyed", async () => {
+            const adapter = new PgClientAdapter(buildTarget(5_000), null, new PgErrorTranslator(), FAKE_TARGET_DESCRIPTION);
+            const capture = installCloseCapture(adapter, { settlesImmediately: true });
+
+            await expect(adapter.close()).resolves.toBeUndefined();
+            expect(capture.destroyCount()).toBe(0);
+        });
+
+        test("an end the peer never answers destroys the socket past the window and rejects, naming the window", async () => {
+            const adapter = new PgClientAdapter(buildTarget(30), null, new PgErrorTranslator(), FAKE_TARGET_DESCRIPTION);
+            const capture = installCloseCapture(adapter, { settlesImmediately: false });
+
+            const rejection = await adapter.close().then(() => null, (thrown: unknown) => thrown);
+
+            expect(rejection).toBeInstanceOf(ConnectionLostError);
+            expect((rejection as ConnectionLostError).message).toContain("did not complete within 30ms");
+            expect(capture.destroyCount()).toBe(1);
+        });
+
+        test("with no housekeeping budget configured the close simply awaits the end — there is no deadline to arm", async () => {
+            const adapter = new PgClientAdapter(buildTarget(null), null, new PgErrorTranslator(), FAKE_TARGET_DESCRIPTION);
+            const capture = installCloseCapture(adapter, { settlesImmediately: false });
+
+            let closeSettled = false;
+            const closing = adapter.close().then((): void => { closeSettled = true; });
+
+            await new Promise((resolve) => setTimeout(resolve, 40));
+
+            expect(closeSettled).toBe(false);
+            expect(capture.destroyCount()).toBe(0);
+
+            capture.settleEnd();
+            await closing;
+
+            expect(closeSettled).toBe(true);
         });
     });
 });

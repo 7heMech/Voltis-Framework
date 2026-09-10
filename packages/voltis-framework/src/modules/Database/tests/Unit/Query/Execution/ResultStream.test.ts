@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { FakeDriverCursor } from "@voltis/modules/Testing/Internal/Database/FakeDriverCursor";
 import { ResultStream } from "@voltis/modules/Database/Query/Execution/ResultStream";
 import { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamIdleTimeoutError";
 import { StreamReleaseOutcome } from "@voltis/modules/Database/Query/Execution/Types/StreamReleaseOutcome";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
 import type { DriverCursorBatch } from "@voltis/modules/Database/Types/DriverCursorBatch";
 import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
@@ -96,20 +100,46 @@ class ScriptedLease implements StreamConnectionLease
 {
     public readonly releases: StreamReleaseOutcome[] = [];
     public readonly releaseFailures: unknown[] = [];
+    public acquireCount = 0;
 
     private releaseGate: Deferred<void> | null = null;
     private acquireGate: Deferred<void> | null = null;
+    private acquireFailure: Error | null = null;
+    private releaseFailure: Error | null = null;
 
-    public constructor(private readonly cursor: ScriptedCursor) {}
+    public constructor(private readonly cursor: DriverCursor) {}
 
     public async acquire(_stream: OpenStream): Promise<DriverCursor>
     {
+        this.acquireCount += 1;
+
         if (this.acquireGate !== null)
         {
             await this.acquireGate.promise;
         }
 
+        if (this.acquireFailure !== null)
+        {
+            throw this.acquireFailure;
+        }
+
         return this.cursor;
+    }
+
+    /** Make every acquire reject — the pooled lease's own unwind has already run by the time it does. */
+    public failAcquireWith(error: Error): this
+    {
+        this.acquireFailure = error;
+
+        return this;
+    }
+
+    /** Make every release reject, after recording the outcome it was asked for. */
+    public failReleaseWith(error: Error): this
+    {
+        this.releaseFailure = error;
+
+        return this;
     }
 
     /** Park the acquire until the test opens the gate — the lever for choreographing what lands while the stream is still opening. */
@@ -129,6 +159,11 @@ class ScriptedLease implements StreamConnectionLease
         {
             await this.releaseGate.promise;
         }
+
+        if (this.releaseFailure !== null)
+        {
+            throw this.releaseFailure;
+        }
     }
 
     /** Park the next release until the test opens the gate — the lever for observing what waits on a release. */
@@ -140,19 +175,78 @@ class ScriptedLease implements StreamConnectionLease
     }
 }
 
-function buildStream(lease: ScriptedLease, options: { readonly idleTimeoutMs?: number | null } = {}): ResultStream<{ id: number }>
+type StreamOptions = {
+    readonly idleTimeoutMs?: number | null;
+    readonly slowQueryThresholdMs?: number | null;
+    readonly assemble?: (result: { readonly rows: readonly unknown[] }) => Promise<readonly unknown[]>;
+};
+
+function buildStream(lease: StreamConnectionLease, options: StreamOptions = {}): ResultStream<{ id: number }>
 {
     return new ResultStream<{ id: number }>({
         lease,
         projection: {} as unknown as ProjectionMap,
         assembler: {
-            assemble: async (result: { readonly rows: readonly unknown[] }): Promise<readonly unknown[]> => result.rows,
+            assemble: options.assemble
+                ?? (async (result: { readonly rows: readonly unknown[] }): Promise<readonly unknown[]> => result.rows),
         } as unknown as RowAssembler,
         connectionName: "primary",
         statementDescription: { sql: "select id from t", parameterCount: 0 },
         idleTimeoutMs: options.idleTimeoutMs ?? null,
-        slowQueryThresholdMs: null,
+        slowQueryThresholdMs: options.slowQueryThresholdMs ?? null,
     });
+}
+
+/**
+ * A cursor that answers immediately — the shared fake, so the cases
+ * that do not choreograph a read observe exactly what the driver
+ * contract guarantees (batch slicing, `columnNames` on every batch,
+ * the empty batch at exhaustion).
+ */
+function batchCursor(rows: readonly DatabaseRow[], batchSize: number): FakeDriverCursor
+{
+    return new FakeDriverCursor({
+        statement: { text: "select id from t", parameters: [] },
+        batchSize,
+        script: { kind: "batches", rows, columnNames: ["id"] },
+        resolveConnectionLoss: (): null => null,
+    });
+}
+
+function failingCursor(error: Error): FakeDriverCursor
+{
+    return new FakeDriverCursor({
+        statement: { text: "select id from t", parameters: [] },
+        batchSize: 2,
+        script: { kind: "failure", error },
+        resolveConnectionLoss: (): null => null,
+    });
+}
+
+async function captureRejection(work: () => Promise<unknown>): Promise<unknown>
+{
+    try
+    {
+        await work();
+    }
+    catch (thrown)
+    {
+        return thrown;
+    }
+
+    throw new Error("expected the pull to reject, but it resolved");
+}
+
+async function collectRows(stream: ResultStream<{ id: number }>): Promise<number[]>
+{
+    const collected: number[] = [];
+
+    for await (const row of stream)
+    {
+        collected.push(row.id);
+    }
+
+    return collected;
 }
 
 /** A stream with its first read parked: the state every interleaving below starts from. */
@@ -170,6 +264,41 @@ async function streamWithReadInFlight(cursor: ScriptedCursor, lease: ScriptedLea
     return { stream, firstPull };
 }
 
+/**
+ * Records the delay of every timer whose `unref()` is called while
+ * installed — the only way to observe that an armed watchdog is
+ * unref'd, which is what keeps an abandoned stream from holding the
+ * process open.
+ */
+function captureUnreffedDelays(): { readonly delays: number[]; readonly restore: () => void }
+{
+    const delays: number[] = [];
+    const originalSetTimeout = globalThis.setTimeout;
+
+    globalThis.setTimeout = ((handler: never, timeout?: number, ...args: never[]): unknown =>
+    {
+        const timer = originalSetTimeout(handler, timeout, ...args) as unknown as { unref: () => unknown };
+        const originalUnref = timer.unref.bind(timer);
+
+        timer.unref = (): unknown =>
+        {
+            delays.push(timeout ?? 0);
+
+            return originalUnref();
+        };
+
+        return timer;
+    }) as unknown as typeof globalThis.setTimeout;
+
+    return {
+        delays,
+        restore: (): void =>
+        {
+            globalThis.setTimeout = originalSetTimeout;
+        },
+    };
+}
+
 let capturedLogs: CapturingTransport;
 let restoreLogger: () => void = (): void => undefined;
 
@@ -179,6 +308,9 @@ beforeEach(() =>
 
     capturedLogs = installed.transport;
     restoreLogger = installed.restore;
+    // The stream's own lifecycle lines are debug-level on a framework
+    // channel, so both gates have to be open for a test to see them.
+    getGlobalLogger().setLevel(LogLevel.DEBUG).setFrameworkLevel(LogLevel.DEBUG);
 });
 
 afterEach(() =>
@@ -370,6 +502,367 @@ describe("ResultStream", () => {
 
             expect(await stream.next()).toEqual({ done: true, value: undefined });
             expect(lease.releases).toEqual([StreamReleaseOutcome.Exhausted]);
+        });
+    });
+
+    describe("laziness — nothing is held until the first pull", () => {
+        test("a stream that is never pulled acquires no connection and opens no cursor", () => {
+            const cursor = batchCursor([{ id: 1 }], 2);
+            const lease = new ScriptedLease(cursor);
+            const stream = buildStream(lease);
+
+            expect(lease.acquireCount).toBe(0);
+            expect(cursor.readCount).toBe(0);
+            expect(stream.isOpen).toBe(false);
+        });
+
+        test("the first pull acquires through the lease and records the open on the Database channel", async () => {
+            const lease = new ScriptedLease(batchCursor([{ id: 1 }], 2));
+            const stream = buildStream(lease);
+
+            await stream.next();
+
+            await flushTestLogger();
+
+            expect(lease.acquireCount).toBe(1);
+            expect(stream.isOpen).toBe(true);
+            expect(capturedLogs.records().some((record) => record.message === "Stream opened on 'primary'.")).toBe(true);
+
+            await stream.close();
+        });
+
+        test("an acquire failure leaves the stream spent and releases nothing — the lease unwound whatever it took", async () => {
+            const acquireFailure = new Error("the pool had nothing to give");
+            const lease = new ScriptedLease(batchCursor([{ id: 1 }], 2)).failAcquireWith(acquireFailure);
+            const stream = buildStream(lease);
+
+            expect(await captureRejection(() => stream.next())).toBe(acquireFailure);
+            expect(stream.isOpen).toBe(false);
+            expect(lease.releases).toEqual([]);
+
+            // Spent: a stream whose open failed never opens again.
+            expect(await stream.next()).toEqual({ done: true, value: undefined });
+            expect(lease.acquireCount).toBe(1);
+        });
+
+        test("close() before the first pull releases nothing — there is no connection to give back", async () => {
+            const lease = new ScriptedLease(batchCursor([{ id: 1 }], 2));
+            const stream = buildStream(lease);
+
+            await stream.close();
+
+            expect(lease.acquireCount).toBe(0);
+            expect(lease.releases).toEqual([]);
+            expect(await stream.next()).toEqual({ done: true, value: undefined });
+        });
+    });
+
+    describe("handing out rows", () => {
+        test("rows arrive one at a time in cursor order, across batch boundaries", async () => {
+            const cursor = batchCursor([{ id: 1 }, { id: 2 }, { id: 3 }], 2);
+            const stream = buildStream(new ScriptedLease(cursor));
+
+            expect(await stream.next()).toEqual({ done: false, value: { id: 1 } });
+            expect(await stream.next()).toEqual({ done: false, value: { id: 2 } });
+
+            // The buffer is spent, so this row costs a second batch.
+            expect(cursor.readCount).toBe(1);
+            expect(await stream.next()).toEqual({ done: false, value: { id: 3 } });
+            expect(cursor.readCount).toBe(2);
+        });
+
+        test("an empty batch exhausts the stream: the pull is done and the lease is released as Exhausted", async () => {
+            const cursor = batchCursor([{ id: 1 }], 2);
+            const lease = new ScriptedLease(cursor);
+            const stream = buildStream(lease);
+
+            await stream.next();
+
+            expect(await stream.next()).toEqual({ done: true, value: undefined });
+            expect(lease.releases).toEqual([StreamReleaseOutcome.Exhausted]);
+            expect(stream.isOpen).toBe(false);
+        });
+
+        test("a spent stream keeps answering done and is never released twice", async () => {
+            const lease = new ScriptedLease(batchCursor([], 2));
+            const stream = buildStream(lease);
+
+            expect(await stream.next()).toEqual({ done: true, value: undefined });
+            expect(await stream.next()).toEqual({ done: true, value: undefined });
+            expect(lease.releases).toEqual([StreamReleaseOutcome.Exhausted]);
+        });
+
+        test("two overlapping next() calls resolve in order over ONE cursor read", async () => {
+            const cursor = batchCursor([{ id: 1 }, { id: 2 }], 2);
+            const stream = buildStream(new ScriptedLease(cursor));
+
+            const [first, second] = await Promise.all([stream.next(), stream.next()]);
+
+            expect(first).toEqual({ done: false, value: { id: 1 } });
+            expect(second).toEqual({ done: false, value: { id: 2 } });
+
+            // Unserialised, the second pull would have issued a read of
+            // its own and both callers could have been handed row 1.
+            expect(cursor.readCount).toBe(1);
+
+            await stream.close();
+        });
+
+        test("`for await` walks every row and ends by releasing the connection", async () => {
+            const lease = new ScriptedLease(batchCursor([{ id: 1 }, { id: 2 }, { id: 3 }], 2));
+            const stream = buildStream(lease);
+
+            expect(await collectRows(stream)).toEqual([1, 2, 3]);
+            expect(lease.releases).toEqual([StreamReleaseOutcome.Exhausted]);
+        });
+
+        test("a `break` mid-loop returns the connection rather than leaving the cursor open", async () => {
+            const lease = new ScriptedLease(batchCursor([{ id: 1 }, { id: 2 }, { id: 3 }], 2));
+            const stream = buildStream(lease);
+            const collected: number[] = [];
+
+            for await (const row of stream)
+            {
+                collected.push(row.id);
+
+                if (row.id === 2)
+                {
+                    break;
+                }
+            }
+
+            expect(collected).toEqual([1, 2]);
+            expect(lease.releases).toEqual([StreamReleaseOutcome.Returned]);
+            expect(stream.isOpen).toBe(false);
+        });
+
+        test("throw() closes the stream and rethrows the consumer's own error", async () => {
+            const lease = new ScriptedLease(batchCursor([{ id: 1 }, { id: 2 }], 2));
+            const stream = buildStream(lease);
+            const consumerFailure = new Error("the loop body threw");
+
+            await stream.next();
+
+            expect(await captureRejection(() => stream.throw(consumerFailure))).toBe(consumerFailure);
+            expect(lease.releases).toEqual([StreamReleaseOutcome.Returned]);
+        });
+
+        test("a second close() after the first changes nothing", async () => {
+            const lease = new ScriptedLease(batchCursor([{ id: 1 }, { id: 2 }], 2));
+            const stream = buildStream(lease);
+
+            await stream.next();
+            await stream.close();
+            await stream.close();
+
+            expect(lease.releases).toEqual([StreamReleaseOutcome.Returned]);
+        });
+    });
+
+    describe("failures", () => {
+        test("a read rejection releases as Failed carrying that same error, and the consumer sees it", async () => {
+            const readFailure = new Error("the portal is in an error state");
+            const lease = new ScriptedLease(failingCursor(readFailure));
+            const stream = buildStream(lease);
+
+            expect(await captureRejection(() => stream.next())).toBe(readFailure);
+            expect(lease.releases).toEqual([StreamReleaseOutcome.Failed]);
+            expect(lease.releaseFailures).toEqual([readFailure]);
+        });
+
+        test("an assembly failure over a landed batch ends the stream exactly as a read failure does", async () => {
+            // The rows are on the client by then, but the stream still
+            // cannot finish its answer — so the connection goes back
+            // through the failed path, where the lease probes it.
+            const assemblyFailure = new Error("the projection has no cell for 'id'");
+            const lease = new ScriptedLease(batchCursor([{ id: 1 }], 2));
+            const stream = buildStream(lease, {
+                assemble: async (): Promise<readonly unknown[]> => { throw assemblyFailure; },
+            });
+
+            expect(await captureRejection(() => stream.next())).toBe(assemblyFailure);
+            expect(lease.releases).toEqual([StreamReleaseOutcome.Failed]);
+            expect(lease.releaseFailures).toEqual([assemblyFailure]);
+        });
+
+        test("a release that fails reaches the caller who asked for the close, and the close line is still recorded", async () => {
+            const releaseFailure = new Error("returning the connection failed");
+            const lease = new ScriptedLease(batchCursor([{ id: 1 }, { id: 2 }], 2)).failReleaseWith(releaseFailure);
+            const stream = buildStream(lease);
+
+            await stream.next();
+
+            expect(await captureRejection(() => stream.close())).toBe(releaseFailure);
+
+            await flushTestLogger();
+
+            expect(capturedLogs.records().some((record) => record.message.includes("Stream closed on 'primary' (returned)"))).toBe(true);
+        });
+
+        test("a lease that hands back no cursor is named as the bug it is, rather than read as an empty result", async () => {
+            const lease: StreamConnectionLease = {
+                acquire: async (): Promise<DriverCursor> => null as unknown as DriverCursor,
+                release: async (): Promise<void> => undefined,
+            };
+            const stream = buildStream(lease);
+            const rejection = await captureRejection(() => stream.next());
+
+            expect((rejection as Error).message).toContain("has no cursor while open");
+        });
+    });
+
+    describe("the idle watchdog", () => {
+        test("a null window never arms anything — an untouched stream stays open indefinitely", async () => {
+            const lease = new ScriptedLease(batchCursor([{ id: 1 }, { id: 2 }], 2));
+            const stream = buildStream(lease, { idleTimeoutMs: null });
+
+            await stream.next();
+            await new Promise((resolve) => setTimeout(resolve, 40));
+
+            expect(lease.releases).toEqual([]);
+            expect(await stream.next()).toEqual({ done: false, value: { id: 2 } });
+
+            await stream.close();
+        });
+
+        test("the timer is unref'd, so an abandoned stream can never hold the process open", async () => {
+            const timers = captureUnreffedDelays();
+
+            try
+            {
+                const stream = buildStream(new ScriptedLease(batchCursor([{ id: 1 }, { id: 2 }], 2)), { idleTimeoutMs: 30 });
+
+                await stream.next();
+
+                expect(timers.delays).toContain(30);
+
+                await stream.close();
+            }
+            finally
+            {
+                timers.restore();
+            }
+        });
+
+        test("the window re-arms per row and every pull cancels it — a steadily-read stream outlives many windows", async () => {
+            const lease = new ScriptedLease(batchCursor([{ id: 1 }, { id: 2 }, { id: 3 }], 3));
+            const stream = buildStream(lease, { idleTimeoutMs: 30 });
+
+            for (const expectedId of [1, 2, 3])
+            {
+                expect(await stream.next()).toEqual({ done: false, value: { id: expectedId } });
+                await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+
+            // Sixty milliseconds of reading under a thirty-millisecond
+            // window: only the gap BETWEEN pulls is idleness.
+            expect(lease.releases).toEqual([]);
+            expect(stream.isOpen).toBe(true);
+
+            await stream.close();
+        });
+
+        test("an expiry that reaches the chain behind a pull stands down — the pull it queued behind armed the window that governs now", async () => {
+            const cursor = new ScriptedCursor();
+            const lease = new ScriptedLease(cursor);
+            const stream = buildStream(lease, { idleTimeoutMs: 30 });
+            const firstPull = stream.next();
+
+            await settleMicrotasks();
+            cursor.pendingReads[0].resolve({ rows: [{ id: 1 }], columnNames: ["id"] });
+            await firstPull;
+
+            // The second pull needs a batch, so it is on the wire while
+            // the window over row 1 expires.
+            const secondPull = stream.next();
+
+            await new Promise((resolve) => setTimeout(resolve, 50));
+
+            expect(cursor.pendingReads.length).toBe(2);
+            cursor.pendingReads[1].resolve({ rows: [{ id: 2 }], columnNames: ["id"] });
+
+            expect(await secondPull).toEqual({ done: false, value: { id: 2 } });
+            expect(lease.releases).toEqual([]);
+            expect(stream.isOpen).toBe(true);
+
+            await stream.close();
+        });
+
+        test("the expiry warns with the window, the statement text and the parameter count — and releases exactly once", async () => {
+            const lease = new ScriptedLease(batchCursor([{ id: 1 }, { id: 2 }], 2));
+            const stream = buildStream(lease, { idleTimeoutMs: 30 });
+
+            await stream.next();
+            await new Promise((resolve) => setTimeout(resolve, 80));
+
+            expect(lease.releases).toEqual([StreamReleaseOutcome.IdleTimedOut]);
+
+            await flushTestLogger();
+
+            const [warning] = capturedLogs.records().filter((record) => record.message.includes("without a pull"));
+
+            expect(warning.message).toContain("30ms");
+            expect(warning.context).toMatchObject({
+                connection: "primary",
+                idleTimeoutMs: 30,
+                sql: "select id from t",
+                parameterCount: 0,
+            });
+        });
+
+        test("a release that fails at expiry is warned about rather than escaping the timer's callback", async () => {
+            const lease = new ScriptedLease(batchCursor([{ id: 1 }, { id: 2 }], 2))
+                .failReleaseWith(new Error("returning the connection failed"));
+            const stream = buildStream(lease, { idleTimeoutMs: 30 });
+
+            await stream.next();
+            await new Promise((resolve) => setTimeout(resolve, 80));
+            await flushTestLogger();
+
+            expect(capturedLogs.records().some(
+                (record) => record.message.includes("Releasing the idle stream's connection on 'primary' failed")
+            )).toBe(true);
+        });
+    });
+
+    describe("the close line and the slow-stream warning", () => {
+        test("the close line carries the outcome and the counts, and no statement text", async () => {
+            const stream = buildStream(new ScriptedLease(batchCursor([{ id: 1 }, { id: 2 }, { id: 3 }], 2)));
+
+            await collectRows(stream);
+            await flushTestLogger();
+
+            const [closeLine] = capturedLogs.records().filter((record) => record.message.includes("Stream closed"));
+
+            expect(closeLine.context).toMatchObject({
+                connection: "primary",
+                outcome: StreamReleaseOutcome.Exhausted,
+                batches: 3,
+                rows: 3,
+            });
+            expect(closeLine.message).not.toContain("select id from t");
+        });
+
+        test("a stream open longer than the slow threshold warns, carrying the text and the parameter count", async () => {
+            const stream = buildStream(new ScriptedLease(batchCursor([{ id: 1 }, { id: 2 }], 2)), { slowQueryThresholdMs: 0 });
+
+            await stream.next();
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            await stream.close();
+            await flushTestLogger();
+
+            const [warning] = capturedLogs.records().filter((record) => record.message.includes("Slow stream"));
+
+            expect(warning.context).toMatchObject({ connection: "primary", sql: "select id from t", parameterCount: 0 });
+        });
+
+        test("a stream well inside the threshold warns about nothing", async () => {
+            const stream = buildStream(new ScriptedLease(batchCursor([{ id: 1 }], 2)), { slowQueryThresholdMs: 10_000 });
+
+            await collectRows(stream);
+            await flushTestLogger();
+
+            expect(capturedLogs.records().some((record) => record.message.includes("Slow stream"))).toBe(false);
         });
     });
 });

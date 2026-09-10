@@ -7,6 +7,7 @@ import {
     installCapturingLogger,
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
 
 /**
  * A stub satisfying the structural `OpenManualTransaction` slice the
@@ -41,6 +42,37 @@ function stubOpenTransaction(options: {
     };
 
     return stubTransaction;
+}
+
+/** The structural `OpenStream` slice the stream half of the net holds. */
+type StubOpenStream = OpenStream & { closeCallCount: number };
+
+function stubOpenStream(options: {
+    readonly connectionName?: string;
+    readonly isOpen?: boolean;
+    readonly closeFailure?: Error;
+} = {}): StubOpenStream
+{
+    const stubStream: StubOpenStream = {
+        connectionName: options.connectionName ?? "primary",
+        isOpen: options.isOpen ?? true,
+        // The description is all the net has: a text with placeholders
+        // and a count, which is exactly what the warning may carry.
+        statementDescription: { sql: "select id from users where team_id = $1", parameterCount: 1 },
+        closeCallCount: 0,
+        close: async (): Promise<void> =>
+        {
+            stubStream.closeCallCount += 1;
+
+            if (options.closeFailure !== undefined)
+            {
+                throw options.closeFailure;
+            }
+        },
+        dropFetchedRows: (): void => undefined,
+    };
+
+    return stubStream;
 }
 
 function databaseWarnings(capturedLogs: CapturingTransport): readonly string[]
@@ -277,6 +309,136 @@ describe("DatabaseRequestState", () => {
             expect(requestState.hasStickyWrite("Primary")).toBe(false);
             expect(requestState.hasStickyWrite("primary ")).toBe(false);
             expect(requestState.hasStickyWrite("")).toBe(false);
+        });
+    });
+
+    describe("the open-stream registry — the same net for the other object that holds a connection", () => {
+        let restoreLogger: (() => void) | null = null;
+
+        afterEach(() =>
+        {
+            restoreLogger?.();
+            restoreLogger = null;
+        });
+
+        function captureLogs(): CapturingTransport
+        {
+            const installed = installCapturingLogger();
+            restoreLogger = installed.restore;
+
+            return installed.transport;
+        }
+
+        test("a stream still open at store disposal is closed once, with ONE warning carrying its age, its text and its parameter count", async () => {
+            const capturedLogs = captureLogs();
+            const requestState = new DatabaseRequestState();
+            const store = new RequestScopedInstanceStore();
+            const leakedStream = stubOpenStream({ connectionName: "primary" });
+
+            requestState.registerOpenStream(leakedStream, store);
+            store.dispose();
+            await log().flush();
+
+            expect(leakedStream.closeCallCount).toBe(1);
+
+            const leakWarnings = capturedLogs.records().filter((record) => record.message.startsWith("A stream on"));
+
+            expect(leakWarnings).toHaveLength(1);
+            expect(leakWarnings[0]?.levelName).toBe("WARN");
+            expect(leakWarnings[0]?.context).toMatchObject({
+                connection: "primary",
+                sql: "select id from users where team_id = $1",
+                parameterCount: 1,
+            });
+            expect(typeof leakWarnings[0]?.context["openForMs"]).toBe("number");
+        });
+
+        test("a stream that already ended is skipped — nothing is closed and nothing is warned about", async () => {
+            const capturedLogs = captureLogs();
+            const requestState = new DatabaseRequestState();
+            const store = new RequestScopedInstanceStore();
+            const finishedStream = stubOpenStream({ isOpen: false });
+
+            requestState.registerOpenStream(finishedStream, store);
+            store.dispose();
+            await log().flush();
+
+            expect(finishedStream.closeCallCount).toBe(0);
+            expect(databaseWarnings(capturedLogs)).toEqual([]);
+        });
+
+        test("a stream cleared before disposal is out of the net entirely", async () => {
+            const capturedLogs = captureLogs();
+            const requestState = new DatabaseRequestState();
+            const store = new RequestScopedInstanceStore();
+            const stream = stubOpenStream();
+
+            requestState.registerOpenStream(stream, store);
+            requestState.clearClosedStream(stream);
+            store.dispose();
+            await log().flush();
+
+            expect(stream.closeCallCount).toBe(0);
+            expect(databaseWarnings(capturedLogs)).toEqual([]);
+        });
+
+        test("streams are swept BEFORE manual transactions — a stream holds the connection the rollback needs", async () => {
+            // The rollback is a statement, and a session refuses every
+            // statement while a stream is open on it, so the order here
+            // is what makes the transaction half of the sweep work at all.
+            const capturedLogs = captureLogs();
+            const requestState = new DatabaseRequestState();
+            const store = new RequestScopedInstanceStore();
+
+            requestState.registerOpenManualTransaction(stubOpenTransaction(), store);
+            requestState.registerOpenStream(stubOpenStream(), store);
+            store.dispose();
+            await log().flush();
+
+            const sweptSubjects = databaseWarnings(capturedLogs).map(
+                (message) => (message.startsWith("A stream on") ? "stream" : "manual transaction")
+            );
+
+            expect(sweptSubjects).toEqual(["stream", "manual transaction"]);
+        });
+
+        test("a close that fails is reported and the sweep carries on to the next stream", async () => {
+            const capturedLogs = captureLogs();
+            const requestState = new DatabaseRequestState();
+            const store = new RequestScopedInstanceStore();
+            const failingStream = stubOpenStream({
+                connectionName: "primary",
+                closeFailure: new Error("the connection is already gone"),
+            });
+            const laterStream = stubOpenStream({ connectionName: "reports" });
+
+            requestState.registerOpenStream(failingStream, store);
+            requestState.registerOpenStream(laterStream, store);
+            store.dispose();
+            await log().flush();
+
+            expect(laterStream.closeCallCount).toBe(1);
+            expect(capturedLogs.records().some(
+                (record) => record.message.includes("Closing the leaked stream on 'primary' failed")
+            )).toBe(true);
+        });
+
+        test("one disposal listener serves both registries — a single dispose sweeps each exactly once", async () => {
+            const capturedLogs = captureLogs();
+            const requestState = new DatabaseRequestState();
+            const store = new RequestScopedInstanceStore();
+            const leakedStream = stubOpenStream();
+            const leakedTransaction = stubOpenTransaction();
+
+            requestState.registerOpenStream(leakedStream, store);
+            requestState.registerOpenManualTransaction(leakedTransaction, store);
+            store.dispose();
+            store.dispose();
+            await log().flush();
+
+            expect(leakedStream.closeCallCount).toBe(1);
+            expect(leakedTransaction.rollbackCallCount).toBe(1);
+            expect(databaseWarnings(capturedLogs)).toHaveLength(2);
         });
     });
 });

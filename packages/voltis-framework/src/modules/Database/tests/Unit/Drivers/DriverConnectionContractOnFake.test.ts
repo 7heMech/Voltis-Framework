@@ -16,6 +16,16 @@ const FAILING_TEXT = "run the contract failing probe";
 const PARAMETER_ECHO_TEXT = "select the contract parameter echo";
 const COLUMN_ORDER_TEXT = "select the contract column-order probe";
 const TRAILING_SEMICOLON_TEXT = "select the contract trailing-semicolon probe;";
+const CURSOR_TEXT = "select the contract cursor probe";
+const FAILING_CURSOR_TEXT = "select the contract failing cursor probe";
+const MID_STREAM_FAILING_CURSOR_TEXT = "select the contract mid-stream failing cursor probe";
+
+const CURSOR_ROWS = [
+    { probe_value: 1 },
+    { probe_value: 2 },
+    { probe_value: 3 },
+    { probe_value: 4 },
+];
 
 function scriptedContractConnection(): FakeDriverConnection
 {
@@ -28,6 +38,25 @@ function scriptedContractConnection(): FakeDriverConnection
             affectedCount: 1,
             columnNames: ["2024", "probe_name"],
         })
+        .scriptResultFor(CURSOR_TEXT, { rows: CURSOR_ROWS, affectedCount: 4 })
+        .scriptFailureFor(
+            FAILING_CURSOR_TEXT,
+            new QueryExecutionError("scripted cursor probe failure", {
+                sqlState: null,
+                sql: FAILING_CURSOR_TEXT,
+                parameterCount: 0,
+            })
+        )
+        .scriptCursorFailureAfterRowsFor(
+            MID_STREAM_FAILING_CURSOR_TEXT,
+            { rows: CURSOR_ROWS, affectedCount: 4 },
+            2,
+            new QueryExecutionError("scripted mid-stream cursor failure", {
+                sqlState: null,
+                sql: MID_STREAM_FAILING_CURSOR_TEXT,
+                parameterCount: 0,
+            })
+        )
         .scriptResultFor(ROW_PROBE_TEXT, { rows: [{ probe_value: 1 }], affectedCount: 1 })
         .scriptResultFor("trailing-semicolon probe", { rows: [{ probe_value: 7 }], affectedCount: 1 })
         .scriptResultFor(ZERO_ROW_TEXT, { rows: [], affectedCount: 0 })
@@ -81,6 +110,17 @@ runDriverConnectionContract({
     columnOrderProbe: () => ({
         statement: { text: COLUMN_ORDER_TEXT, parameters: [] },
         expectedColumnNames: ["2024", "probe_name"],
+    }),
+    cursorProbe: () => ({
+        statement: { text: CURSOR_TEXT, parameters: [] },
+        batchSize: 2,
+        expectedRows: CURSOR_ROWS,
+        expectedColumnNames: ["probe_value"],
+    }),
+    failingCursorStatement: () => ({ text: FAILING_CURSOR_TEXT, parameters: [] }),
+    midStreamFailingCursorProbe: () => ({
+        statement: { text: MID_STREAM_FAILING_CURSOR_TEXT, parameters: [] },
+        batchSize: 2,
     }),
 });
 

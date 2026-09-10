@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
+import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
 import { DatabaseConfigValidator } from "@voltis/modules/Database/Internal/DatabaseConfigValidator";
 import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
+import { TimerDelayCeiling } from "@voltis/modules/Database/Internal/TimerDelayCeiling";
 import type { DatabaseConfigShape, DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 
 // Target resolution is a pure computation, so the REAL driver runs
@@ -94,6 +96,11 @@ const NUMERIC_CONFIG_SETTINGS: readonly NumericConfigSetting[] = [
         keyPath: "database.logging.slowTransactionMs",
         domainWording: "it must be a positive integer",
         configureWith: (numericValue) => configWith({}, { logging: { slowQueryMs: null, slowTransactionMs: numericValue } }),
+    },
+    {
+        keyPath: "database.streaming.idleTimeoutMs",
+        domainWording: "it must be a positive integer",
+        configureWith: (numericValue) => configWith({}, { streaming: { idleTimeoutMs: numericValue } }),
     },
     {
         keyPath: "database.transactions.defaultRetries",
@@ -327,6 +334,101 @@ describe("DatabaseConfigValidator", () => {
             expect(failure.configKeyPath).toBe("database.transactions.afterCommitHookFailure");
             expect(failure.message).toContain("received 'shout'");
             expect(failure.message).toContain('use "log" or "throw"');
+        });
+    });
+
+
+    describe("database.annotations", () => {
+        test("an absent block, an empty one, and either boolean all pass — annotation is opt-in with a code-side default", () => {
+            expect(() => validate(configWith({}))).not.toThrow();
+            expect(() => validate(configWith({}, { annotations: {} }))).not.toThrow();
+            expect(() => validate(configWith({}, { annotations: { enabled: true } }))).not.toThrow();
+            expect(() => validate(configWith({}, { annotations: { enabled: false } }))).not.toThrow();
+        });
+
+        test.each([
+            ["an array", [] as never],
+            ["null", null as never],
+            ["a string", "on" as never],
+        ])("%s in place of the block fails naming the block, never a TypeError reading keys off it", (_label, blockValue) => {
+            const failure = captureInvalidError(configWith({}, { annotations: blockValue }));
+
+            expect(failure.configKeyPath).toBe("database.annotations");
+            expect(failure.message).toContain("when present, it must be a plain object.");
+        });
+
+        test("a truthy non-boolean is refused by name — 'yes' is not a boolean, and silently enabling on it would be a guess", () => {
+            const failure = captureInvalidError(configWith({}, { annotations: { enabled: "yes" as never } }));
+
+            expect(failure.configKeyPath).toBe("database.annotations.enabled");
+            expect(failure.message).toContain("it must be a boolean — received yes.");
+        });
+    });
+
+    describe("database.streaming", () => {
+        test("an absent block, an empty one, a null window (off) and a positive one all pass", () => {
+            expect(() => validate(configWith({}))).not.toThrow();
+            expect(() => validate(configWith({}, { streaming: {} }))).not.toThrow();
+            expect(() => validate(configWith({}, { streaming: { idleTimeoutMs: null } }))).not.toThrow();
+            expect(() => validate(configWith({}, { streaming: { idleTimeoutMs: 30_000 } }))).not.toThrow();
+        });
+
+        test("zero is refused rather than read as off — null is the one spelling for a watchdog nobody wants", () => {
+            const failure = captureInvalidError(configWith({}, { streaming: { idleTimeoutMs: 0 } }));
+
+            expect(failure.configKeyPath).toBe("database.streaming.idleTimeoutMs");
+            expect(failure.message).toContain("it must be a positive integer");
+        });
+
+        test("a fraction is refused — a timer delay is whole milliseconds", () => {
+            const failure = captureInvalidError(configWith({}, { streaming: { idleTimeoutMs: 1.5 } }));
+
+            expect(failure.configKeyPath).toBe("database.streaming.idleTimeoutMs");
+        });
+
+        test("a window past the timer's own delay ceiling is refused, naming the ceiling — a longer delay would fire at once", () => {
+            const failure = captureInvalidError(configWith({}, { streaming: { idleTimeoutMs: 2 ** 31 } }));
+
+            expect(failure.configKeyPath).toBe("database.streaming.idleTimeoutMs");
+            expect(failure.message).toContain(`delay ceiling is ${TimerDelayCeiling.MAXIMUM_DELAY_MS}`);
+        });
+
+        test("the ceiling itself is legal — the bound is inclusive", () => {
+            expect(() => validate(configWith({}, { streaming: { idleTimeoutMs: TimerDelayCeiling.MAXIMUM_DELAY_MS } })))
+                .not.toThrow();
+        });
+
+        test("an array in place of the block fails naming the block", () => {
+            const failure = captureInvalidError(configWith({}, { streaming: [] as never }));
+
+            expect(failure.configKeyPath).toBe("database.streaming");
+            expect(failure.message).toContain("when present, it must be a plain object.");
+        });
+    });
+
+    describe("database.pagination", () => {
+        test("an absent block, an empty one, and each of the three protections all pass", () => {
+            expect(() => validate(configWith({}))).not.toThrow();
+            expect(() => validate(configWith({}, { pagination: {} }))).not.toThrow();
+
+            for (const protection of Object.values(CursorProtection))
+            {
+                expect(() => validate(configWith({}, { pagination: { cursor: protection } }))).not.toThrow();
+            }
+        });
+
+        test("an unknown protection is refused, naming the three spellings that exist", () => {
+            const failure = captureInvalidError(configWith({}, { pagination: { cursor: "plaintext" as never } }));
+
+            expect(failure.configKeyPath).toBe("database.pagination.cursor");
+            expect(failure.message).toContain("use \"encrypted\", \"signed\" or \"plain\".");
+        });
+
+        test("null in place of the block fails naming the block", () => {
+            const failure = captureInvalidError(configWith({}, { pagination: null as never }));
+
+            expect(failure.configKeyPath).toBe("database.pagination");
+            expect(failure.message).toContain("when present, it must be a plain object.");
         });
     });
 

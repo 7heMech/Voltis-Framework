@@ -68,6 +68,24 @@ runDriverConnectionContract({
         statement: { text: "select 1 as \"2024\", 'n' as probe_name", parameters: [] },
         expectedColumnNames: ["2024", "probe_name"],
     }),
+    cursorProbe: () => ({
+        statement: { text: "select probe_value from generate_series(1, 4) as probe_value", parameters: [] },
+        batchSize: 2,
+        expectedRows: [{ probe_value: 1 }, { probe_value: 2 }, { probe_value: 3 }, { probe_value: 4 }],
+        expectedColumnNames: ["probe_value"],
+    }),
+    failingCursorStatement: () => ({ text: "select probe_value from voltis_live_contract_absent_table", parameters: [] }),
+    midStreamFailingCursorProbe: () => ({
+        // The division fails at the fifth row, so the first batches
+        // land cleanly and the fetch that reaches it is the one the
+        // server refuses — a row-level failure no execute() could
+        // ever show as anything but an outright rejection.
+        statement: {
+            text: "select 1 / (5 - probe_value) as probe_value from generate_series(1, 9) as probe_value",
+            parameters: [],
+        },
+        batchSize: 2,
+    }),
 });
 
 describe("PostgresDriver — the pinned extended protocol on the wire", () => {

@@ -490,6 +490,34 @@ describe("Database module errors", () => {
             expect(error.message).toContain("failed for connection 'primary'. 'database.bootCheck'");
             expect(error.connectionName).toBe("primary");
         });
+
+        test("the reason is carried as a field, so a caller can tell a version floor from a dead target without reading prose", () => {
+            expect(new DatabaseBootCheckFailedError("primary", "unreachable", null).reason).toBe("unreachable");
+            expect(new DatabaseBootCheckFailedError("primary", "unsupported", null).reason).toBe("unsupported");
+        });
+
+        test("the unsupported arm says the floor aborts under EVERY mode — relaxing bootCheck is not the remedy it is for a dead target", () => {
+            const error = new DatabaseBootCheckFailedError(
+                "primary",
+                "unsupported",
+                "the server is PostgreSQL 17.13 (server_version_num 170013) — Voltis requires PostgreSQL 18 or later"
+            );
+
+            expect(error.message).toContain("on an unsupported server: the server is PostgreSQL 17.13");
+            expect(error.message).toContain("aborts under every 'database.bootCheck' mode");
+            expect(error.message).toContain("upgrade the server");
+
+            // The unreachable arm's remedy must NOT appear here: relaxing
+            // the mode does not make an unsupported server supported.
+            expect(error.message).not.toContain("relax bootCheck");
+        });
+
+        test("the unsupported arm trims its detail's trailing full stop the same way", () => {
+            const error = new DatabaseBootCheckFailedError("primary", "unsupported", "the server is too old.");
+
+            expect(error.message).toContain("on an unsupported server: the server is too old. ");
+            expect(error.message).not.toContain("old..");
+        });
     });
 
     describe("DatabaseConfigInvalidError — presence with the wrong shape", () => {

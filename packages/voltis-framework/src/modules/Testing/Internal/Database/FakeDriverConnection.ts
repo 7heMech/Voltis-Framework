@@ -23,6 +23,13 @@ export type FakeDriverConnectionOptions = {
      * slow-query tests use to make a fake statement measurably slow.
      */
     readonly executeLatencyMs?: number;
+
+    /**
+     * Artificial settle delay applied to `close()` — the lever for
+     * proving that a teardown closing many connections pays one
+     * window rather than one per connection.
+     */
+    readonly closeLatencyMs?: number;
 };
 
 /**
@@ -41,7 +48,13 @@ export type ScriptableQueryResult = {
 type ScriptedOutcome =
     | { readonly kind: "result"; readonly result: DriverQueryResult }
     | { readonly kind: "failure"; readonly error: Error }
-    | { readonly kind: "parameter-echo"; readonly columnName: string };
+    | { readonly kind: "parameter-echo"; readonly columnName: string }
+    | {
+        readonly kind: "rows-then-failure";
+        readonly result: DriverQueryResult;
+        readonly failAfterRows: number;
+        readonly error: Error;
+    };
 
 type ScriptedRule = {
     readonly textFragment: string;
@@ -71,6 +84,7 @@ export class FakeDriverConnection implements DriverConnection
     private readonly targetDescription: string;
     private readonly encrypted: boolean;
     private readonly executeLatencyMs: number;
+    private readonly closeLatencyMs: number;
 
     private readonly scriptedRules: ScriptedRule[] = [];
     private defaultResult: DriverQueryResult = { rows: [], affectedCount: null, columnNames: [] };
@@ -78,6 +92,7 @@ export class FakeDriverConnection implements DriverConnection
     private resetSessionFailure: Error | null = null;
     private resetSessionAttempts = 0;
     private closeFailure: Error | null = null;
+    private cursorCloseFailure: Error | null = null;
 
     private readonly statementLog: CompiledStatement[] = [];
     private readonly rawTextLog: string[] = [];
@@ -94,6 +109,7 @@ export class FakeDriverConnection implements DriverConnection
         this.targetDescription = options.targetDescription ?? "postgres://fake:***@fake-host:5432/fake_database";
         this.encrypted = options.encrypted ?? false;
         this.executeLatencyMs = options.executeLatencyMs ?? 0;
+        this.closeLatencyMs = options.closeLatencyMs ?? 0;
     }
 
     /** Every `execute()` attempt, in call order — rejected attempts included. */
@@ -172,6 +188,33 @@ export class FakeDriverConnection implements DriverConnection
         return this;
     }
 
+    /**
+     * Script a statement that fails PART WAY THROUGH its result set —
+     * the shape of a row-level server error (a division by zero, an
+     * unrepresentable value) which only a cursor can observe as
+     * "clean batches, then a failure". `execute()` materialises the
+     * whole set, so it rejects outright, exactly as the server does.
+     */
+    public scriptCursorFailureAfterRowsFor(
+        textFragment: string,
+        result: ScriptableQueryResult,
+        failAfterRows: number,
+        error: Error
+    ): this
+    {
+        this.scriptedRules.push({
+            textFragment,
+            outcome: {
+                kind: "rows-then-failure",
+                result: FakeDriverConnection.completeScriptedResult(result),
+                failAfterRows,
+                error,
+            },
+        });
+
+        return this;
+    }
+
     /** The result every unscripted statement resolves with. */
     public scriptDefaultResult(result: ScriptableQueryResult): this
     {
@@ -239,6 +282,18 @@ export class FakeDriverConnection implements DriverConnection
     }
 
     /**
+     * Make every cursor this connection opens reject its `close()` —
+     * the portal-close failure a stream's teardown has to survive
+     * without losing the failure that ended the stream itself.
+     */
+    public scriptCursorCloseFailure(error: Error | null): this
+    {
+        this.cursorCloseFailure = error;
+
+        return this;
+    }
+
+    /**
      * Announce the death of this connection — the fake's stand-in for
      * a killed backend or dropped socket. At most one announcement
      * ever happens; later calls are ignored.
@@ -280,6 +335,11 @@ export class FakeDriverConnection implements DriverConnection
             throw matchedRule.outcome.error;
         }
 
+        if (matchedRule.outcome.kind === "rows-then-failure")
+        {
+            throw matchedRule.outcome.error;
+        }
+
         if (matchedRule.outcome.kind === "parameter-echo")
         {
             const echoColumnName = matchedRule.outcome.columnName;
@@ -304,12 +364,23 @@ export class FakeDriverConnection implements DriverConnection
      */
     private rejectStackedStatements(statement: CompiledStatement): void
     {
+        const failure = this.resolveStackedStatementFailure(statement);
+
+        if (failure !== null)
+        {
+            throw failure;
+        }
+    }
+
+    /** The server's 42601 for stacked text, or `null` when the statement carries one command; thrown by `execute()`, served by a cursor's first read. */
+    private resolveStackedStatementFailure(statement: CompiledStatement): QueryExecutionError | null
+    {
         if (new SqlLexer(statement.text).scan().hasStatementSeparator === false)
         {
-            return;
+            return null;
         }
 
-        throw new QueryExecutionError(
+        return new QueryExecutionError(
             "cannot insert multiple commands into a prepared statement",
             { sqlState: "42601", sql: statement.text, parameterCount: statement.parameters.length }
         );
@@ -317,14 +388,18 @@ export class FakeDriverConnection implements DriverConnection
 
     /**
      * Mirrors the real adapter's cursor open: an unusable connection
-     * is refused at the call, stacked text is rejected exactly as
-     * `execute()` rejects it (the real portal's Parse is
-     * extended-protocol, so the server refuses stacking by protocol),
-     * and the returned cursor serves the MATCHED script — a result
-     * (or the default) sliced into `batchSize` batches, a scripted
-     * failure rejecting every read. The cursor is recorded on
-     * `openedCursors` before the guards run, keeping recording
-     * attempt-based.
+     * is refused at the call, and the returned cursor serves the
+     * MATCHED script — a result (or the default) sliced into
+     * `batchSize` batches, a scripted failure rejecting every read.
+     * The cursor is recorded on `openedCursors` before the guards run,
+     * keeping recording attempt-based.
+     *
+     * Stacked text is NOT refused here. The real adapter only
+     * constructs the native cursor and submits it, so nothing has
+     * reached the server yet: the 42601 arrives from the first
+     * `read()`, which is what `resolveCursorScript` reproduces. Only
+     * `execute()`, which does round-trip at the call, refuses at the
+     * call.
      */
     public async openCursor(statement: CompiledStatement, batchSize: number): Promise<DriverCursor>
     {
@@ -335,10 +410,14 @@ export class FakeDriverConnection implements DriverConnection
             resolveConnectionLoss: () => this.resolveConnectionLoss(),
         });
 
+        if (this.cursorCloseFailure !== null)
+        {
+            cursor.scriptCloseFailure(this.cursorCloseFailure);
+        }
+
         this.openedCursorLog.push(cursor);
         this.rejectWhenUnusable();
         await this.applyExecuteLatency();
-        this.rejectStackedStatements(statement);
 
         return cursor;
     }
@@ -353,6 +432,13 @@ export class FakeDriverConnection implements DriverConnection
      */
     private resolveCursorScript(statement: CompiledStatement): FakeDriverCursorScript
     {
+        const stackedTextFailure = this.resolveStackedStatementFailure(statement);
+
+        if (stackedTextFailure !== null)
+        {
+            return { kind: "failure", error: stackedTextFailure };
+        }
+
         const matchedRule = this.scriptedRules.find((rule) => statement.text.includes(rule.textFragment));
 
         if (matchedRule === undefined)
@@ -367,6 +453,17 @@ export class FakeDriverConnection implements DriverConnection
         if (matchedRule.outcome.kind === "failure")
         {
             return { kind: "failure", error: matchedRule.outcome.error };
+        }
+
+        if (matchedRule.outcome.kind === "rows-then-failure")
+        {
+            return {
+                kind: "batches-then-failure",
+                rows: matchedRule.outcome.result.rows,
+                columnNames: matchedRule.outcome.result.columnNames,
+                failAfterRows: matchedRule.outcome.failAfterRows,
+                error: matchedRule.outcome.error,
+            };
         }
 
         if (matchedRule.outcome.kind === "parameter-echo")
@@ -438,6 +535,11 @@ export class FakeDriverConnection implements DriverConnection
         // entry), so the fake is terminal from this line on even when
         // the teardown itself rejects below.
         this.isClosedDeliberately = true;
+
+        if (this.closeLatencyMs > 0)
+        {
+            await Bun.sleep(this.closeLatencyMs);
+        }
 
         if (this.closeFailure !== null)
         {

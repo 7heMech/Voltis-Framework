@@ -12,7 +12,22 @@ import type { DriverCursorBatch } from "@voltis/modules/Database/Types/DriverCur
  */
 export type FakeDriverCursorScript =
     | { readonly kind: "batches"; readonly rows: readonly DatabaseRow[]; readonly columnNames: readonly string[] }
-    | { readonly kind: "failure"; readonly error: Error };
+    | { readonly kind: "failure"; readonly error: Error }
+    | {
+        readonly kind: "batches-then-failure";
+        readonly rows: readonly DatabaseRow[];
+        readonly columnNames: readonly string[];
+
+        /**
+         * How many rows the server gets through before the failing one.
+         * A fetch that would REACH that row rejects and delivers
+         * nothing — the shape of a real portal, where the rows already
+         * fetched are the consumer's and the fetch that meets the bad
+         * row comes back empty-handed.
+         */
+        readonly failAfterRows: number;
+        readonly error: Error;
+    };
 
 export type FakeDriverCursorOptions = {
     readonly statement: CompiledStatement;
@@ -36,6 +51,9 @@ export type FakeDriverCursorOptions = {
  *   - a scripted failure rejects EVERY read with the scripted error
  *     (the native cursor stays in its error state), and `close()`
  *     still settles;
+ *   - a scripted mid-stream failure serves whole batches until the
+ *     fetch that would reach the failing row, which rejects and
+ *     serves nothing;
  *   - a death announced on the connection, or a deliberate close of
  *     it, makes the next `read()` reject with `ConnectionLostError`;
  *   - `close()` is idempotent and always settles; a read after
@@ -60,6 +78,7 @@ export class FakeDriverCursor implements DriverCursor
     private readAttempts = 0;
     private closeAttempts = 0;
     private closedDeliberately = false;
+    private closeFailure: Error | null = null;
 
     public constructor(options: FakeDriverCursorOptions)
     {
@@ -107,6 +126,12 @@ export class FakeDriverCursor implements DriverCursor
             throw this.script.error;
         }
 
+        if (this.script.kind === "batches-then-failure"
+            && this.servedRowOffset + this.batchSize > this.script.failAfterRows)
+        {
+            throw this.script.error;
+        }
+
         const batchRows = this.script.rows.slice(
             this.servedRowOffset,
             this.servedRowOffset + this.batchSize
@@ -118,9 +143,29 @@ export class FakeDriverCursor implements DriverCursor
         return { rows: batchRows, columnNames: this.script.columnNames };
     }
 
+    /**
+     * Make every `close()` reject with this error; `null` restores
+     * success. Mirrors the connection's own close failure: the attempt
+     * still counts and the cursor is still CLOSED, because a portal
+     * whose close failed is not a portal anything may read from — a
+     * fake that stayed readable would let a suite depend on a state
+     * the real adapter never has.
+     */
+    public scriptCloseFailure(error: Error | null): this
+    {
+        this.closeFailure = error;
+
+        return this;
+    }
+
     public async close(): Promise<void>
     {
         this.closeAttempts += 1;
         this.closedDeliberately = true;
+
+        if (this.closeFailure !== null)
+        {
+            throw this.closeFailure;
+        }
     }
 }
