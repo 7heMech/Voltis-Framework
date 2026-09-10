@@ -188,12 +188,28 @@ export class RowAssembler
             && Object.getPrototypeOf(value) === Object.prototype;
     }
 
+    /**
+     * Every visible path lands on its own property: no two cells share
+     * a path, and no segment is `__proto__` — assigned on a plain
+     * object that key sets the prototype instead of a property, so a
+     * cell would vanish or a nested object would become the row's
+     * prototype. The alias refuses it at the call site; this is the
+     * backstop for every other way a key reaches a path (a declared
+     * column property, a source alias).
+     */
     private static requireDistinctPaths(entries: readonly ProjectionEntry[]): void
     {
         const seenPaths = new Set<string>();
 
         for (const entry of entries)
         {
+            if (entry.path.includes("__proto__"))
+            {
+                throw new QueryBuildError(
+                    `the projection lands a cell on '${entry.path.join(".")}' — '__proto__' sets a row's prototype rather than a property; name it differently`
+                );
+            }
+
             // NUL cannot appear in a path segment (identifiers refuse it), so the
             // joined key is unambiguous; the escape keeps the file plain text.
             const pathKey = entry.path.join("\0");

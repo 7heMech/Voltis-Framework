@@ -112,6 +112,7 @@ function buildLease(pool: ConnectionPool, container: ServiceContainer): PooledSt
         // request state, so the ONLY thing that can fail in these
         // cases is the arming under test.
         router: new ReadWriteRouter("primary", false, false, container),
+        naturalSide: ConnectionSide.Read,
         pinnedSide: null,
         poolForSide: (): ConnectionPool => pool,
         annotator: StatementAnnotator.disabled(),
@@ -224,6 +225,7 @@ describe("PooledStreamLease", () => {
                 statement: { text: "select 1; select 2", parameters: [] },
                 batchSize: 100,
                 router: new ReadWriteRouter("primary", false, false, containerWithRequestState()),
+                naturalSide: ConnectionSide.Read,
                 pinnedSide: null,
                 poolForSide: (): ConnectionPool => pool,
                 annotator: StatementAnnotator.disabled(),

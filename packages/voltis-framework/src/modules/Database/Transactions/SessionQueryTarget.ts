@@ -36,7 +36,7 @@ export class SessionQueryTarget implements QueryTarget
     }
 
     /** The session's own connection: the cursor opens and every read runs on its serialised queue, and it holds the session's one stream slot. */
-    public openStream(statement: CompiledStatement, options: ResolvedStreamOptions): StreamConnectionLease
+    public openStream(statement: CompiledStatement, _naturalSide: ConnectionSide, options: ResolvedStreamOptions): StreamConnectionLease
     {
         return new SessionStreamLease(this.session, statement, options.batchSize, this.cipher);
     }

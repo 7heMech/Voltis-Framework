@@ -12,11 +12,12 @@ import type { StreamConnectionLease } from "@voltis/modules/Database/Query/Execu
  * so a builder is one code path with different targets and never
  * sees a pool or a driver.
  *
- * `naturalSide` is the builder's DECLARED nature — a select reads,
- * every write writes — so routing never sniffs SQL; the target applies
- * the routing priority above it exactly as the raw verbs do, and a
- * lock the compiled statement carries is the target's to refuse
- * outside a transaction.
+ * `naturalSide` is the nature the builder declares from the statement
+ * node it built — a write kind or a data-modifying `with` member
+ * writes, everything else reads — so routing never sniffs SQL text;
+ * the target applies the routing priority above it exactly as the raw
+ * verbs do, and a lock the compiled statement carries is the target's
+ * to refuse outside a transaction.
  */
 export interface QueryTarget
 {
@@ -31,7 +32,9 @@ export interface QueryTarget
      * same decision it makes for a statement: a transaction's session
      * lends its own connection and serialises the cursor's work on its
      * queue; outside one, a pooled connection is acquired for the
-     * stream's lifetime and returned when it ends.
+     * stream's lifetime and returned when it ends — on the side
+     * `naturalSide` resolves to at that pull, under the same priority
+     * as `execute`.
      */
-    openStream(statement: CompiledStatement, options: ResolvedStreamOptions): StreamConnectionLease;
+    openStream(statement: CompiledStatement, naturalSide: ConnectionSide, options: ResolvedStreamOptions): StreamConnectionLease;
 }

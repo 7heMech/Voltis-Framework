@@ -3,9 +3,10 @@ import { ExplainPlanParser } from "@voltis/modules/Database/Query/Execution/Expl
 import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
+import { StatementNature } from "@voltis/modules/Database/Query/Builders/Internal/StatementNature";
+import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { ExplainOptions } from "@voltis/modules/Database/Query/Execution/Types/ExplainOptions";
 import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 import type { ExplainPlan } from "@voltis/modules/Database/Query/Execution/Types/ExplainPlan";
@@ -81,7 +82,7 @@ export abstract class StatementBuilder
 
         const analyze = options.analyze ?? false;
         const analyzeAndWrite = options.analyzeAndWrite ?? false;
-        const isRead = statement.kind === "select" || statement.kind === "set_operation";
+        const isRead = StatementNature.of(statement) === ConnectionSide.Read;
 
         if (analyze && analyzeAndWrite)
         {
@@ -124,8 +125,11 @@ export abstract class StatementBuilder
 
     protected abstract statementNode(): StatementNode;
 
-    /** The builder's declared routing nature: a select reads, every write writes. */
-    protected abstract get nature(): ConnectionSide;
+    /** The routing nature the builder declares — read from the statement node it built, never from its SQL text. */
+    protected get nature(): ConnectionSide
+    {
+        return StatementNature.of(this.statementNode());
+    }
 
     /**
      * Runs before the statement executes — never before it is merely

@@ -1,18 +1,20 @@
 import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
+import type { CiphertextMark, NoCiphertext } from "@voltis/modules/Database/Query/Expressions/Types/CiphertextMark";
 import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
 import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import type { RequiredInsertKeys } from "@voltis/modules/Database/Schema/Types/InsertOf";
 
 /**
  * What a column accepts in a write: a value of its cell type, or an
- * expression whose declared type is the cell's and whose references
+ * `Expression` whose declared type is the cell's and whose references
  * stay inside `Refs` — so an expression that may be null lands only on
  * a nullable column, a column of a table outside the statement's scope
  * is refused at the call, and an untyped `sql` fragment lands nowhere
- * until its type is declared. The expression arm is structural: a
- * column reference, an `excluded()` reference and every derived
- * expression qualify alike.
+ * until its type is declared. The arm is the nominal class, as a
+ * comparand's is: an aliased expression (`.as()`) names a selected
+ * column and is not a value; and it excludes ciphertext, so
+ * `excluded()` of an encrypted column cannot land on a plain one.
  *
  * An encrypted column is the exception: it takes a plain value — its
  * plaintext, encrypted at the execution boundary — or `excluded()` of
@@ -22,15 +24,10 @@ import type { RequiredInsertKeys } from "@voltis/modules/Database/Schema/Types/I
 export type AssignableValue<Cell, Refs extends string, Family extends ColumnFamily = ColumnFamily> =
     Family extends "encrypted"
         ? Cell | ExcludedAssignment<Cell>
-        : Cell | {
-            readonly $type: Cell;
-            readonly $refs: Refs;
-            readonly node: ExpressionNode;
-            readonly referencedAliases: readonly string[];
-        };
+        : Cell | (Expression<Cell, Refs, boolean> & NoCiphertext);
 
-/** The one expression an encrypted column accepts: `excluded()` of a column of the same cell type — the runtime holds it to the same purpose. */
-type ExcludedAssignment<Cell> = {
+/** The one expression an encrypted column accepts: `excluded()` of an encrypted column of the same cell type — the runtime holds it to the same purpose. */
+type ExcludedAssignment<Cell> = CiphertextMark & {
     readonly $type: Cell;
     readonly $excluded: true;
 };

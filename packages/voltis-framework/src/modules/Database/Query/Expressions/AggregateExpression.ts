@@ -57,11 +57,19 @@ export class AggregateExpression<Type, Refs extends string, NeverNull extends bo
         }, this.argumentFamily);
     }
 
-    /** The aggregate over a window — a window function whose name is the aggregate's. */
+    /** The aggregate over a window — a window function whose name is the aggregate's; a distinct aggregate has no window form. */
     public over<OtherRefs extends string = never>(
         window: WindowSpec<OtherRefs> | string
     ): WindowExpression<Type, Refs | OtherRefs, NeverNull, Key>
     {
+        if (this.aggregateNode.distinct)
+        {
+            throw new QueryBuildError(
+                "over() cannot window a distinct aggregate — the server has no distinct form for a window function (SQLSTATE 0A000); " +
+                "drop distinct() (count() rather than countDistinct()), or de-duplicate in a subquery and window over that"
+            );
+        }
+
         const resolved = WindowExpression.resolveWindow(window);
 
         return new WindowExpression({

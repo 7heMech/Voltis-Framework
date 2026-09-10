@@ -1,4 +1,3 @@
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { ReturningQuery } from "@voltis/modules/Database/Query/Builders/ReturningQuery";
 import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
@@ -110,11 +109,6 @@ export class DeleteQueryBuilder<Target extends WriteTarget, Sources extends read
     protected override statementNode(): StatementNode
     {
         return this.node;
-    }
-
-    protected override get nature(): ConnectionSide
-    {
-        return ConnectionSide.Write;
     }
 
     protected override assertSafeToExecute(): void

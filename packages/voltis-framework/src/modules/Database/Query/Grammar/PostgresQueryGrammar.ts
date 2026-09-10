@@ -75,7 +75,7 @@ import type {
 import type { EmittedItem, EmittedProjection } from "@voltis/modules/Database/Query/Grammar/Types/EmittedProjection";
 import type { ExpressionEmitterTable, StatementEmitterTable } from "@voltis/modules/Database/Query/Grammar/Types/EmitterTables";
 import type { FragmentSplicer } from "@voltis/modules/Database/Sql/FragmentSplicer";
-import type { CteNode, JoinNode, SourceNode, TableSourceNode, ValuesSourceNode, WithNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
+import type { CteNode, JoinNode, SourceNode, SubquerySourceNode, TableSourceNode, ValuesSourceNode, WithNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
 import type { LockNode, NamedWindowNode, OrderItemNode, ProjectionItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
 import type { OutputColumn } from "@voltis/modules/Database/Query/Grammar/Types/OutputColumn";
 import type { ProjectionSource } from "@voltis/modules/Database/Query/Execution/Types/ProjectionSource";
@@ -937,7 +937,7 @@ export class PostgresQueryGrammar implements QueryGrammar
             case "subquery_source":
                 // A named query declared by an enclosing `with` is
                 // referenced by name; anywhere else it inlines.
-                if (emission.scopes.cteNamed(source.alias) !== null)
+                if (this.declaredCteFor(source, emission) !== null)
                 {
                     emission.writeIdentifier(source.alias);
                     return;
@@ -1915,7 +1915,7 @@ export class PostgresQueryGrammar implements QueryGrammar
                 // A source naming a declared CTE exposes the DECLARATION's
                 // columns — a recursive query's self reference carries the
                 // base statement, and an explicit column list renames.
-                const cte = emission.scopes.cteNamed(source.alias);
+                const cte = this.declaredCteFor(source, emission);
 
                 return cte === null ? this.outputColumnsOfStatement(source.statement, emission) : this.outputColumnsOfCte(cte, emission);
             }
@@ -1994,6 +1994,38 @@ export class PostgresQueryGrammar implements QueryGrammar
         }
 
         return this.outputColumnsOf(statement.from, emission).map((column) => ({ ...column, sqlName: column.key }));
+    }
+
+    /**
+     * The CTE a subquery source stands for when an enclosing `with`
+     * declares its alias: the declaration itself (the same statement
+     * object — `with(active).from(active)`), or a recursive query's
+     * self reference, which carries the base member of the union it
+     * names. A DIFFERENT query under a declared name is refused rather
+     * than silently replaced by the declaration; `null` when no
+     * enclosing `with` declares the alias and the source inlines.
+     */
+    private declaredCteFor(source: SubquerySourceNode, emission: StatementEmission): CteNode | null
+    {
+        const cte = emission.scopes.cteNamed(source.alias);
+
+        if (cte === null)
+        {
+            return null;
+        }
+
+        const isDeclaration = cte.statement === source.statement;
+        const isRecursiveSelfReference = cte.recursive && cte.statement.kind === "set_operation" && cte.statement.left === source.statement;
+
+        if (isDeclaration || isRecursiveSelfReference)
+        {
+            return cte;
+        }
+
+        throw new QueryBuildError(
+            `the source '${source.alias}' shadows the with-clause member '${source.alias}' but is a different query — ` +
+            "reference the named query with() declared, or alias the source differently"
+        );
     }
 
     private outputColumnsOfCte(cte: CteNode, emission: StatementEmission): readonly OutputColumn[]

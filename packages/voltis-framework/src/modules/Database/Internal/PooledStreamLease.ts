@@ -20,6 +20,9 @@ export type PooledStreamLeaseDependencies = {
     readonly statement: CompiledStatement;
     readonly batchSize: number;
     readonly router: ReadWriteRouter;
+
+    /** The nature the builder declared from its statement node — what the side resolves from at the first pull. */
+    readonly naturalSide: ConnectionSide;
     readonly pinnedSide: ConnectionSide | null;
     readonly poolForSide: (side: ConnectionSide) => ConnectionPool;
     readonly annotator: StatementAnnotator;
@@ -56,6 +59,7 @@ export class PooledStreamLease implements StreamConnectionLease
     private readonly statement: CompiledStatement;
     private readonly batchSize: number;
     private readonly router: ReadWriteRouter;
+    private readonly naturalSide: ConnectionSide;
     private readonly pinnedSide: ConnectionSide | null;
     private readonly poolForSide: (side: ConnectionSide) => ConnectionPool;
     private readonly annotator: StatementAnnotator;
@@ -72,6 +76,7 @@ export class PooledStreamLease implements StreamConnectionLease
         this.statement = dependencies.statement;
         this.batchSize = dependencies.batchSize;
         this.router = dependencies.router;
+        this.naturalSide = dependencies.naturalSide;
         this.pinnedSide = dependencies.pinnedSide;
         this.poolForSide = dependencies.poolForSide;
         this.annotator = dependencies.annotator;
@@ -80,7 +85,7 @@ export class PooledStreamLease implements StreamConnectionLease
 
     public async acquire(stream: OpenStream): Promise<DriverCursor>
     {
-        const side = await this.router.resolveSideForOperation(ConnectionSide.Read, this.pinnedSide);
+        const side = await this.router.resolveSideForOperation(this.naturalSide, this.pinnedSide);
         const pool = this.poolForSide(side);
         const pooledConnection = await pool.acquire();
 

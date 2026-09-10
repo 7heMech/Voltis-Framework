@@ -1,4 +1,3 @@
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { NamedQuery } from "@voltis/modules/Database/Query/Builders/NamedQuery";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
@@ -144,11 +143,6 @@ export class ReturningQuery<Row extends object, Families extends SourceFamilies 
     protected override statementNode(): StatementNode
     {
         return this.node;
-    }
-
-    protected override get nature(): ConnectionSide
-    {
-        return ConnectionSide.Write;
     }
 
     protected override assertSafeToExecute(): void

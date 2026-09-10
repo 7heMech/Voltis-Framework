@@ -70,7 +70,7 @@ export class RoutedQueryTarget implements QueryTarget
      * pull, so a write issued between `stream()` and that pull still
      * moves the stream to the write side under sticky.
      */
-    public openStream(statement: CompiledStatement, options: ResolvedStreamOptions): StreamConnectionLease
+    public openStream(statement: CompiledStatement, naturalSide: ConnectionSide, options: ResolvedStreamOptions): StreamConnectionLease
     {
         const ambientSession = TransactionScope.activeSessionFor(this.connectionName);
 
@@ -84,6 +84,7 @@ export class RoutedQueryTarget implements QueryTarget
             statement,
             batchSize: options.batchSize,
             router: this.dependencies.router,
+            naturalSide,
             pinnedSide: this.dependencies.pinnedSide,
             poolForSide: this.dependencies.poolForSide,
             annotator: this.dependencies.annotator,

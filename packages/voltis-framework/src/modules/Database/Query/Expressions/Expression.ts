@@ -90,15 +90,20 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
             throw new QueryBuildError("an output alias must be a non-empty name without NUL characters");
         }
 
+        if (alias === "__proto__")
+        {
+            throw new QueryBuildError("an output alias cannot be '__proto__' — assigned on a row object it sets the prototype, not a property");
+        }
+
         return new AliasedExpression<Alias, Type, Refs, NeverNull, this["$family"]>(this, alias);
     }
 
-    public eq<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>
+    public eq<OtherRefs extends string = never>(value: Comparand<NonNullable<Type>, OtherRefs>): BooleanExpression<Refs | OtherRefs>
     {
         return this.compare(BinaryOperator.Equal, value);
     }
 
-    public ne<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>
+    public ne<OtherRefs extends string = never>(value: Comparand<NonNullable<Type>, OtherRefs>): BooleanExpression<Refs | OtherRefs>
     {
         return this.compare(BinaryOperator.NotEqual, value);
     }
@@ -222,11 +227,29 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
             : this.referencedAliases;
     }
 
+    /**
+     * One binary comparison. A `null` comparand is refused for every
+     * operator but the two null-safe ones: `x = null`, `x <> null`,
+     * `x > null` are unknown for every row, so the predicate would
+     * silently match nothing — the same silent class `in()` refuses
+     * for a null list element — and `isNull()` / `isNotNull()` ask the
+     * question the caller meant.
+     */
     protected compare<OtherRefs extends string>(
         operator: BinaryOperator,
         value: Comparand<Type, OtherRefs> | null
     ): BooleanExpression<Refs | OtherRefs>
     {
+        const isNullSafe = operator === BinaryOperator.IsDistinctFrom || operator === BinaryOperator.IsNotDistinctFrom;
+
+        if (value === null && isNullSafe === false)
+        {
+            throw new QueryBuildError(
+                `a comparison with '${operator}' against null matches nothing — SQL compares null as unknown for every row; ` +
+                "test for it with isNull() / isNotNull(), or compare null-safely with isDistinctFrom() / isNotDistinctFrom()"
+            );
+        }
+
         return new BooleanExpression(
             { kind: "binary", operator, left: this.node, right: this.comparandNode(value) },
             this.referencesWith(value)
@@ -255,7 +278,6 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
         } as ExpressionParts<OverrideKey>;
     }
 
-    /** The union of alias lists, order-preserving and de-duplicated. */
     /**
      * The node a value takes when it is assigned to `expression`: an
      * expression contributes its own node, anything else binds under
@@ -263,12 +285,34 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
      * assignment hook, so an insert row or a `set` value binds exactly
      * as a `where` comparand does, except where a family assigns
      * differently from how it compares.
+     *
+     * Two objects are neither: an aliased expression (`.as()` names a
+     * selected column and is not itself an `Expression`) and any other
+     * spliceable — a select builder, a named query, a table reference,
+     * a tagged fragment. Bound as values they would reach the driver as
+     * serialised objects, so both are refused by name.
      */
     public static valueNodeFor(expression: Expression<unknown, string, boolean>, value: unknown): ExpressionNode
     {
+        if (value instanceof AliasedExpression)
+        {
+            throw new QueryBuildError(
+                `an aliased expression cannot be assigned as a value — as('${value.$as}') names a selected column; assign the expression itself`
+            );
+        }
+
+        if (value instanceof Expression === false && typeof value === "object" && value !== null && SPLICE_INTO in value)
+        {
+            throw new QueryBuildError(
+                "a query object cannot be assigned as a value — a select builder, a named query, a table reference or a tagged fragment " +
+                "is not a value; assign an expression instead (a scalar subquery through single())"
+            );
+        }
+
         return expression.assignmentNode(value);
     }
 
+    /** The union of alias lists, order-preserving and de-duplicated. */
     public static mergeAliases(...lists: readonly (readonly string[])[]): readonly string[]
     {
         const merged: string[] = [];

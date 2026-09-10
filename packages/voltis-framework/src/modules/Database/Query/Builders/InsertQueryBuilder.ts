@@ -1,5 +1,4 @@
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { InsertColumnsStep } from "@voltis/modules/Database/Query/Builders/InsertColumnsStep";
 import { OnConflictArmBuilder } from "@voltis/modules/Database/Query/Builders/OnConflictArmBuilder";
@@ -213,11 +212,6 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
     protected override statementNode(): StatementNode
     {
         return this.node;
-    }
-
-    protected override get nature(): ConnectionSide
-    {
-        return ConnectionSide.Write;
     }
 
     private derive(shape: InsertShape): InsertQueryBuilder<Target>

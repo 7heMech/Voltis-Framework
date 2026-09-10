@@ -1,4 +1,3 @@
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
@@ -136,11 +135,6 @@ export class UpdateQueryBuilder<Target extends WriteTarget, Sources extends read
     protected override statementNode(): StatementNode
     {
         return this.node;
-    }
-
-    protected override get nature(): ConnectionSide
-    {
-        return ConnectionSide.Write;
     }
 
     protected override assertSafeToExecute(): void

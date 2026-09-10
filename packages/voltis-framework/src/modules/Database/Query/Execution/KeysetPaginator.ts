@@ -1,4 +1,3 @@
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { CursorCodec } from "@voltis/modules/Database/Query/Execution/CursorCodec";
 import { KeysetJoinShape } from "@voltis/modules/Database/Query/Execution/Internal/KeysetJoinShape";
 import { KeysetPredicate } from "@voltis/modules/Database/Query/Execution/Internal/KeysetPredicate";
@@ -7,6 +6,7 @@ import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError
 import { QueryOptionValidator } from "@voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
 import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
 import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
+import { StatementNature } from "@voltis/modules/Database/Query/Builders/Internal/StatementNature";
 import { TableReference } from "@voltis/modules/Database/Schema/TableReference";
 import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
 import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
@@ -144,7 +144,7 @@ export class KeysetPaginator
             limit: size + 1,
             offset,
         });
-        const result = await this.context.dependencies.target.execute(compiled.statement, ConnectionSide.Read);
+        const result = await this.context.dependencies.target.execute(compiled.statement, StatementNature.of(this.context.node));
         const rows = await this.context.dependencies.services.assembler.assemble(result, compiled.projection);
         const total = withTotal ? await countRows() : null;
 
@@ -183,7 +183,7 @@ export class KeysetPaginator
             offset: null,
         };
         const compiled = this.context.dependencies.services.grammar.compile(pageNode);
-        const result = await this.context.dependencies.target.execute(compiled.statement, ConnectionSide.Read);
+        const result = await this.context.dependencies.target.execute(compiled.statement, StatementNature.of(this.context.node));
         const assembled = await this.context.dependencies.services.assembler.assemble(result, compiled.projection);
 
         return {

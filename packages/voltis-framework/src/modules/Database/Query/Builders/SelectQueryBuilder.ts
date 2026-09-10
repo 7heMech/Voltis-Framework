@@ -1,6 +1,5 @@
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { JoinKind } from "@voltis/modules/Database/Query/Ast/JoinKind";
 import { KeysetChunker } from "@voltis/modules/Database/Query/Execution/KeysetChunker";
@@ -90,12 +89,15 @@ import type { SourceNode, WithNode } from "@voltis/modules/Database/Query/Ast/So
  * refusal (`QueryBuildError`, or the grammar's scope check) for
  * JavaScript callers.
  *
- * Routing nature is DECLARED: a select reads. A lock anywhere in the
- * statement — its own, a CTE's, a subquery's — is recorded on the
- * compiled statement by the grammar, and the connection running the
- * statement refuses it outside a transaction before any socket is
- * touched; the only place a locking select ever runs is its
- * transaction's session, which is why it needs no write-side nature.
+ * Routing nature is declared from the node: a select reads, unless
+ * its `with` clause carries a data-modifying query — that write runs
+ * wherever the select runs, so the statement is write-natured like the
+ * raw returning verbs. A lock anywhere in the statement — its own, a
+ * CTE's, a subquery's — is recorded on the compiled statement by the
+ * grammar, and the connection running the statement refuses it outside
+ * a transaction before any socket is touched; the only place a locking
+ * select ever runs is its transaction's session, which is why a lock
+ * alone needs no write-side nature.
  */
 export class SelectQueryBuilder<State extends QueryState> extends StatementBuilder implements SqlSpliceable
 {
@@ -814,12 +816,6 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         return this.node;
     }
 
-    /** A select reads; a lock it carries is the compiled statement's fact, judged by the connection. */
-    protected override get nature(): ConnectionSide
-    {
-        return ConnectionSide.Read;
-    }
-
     // ------------------------------------------------------------------
     // Internal workflow
     // ------------------------------------------------------------------
@@ -1093,7 +1089,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         }
 
         return new ResultStream({
-            lease: this.dependencies.target.openStream(compiled.statement, { batchSize, idleTimeoutMs }),
+            lease: this.dependencies.target.openStream(compiled.statement, this.nature, { batchSize, idleTimeoutMs }),
             projection: compiled.projection,
             assembler: this.dependencies.services.assembler,
             connectionName: this.dependencies.target.connectionName,

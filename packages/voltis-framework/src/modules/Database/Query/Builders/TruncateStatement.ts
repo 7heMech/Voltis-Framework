@@ -1,4 +1,3 @@
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
 import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
@@ -47,10 +46,5 @@ export class TruncateStatement extends StatementBuilder
     protected override statementNode(): StatementNode
     {
         return this.node;
-    }
-
-    protected override get nature(): ConnectionSide
-    {
-        return ConnectionSide.Write;
     }
 }

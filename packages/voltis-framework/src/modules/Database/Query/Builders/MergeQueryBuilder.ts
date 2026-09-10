@@ -1,4 +1,3 @@
-import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { MergeArmBuilder } from "@voltis/modules/Database/Query/Builders/MergeArmBuilder";
 import { MergeMatch } from "@voltis/modules/Database/Query/Ast/MergeMatch";
@@ -106,11 +105,6 @@ export class MergeQueryBuilder<Target extends WriteTarget, Source extends Source
     protected override statementNode(): StatementNode
     {
         return this.node;
-    }
-
-    protected override get nature(): ConnectionSide
-    {
-        return ConnectionSide.Write;
     }
 
     protected override assertSafeToExecute(): void
