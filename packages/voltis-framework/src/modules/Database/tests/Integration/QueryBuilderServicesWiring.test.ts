@@ -1,0 +1,206 @@
+import { describe, expect, test } from "bun:test";
+
+import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
+import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
+import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { archive, teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { ensureTestLoggerBootstrapped, flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+
+/**
+ * What the connection's builder services are wired FROM. Each setting
+ * below is read once, at connection construction, and every builder
+ * on that connection inherits it — so these cases prove the wiring
+ * rather than the behaviour behind it, which each component's own
+ * suite owns.
+ *
+ * The splicer is the one that would fail silently: the tagged
+ * compiler and the query grammar share ONE, which is what makes a
+ * builder spliced into a template renumber its binds into the
+ * template's own sequence instead of starting again at `$1`.
+ */
+
+ensureTestLoggerBootstrapped();
+
+const ARCHIVE_ID_FRAGMENT = "\"archive\".\"id\" as \"c0\"";
+
+type WiringHarness = {
+    readonly connection: DatabaseConnection;
+    readonly connections: FakeDriverConnection[];
+    executedTexts(): readonly string[];
+};
+
+function buildHarness(treePatch: Partial<DatabaseConfigShape> = {}, encryptionManager: EncryptionManager | null = null): WiringHarness
+{
+    const connections: FakeDriverConnection[] = [];
+
+    const driver = new FakeDriver({
+        configureNewConnection: (fakeConnection) =>
+        {
+            fakeConnection.scriptDefaultResult({ rows: [], affectedCount: 0, columnNames: [] });
+            // `c1` is the hidden keyset cell a page's own projection
+            // adds; a plain select simply ignores the extra column.
+            fakeConnection.scriptResultFor(ARCHIVE_ID_FRAGMENT, {
+                rows: [{ c0: 1, c1: 1 }, { c0: 2, c1: 2 }],
+                affectedCount: 2,
+                columnNames: ["c0", "c1"],
+            });
+
+            connections.push(fakeConnection);
+        },
+    });
+
+    const container = createTestServiceContainer();
+
+    container.registerFrameworkRequestScopedFactory(
+        DatabaseRequestState,
+        () => new DatabaseRequestState(),
+        "DatabaseRequestState"
+    );
+
+    if (encryptionManager !== null)
+    {
+        container.registerFrameworkSingleton(EncryptionManager as never, encryptionManager as never, "EncryptionManager");
+    }
+
+    const manager = new DatabaseManager(
+        {
+            default: "primary",
+            bootCheck: "off",
+            connections: {
+                primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
+            },
+            ...treePatch,
+        },
+        container,
+        "shop",
+        driver
+    );
+
+    return {
+        connection: manager.connection(),
+        connections,
+        executedTexts: (): readonly string[] =>
+            connections.flatMap((fakeConnection) => fakeConnection.executedStatements.map((statement) => statement.text)),
+    };
+}
+
+describe("what a connection's builder services are wired from", () => {
+    describe("one splicer, shared by the tagged compiler and the grammar", () => {
+        test("a builder spliced into a template continues the template's OWN bind numbering", () => {
+            // Two walks would restart at $1 and hand the driver a
+            // statement whose placeholders and parameters disagree.
+            const harness = buildHarness();
+            const inner = harness.connection.from(archive).select(archive.id).where(archive.id.eq(7));
+            const statement = harness.connection.sql`select * from (${inner}) as inner_rows where "extra" = ${9}`.toStatement();
+
+            expect(statement.parameters).toEqual([7, 9]);
+            expect(statement.text).toContain("$1");
+            expect(statement.text).toContain("$2");
+        });
+
+        test("splicing the same builder twice contributes its binds twice, in order", () => {
+            const harness = buildHarness();
+            const inner = harness.connection.from(archive).select(archive.id).where(archive.id.eq(7));
+            const statement = harness.connection.sql`select ${inner} union all select ${inner}`.toStatement();
+
+            expect(statement.parameters).toEqual([7, 7]);
+        });
+    });
+
+    describe("database.annotations", () => {
+        test("enabled, every builder statement carries the comment — the transaction's own control statements included", async () => {
+            const harness = buildHarness({ annotations: { enabled: true } });
+
+            await harness.connection.transaction(async (): Promise<void> => {
+                await harness.connection.from(archive).select(archive.id).get();
+                await harness.connection.insert(teams).values({ name: "core" }).execute();
+            });
+
+            expect(harness.executedTexts()).toHaveLength(4);
+
+            for (const text of harness.executedTexts())
+            {
+                expect(text).toContain("application='shop'");
+            }
+        });
+
+        test("omitted, the statement reaches the driver byte-identical to what the builder compiled", async () => {
+            const harness = buildHarness();
+            const select = harness.connection.from(archive).select(archive.id);
+
+            await select.get();
+
+            expect(harness.executedTexts()[0]).toBe(select.toSql().text);
+        });
+    });
+
+    describe("database.pagination.cursor", () => {
+        test("the shipped default protects a cursor — its payload is not readable", async () => {
+            const harness = buildHarness({}, makeEncryptionManager());
+            const page = await harness.connection.from(archive).select(archive.id).paginate({ size: 1 });
+
+            expect(page.hasNext).toBe(true);
+            expect(page.nextCursor).not.toBeNull();
+            expect(Buffer.from(page.nextCursor as string, "base64url").toString("utf8")).not.toContain("fingerprint");
+        });
+
+        test("configured plain, the same cursor is base64url of its own JSON — the setting reaches the codec", async () => {
+            const harness = buildHarness({ pagination: { cursor: "plain" } });
+            const page = await harness.connection.from(archive).select(archive.id).paginate({ size: 1 });
+
+            expect(Buffer.from(page.nextCursor as string, "base64url").toString("utf8")).toContain("\"fingerprint\"");
+        });
+    });
+
+    describe("database.logging.slowQueryMs", () => {
+        test("reaches the stream's own slow report", async () => {
+            const installed = installCapturingLogger();
+            const capturedLogs: CapturingTransport = installed.transport;
+
+            getGlobalLogger().setLevel(LogLevel.DEBUG).setFrameworkLevel(LogLevel.DEBUG);
+
+            try
+            {
+                const harness = buildHarness({ logging: { slowQueryMs: 0 } });
+                const stream = harness.connection.from(archive).select(archive.id).stream({ batchSize: 1 });
+
+                await stream.next();
+                await Bun.sleep(5);
+                await stream.close();
+                await flushTestLogger();
+
+                expect(capturedLogs.records().some((record) => record.message.includes("Slow stream on 'primary'"))).toBe(true);
+            }
+            finally
+            {
+                installed.restore();
+            }
+        });
+    });
+
+    describe("the debug renderer", () => {
+        test("dump() writes the placeholder text and a parameter count; dumpDebugSql() renders the values", () => {
+            const harness = buildHarness();
+            const written: string[] = [];
+
+            harness.connection.from(archive)
+                .where(archive.email.eq("ada@example.com"))
+                .dump((text) => written.push(text))
+                .dumpDebugSql((text) => written.push(text));
+
+            expect(written[0]).toContain("$1");
+            expect(written[0]).toContain("-- parameters: 1");
+            expect(written[0]).not.toContain("ada@example.com");
+            expect(written[1]).toContain("'ada@example.com'");
+        });
+    });
+});

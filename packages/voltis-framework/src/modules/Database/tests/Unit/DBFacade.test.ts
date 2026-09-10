@@ -7,6 +7,7 @@ import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver
 import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 import { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { resetGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
@@ -149,6 +150,20 @@ describe("DB facade", () => {
             ]);
             expect(DB.identifier("user.email")).toBeInstanceOf(IdentifierFragment);
             expect(DB.stats().write.acquiredTotal).toBe(3);
+        });
+
+        test("the builder entry points build on the default connection — a facade builder is the connection's own", () => {
+            const { manager } = buildFacadeHarness();
+
+            DB.bind(manager);
+
+            // Same table, same connection: the compiled statements
+            // agree, which is what "the facade delegates" means for a
+            // surface that returns a builder rather than a promise.
+            expect(DB.from(teams).toSql()).toEqual(manager.connection().from(teams).toSql());
+            expect(DB.insert(teams).values({ name: "core" }).toSql())
+                .toEqual(manager.connection().insert(teams).values({ name: "core" }).toSql());
+            expect(DB.truncate(teams).toSql()).toEqual(manager.connection().truncate(teams).toSql());
         });
     });
 

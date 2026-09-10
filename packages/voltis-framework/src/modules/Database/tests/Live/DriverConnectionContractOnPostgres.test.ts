@@ -33,14 +33,40 @@ afterAll(async () => {
     await harness.stop();
 });
 
+/**
+ * Each contract connection's backend pid, read while the connection
+ * is IDLE and remembered for its lifetime.
+ *
+ * Reading it later is not an option: a cursor holds the connection's
+ * query queue, so `select pg_backend_pid()` issued while one is open
+ * queues behind the suspended portal and never runs — and the cases
+ * that kill a connection mid-cursor are exactly the ones that need
+ * the pid. The pid is fixed for the session's life, so reading it up
+ * front costs nothing and cannot deadlock.
+ */
+const backendPidsByConnection = new WeakMap<DriverConnection, number>();
+
 runDriverConnectionContract({
     describeLabel: "DriverConnection contract — PostgresDriver against voltis_test",
     test: liveTest,
     openConnection: async (): Promise<DriverConnection> =>
-        harness.openConnection({ applicationName: "voltis-live-contract" }),
+    {
+        const connection = await harness.openConnection({ applicationName: "voltis-live-contract" });
+
+        backendPidsByConnection.set(connection, await harness.backendPidOf(connection));
+
+        return connection;
+    },
     killConnection: async (connection: DriverConnection): Promise<void> =>
     {
-        await harness.terminateBackend(await harness.backendPidOf(connection));
+        const backendPid = backendPidsByConnection.get(connection);
+
+        if (backendPid === undefined)
+        {
+            throw new Error("the contract's connection was opened outside this binding, so its backend pid was never read");
+        }
+
+        await harness.terminateBackend(backendPid);
     },
     failingStatement: () => ({ text: "selct contract_probe", parameters: [] }),
     rowReturningProbe: () => ({

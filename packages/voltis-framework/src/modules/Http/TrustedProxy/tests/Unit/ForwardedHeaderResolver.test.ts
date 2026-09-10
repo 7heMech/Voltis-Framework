@@ -688,7 +688,7 @@ describe("ForwardedHeaderResolver", () => {
             const result = resolve(
                 resolverFor({ trustedProxies: "10.0.0.0/8", useForwardedPrefix: true }),
                 "10.0.0.1",
-                { "X-Forwarded-Prefix": "/perfectly/legit/pathhidden" }
+                { "X-Forwarded-Prefix": "/perfectly/legit/path\x7Fhidden" }
             );
 
             expect(result.prefix).toBe("");
