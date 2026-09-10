@@ -4,6 +4,7 @@ import type { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDef
 import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
 import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import type { ColumnIdentity } from "@voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
+import type { ColumnOwner } from "@voltis/modules/Database/Schema/Types/ColumnOwner";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
 import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
 
@@ -13,18 +14,18 @@ import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions
  * cell reads with — from a declaration for a table's column, from the
  * expression that produced it for a named query's. An encrypted
  * declaration adds its cipher facts, resolved against the table the
- * column lives in; a derived column carries its source's.
+ * column is declared in; a derived column carries its source's.
  */
 export class ColumnExpressionParts
 {
     public static build(
         identity: ColumnIdentity<string, string>,
         definition: ColumnDefinition<ColumnState, ColumnFamily, string>,
-        tableName: string
+        owner: ColumnOwner
     ): ExpressionParts
     {
         const encryption = definition instanceof EncryptedColumnDefinition
-            ? definition.encryptionFor(tableName, identity.columnName)
+            ? definition.encryptionFor(owner, identity.columnName)
             : null;
 
         return ColumnExpressionParts.over(identity, definition.family, definition.declaredDecode, encryption);

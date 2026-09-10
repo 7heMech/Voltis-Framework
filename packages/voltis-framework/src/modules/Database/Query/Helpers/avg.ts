@@ -7,10 +7,12 @@ import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expr
 
 /**
  * What Postgres returns: a float column's avg is float8 (`number`);
- * every integer or numeric column's is int8 / numeric (a `string` under
- * the pinned contract — ask for `.asNumber()` when the domain is
- * small). A derived numeric expression carries no SQL type, so it
- * takes the integer answer.
+ * every integer or numeric column's is numeric — a `string` under the
+ * pinned contract, exact to the scale the server computed. An average
+ * is rarely whole, and `.asNumber()` is an INTEGER decode that throws
+ * on a fraction, so read the string or divide in the application when
+ * a JavaScript number is what you want. A derived numeric expression
+ * carries no SQL type, so it takes the integer answer.
  */
 type AvgResultOf<Argument> = Argument extends { readonly $sqlType: "float4" | "float8" } ? number : string;
 

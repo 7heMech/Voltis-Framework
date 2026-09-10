@@ -70,7 +70,7 @@ export class TableReference<Alias extends string, Definitions extends ColumnDefi
             const reference = ColumnReferenceFactory.create(
                 { tableAlias: alias, propertyName: column.propertyName, columnName: column.columnName },
                 column.definition,
-                definition.name
+                { schemaName: definition.schema, tableName: definition.name }
             );
 
             columnsByProperty.set(column.propertyName, reference);
@@ -138,7 +138,7 @@ export class TableReference<Alias extends string, Definitions extends ColumnDefi
                 family: column.definition.family,
                 decode: column.definition.declaredDecode,
                 ...(column.definition instanceof EncryptedColumnDefinition
-                    ? { encryption: column.definition.encryptionFor(this.$name, column.columnName) }
+                    ? { encryption: column.definition.encryptionFor({ schemaName: this.$definition.schema, tableName: this.$name }, column.columnName) }
                     : {}),
             })),
             primaryKey: this.$definition.primaryKey,

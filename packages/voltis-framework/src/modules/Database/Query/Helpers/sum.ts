@@ -7,9 +7,12 @@ import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expr
 
 /**
  * What Postgres returns: a float column's sum is float8 (`number`);
- * every integer or numeric column's is int8 / numeric (a `string` under
- * the pinned contract — ask for `.asNumber()` when the domain is
- * small). A derived numeric expression carries no SQL type, so it
+ * every integer or numeric column's is int8 / numeric — a `string`
+ * under the pinned contract, exact at any magnitude. An integer
+ * column's total is whole, so `.asNumber()` decodes it when the
+ * magnitude is within the safe-integer range; a numeric column's may
+ * be fractional, and `.asNumber()` is an INTEGER decode that throws on
+ * a fraction. A derived numeric expression carries no SQL type, so it
  * takes the integer answer.
  */
 type SumResultOf<Argument> = Argument extends { readonly $sqlType: "float4" | "float8" } ? number : string;

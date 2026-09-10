@@ -33,6 +33,7 @@ import type { AnyExpression } from "@voltis/modules/Database/Query/Expressions/F
 import type { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDefinition";
 import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
 import type { ColumnIdentity } from "@voltis/modules/Database/Query/Expressions/Types/ColumnIdentity";
+import type { ColumnOwner } from "@voltis/modules/Database/Schema/Types/ColumnOwner";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
 
 /**
@@ -52,10 +53,10 @@ export class ColumnReferenceFactory
     public static create(
         identity: ColumnIdentity<string, string>,
         definition: ColumnDefinition<ColumnState, ColumnFamily, string>,
-        tableName: string
+        owner: ColumnOwner
     ): ColumnExpression
     {
-        const parts = ColumnExpressionParts.build(identity, definition, tableName);
+        const parts = ColumnExpressionParts.build(identity, definition, owner);
 
         switch (definition.family)
         {

@@ -3,6 +3,7 @@ import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily
 import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
 import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
 import type { ColumnEncryption, EncryptedPlaintextKind } from "@voltis/modules/Database/Types/ColumnEncryption";
+import type { ColumnOwner } from "@voltis/modules/Database/Schema/Types/ColumnOwner";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
 import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import type { ReferencesThunk } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
@@ -68,11 +69,22 @@ export class EncryptedColumnDefinition<State extends ColumnState> extends Column
         this.purpose = facts.purpose;
     }
 
-    /** The cipher facts a reference to this column carries, its purpose resolved against the table and column it lives in. */
-    public encryptionFor(tableName: string, columnName: string): ColumnEncryption
+    /**
+     * The cipher facts a reference to this column carries, its purpose
+     * resolved against the column's OWNER — the schema it was declared
+     * under as well as the table, because two schemas holding the same
+     * table name are two different columns and a token lifted from one
+     * must not decrypt as the other's. An unqualified table derives the
+     * bare `table.column` form.
+     */
+    public encryptionFor(owner: ColumnOwner, columnName: string): ColumnEncryption
     {
+        const qualifiedColumn = owner.schemaName === null
+            ? `${owner.tableName}.${columnName}`
+            : `${owner.schemaName}.${owner.tableName}.${columnName}`;
+
         return {
-            purpose: this.purpose ?? `${EncryptedColumnDefinition.DEFAULT_PURPOSE_PREFIX}:${tableName}.${columnName}`,
+            purpose: this.purpose ?? `${EncryptedColumnDefinition.DEFAULT_PURPOSE_PREFIX}:${qualifiedColumn}`,
             plaintextKind: this.plaintextKind,
         };
     }

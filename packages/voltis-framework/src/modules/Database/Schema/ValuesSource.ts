@@ -88,7 +88,9 @@ export class ValuesSource<Alias extends string, Definitions extends ColumnDefini
             const column = ColumnReferenceFactory.create(
                 { tableAlias: alias, propertyName, columnName: propertyName },
                 definition,
-                alias
+                // A values list is no declared table; an encrypted
+                // column is refused above, so no purpose is derived here.
+                { schemaName: null, tableName: alias }
             );
 
             columns.push(column);
