@@ -11,6 +11,11 @@
  *             `DatabaseBootCheckFailedError` and aborts the boot
  *             before the server accepts traffic. Recommended in
  *             production.
+ *
+ * A server below the supported version floor aborts under Warn and
+ * Require alike: the floor is a compatibility contract — code, not
+ * environment — and shape errors of that kind are always loud. Only
+ * Off skips the probe that would find it.
  */
 export const BootCheckMode = {
     Off: "off",

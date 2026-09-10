@@ -404,20 +404,29 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     // Conditional clauses and reuse
     // ------------------------------------------------------------------
 
-    /** Runs the callback with the narrowed value when it is not `null` (nor `undefined`, which the types already reject). */
-    public when<Value>(
-        value: Value | null,
-        callback: (query: SelectQueryBuilder<State>, value: Value) => SelectQueryBuilder<State>
+    /** Applies the callback when `condition` holds — a boolean, never a truthiness test: `when(0, …)` and `when("", …)` are refused. */
+    public when(condition: boolean, callback: (query: SelectQueryBuilder<State>) => SelectQueryBuilder<State>): SelectQueryBuilder<State>
+    {
+        return QueryOptionValidator.requireBoolean(condition, "when()") ? callback(this) : this;
+    }
+
+    /** The mirror of `when()`: applies the callback when `condition` does NOT hold. */
+    public unless(condition: boolean, callback: (query: SelectQueryBuilder<State>) => SelectQueryBuilder<State>): SelectQueryBuilder<State>
+    {
+        return QueryOptionValidator.requireBoolean(condition, "unless()") ? this : callback(this);
+    }
+
+    /** Runs the callback with the narrowed value when it is neither `null` nor `undefined` — an optional parameter's natural shape. */
+    public whenPresent<Value>(
+        value: Value | null | undefined,
+        callback: (query: SelectQueryBuilder<State>, value: NonNullable<Value>) => SelectQueryBuilder<State>
     ): SelectQueryBuilder<State>
     {
         return value === null || value === undefined ? this : callback(this, value);
     }
 
-    /** The mirror of `when()`: runs the callback when the value IS `null`. */
-    public unless(
-        value: unknown,
-        callback: (query: SelectQueryBuilder<State>) => SelectQueryBuilder<State>
-    ): SelectQueryBuilder<State>
+    /** The mirror of `whenPresent()`: runs the callback when the value IS `null` or `undefined`. */
+    public whenAbsent(value: unknown, callback: (query: SelectQueryBuilder<State>) => SelectQueryBuilder<State>): SelectQueryBuilder<State>
     {
         return value === null || value === undefined ? callback(this) : this;
     }

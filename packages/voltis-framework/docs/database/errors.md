@@ -84,8 +84,8 @@ deploy platform) and reboot.
 | | |
 |---|---|
 | `code` | `"database-boot-check-failed"` |
-| Fields | `connectionName: string` |
-| Fires when | `bootCheck: 'require'` and a configured connection was unreachable at boot. |
+| Fields | `connectionName: string`, `reason: "unreachable" \| "unsupported"` |
+| Fires when | `bootCheck: 'require'` and a configured connection was unreachable at boot — or, under `'warn'` and `'require'` alike, a connection answered from a PostgreSQL server below the supported floor (PostgreSQL 18), or from one whose `server_version_num` could not be read. |
 
 ```
 The boot-time database check failed for connection 'primary': connect
@@ -94,7 +94,15 @@ aborts while this connection is unreachable — fix the target, or relax
 bootCheck to "warn" if the app must boot without it.
 ```
 
-**Resolution:** the database, not the config, is the problem — restore reachability, or choose `'warn'` if this app should boot degraded. See [Monitoring — the boot health check](./monitoring.md#the-boot-health-check).
+```
+The boot-time database check found connection 'primary' on an unsupported
+server: the server is PostgreSQL 14.2 (server_version_num 140002) — Voltis
+requires PostgreSQL 18 or later. The version floor is a compatibility
+contract, so the boot aborts under every 'database.bootCheck' mode — upgrade
+the server, or point the connection at a supported one.
+```
+
+**Resolution:** for `unreachable`, the database, not the config, is the problem — restore reachability, or choose `'warn'` if this app should boot degraded. For `unsupported`, upgrade the server — no mode boots against one below the floor. See [Monitoring — the boot health check](./monitoring.md#the-boot-health-check).
 
 ---
 

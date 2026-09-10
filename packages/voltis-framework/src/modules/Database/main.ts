@@ -215,6 +215,7 @@ export type { QueryParameters, NamedQueryParameters } from "@voltis/modules/Data
 export type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 export type { PoolStats, ConnectionPoolStats } from "@voltis/modules/Database/Types/PoolStats";
 export type { BootCheckReport, BootCheckOutcome, BootCheckStatus } from "@voltis/modules/Database/Types/BootCheckReport";
+export type { BootCheckFailureReason } from "@voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
 export type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/DatabaseShutdownReport";
 export type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/DatabaseQueryFailureCode";
 

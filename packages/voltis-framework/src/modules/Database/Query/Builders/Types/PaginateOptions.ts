@@ -14,4 +14,13 @@ export type PaginateOptions = {
 
     /** How the page's cursors are protected. Omitted ≡ `database.pagination.cursor`. */
     readonly cursor?: CursorProtection;
+
+    /**
+     * The application's binding beyond the query — a tenant id, a user
+     * id — for an endpoint where one query serves different callers: it
+     * rides the cursor's fingerprint (and the AAD of a protected
+     * token), so a cursor minted under one scope is invalid under any
+     * other. A non-empty string.
+     */
+    readonly scope?: string;
 };

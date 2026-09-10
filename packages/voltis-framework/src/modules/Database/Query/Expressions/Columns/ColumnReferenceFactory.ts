@@ -9,6 +9,8 @@ import { EnumColumn } from "@voltis/modules/Database/Query/Expressions/Columns/E
 import { EnumColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
 import { EnumExpression } from "@voltis/modules/Database/Query/Expressions/EnumExpression";
 import { JsonColumn } from "@voltis/modules/Database/Query/Expressions/Columns/JsonColumn";
+import { JsonColumnDefinition } from "@voltis/modules/Database/Schema/Columns/JsonColumnDefinition";
+import { JsonExpression } from "@voltis/modules/Database/Query/Expressions/JsonExpression";
 import { JsonLeafColumn } from "@voltis/modules/Database/Query/Expressions/Columns/JsonLeafColumn";
 import { JsonLeafExpression } from "@voltis/modules/Database/Query/Expressions/JsonLeafExpression";
 import { NumericColumn } from "@voltis/modules/Database/Query/Expressions/Columns/NumericColumn";
@@ -22,6 +24,7 @@ import { TextColumn } from "@voltis/modules/Database/Query/Expressions/Columns/T
 import { TextColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TextColumnDefinition";
 import { TextExpression } from "@voltis/modules/Database/Query/Expressions/TextExpression";
 import { TsVectorColumn } from "@voltis/modules/Database/Query/Expressions/Columns/TsVectorColumn";
+import { TsVectorColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TsVectorColumnDefinition";
 import { TsVectorExpression } from "@voltis/modules/Database/Query/Expressions/TsVectorExpression";
 import { VectorColumn } from "@voltis/modules/Database/Query/Expressions/Columns/VectorColumn";
 import { VectorColumnDefinition } from "@voltis/modules/Database/Schema/Columns/VectorColumnDefinition";
@@ -75,7 +78,11 @@ export class ColumnReferenceFactory
                     ColumnReferenceFactory.requireClass(definition, TemporalColumnDefinition, identity).temporalKind
                 );
             case ColumnFamily.Jsonb:
-                return new JsonColumn(identity, parts);
+                return new JsonColumn(
+                    identity,
+                    parts,
+                    ColumnReferenceFactory.requireClass(definition, JsonColumnDefinition, identity).sqlType === "jsonb"
+                );
             case ColumnFamily.Binary:
                 return new BinaryColumn(identity, parts);
             case ColumnFamily.Array:
@@ -87,7 +94,11 @@ export class ColumnReferenceFactory
                     ColumnReferenceFactory.requireClass(definition, VectorColumnDefinition, identity).dimensions
                 );
             case ColumnFamily.Fulltext:
-                return new TsVectorColumn(identity, parts, null);
+                return new TsVectorColumn(
+                    identity,
+                    parts,
+                    ColumnReferenceFactory.requireClass(definition, TsVectorColumnDefinition, identity).textSearchConfiguration
+                );
             case ColumnFamily.Opaque:
                 return new OpaqueColumn(identity, parts);
             case ColumnFamily.Encrypted:
@@ -132,7 +143,7 @@ export class ColumnReferenceFactory
             case ColumnFamily.Temporal:
                 return new TemporalColumn(identity, parts, source instanceof TemporalExpression ? source.temporalKind : null);
             case ColumnFamily.Jsonb:
-                return new JsonColumn(identity, parts);
+                return new JsonColumn(identity, parts, source instanceof JsonExpression ? source.supportsJsonbOperators : true);
             case ColumnFamily.Binary:
                 return new BinaryColumn(identity, parts);
             case ColumnFamily.Array:

@@ -25,6 +25,7 @@ export const SqlFunctionName = {
     TsHeadline: "ts_headline",
     JsonbSet: "jsonb_set",
     JsonbArrayLength: "jsonb_array_length",
+    JsonArrayLength: "json_array_length",
     JsonbBuildObject: "jsonb_build_object",
     ToJsonb: "to_jsonb",
     ArrayLength: "array_length",

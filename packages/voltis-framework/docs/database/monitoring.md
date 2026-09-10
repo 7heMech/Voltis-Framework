@@ -6,7 +6,7 @@ The database never runs silently: reachability is checked and reported at boot, 
 
 ## The boot health check
 
-At boot — after the config has been [validated](./configuration.md#what-gets-validated-at-boot) — the module runs a liveness check against **every configured connection, one probe per side**. Each probe opens its own throwaway connection, runs `select version()`, records whether the link is encrypted and how long the round trip took, and closes — the probes never touch the pools.
+At boot — after the config has been [validated](./configuration.md#what-gets-validated-at-boot) — the module runs a liveness check against **every configured connection, one probe per side**. Each probe opens its own throwaway connection, runs one probe statement — `version()` for the banner, `server_version_num` for the version floor — records whether the link is encrypted and how long the round trip took, and closes — the probes never touch the pools.
 
 Each probe runs under a budget: `bootCheckTimeoutMs` (default `3_000`); a probe that exceeds it counts as unreachable with `the boot check timed out after 3000ms` as its detail.
 
@@ -23,6 +23,7 @@ Choosing for production: `'require'` is right when the app is useless without it
 Two boundary notes:
 
 - **Shape is not reachability.** A structurally wrong config fails the boot in *every* mode — `bootCheck` only governs whether an unreachable-but-well-configured database does.
+- **Neither is the version floor.** Voltis requires PostgreSQL 18 or later. A probe that reaches a server below that floor — or one whose `server_version_num` cannot be read — reports it as `unsupported`, and the boot aborts with `DatabaseBootCheckFailedError` under `'warn'` and `'require'` alike: the floor is a compatibility contract, not an outage. Only `'off'` skips the probe that would find it.
 - **The check is a report, not a gate on use.** Under `'warn'` and `'off'`, queries still attempt real connections when called — a database that was down at boot works the moment it comes back, no restart needed.
 
 ---
@@ -66,6 +67,7 @@ Beside the box (which only `serve` renders), the check logs on the `Database` ch
 ```
 Database connection 'primary' (write) connected — PostgreSQL 18.6 (3ms).                ← info
 Database connection 'primary' (write) is unreachable: connect ECONNREFUSED 127.0.0.1:5432   ← warn
+Database connection 'primary' (write) is UNSUPPORTED: the server is PostgreSQL 14.2 (server_version_num 140002) — Voltis requires PostgreSQL 18 or later   ← error
 ```
 
 The levels are chosen for the console channel's defaults: one-shot commands floor console output at `warn`, so a **failure** still surfaces when you run `bun voltis db:probe`-style commands, while the success line stays out of your command output (it remains in the log files, and on the serve console).

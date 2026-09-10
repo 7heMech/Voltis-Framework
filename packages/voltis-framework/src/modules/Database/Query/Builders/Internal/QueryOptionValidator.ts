@@ -59,6 +59,28 @@ export class QueryOptionValidator
         return value;
     }
 
+    /** A textual option that must say something — a non-empty string, or a refusal naming the option. */
+    public static requireNonEmptyText(value: unknown, optionName: string): string
+    {
+        if (typeof value !== "string" || value.length === 0)
+        {
+            throw new QueryBuildError(`${optionName} takes a non-empty string — received ${typeof value === "string" ? "an empty string" : typeof value}`);
+        }
+
+        return value;
+    }
+
+    /** A condition is a boolean, never a truthy value: `when(0, …)` would silently apply, so a non-boolean is refused naming the verb. */
+    public static requireBoolean(value: boolean, optionName: string): boolean
+    {
+        if (typeof value !== "boolean")
+        {
+            throw new QueryBuildError(`${optionName} takes a boolean — received ${typeof value}; test a value's presence with whenPresent() / whenAbsent()`);
+        }
+
+        return value;
+    }
+
     /** A per-call option drawn from a closed `as const` vocabulary — the member itself, or a refusal naming the option. */
     public static requireMemberOf<Vocabulary extends Record<string, string>>(
         vocabulary: Vocabulary,

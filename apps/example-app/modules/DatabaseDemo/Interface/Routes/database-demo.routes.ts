@@ -427,7 +427,8 @@ function registerQueryBuilderRoutes(router: Router): void
 
                 return context.response.json({
                     items: page.items,
-                    hasMore: page.hasMore,
+                    hasNext: page.hasNext,
+                    hasPrevious: page.hasPrevious,
                     nextCursor: page.nextCursor,
                     previousCursor: page.previousCursor,
                 });

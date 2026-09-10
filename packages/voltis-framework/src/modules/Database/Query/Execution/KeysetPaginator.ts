@@ -1,4 +1,4 @@
-import { CursorCodec } from "@voltis/modules/Database/Query/Execution/CursorCodec";
+import { KeysetFingerprint } from "@voltis/modules/Database/Query/Execution/Internal/KeysetFingerprint";
 import { KeysetJoinShape } from "@voltis/modules/Database/Query/Execution/Internal/KeysetJoinShape";
 import { KeysetPredicate } from "@voltis/modules/Database/Query/Execution/Internal/KeysetPredicate";
 import { KeysetProjection } from "@voltis/modules/Database/Query/Execution/Internal/KeysetProjection";
@@ -16,16 +16,19 @@ import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/Expressi
 import type { KeysetContext } from "@voltis/modules/Database/Query/Execution/Types/KeysetContext";
 import type { OffsetPage } from "@voltis/modules/Database/Query/Builders/Types/OffsetPage";
 import type { OffsetPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/OffsetPaginateOptions";
+import type { Cursor } from "@voltis/modules/Database/Query/Execution/Types/Cursor";
+import type { CursorBoundary } from "@voltis/modules/Database/Query/Execution/CursorCodec";
+import type { CursorDirection } from "@voltis/modules/Database/Query/Execution/Types/CursorPayload";
 import type { OrderItemNode, ProjectionItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
 import type { Page } from "@voltis/modules/Database/Query/Builders/Types/Page";
 import type { PaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/PaginateOptions";
 import type { SelectStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
 
-/** One fetched page before its cursors are minted. */
+/** One fetched page before its cursors are minted; `hasRowsBeyond` is the one-row over-fetch's answer in the direction walked. */
 type FetchedPage = {
     readonly rows: readonly DatabaseRow[];
     readonly cells: readonly (readonly DatabaseValue[])[];
-    readonly hasMore: boolean;
+    readonly hasRowsBeyond: boolean;
 };
 
 /** A keyset walk's resolved ordering and the fingerprint its cursors are bound to. */
@@ -49,7 +52,7 @@ type KeysetWalk = {
  * Offset pagination rides the same class as the documented fallback,
  * under its own, weaker rule: an offset window compares no rows, so
  * its ordering needs to be deterministic, never NULL-free. `limit size
- * + 1` answers `hasMore` without a second statement, and `total` costs
+ * + 1` answers `hasNext` without a second statement, and `total` costs
  * a count only when asked for.
  */
 export class KeysetPaginator
@@ -72,9 +75,11 @@ export class KeysetPaginator
 
     public async paginate(options: PaginateOptions): Promise<Page<DatabaseRow>>
     {
+        const scope = options.scope === undefined ? null : QueryOptionValidator.requireNonEmptyText(options.scope, "scope");
+
         // The walk is judged before the cursor is decoded: a query the
         // keyset cannot walk fails on its shape, never on its token.
-        const walk = this.resolveKeysetWalk();
+        const walk = this.resolveKeysetWalk(scope);
         const size = QueryOptionValidator.requirePositiveSafeInteger(options.size, "size");
         const codec = this.context.dependencies.services.cursorCodec;
         const protection = options.cursor === undefined
@@ -86,14 +91,15 @@ export class KeysetPaginator
             throw new QueryBuildError("paginate() takes after or before, never both — a page is walked in one direction");
         }
 
-        const isBackward = options.before !== undefined;
+        const direction: CursorDirection = options.before === undefined ? "after" : "before";
+        const isBackward = direction === "before";
         const token = options.after !== undefined
             ? QueryOptionValidator.requireCursorToken(options.after, "after")
             : options.before !== undefined
                 ? QueryOptionValidator.requireCursorToken(options.before, "before")
                 : null;
-        const boundaryCells = token === null ? null : await this.decodeBoundary(token, protection, walk);
-        const fetched = await this.fetch(size, boundaryCells, isBackward, walk.ordering);
+        const boundary = token === null ? null : await this.decodeBoundary(token, direction, protection, walk);
+        const fetched = await this.fetch(size, boundary, isBackward, walk.ordering);
 
         // A backward walk read the page in reverse; the caller always
         // sees the query's own order.
@@ -101,20 +107,38 @@ export class KeysetPaginator
         const cells = isBackward ? [...fetched.cells].reverse() : fetched.cells;
         const firstCells = cells.at(0);
         const lastCells = cells.at(-1);
+        const mint = (mintCells: readonly DatabaseValue[], mintDirection: CursorDirection, inclusive: boolean): Promise<Cursor> =>
+            codec.encode({ cells: mintCells, direction: mintDirection, inclusive }, walk.fingerprint, protection);
 
         if (firstCells === undefined || lastCells === undefined)
         {
-            return { items: rows, hasMore: false, nextCursor: null, previousCursor: null };
+            // Empty through a cursor: the rows beyond the boundary
+            // vanished between requests. The direction walked has
+            // nothing; the page the cursor was minted on is the way
+            // back — through an INCLUSIVE cursor, since the boundary
+            // row itself is the first row of that page.
+            if (boundary === null)
+            {
+                return { items: rows, hasNext: false, hasPrevious: false, nextCursor: null, previousCursor: null };
+            }
+
+            return isBackward
+                ? { items: rows, hasNext: true, hasPrevious: false, nextCursor: await mint(boundary.cells, "after", true), previousCursor: null }
+                : { items: rows, hasNext: false, hasPrevious: true, nextCursor: null, previousCursor: await mint(boundary.cells, "before", true) };
         }
 
-        const hasRowsAhead = isBackward ? true : fetched.hasMore;
-        const hasRowsBehind = isBackward ? fetched.hasMore : token !== null;
+        // The direction walked is observed by the over-fetch; the
+        // direction arrived from is inferred from the token — a token
+        // means the page it was minted on existed.
+        const hasNext = isBackward ? true : fetched.hasRowsBeyond;
+        const hasPrevious = isBackward ? fetched.hasRowsBeyond : token !== null;
 
         return {
             items: rows,
-            hasMore: fetched.hasMore,
-            nextCursor: hasRowsAhead ? await codec.encode(lastCells, "after", walk.fingerprint, protection) : null,
-            previousCursor: hasRowsBehind ? await codec.encode(firstCells, "before", walk.fingerprint, protection) : null,
+            hasNext,
+            hasPrevious,
+            nextCursor: hasNext ? await mint(lastCells, "after", false) : null,
+            previousCursor: hasPrevious ? await mint(firstCells, "before", false) : null,
         };
     }
 
@@ -148,10 +172,16 @@ export class KeysetPaginator
         const rows = await this.context.dependencies.services.assembler.assemble(result, compiled.projection);
         const total = withTotal ? await countRows() : null;
 
-        return { items: rows.slice(0, size), page, size, hasMore: rows.length > size, total };
+        return { items: rows.slice(0, size), page, size, hasNext: rows.length > size, hasPrevious: page > 1, total };
     }
 
-    private async decodeBoundary(token: string, protection: CursorProtection, walk: KeysetWalk): Promise<readonly DatabaseValue[]>
+    /** The cursor's boundary, checked against the walk: as many values as the ordering, and minted for the option it was passed through. */
+    private async decodeBoundary(
+        token: string,
+        direction: CursorDirection,
+        protection: CursorProtection,
+        walk: KeysetWalk
+    ): Promise<CursorBoundary>
     {
         const boundary = await this.context.dependencies.services.cursorCodec.decode(token, walk.fingerprint, protection);
 
@@ -160,12 +190,20 @@ export class KeysetPaginator
             throw new QueryBuildError("the cursor carries a different number of ordering values than the query orders by");
         }
 
-        return boundary.cells;
+        if (boundary.direction !== direction)
+        {
+            throw new QueryBuildError(
+                `the cursor given to ${direction} was minted as a ${boundary.direction === "after" ? "nextCursor" : "previousCursor"} — ` +
+                `pass it as ${boundary.direction}`
+            );
+        }
+
+        return boundary;
     }
 
     private async fetch(
         size: number,
-        boundaryCells: readonly DatabaseValue[] | null,
+        boundary: CursorBoundary | null,
         isBackward: boolean,
         ordering: readonly OrderItemNode[]
     ): Promise<FetchedPage>
@@ -173,7 +211,7 @@ export class KeysetPaginator
         const walkOrdering = isBackward
             ? ordering.map((item): OrderItemNode => ({ ...item, direction: KeysetPaginator.flip(item.direction) }))
             : ordering;
-        const keysetWhere = boundaryCells === null ? null : KeysetPredicate.beyond(ordering, boundaryCells, isBackward);
+        const keysetWhere = boundary === null ? null : KeysetPredicate.beyond(ordering, boundary.cells, isBackward, boundary.inclusive);
         const pageNode: SelectStatementNode = {
             ...this.context.node,
             projection: [...this.visibleItems, ...KeysetProjection.hiddenItems(ordering)],
@@ -189,7 +227,7 @@ export class KeysetPaginator
         return {
             rows: assembled.slice(0, size),
             cells: result.rows.slice(0, size).map((driverRow) => KeysetProjection.keyCellsOf(driverRow, compiled)),
-            hasMore: result.rows.length > size,
+            hasRowsBeyond: result.rows.length > size,
         };
     }
 
@@ -201,7 +239,7 @@ export class KeysetPaginator
      * would change what the distinct collapses, so the page would hold
      * rows the query itself would have merged.
      */
-    private resolveKeysetWalk(): KeysetWalk
+    private resolveKeysetWalk(scope: string | null): KeysetWalk
     {
         const node = this.context.node;
 
@@ -233,7 +271,7 @@ export class KeysetPaginator
         );
         const ordering = this.withTieBreakers(declared, tieBreakers);
 
-        return { ordering, fingerprint: CursorCodec.fingerprint(ordering) };
+        return { ordering, fingerprint: KeysetFingerprint.of(node, ordering, scope) };
     }
 
     /**

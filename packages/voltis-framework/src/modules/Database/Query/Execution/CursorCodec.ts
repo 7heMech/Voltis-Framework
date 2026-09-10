@@ -2,7 +2,7 @@ import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtectio
 import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
-import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
+import { KeysetFingerprint } from "@voltis/modules/Database/Query/Execution/Internal/KeysetFingerprint";
 import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
 import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
@@ -12,25 +12,27 @@ import type { BoundLockbox } from "@voltis/modules/Encryption/BoundLockbox";
 import type { Cursor } from "@voltis/modules/Database/Query/Execution/Types/Cursor";
 import type { CursorDirection, CursorPayload, EncodedCell } from "@voltis/modules/Database/Query/Execution/Types/CursorPayload";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 
-/** A decoded cursor: the boundary row's ordering values as the values they were, and the side it was minted for. */
-export type DecodedCursor = {
-    readonly direction: CursorDirection;
+/** A boundary as the paginator holds it: the boundary row's ordering values as the values they were, the side to walk, and whether the row itself is included. */
+export type CursorBoundary = {
     readonly cells: readonly DatabaseValue[];
+    readonly direction: CursorDirection;
+    readonly inclusive: boolean;
 };
 
 /**
- * Mints and reads keyset cursors. A cursor is a payload — the boundary
- * row's ordering values, tagged by kind so they round-trip as the
- * values they were, plus a fingerprint of the ordering — protected in
- * one of three modes: `Encrypted` (unreadable, unforgeable; the
- * fingerprint bound in as AAD so an intact token cannot be replayed
- * against a differently ordered query), `Signed` (readable, unforgeable)
- * or `Plain` (base64url of the UTF-8 JSON). Every failure to decrypt,
- * verify, decode or match the fingerprint is ONE `InvalidCursorError`
- * with no cause — the mode never leaks through the error.
+ * Mints and reads keyset cursors. A cursor is a payload — the
+ * boundary (its ordering values tagged by kind so they round-trip as
+ * the values they were, the side to walk, whether the row itself is
+ * included) plus the fingerprint of the query shape it belongs to
+ * (`KeysetFingerprint`) — protected in one of three modes:
+ * `Encrypted` (unreadable, unforgeable; the fingerprint bound in as
+ * AAD so an intact token cannot be replayed against a differently
+ * shaped query), `Signed` (readable, unforgeable) or `Plain`
+ * (base64url of the UTF-8 JSON). Every failure to decrypt, verify,
+ * decode or match the fingerprint is ONE `InvalidCursorError` with no
+ * cause — the mode never leaks through the error.
  *
  * The lockbox is resolved through the container on first use and
  * memoised: `EncryptionManager` is a framework singleton registered
@@ -43,7 +45,6 @@ export class CursorCodec
     public static readonly PURPOSE: string = "database.pagination-cursor";
 
     private static readonly PAYLOAD_VERSION = 1;
-    private static readonly FINGERPRINT_LENGTH = 16;
     private static readonly PLAIN_TOKEN_PATTERN = /^[A-Za-z0-9_-]+$/;
     private static readonly CELL_TAGS: ReadonlySet<string> = new Set(["null", "string", "number", "boolean", "bigint"]);
 
@@ -56,24 +57,14 @@ export class CursorCodec
     {
     }
 
-    /** Sixteen hex characters of SHA-256 over the stable JSON of the ordering — what binds a cursor to its query. */
-    public static fingerprint(orderBy: readonly OrderItemNode[]): string
-    {
-        const orderSpec = orderBy.map((item) => ({ expression: item.expression, direction: item.direction, nulls: item.nulls }));
-        const hasher = new Bun.CryptoHasher("sha256");
-
-        hasher.update(CursorCodec.stableJson(orderSpec));
-
-        return hasher.digest("hex").slice(0, CursorCodec.FINGERPRINT_LENGTH);
-    }
-
-    public async encode(cells: readonly DatabaseValue[], direction: CursorDirection, fingerprint: string, protection: CursorProtection): Promise<Cursor>
+    public async encode(boundary: CursorBoundary, fingerprint: string, protection: CursorProtection): Promise<Cursor>
     {
         const payload: CursorPayload = {
             version: CursorCodec.PAYLOAD_VERSION,
             fingerprint,
-            direction,
-            cells: cells.map((cell) => CursorCodec.encodeCell(cell)),
+            direction: boundary.direction,
+            inclusive: boundary.inclusive,
+            cells: boundary.cells.map((cell) => CursorCodec.encodeCell(cell)),
         };
         const json = JSON.stringify(payload);
 
@@ -90,7 +81,7 @@ export class CursorCodec
         }
     }
 
-    public async decode(token: string, fingerprint: string, protection: CursorProtection): Promise<DecodedCursor>
+    public async decode(token: string, fingerprint: string, protection: CursorProtection): Promise<CursorBoundary>
     {
         const json = await this.unprotect(token, fingerprint, protection);
         const payload = CursorCodec.parsePayload(json);
@@ -100,7 +91,11 @@ export class CursorCodec
             throw new InvalidCursorError();
         }
 
-        return { direction: payload.direction, cells: payload.cells.map((cell) => CursorCodec.decodeCell(cell)) };
+        return {
+            direction: payload.direction,
+            inclusive: payload.inclusive,
+            cells: payload.cells.map((cell) => CursorCodec.decodeCell(cell)),
+        };
     }
 
     private async unprotect(token: string, fingerprint: string, protection: CursorProtection): Promise<string>
@@ -181,8 +176,9 @@ export class CursorCodec
         const record = parsed as Record<string, unknown>;
         const isValid = record["version"] === CursorCodec.PAYLOAD_VERSION
             && typeof record["fingerprint"] === "string"
-            && record["fingerprint"].length === CursorCodec.FINGERPRINT_LENGTH
+            && record["fingerprint"].length === KeysetFingerprint.LENGTH
             && (record["direction"] === "after" || record["direction"] === "before")
+            && typeof record["inclusive"] === "boolean"
             && Array.isArray(record["cells"])
             && record["cells"].every((cell) => CursorCodec.isEncodedCell(cell));
 
@@ -195,6 +191,7 @@ export class CursorCodec
             version: CursorCodec.PAYLOAD_VERSION,
             fingerprint: record["fingerprint"] as string,
             direction: record["direction"] as CursorDirection,
+            inclusive: record["inclusive"] as boolean,
             cells: record["cells"] as readonly EncodedCell[],
         };
     }
@@ -331,79 +328,6 @@ export class CursorCodec
         }
 
         return await this.lockboxPromise;
-    }
-
-    /**
-     * Deterministic JSON for the fingerprint: keys sorted at every
-     * level, every value kind the AST can carry rendered the same way
-     * every time — temporals by their ISO text, bigints and bytes by
-     * a tagged form — so the same ordering always hashes the same.
-     */
-    private static stableJson(value: unknown): string
-    {
-        return JSON.stringify(CursorCodec.stableForm(value));
-    }
-
-    private static stableForm(value: unknown): unknown
-    {
-        if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean")
-        {
-            return value;
-        }
-
-        if (typeof value === "bigint")
-        {
-            return { $bigint: value.toString() };
-        }
-
-        if (value instanceof Instant)
-        {
-            return { $instant: value.toIso({ precision: IsoPrecision.Milliseconds }) };
-        }
-
-        if (value instanceof LocalDate)
-        {
-            return { $date: value.toIso() };
-        }
-
-        if (value instanceof LocalDateTime)
-        {
-            return { $datetime: value.toIso({ precision: IsoPrecision.Milliseconds }) };
-        }
-
-        if (value instanceof LocalTime)
-        {
-            return { $time: value.toIso({ precision: IsoPrecision.Milliseconds }) };
-        }
-
-        if (value instanceof Date)
-        {
-            return { $instant: value.toISOString() };
-        }
-
-        if (value instanceof Uint8Array)
-        {
-            return { $bytes: Buffer.from(value).toString("hex") };
-        }
-
-        if (Array.isArray(value))
-        {
-            return value.map((element) => CursorCodec.stableForm(element));
-        }
-
-        if (typeof value === "object")
-        {
-            const sorted: Record<string, unknown> = {};
-
-            for (const key of Object.keys(value as Record<string, unknown>).sort())
-            {
-                sorted[key] = CursorCodec.stableForm((value as Record<string, unknown>)[key]);
-            }
-
-            return sorted;
-        }
-
-        return String(value);
     }
 
     private static unknownProtection(protection: never): never

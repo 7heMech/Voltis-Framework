@@ -8,7 +8,9 @@ import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions
  * The runtime column reference of the jsonb family: its family
  * expression's whole surface plus the identity the selection machinery
  * reads — table alias and property name — with the declaration state
- * and SQL type as phantoms. `ColumnReference` is the lens over it.
+ * and SQL type as phantoms. `ColumnReference` is the lens over it: a
+ * `json` declaration has the members json lacks typed `never`
+ * (`JsonRefusedMembers`), and the runtime refuses the same by name.
  * Built by `ColumnReferenceFactory`, from a declaration (a table's
  * column) or from the expression that produced it (a named query's).
  */
@@ -21,9 +23,9 @@ export class JsonColumn<Alias extends string, Name extends string, State extends
     public readonly $table: Alias;
     public readonly $column: Name;
 
-    public constructor(identity: ColumnIdentity<Alias, Name>, parts: ExpressionParts)
+    public constructor(identity: ColumnIdentity<Alias, Name>, parts: ExpressionParts, supportsJsonbOperators: boolean)
     {
-        super(parts);
+        super(parts, { supportsJsonbOperators });
         this.$table = identity.tableAlias;
         this.$column = identity.propertyName;
     }

@@ -4,6 +4,8 @@ import { EncryptedColumnDefinition } from "@voltis/modules/Database/Schema/Colum
 import { EnumColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
 import { EnumExpression } from "@voltis/modules/Database/Query/Expressions/EnumExpression";
 import { FamilyExpressionFactory } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
+import { JsonColumnDefinition } from "@voltis/modules/Database/Schema/Columns/JsonColumnDefinition";
+import { JsonExpression } from "@voltis/modules/Database/Query/Expressions/JsonExpression";
 import { LensCast } from "@voltis/modules/Database/Query/Expressions/Internal/LensCast";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SqlTypeNodeFactory } from "@voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
@@ -15,6 +17,7 @@ import type { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDef
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
 import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
+import type { JsonRefusedMembers } from "@voltis/modules/Database/Query/Expressions/Types/JsonOperators";
 import type { OperatorsForFamily } from "@voltis/modules/Database/Query/Expressions/Types/OperatorsForFamily";
 
 /**
@@ -25,7 +28,7 @@ import type { OperatorsForFamily } from "@voltis/modules/Database/Query/Expressi
 export function cast<Target extends ColumnDefinition<ColumnState, ColumnFamily, string>, Refs extends string>(
     expression: Expression<unknown, Refs, boolean>,
     target: Target
-): OperatorsForFamily<Target["$family"], Target["$state"]["type"], Refs>
+): OperatorsForFamily<Target["$family"], Target["$state"]["type"], Refs> & (Target extends JsonColumnDefinition<ColumnState, "json"> ? JsonRefusedMembers : unknown)
 {
     if (expression.family === ColumnFamily.Encrypted)
     {
@@ -59,6 +62,14 @@ export function cast<Target extends ColumnDefinition<ColumnState, ColumnFamily, 
     if (target instanceof VectorColumnDefinition)
     {
         return LensCast.narrow(new VectorExpression(parts, target.dimensions));
+    }
+
+    // A cast to json() narrows exactly as a json column does: the
+    // return type intersects `JsonRefusedMembers`, and the runtime
+    // refuses the same members by name.
+    if (target instanceof JsonColumnDefinition)
+    {
+        return LensCast.narrow(new JsonExpression(parts, { supportsJsonbOperators: target.sqlType === "jsonb" }));
     }
 
     return LensCast.narrow(FamilyExpressionFactory.create(target.family, parts));

@@ -13,18 +13,28 @@ export type EncodedCell =
     | { readonly t: "boolean"; readonly v: boolean }
     | { readonly t: "bigint"; readonly v: string };
 
-/** Which side of the boundary row the cursor was minted for. */
+/** Which side of the boundary row the cursor was minted for — the option it is passed back through. */
 export type CursorDirection = "after" | "before";
 
 /**
- * What a cursor encodes: the boundary row's ordering values, the
- * fingerprint of the ordering they belong to (also bound in as AAD in
- * the protected modes, so a cursor can never be replayed against a
- * differently ordered query), and the side it was minted for.
+ * A boundary as a cursor carries it: the boundary row's ordering
+ * values, the side to walk, and whether the boundary row itself is
+ * included — `true` only for the cursor an EMPTY page hands back, so
+ * the caller can return to the row it arrived past.
  */
-export type CursorPayload = {
+export type EncodedCursorBoundary = {
+    readonly cells: readonly EncodedCell[];
+    readonly direction: CursorDirection;
+    readonly inclusive: boolean;
+};
+
+/**
+ * What a cursor encodes: the boundary, and the fingerprint of the
+ * query shape it belongs to (also bound in as AAD in the protected
+ * modes, so a cursor can never be replayed against a differently
+ * shaped query).
+ */
+export type CursorPayload = EncodedCursorBoundary & {
     readonly version: 1;
     readonly fingerprint: string;
-    readonly direction: CursorDirection;
-    readonly cells: readonly EncodedCell[];
 };

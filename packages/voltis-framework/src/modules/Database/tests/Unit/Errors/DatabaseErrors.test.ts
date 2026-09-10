@@ -108,7 +108,7 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         className: "DatabaseBootCheckFailedError",
         errorClass: DatabaseBootCheckFailedError,
         expectedCode: "database-boot-check-failed",
-        construct: (options) => new DatabaseBootCheckFailedError("primary", "the target is down", options),
+        construct: (options) => new DatabaseBootCheckFailedError("primary", "unreachable", "the target is down", options),
     },
     {
         className: "DatabaseConfigInvalidError",
@@ -472,20 +472,20 @@ describe("Database module errors", () => {
 
     describe("DatabaseBootCheckFailedError — detail composition trims exactly one trailing full stop", () => {
         test("a detail ending in a full stop composes without doubling it", () => {
-            const error = new DatabaseBootCheckFailedError("primary", "the target is down.");
+            const error = new DatabaseBootCheckFailedError("primary", "unreachable", "the target is down.");
 
             expect(error.message).toContain(": the target is down. 'database.bootCheck' is \"require\"");
             expect(error.message).not.toContain("down..");
         });
 
         test("exactly ONE trailing full stop is trimmed — a doubled one keeps its first", () => {
-            const error = new DatabaseBootCheckFailedError("primary", "the target is down..");
+            const error = new DatabaseBootCheckFailedError("primary", "unreachable", "the target is down..");
 
             expect(error.message).toContain(": the target is down.. ");
         });
 
         test("a null detail drops the colon segment entirely", () => {
-            const error = new DatabaseBootCheckFailedError("primary", null);
+            const error = new DatabaseBootCheckFailedError("primary", "unreachable", null);
 
             expect(error.message).toContain("failed for connection 'primary'. 'database.bootCheck'");
             expect(error.connectionName).toBe("primary");

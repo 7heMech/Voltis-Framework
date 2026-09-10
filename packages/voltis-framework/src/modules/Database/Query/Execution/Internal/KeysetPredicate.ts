@@ -21,19 +21,30 @@ import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/Projectio
  */
 export class KeysetPredicate
 {
-    /** Rows after the boundary in the ordering's own directions — or before it, when `reversed`. */
-    public static beyond(orderBy: readonly OrderItemNode[], cells: readonly DatabaseValue[], reversed: boolean): ExpressionNode
+    /**
+     * Rows after the boundary in the ordering's own directions — or
+     * before it, when `reversed`; `inclusive` admits the boundary row
+     * itself, the form an empty page's cursor back is minted with so
+     * the caller returns to the row it arrived past.
+     */
+    public static beyond(
+        orderBy: readonly OrderItemNode[],
+        cells: readonly DatabaseValue[],
+        reversed: boolean,
+        inclusive: boolean = false
+    ): ExpressionNode
     {
         const directions = orderBy.map((item) => reversed ? KeysetPredicate.flip(item.direction) : item.direction);
         const isUniform = directions.every((direction) => direction === directions[0]);
 
         if (isUniform)
         {
-            return KeysetPredicate.rowComparison(
-                directions[0] === SortDirection.Ascending ? BinaryOperator.GreaterThan : BinaryOperator.LessThan,
-                orderBy,
-                cells
-            );
+            const isAscending = directions[0] === SortDirection.Ascending;
+            const operator = inclusive
+                ? (isAscending ? BinaryOperator.GreaterThanOrEqual : BinaryOperator.LessThanOrEqual)
+                : (isAscending ? BinaryOperator.GreaterThan : BinaryOperator.LessThan);
+
+            return KeysetPredicate.rowComparison(operator, orderBy, cells);
         }
 
         const alternatives = orderBy.map((item, index): ExpressionNode =>
@@ -56,9 +67,25 @@ export class KeysetPredicate
                 : { kind: "logical", operator: LogicalOperator.And, operands: [...equalPrefix, strict] };
         });
 
-        return alternatives.length === 1
-            ? alternatives[0]
-            : { kind: "logical", operator: LogicalOperator.Or, operands: alternatives };
+        // Inclusive over a mixed ordering: the boundary row itself is
+        // the one further alternative — every key equal.
+        const boundaryItself: ExpressionNode[] = inclusive
+            ? [{
+                kind: "logical",
+                operator: LogicalOperator.And,
+                operands: orderBy.map((item, index): ExpressionNode => ({
+                    kind: "binary",
+                    operator: BinaryOperator.Equal,
+                    left: item.expression,
+                    right: KeysetPredicate.bind(cells[index], item),
+                })),
+            }]
+            : [];
+        const allAlternatives = [...alternatives, ...boundaryItself];
+
+        return allAlternatives.length === 1
+            ? allAlternatives[0]
+            : { kind: "logical", operator: LogicalOperator.Or, operands: allAlternatives };
     }
 
     /** `keys <= boundary`, the fixed-boundary cap of a chunk walk over an ascending key tuple. */

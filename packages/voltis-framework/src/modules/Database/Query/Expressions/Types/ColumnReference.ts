@@ -8,6 +8,7 @@ import type { EqualityOperators } from "@voltis/modules/Database/Query/Expressio
 import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import type { FullTextOperators } from "@voltis/modules/Database/Query/Expressions/Types/FullTextOperators";
 import type { JsonbOperators } from "@voltis/modules/Database/Query/Expressions/Types/JsonbOperators";
+import type { JsonRefusedMembers } from "@voltis/modules/Database/Query/Expressions/Types/JsonOperators";
 import type { NullableOperators } from "@voltis/modules/Database/Query/Expressions/Types/NullableOperators";
 import type { NumericOperators } from "@voltis/modules/Database/Query/Expressions/Types/NumericOperators";
 import type { OrderedOperators } from "@voltis/modules/Database/Query/Expressions/Types/OrderedOperators";
@@ -55,7 +56,7 @@ type PlainColumnReference<Alias extends string, Name extends string, State exten
     & (Family extends "temporal" ? OrderedOperators<Alias, State["type"]> & TemporalOperators<Alias, State["type"]> : unknown)
     & (Family extends "text" ? (SqlType extends "uuid" ? unknown : TextOperators<Alias>) : unknown)
     & (Family extends "boolean" ? BooleanOperators<Alias> : unknown)
-    & (Family extends "jsonb" ? JsonbOperators<Alias, State["type"]> : unknown)
+    & (Family extends "jsonb" ? JsonbOperators<Alias, State["type"]> & (SqlType extends "json" ? JsonRefusedMembers : unknown) : unknown)
     & (Family extends "array" ? ArrayOperators<Alias, ElementOf<State["type"]>> : unknown)
     & (Family extends "vector" ? VectorOperators<Alias> : unknown)
     & (Family extends "fulltext" ? FullTextOperators<Alias> : unknown);

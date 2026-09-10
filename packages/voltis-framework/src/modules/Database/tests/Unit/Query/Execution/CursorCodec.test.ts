@@ -31,7 +31,7 @@ function plainCodec(): CursorCodec
 
 async function encodePlain(cells: readonly DatabaseValue[]): Promise<string>
 {
-    return await plainCodec().encode(cells, "after", FINGERPRINT, CursorProtection.Plain);
+    return await plainCodec().encode({ cells, direction: "after", inclusive: false }, FINGERPRINT, CursorProtection.Plain);
 }
 
 function plainToken(payload: unknown): string
@@ -72,6 +72,7 @@ describe("CursorCodec", () => {
                 version: 1,
                 fingerprint: FINGERPRINT,
                 direction: "after",
+                inclusive: false,
                 cells: [{ t: "instant", v: "2026-01-01T12:00:00.123Z" }],
             });
             const rejection = await plainCodec().decode(legacyToken, FINGERPRINT, CursorProtection.Plain).then(

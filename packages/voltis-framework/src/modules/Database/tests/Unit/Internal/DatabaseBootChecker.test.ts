@@ -39,7 +39,7 @@ function versionAnsweringDriver(options: { encrypted?: boolean } = {}): FakeDriv
         configureNewConnection: (connection) =>
         {
             connection.scriptResultFor("select version()", {
-                rows: [{ version: FULL_VERSION_BANNER }],
+                rows: [{ version: FULL_VERSION_BANNER, version_num: "180006" }],
                 affectedCount: 1,
             });
         },
@@ -172,7 +172,7 @@ describe("DatabaseBootChecker", () => {
                 configureNewConnection: (connection) =>
                 {
                     connection.scriptResultFor("select version()", {
-                        rows: [{ version: "weird" }],
+                        rows: [{ version: "weird", version_num: "180006" }],
                         affectedCount: 1,
                     });
                 },

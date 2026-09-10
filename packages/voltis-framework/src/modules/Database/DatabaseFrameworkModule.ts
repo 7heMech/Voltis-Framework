@@ -174,16 +174,28 @@ export class DatabaseFrameworkModule extends FrameworkModule
         const report = await checker.checkConfiguredConnections();
         manager.recordBootCheckReport(report);
 
-        if (databaseConfig.bootCheck === BootCheckMode.Require && report.kind === "checked")
+        if (report.kind !== "checked")
+        {
+            return;
+        }
+
+        // The version floor is a compatibility contract: an unsupported
+        // server aborts under Warn and Require alike. Reachability is
+        // environment, and only Require promotes it to a boot failure.
+        const firstUnsupported = report.outcomes.find((outcome) => outcome.status === "unsupported");
+
+        if (firstUnsupported !== undefined)
+        {
+            throw new DatabaseBootCheckFailedError(firstUnsupported.connectionName, "unsupported", firstUnsupported.failureDetail);
+        }
+
+        if (databaseConfig.bootCheck === BootCheckMode.Require)
         {
             const firstUnreachable = report.outcomes.find((outcome) => outcome.status === "unreachable");
 
             if (firstUnreachable !== undefined)
             {
-                throw new DatabaseBootCheckFailedError(
-                    firstUnreachable.connectionName,
-                    firstUnreachable.failureDetail
-                );
+                throw new DatabaseBootCheckFailedError(firstUnreachable.connectionName, "unreachable", firstUnreachable.failureDetail);
             }
         }
     }

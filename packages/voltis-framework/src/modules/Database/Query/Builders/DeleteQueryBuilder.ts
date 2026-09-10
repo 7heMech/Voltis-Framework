@@ -1,6 +1,7 @@
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { ReturningQuery } from "@voltis/modules/Database/Query/Builders/ReturningQuery";
 import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
+import { QueryOptionValidator } from "@voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
 import { UnrestrictedWriteError } from "@voltis/modules/Database/Errors/UnrestrictedWriteError";
 import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
 import type { DeleteStatementNode, StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
@@ -78,6 +79,53 @@ export class DeleteQueryBuilder<Target extends WriteTarget, Sources extends read
     public allowUnrestricted(): DeleteQueryBuilder<Target, Sources>
     {
         return this.derive({ node: this.node, referencedAliases: this.referencedAliases, isUnrestrictedAllowed: true });
+    }
+
+    // ------------------------------------------------------------------
+    // Conditional clauses and reuse
+    // ------------------------------------------------------------------
+
+    /** Applies the callback when `condition` holds — a boolean, never a truthiness test: `when(0, …)` and `when("", …)` are refused. */
+    public when(condition: boolean, callback: (query: DeleteQueryBuilder<Target, Sources>) => DeleteQueryBuilder<Target, Sources>): DeleteQueryBuilder<Target, Sources>
+    {
+        return QueryOptionValidator.requireBoolean(condition, "when()") ? callback(this) : this;
+    }
+
+    /** The mirror of `when()`: applies the callback when `condition` does NOT hold. */
+    public unless(condition: boolean, callback: (query: DeleteQueryBuilder<Target, Sources>) => DeleteQueryBuilder<Target, Sources>): DeleteQueryBuilder<Target, Sources>
+    {
+        return QueryOptionValidator.requireBoolean(condition, "unless()") ? this : callback(this);
+    }
+
+    /** Runs the callback with the narrowed value when it is neither `null` nor `undefined` — an optional parameter's natural shape. */
+    public whenPresent<Value>(
+        value: Value | null | undefined,
+        callback: (query: DeleteQueryBuilder<Target, Sources>, value: NonNullable<Value>) => DeleteQueryBuilder<Target, Sources>
+    ): DeleteQueryBuilder<Target, Sources>
+    {
+        return value === null || value === undefined ? this : callback(this, value);
+    }
+
+    /** The mirror of `whenPresent()`: runs the callback when the value IS `null` or `undefined`. */
+    public whenAbsent(value: unknown, callback: (query: DeleteQueryBuilder<Target, Sources>) => DeleteQueryBuilder<Target, Sources>): DeleteQueryBuilder<Target, Sources>
+    {
+        return value === null || value === undefined ? callback(this) : this;
+    }
+
+    /** Applies a plain function to the builder — the reuse primitive; a using() inside it widens the scope the result carries. */
+    public pipe<NextSources extends readonly QuerySource[]>(
+        transform: (query: DeleteQueryBuilder<Target, Sources>) => DeleteQueryBuilder<Target, NextSources>
+    ): DeleteQueryBuilder<Target, NextSources>
+    {
+        return transform(this);
+    }
+
+    /** Calls a side-effect function with the builder and returns the builder unchanged. */
+    public tap(sideEffect: (query: DeleteQueryBuilder<Target, Sources>) => void): DeleteQueryBuilder<Target, Sources>
+    {
+        sideEffect(this);
+
+        return this;
     }
 
     public returning(): ReturningQuery<Target["$row"], Target["$families"]>;

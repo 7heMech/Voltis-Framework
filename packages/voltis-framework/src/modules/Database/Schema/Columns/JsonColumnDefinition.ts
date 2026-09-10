@@ -6,7 +6,16 @@ import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Type
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
 import type { EncryptedColumnOptions } from "@voltis/modules/Database/Schema/Types/EncryptedColumnOptions";
 
-/** The jsonb family (`json` rides it too): the declared shape is the truth, per the typed-lens principle. */
+/**
+ * The jsonb family, over a declared shape (the shape is the declared
+ * truth, per the typed-lens principle). `json` rides the same family
+ * with a narrower contract: the type has no equality, no ordering,
+ * no containment, key or path-existence operators and no update
+ * expressions, so a `json()` column exposes path access (read as
+ * jsonb), `arrayLength()` and `toJsonb()` — the visible cast to the
+ * rest — and refuses everything else, in the types and at runtime.
+ * Declare `jsonb()` for the indexable operators.
+ */
 export class JsonColumnDefinition<State extends ColumnState, SqlType extends "jsonb" | "json">
     extends ScalarColumnDefinition<State, "jsonb", SqlType>
 {
