@@ -550,3 +550,79 @@ describe("SqlLexer", () => {
         });
     });
 });
+
+describe("positional placeholder spans", () => {
+    /**
+     * The spans are what the debug renderer replaces from — it has no
+     * scanner of its own, so a `$n` the lexer does not call a
+     * placeholder is one nothing will ever rewrite.
+     */
+
+    function spansOf(text: string): readonly { readonly index: number; readonly startIndex: number; readonly endIndex: number }[]
+    {
+        return new SqlLexer(text).scan().positionalPlaceholders;
+    }
+
+    test("each placeholder carries its number and its exact half-open span", () => {
+        expect(spansOf("select $1, $2")).toEqual([
+            { index: 1, startIndex: 7, endIndex: 9 },
+            { index: 2, startIndex: 11, endIndex: 13 },
+        ]);
+    });
+
+    test("a span covers the whole token, so a two-digit number is three characters wide", () => {
+        expect(spansOf("select $10")).toEqual([{ index: 10, startIndex: 7, endIndex: 10 }]);
+    });
+
+    test("the spans are in TEXT order, not in number order", () => {
+        expect(spansOf("select $2, $1").map((span) => span.index)).toEqual([2, 1]);
+    });
+
+    test("one parameter used twice yields two spans, both naming it", () => {
+        expect(spansOf("select $1, $1").map((span) => span.index)).toEqual([1, 1]);
+    });
+
+    test.each([
+        ["a string literal", "select '$1', $2"],
+        ["a quoted identifier", "select \"$1\", $2"],
+        ["a dollar quote", "select $$ $1 $$, $2"],
+        ["a tagged dollar quote", "select $tag$ $1 $tag$, $2"],
+    ])("a $n inside %s is not a placeholder", (_label, text) => {
+        expect(spansOf(text).map((span) => span.index)).toEqual([2]);
+    });
+
+    test("a $n after a line comment's start is not a placeholder", () => {
+        expect(spansOf("select $1 -- $2").map((span) => span.index)).toEqual([1]);
+    });
+
+    test("a block comment hides what it contains and nothing after it", () => {
+        expect(spansOf("select $1 /* $2 */ , $3").map((span) => span.index)).toEqual([1, 3]);
+    });
+
+    test("`$1tag$` is a PLACEHOLDER followed by text — a dollar-quote tag cannot start with a digit", () => {
+        expect(spansOf("select $1tag$ x $1tag$").map((span) => span.index)).toEqual([1, 1]);
+    });
+
+    test("a $n that is part of a word is not a placeholder", () => {
+        expect(spansOf("select a$1")).toEqual([]);
+    });
+
+    test.each([
+        ["$0", "select $0", 0],
+        ["a leading zero", "select $01", 1],
+    ])("%s parses honestly rather than being rewritten", (_label, text, expectedIndex) => {
+        expect(spansOf(text)[0].index).toBe(expectedIndex);
+    });
+
+    test("a span is exact in UTF-16 code units, so an astral character before it does not shift it", () => {
+        const text = "select '\u{1F642}', $1";
+
+        expect(text.slice(spansOf(text)[0].startIndex, spansOf(text)[0].endIndex)).toBe("$1");
+    });
+
+    test("hasPositionalPlaceholder agrees with the spans, in both directions", () => {
+        expect(new SqlLexer("select $1").scan().hasPositionalPlaceholder).toBe(true);
+        expect(new SqlLexer("select a$1").scan().hasPositionalPlaceholder).toBe(false);
+        expect(new SqlLexer("select '$1'").scan().hasPositionalPlaceholder).toBe(false);
+    });
+});

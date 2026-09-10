@@ -377,3 +377,64 @@ describe("RawSqlCompiler", () => {
         });
     });
 });
+
+describe("RawSqlCompiler — every bind is judged against the database value domain", () => {
+    /**
+     * The raw verbs are the one path that does not funnel through the
+     * builder's operand check, so the same judge runs here: an ordering,
+     * a builder or a promise reaching the driver would be serialised
+     * into a JSON document rather than refused.
+     */
+
+    test.each([
+        ["a promise", Promise.resolve(1), "a Promise", "await it before binding"],
+        ["a class instance", new Map(), "an instance of a class", "an ordering, a builder or another class instance"],
+        ["a function", (): void => undefined, "a function", "a bind takes a primitive"],
+    ])("a positional parameter that is %s is refused, naming its 1-based placeholder", (_label, value, whatPhrase, remedyPhrase) => {
+        const error = captureCompilationError(() => compiler.compile("select $1, $2", [1, value as never]));
+
+        expect(error.message).toContain(`Positional parameter $2 is ${whatPhrase}, not a database value`);
+        expect(error.message).toContain(remedyPhrase);
+    });
+
+    test("a NAMED parameter carries its own attribution alongside the same judgement", () => {
+        const error = captureCompilationError(() =>
+            compiler.compile("select :value", { value: Promise.resolve(1) as never } as unknown as NamedQueryParameters)
+        );
+
+        expect(error.message).toContain("Named parameter :value is a Promise, not a database value");
+        expect(error.parameterName).toBe("value");
+    });
+
+    test("an array holding a non-value is refused as a whole — the elements travel together", () => {
+        const error = captureCompilationError(() => compiler.compile("select $1", [[1, Promise.resolve(2)] as never]));
+
+        expect(error.message).toContain("Positional parameter $1 is an array holding a non-value element, not a database value");
+    });
+
+    test.each([
+        ["a string", "x"],
+        ["a number", 1],
+        ["a bigint", 1n],
+        ["a boolean", true],
+        ["null", null],
+        ["bytes", new Uint8Array([1])],
+        ["a nested array", [[1], [2]]],
+        ["a plain object", { a: 1 }],
+    ])("%s passes the judge and binds", (_label, value) => {
+        expect(compiler.compile("select $1", [value as never]).parameters).toEqual([value as never]);
+    });
+
+    test("a null-prototype object is a plain document too, so it binds", () => {
+        const document = Object.create(null) as Record<string, unknown>;
+
+        document["a"] = 1;
+
+        expect(compiler.compile("select $1", [document as never]).parameters).toEqual([document as never]);
+    });
+
+    test("undefined keeps its OWN message — absence is a different mistake from a wrong kind", () => {
+        expect(captureCompilationError(() => compiler.compile("select $1", [undefined as never])).message)
+            .toContain("is undefined — use null for SQL NULL");
+    });
+});

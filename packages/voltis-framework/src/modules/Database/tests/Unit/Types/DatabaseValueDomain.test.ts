@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import { DatabaseValueDomain } from "@voltis/modules/Database/Sql/DatabaseValueDomain";
+import { Instant } from "@voltis/modules/DateTime/Instant";
+import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
 import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
 import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
@@ -114,6 +119,97 @@ describe("DatabaseValue domain", () => {
 
             expect(aliasLens).toBe(null);
             expect(interfaceLens).toBe(null);
+        });
+    });
+});
+
+describe("DatabaseValueDomain — the runtime judge every bind boundary consults", () => {
+    /**
+     * The runtime twin of the type union above. It judges KIND, never
+     * content: a lone surrogate is a perfectly good string here, and
+     * what the wire makes of it is the server's business.
+     */
+
+    describe("what it accepts", () => {
+        test.each([
+            ["a string", "x"],
+            ["an empty string", ""],
+            ["a number", 1],
+            ["NaN", Number.NaN],
+            ["a bigint", 1n],
+            ["a boolean", true],
+            ["null", null],
+            ["bytes", new Uint8Array([1])],
+            ["a Date", new Date(0)],
+            ["an Instant", Instant.fromEpochMilliseconds(0)],
+            ["a LocalDate", LocalDate.of(2026, 1, 1)],
+            ["a LocalDateTime", LocalDateTime.of(2026, 1, 1, 0, 0, 0, 0)],
+            ["a LocalTime", LocalTime.of(0, 0, 0, 0)],
+            ["an empty array", []],
+            ["a nested array", [[1], [2]]],
+            ["an array holding null", [1, null]],
+            ["a plain object", { a: 1 }],
+            ["a lone surrogate string", "\uD800"],
+        ])("%s is a database value", (_label, value) => {
+            expect(DatabaseValueDomain.isValue(value)).toBe(true);
+        });
+
+        test("a null-prototype object is a plain document too", () => {
+            expect(DatabaseValueDomain.isValue(Object.create(null))).toBe(true);
+        });
+    });
+
+    describe("what it refuses", () => {
+        test.each([
+            ["undefined", undefined],
+            ["a promise", Promise.resolve(1)],
+            ["a function", (): void => undefined],
+            ["a symbol", Symbol("s")],
+            ["a class instance", new Map()],
+            ["an array holding undefined", [1, undefined]],
+            ["an array holding a promise", [Promise.resolve(1)]],
+        ])("%s is not a database value", (_label, value) => {
+            expect(DatabaseValueDomain.isValue(value)).toBe(false);
+        });
+
+        test("an object carrying a toPostgres() hook is still a class instance, not a document", () => {
+            class Coordinate
+            {
+                public toPostgres(): string
+                {
+                    return "(1,2)";
+                }
+            }
+
+            expect(DatabaseValueDomain.isValue(new Coordinate())).toBe(false);
+        });
+    });
+
+    describe("isValueList()", () => {
+        test("accepts a list every element of which is a value, empty included", () => {
+            expect(DatabaseValueDomain.isValueList([])).toBe(true);
+            expect(DatabaseValueDomain.isValueList([1, "a", null])).toBe(true);
+        });
+
+        test("refuses a list holding one non-value", () => {
+            expect(DatabaseValueDomain.isValueList([1, undefined])).toBe(false);
+        });
+    });
+
+    describe("the sentence a refusal composes", () => {
+        test.each([
+            ["undefined", undefined, "undefined", "use null for SQL NULL"],
+            ["a promise", Promise.resolve(1), "a Promise", "await it before binding"],
+            ["an array holding a non-value", [undefined], "an array holding a non-value element", "a bind takes a primitive"],
+            ["a class instance", new Map(), "an instance of a class", "would reach the driver serialised as a JSON document"],
+        ])("%s describes itself as %p with its own remedy", (_label, value, description, remedy) => {
+            expect(DatabaseValueDomain.describe(value)).toBe(description);
+            expect(DatabaseValueDomain.remedy(value)).toContain(remedy);
+            expect(DatabaseValueDomain.refusal(value)).toBe(`${DatabaseValueDomain.describe(value)} is not a database value — ${DatabaseValueDomain.remedy(value)}`);
+        });
+
+        test("a bare primitive of the wrong kind names its typeof", () => {
+            expect(DatabaseValueDomain.describe(Symbol("s"))).toBe("a symbol");
         });
     });
 });
