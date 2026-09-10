@@ -6,15 +6,15 @@ import { LensCast } from "@voltis/modules/Database/Query/Expressions/Internal/Le
 import type { AggregateOf } from "@voltis/modules/Database/Query/Expressions/Types/AggregateLens";
 import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
 
-/** `bool_and(condition)` — in the never-null set, landing under `boolAnd`. */
+/** `bool_and(condition)` — nullable (no rows → NULL), landing under `boolAnd`. */
 export function boolAnd<Refs extends string>(
     condition: BooleanExpression<Refs, boolean>
-): AggregateOf<"boolean", boolean, Refs, true, "boolAnd">
+): AggregateOf<"boolean", boolean | null, Refs, false, "boolAnd">
 {
     return LensCast.narrow(AggregateCall.build(
         AggregateName.BoolAnd,
         condition,
-        { family: ColumnFamily.Boolean, decode: DeclaredDecode.None, isNeverNull: true },
+        { family: ColumnFamily.Boolean, decode: DeclaredDecode.None, isNeverNull: false },
         "boolAnd"
     ));
 }

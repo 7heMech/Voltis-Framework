@@ -6,11 +6,13 @@ import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDe
 import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
+import { SqlTypeNodeFactory } from "@voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
 import { TemporalKind } from "@voltis/modules/Database/Schema/Types/TemporalKind";
 import { TemporalPartNodes } from "@voltis/modules/Database/Query/Expressions/Internal/TemporalPartNodes";
 import { ZonedTemporalExpression } from "@voltis/modules/Database/Query/Expressions/ZonedTemporalExpression";
 import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
 import type { Duration } from "@voltis/modules/DateTime/Duration";
+import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 import type { ExpressionParts } from "@voltis/modules/Database/Query/Expressions/Types/ExpressionParts";
 import type { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import type { LocalTime } from "@voltis/modules/DateTime/LocalTime";
@@ -196,22 +198,65 @@ export class TemporalExpression<Type, Refs extends string, NeverNull extends boo
 
     private shift(operator: BinaryOperator, duration: Duration): TemporalExpression<Type, Refs>
     {
+        const isDate = this.temporalKind === TemporalKind.LocalDate;
+
+        if (isDate)
+        {
+            TemporalExpression.requireDateLevelDuration(duration);
+        }
+
+        // Postgres reads an interval literal's sign per FIELD (`P-1D`)
+        // and rejects the leading form the primitive renders (`-P1D`),
+        // so a backwards shift binds the magnitude and flips the
+        // operator instead of carrying the sign into the literal.
+        const shiftsBackwards = duration.isNegative();
+
+        const shifted: ExpressionNode = {
+            kind: "binary",
+            operator: shiftsBackwards ? TemporalExpression.opposite(operator) : operator,
+            left: this.node,
+            right: {
+                kind: "bind",
+                value: (shiftsBackwards ? duration.abs() : duration).toIso(),
+                castTo: SqlTypeNodeFactory.builtIn("interval"),
+            },
+        };
+
         return new TemporalExpression(
             this.partsWith({
-                node: {
-                    kind: "binary",
-                    operator,
-                    left: this.node,
-                    right: {
-                        kind: "bind",
-                        value: duration.toIso(),
-                        castTo: { kind: "sql_type", typeName: "interval", schemaName: null, isUserDefined: false, isArray: false },
-                    },
-                },
+                // `date + interval` answers a TIMESTAMP, so a date's
+                // shift casts back to the type it is declared as —
+                // exact, because a date-level shift always lands on
+                // midnight and there is no time part to lose.
+                node: isDate ? { kind: "cast", expression: shifted, targetType: SqlTypeNodeFactory.builtIn("date") } : shifted,
                 isNeverNull: false,
                 defaultKey: null,
             }),
             this.temporalKind
+        );
+    }
+
+    private static opposite(operator: BinaryOperator): BinaryOperator
+    {
+        return operator === BinaryOperator.Plus ? BinaryOperator.Minus : BinaryOperator.Plus;
+    }
+
+    /**
+     * A calendar date shifts by date-level units alone — the rule
+     * `LocalDate.plus` holds in memory, held here so the two agree:
+     * an hour added to a date has no meaning, and the server would
+     * answer a timestamp under a type that says date.
+     */
+    private static requireDateLevelDuration(duration: Duration): void
+    {
+        if (duration.hours === 0 && duration.minutes === 0 && duration.seconds === 0 && duration.milliseconds === 0)
+        {
+            return;
+        }
+
+        throw new QueryBuildError(
+            "a date shifts by date-level units only (years, months, weeks, days) — for time arithmetic cast it first, " +
+            "as cast(column, timestamp()).plus(duration)"
         );
     }
 

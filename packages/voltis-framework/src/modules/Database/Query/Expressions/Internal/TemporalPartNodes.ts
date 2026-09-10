@@ -3,9 +3,10 @@ import type { DatePartField } from "@voltis/modules/Database/Query/Ast/DatePartF
 
 /**
  * The nodes behind a temporal's parts, shared by `TemporalExpression`
- * and `ZonedTemporalExpression`: `extract(field from x)` — the grammar
- * casts it `::int`, exact for date parts — and the `::date` / `::time`
- * projections of a datetime.
+ * and `ZonedTemporalExpression`: `extract(field from x)` — which the
+ * grammar casts to the part's own type, truncating first where the
+ * part is fractional — and the `::date` / `::time` projections of a
+ * datetime.
  */
 export class TemporalPartNodes
 {

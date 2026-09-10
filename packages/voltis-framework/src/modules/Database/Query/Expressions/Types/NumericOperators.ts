@@ -10,6 +10,9 @@ export interface NumericOperators<Refs extends string, Type>
     dividedBy<OtherRefs extends string = never>(divisor: Comparand<NonNullable<Type>, OtherRefs>): NumericExpression<Type, Refs | OtherRefs>;
     modulo<OtherRefs extends string = never>(divisor: Comparand<NonNullable<Type>, OtherRefs>): NumericExpression<Type, Refs | OtherRefs>;
     abs(): NumericExpression<Type, Refs>;
-    round(decimalPlaces?: number): NumericExpression<Type, Refs>;
+    /** To the nearest integer — the server answers in the receiver's own type. */
+    round(): NumericExpression<Type, Refs>;
+    /** To a number of decimal places — `numeric` alone offers it, so the result is a numeric STRING. */
+    round(decimalPlaces: number): NumericExpression<string, Refs>;
     negate(): NumericExpression<Type, Refs>;
 }

@@ -144,9 +144,11 @@ export class PostgresQueryGrammar implements QueryGrammar
     } satisfies Record<UnaryOperator, "prefix" | "postfix">;
 
     /**
-     * `extract` returns numeric. Date parts cast `::int` — exact, and
-     * decoded as a plain number; `epoch` is fractional seconds and would
-     * overflow int4 past 2038, so it casts `::float8` instead.
+     * `extract` returns numeric. Whole date parts cast `::int` and
+     * decode as a plain number; `epoch` is fractional seconds and would
+     * overflow int4 past 2038, so it casts `::float8` instead. `second`
+     * is fractional too and is TRUNCATED before its cast — see
+     * {@link emitExtract}.
      */
     private static readonly EXTRACT_CASTS = {
         [DatePartField.Year]: "int",
@@ -1631,13 +1633,23 @@ export class PostgresQueryGrammar implements QueryGrammar
         emission.write(")");
     }
 
+    /**
+     * `extract(second …)` answers FRACTIONAL numeric, and a numeric
+     * cast to int ROUNDS: a timestamp at `.6` would answer the next
+     * second, and `:59.6` would answer 60 — not a second of any
+     * minute. A whole-second part therefore truncates first; every
+     * other whole part is integral already, and `epoch` keeps its
+     * fraction by design.
+     */
     private emitExtract(node: ExtractNode, emission: StatementEmission): void
     {
         const field = ClosedVocabulary.require(DatePartField, node.field, "date part");
+        const castTypeName = PostgresQueryGrammar.keywordFor(PostgresQueryGrammar.EXTRACT_CASTS, field, "date part");
+        const truncatesFraction = field === DatePartField.Second;
 
-        emission.write(`extract(${field} from `);
+        emission.write(`${truncatesFraction ? "floor(" : ""}extract(${field} from `);
         this.emitExpression(node.expression, emission);
-        emission.write(`)::${PostgresQueryGrammar.keywordFor(PostgresQueryGrammar.EXTRACT_CASTS, field, "date part")}`);
+        emission.write(`)${truncatesFraction ? ")" : ""}::${castTypeName}`);
     }
 
     private emitExcluded(column: string, emission: StatementEmission): void
