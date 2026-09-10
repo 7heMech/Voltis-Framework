@@ -234,10 +234,22 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
      * write's route, distinct from a comparison's so a family can
      * accept a value it refuses to compare against: an encrypted
      * column takes a plain value to encrypt and compares against
-     * nothing. The base assigns exactly as it compares.
+     * nothing.
+     *
+     * `null` is one such value. A comparison against it is unknown for
+     * every row, so the funnel refuses it; an assignment MEANS SQL
+     * NULL — `set x = null`, an insert row's absent value, a values
+     * source's empty cell — which is why the three call sites that
+     * reach here all tell the caller to bind null. Everything else
+     * assigns exactly as it compares.
      */
     protected assignmentNode(value: unknown): ExpressionNode
     {
+        if (value === null)
+        {
+            return { kind: "bind", value: null, castTo: null };
+        }
+
         return this.comparandNode(value);
     }
 
