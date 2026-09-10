@@ -24,8 +24,10 @@ export function coalesce<Alternatives extends readonly unknown[]>(
     FamilyExpressionFactory.requireUnencrypted("coalesce()", alternatives);
 
     const source = alternatives.find((alternative): alternative is AnyExpression => alternative instanceof Expression) ?? null;
-    const argumentNodes: ExpressionNode[] = alternatives.map((alternative) =>
-        alternative instanceof Expression ? alternative.node : BindNodes.plain(alternative)
+    const argumentNodes: ExpressionNode[] = alternatives.map((alternative, index) =>
+        alternative instanceof Expression
+            ? alternative.node
+            : BindNodes.plain(alternative, `coalesce() argument ${index + 1}`)
     );
     
     const parts = {
@@ -38,7 +40,7 @@ export function coalesce<Alternatives extends readonly unknown[]>(
         // NULL only when every argument is: one never-null expression or
         // non-null value settles it — the same answer the type derives.
         isNeverNull: alternatives.some((alternative) =>
-            alternative instanceof Expression ? alternative.isNeverNull : alternative !== null && alternative !== undefined
+            alternative instanceof Expression ? alternative.isNeverNull : alternative !== null
         ),
         defaultKey: null,
     };

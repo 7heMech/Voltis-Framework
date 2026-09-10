@@ -1,4 +1,5 @@
 import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
+import { BindNodes } from "@voltis/modules/Database/Query/Expressions/Internal/BindNodes";
 import { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
 import type { BindNode, ExpressionNode, SqlTypeNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
@@ -70,7 +71,7 @@ export class JsonLeafExpression<Type, Refs extends string>
         if (typeof value === "object" && (value instanceof Date) === false && (value instanceof Uint8Array) === false
             && "toIso" in value === false)
         {
-            return { kind: "bind", value, castTo: JsonLeafExpression.type("jsonb") };
+            return BindNodes.jsonDocument(value, "jsonb", "a json leaf comparand");
         }
 
         const scalarType = typeof value === "number" || typeof value === "bigint"
@@ -89,11 +90,7 @@ export class JsonLeafExpression<Type, Refs extends string>
     /** A leaf's list binds as `jsonb[]`, each element JSON-encoded so a string element parses as a JSON string. */
     protected override bindComparandList(values: readonly DatabaseValue[]): BindNode
     {
-        return {
-            kind: "bind",
-            value: values.map((element) => JSON.stringify(element)),
-            castTo: { kind: "sql_type", typeName: "jsonb", schemaName: null, isUserDefined: false, isArray: true },
-        };
+        return BindNodes.jsonDocumentList(values);
     }
 
     private static type(typeName: string): SqlTypeNode

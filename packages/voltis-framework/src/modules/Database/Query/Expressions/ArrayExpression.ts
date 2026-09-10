@@ -59,17 +59,17 @@ export class ArrayExpression<Type, Refs extends string, NeverNull extends boolea
 
     public append(element: ElementOf<Type>): ArrayExpression<readonly ElementOf<Type>[], Refs>
     {
-        return this.rewrite(SqlFunctionName.ArrayAppend, element);
+        return this.rewrite(SqlFunctionName.ArrayAppend, element, "append()");
     }
 
     public prepend(element: ElementOf<Type>): ArrayExpression<readonly ElementOf<Type>[], Refs>
     {
-        return this.rewrite(SqlFunctionName.ArrayPrepend, element);
+        return this.rewrite(SqlFunctionName.ArrayPrepend, element, "prepend()");
     }
 
     public remove(element: ElementOf<Type>): ArrayExpression<readonly ElementOf<Type>[], Refs>
     {
-        return this.rewrite(SqlFunctionName.ArrayRemove, element);
+        return this.rewrite(SqlFunctionName.ArrayRemove, element, "remove()");
     }
 
     private test(operator: BinaryOperator, other: readonly ElementOf<Type>[]): BooleanExpression<Refs>
@@ -80,9 +80,9 @@ export class ArrayExpression<Type, Refs extends string, NeverNull extends boolea
         );
     }
 
-    private rewrite(name: SqlFunctionName, element: ElementOf<Type>): ArrayExpression<readonly ElementOf<Type>[], Refs>
+    private rewrite(name: SqlFunctionName, element: ElementOf<Type>, verb: string): ArrayExpression<readonly ElementOf<Type>[], Refs>
     {
-        const elementNode: ExpressionNode = BindNodes.plain(element);
+        const elementNode: ExpressionNode = BindNodes.plain(element, `the element given to ${verb}`);
 
         return new ArrayExpression(this.partsWith({
             node: name === SqlFunctionName.ArrayPrepend

@@ -1,4 +1,5 @@
 import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
+import { BindNodes } from "@voltis/modules/Database/Query/Expressions/Internal/BindNodes";
 import { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
@@ -130,14 +131,14 @@ export class JsonExpression<Type, Refs extends string, NeverNull extends boolean
     {
         this.requireJsonb("contains()");
 
-        return this.test(BinaryOperator.Contains, JsonExpression.jsonBind(partial));
+        return this.test(BinaryOperator.Contains, this.documentBind(partial, "the document given to contains()"));
     }
 
     public containedBy(whole: Partial<NonNullable<Type>> & DatabaseValue): BooleanExpression<Refs>
     {
         this.requireJsonb("containedBy()");
 
-        return this.test(BinaryOperator.ContainedBy, JsonExpression.jsonBind(whole));
+        return this.test(BinaryOperator.ContainedBy, this.documentBind(whole, "the document given to containedBy()"));
     }
 
     public hasKey(key: string): BooleanExpression<Refs>
@@ -214,7 +215,7 @@ export class JsonExpression<Type, Refs extends string, NeverNull extends boolean
         return this.rewrite({
             kind: "function",
             name: SqlFunctionName.JsonbSet,
-            arguments: [this.node, JsonExpression.textArrayBind(keys), JsonExpression.jsonBind(value)],
+            arguments: [this.node, JsonExpression.textArrayBind(keys), this.documentBind(value, "the value given to setPath()")],
         });
     }
 
@@ -222,7 +223,7 @@ export class JsonExpression<Type, Refs extends string, NeverNull extends boolean
     {
         this.requireJsonb("merge()");
 
-        return this.rewrite({ kind: "binary", operator: BinaryOperator.Concat, left: this.node, right: JsonExpression.jsonBind(partial) });
+        return this.rewrite({ kind: "binary", operator: BinaryOperator.Concat, left: this.node, right: this.documentBind(partial, "the document given to merge()") });
     }
 
     public removeKey(key: string): JsonExpression<NonNullable<Type>, Refs>
@@ -245,19 +246,34 @@ export class JsonExpression<Type, Refs extends string, NeverNull extends boolean
     }
 
     /**
-     * A whole document or fragment, bound as JSON text and cast
-     * `::jsonb`. Encoded here, once: the driver sends a string as it is
-     * and a JavaScript array as a Postgres array literal, neither of
-     * which is JSON — so a leaf value or a list would fail the cast at
-     * the server unless every site encodes before binding.
+     * A whole document compares — and assigns — as JSON: encoded and
+     * cast to the document's own type, never handed to the driver
+     * raw, which would send an array as a Postgres array literal and
+     * so ask for the empty OBJECT where `eq([])` asked for the empty
+     * array. A null comparand stays SQL NULL: only the null-safe pair
+     * reaches here with one, and it means the absent value rather
+     * than the JSON document `null`.
      */
-    public static jsonBind(value: DatabaseValue): BindNode
+    protected override bindComparand(value: DatabaseValue): ExpressionNode
     {
-        return {
-            kind: "bind",
-            value: JSON.stringify(value),
-            castTo: { kind: "sql_type", typeName: "jsonb", schemaName: null, isUserDefined: false, isArray: false },
-        };
+        if (value === null)
+        {
+            return { kind: "bind", value: null, castTo: null };
+        }
+
+        return this.documentBind(value, "a json document comparand");
+    }
+
+    /** An `in` list of whole documents — one `jsonb[]` bind, exactly as a leaf's list binds. */
+    protected override bindComparandList(values: readonly DatabaseValue[]): BindNode
+    {
+        return BindNodes.jsonDocumentList(values);
+    }
+
+    /** One document bound under the type this expression IS — `json` never carries a jsonb cast it cannot honour. */
+    private documentBind(value: DatabaseValue, subject: string): BindNode
+    {
+        return BindNodes.jsonDocument(value, this.supportsJsonbOperators ? "jsonb" : "json", subject);
     }
 
     private static textArrayBind(keys: readonly string[]): BindNode

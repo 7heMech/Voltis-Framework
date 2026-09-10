@@ -46,7 +46,7 @@ export class CaseExpression<Type, Refs extends string, Family extends ColumnFami
 
         return new CaseExpression(
             {
-                node: { kind: "case", branches: [{ condition: condition.node, result: CaseExpression.valueNode(value) }], otherwise: null },
+                node: { kind: "case", branches: [{ condition: condition.node, result: CaseExpression.valueNode(value, "caseWhen()") }], otherwise: null },
                 referencedAliases: Expression.mergeAliases(condition.referencedAliases, source?.referencedAliases ?? []),
                 family: source?.family ?? ColumnFamily.Opaque,
                 decode: source?.decode ?? DeclaredDecode.None,
@@ -77,7 +77,7 @@ export class CaseExpression<Type, Refs extends string, Family extends ColumnFami
                 }),
                 node: {
                     ...this.caseNode,
-                    branches: [...this.caseNode.branches, { condition: condition.node, result: CaseExpression.valueNode(value) }],
+                    branches: [...this.caseNode.branches, { condition: condition.node, result: CaseExpression.valueNode(value, "when()") }],
                 },
             },
             this.familySource ?? source
@@ -93,7 +93,7 @@ export class CaseExpression<Type, Refs extends string, Family extends ColumnFami
         const source = value instanceof Expression ? value : null;
         const familySource = this.familySource ?? source;
         const parts = this.partsWith({
-            node: { ...this.caseNode, otherwise: CaseExpression.valueNode(value) },
+            node: { ...this.caseNode, otherwise: CaseExpression.valueNode(value, "else()") },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, source?.referencedAliases ?? []),
             family: familySource?.family ?? ColumnFamily.Opaque,
             decode: familySource?.decode ?? DeclaredDecode.None,
@@ -104,8 +104,8 @@ export class CaseExpression<Type, Refs extends string, Family extends ColumnFami
             : FamilyExpressionFactory.deriveFrom(familySource, parts));
     }
 
-    private static valueNode(value: unknown): ExpressionNode
+    private static valueNode(value: unknown, verb: string): ExpressionNode
     {
-        return value instanceof Expression ? value.node : BindNodes.plain(value);
+        return value instanceof Expression ? value.node : BindNodes.plain(value, `the value given to ${verb}`);
     }
 }

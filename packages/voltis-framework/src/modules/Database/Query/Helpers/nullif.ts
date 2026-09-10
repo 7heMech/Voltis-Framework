@@ -1,9 +1,9 @@
+import { BindNodes } from "@voltis/modules/Database/Query/Expressions/Internal/BindNodes";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { FamilyExpressionFactory } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
 import { LensCast } from "@voltis/modules/Database/Query/Expressions/Internal/LensCast";
 import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
 import type { Comparand } from "@voltis/modules/Database/Query/Expressions/Types/Comparand";
-import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { OperatorsForFamily } from "@voltis/modules/Database/Query/Expressions/Types/OperatorsForFamily";
 
 /** `nullif(expression, value)` — NULL when the two are equal; the expression's own family surface, nullable. */
@@ -16,7 +16,7 @@ export function nullif<Source extends Expression<unknown, string, boolean>, Othe
 
     const valueNode = value instanceof Expression
         ? value.node
-        : { kind: "bind" as const, value: value as DatabaseValue, castTo: null };
+        : BindNodes.plain(value, "nullif() argument 2");
 
     return LensCast.narrow(FamilyExpressionFactory.deriveFrom(expression, {
         node: { kind: "function", name: SqlFunctionName.Nullif, arguments: [expression.node, valueNode] },
