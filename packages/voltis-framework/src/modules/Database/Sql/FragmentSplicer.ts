@@ -1,3 +1,4 @@
+import { DatabaseValueDomain } from "@voltis/modules/Database/Sql/DatabaseValueDomain";
 import { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
 import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
@@ -78,6 +79,14 @@ export class FragmentSplicer
         {
             interpolation[SPLICE_INTO](sink, this.dialect);
             return;
+        }
+
+        if (DatabaseValueDomain.isValue(interpolation) === false)
+        {
+            throw new SqlCompilationError(
+                `A template interpolation is ${DatabaseValueDomain.describe(interpolation)}, not a database value — ` +
+                `${DatabaseValueDomain.remedy(interpolation)}.`
+            );
         }
 
         sink.parameters.push(interpolation);

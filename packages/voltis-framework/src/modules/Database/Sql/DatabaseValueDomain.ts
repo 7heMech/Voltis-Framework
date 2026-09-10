@@ -2,38 +2,29 @@ import { Instant } from "@voltis/modules/DateTime/Instant";
 import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
 import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 
 /**
- * The runtime twin of `DatabaseValue` at the builder's bind boundary.
- * The type is a lens the declaration guarantees for TypeScript
- * callers; a JavaScript caller, or a cast, can hand a bind any object
- * — an ordering, a builder, an un-awaited promise — and the driver
- * would serialise it as a JSON document, so a text column would store
- * it and a comparison would match nothing, silently. The boundary
- * therefore validates to the declared domain: a primitive, `null`, a
- * datetime primitive, a `Date`, bytes, an array of these (elements
- * checked), or a plain object — a JSON document, whose interior is
- * the caller's own (a primitive inside it serialises through its
- * `toJSON()`, the honest form). `undefined` is refused as the Sql
- * layer refuses it: `null` is SQL NULL.
+ * The runtime twin of `DatabaseValue` — the ONE judge of what a bind
+ * may carry, consulted at every bind boundary: the builder's operand
+ * funnel, and the raw compilers' positional, named and template
+ * parameters. The type is a lens the declaration guarantees for
+ * TypeScript callers; a JavaScript caller, or a cast, can hand a bind
+ * any object — an ordering, a builder, an un-awaited promise — and
+ * the driver would serialise it as a JSON document, so a text column
+ * would store it and a comparison would match nothing, silently. The
+ * domain is therefore validated where the value is bound: a primitive,
+ * `null`, a datetime primitive, a `Date`, bytes, an array of these
+ * (elements checked), or a plain object — a JSON document, whose
+ * interior is the caller's own (a primitive inside it serialises
+ * through its `toJSON()`, the honest form). `undefined` is refused
+ * as every path refuses it: `null` is SQL NULL. Each boundary throws
+ * its own error class with the sentence composed here, so the wording
+ * is one wording wherever a value is refused.
  */
 export class DatabaseValueDomain
 {
-    public static require(value: readonly unknown[]): readonly DatabaseValue[];
-    public static require(value: unknown): DatabaseValue;
-    public static require(value: unknown): DatabaseValue
-    {
-        if (DatabaseValueDomain.isValue(value))
-        {
-            return value;
-        }
-
-        throw new QueryBuildError(`${DatabaseValueDomain.describeRefused(value)} is not a database value — ${DatabaseValueDomain.remedyFor(value)}`);
-    }
-
-    private static isValue(value: unknown): value is DatabaseValue
+    public static isValue(value: unknown): value is DatabaseValue
     {
         switch (typeof value)
         {
@@ -60,7 +51,7 @@ export class DatabaseValueDomain
 
         if (Array.isArray(value))
         {
-            return value.every((element) => DatabaseValueDomain.isValue(element));
+            return DatabaseValueDomain.isValueList(value);
         }
 
         const prototype: unknown = Object.getPrototypeOf(value);
@@ -68,7 +59,20 @@ export class DatabaseValueDomain
         return prototype === Object.prototype || prototype === null;
     }
 
-    private static describeRefused(value: unknown): string
+    /** Every element a value — an `in()` list, a positional parameter array. */
+    public static isValueList(values: readonly unknown[]): values is readonly DatabaseValue[]
+    {
+        return values.every((element) => DatabaseValueDomain.isValue(element));
+    }
+
+    /** The refusal as one sentence: what was received, and what to do instead. */
+    public static refusal(value: unknown): string
+    {
+        return `${DatabaseValueDomain.describe(value)} is not a database value — ${DatabaseValueDomain.remedy(value)}`;
+    }
+
+    /** What was received, without its content: `undefined`, `a Promise`, `a function`, `an instance of a class`, … */
+    public static describe(value: unknown): string
     {
         if (value === undefined)
         {
@@ -88,7 +92,8 @@ export class DatabaseValueDomain
         return typeof value === "object" ? "an instance of a class" : `a ${typeof value}`;
     }
 
-    private static remedyFor(value: unknown): string
+    /** What to do instead, for the value received. */
+    public static remedy(value: unknown): string
     {
         if (value === undefined)
         {

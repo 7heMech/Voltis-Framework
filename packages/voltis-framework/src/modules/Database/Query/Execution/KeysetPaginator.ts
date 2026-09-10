@@ -190,6 +190,8 @@ export class KeysetPaginator
             throw new QueryBuildError("the cursor carries a different number of ordering values than the query orders by");
         }
 
+        KeysetProjection.requireCellKinds(walk.ordering, boundary.cells, this.context.sources);
+
         if (boundary.direction !== direction)
         {
             throw new QueryBuildError(

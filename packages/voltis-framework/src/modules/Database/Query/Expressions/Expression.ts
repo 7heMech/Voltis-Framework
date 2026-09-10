@@ -1,6 +1,6 @@
 import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
-import { DatabaseValueDomain } from "@voltis/modules/Database/Internal/DatabaseValueDomain";
+import { DatabaseValueDomain } from "@voltis/modules/Database/Sql/DatabaseValueDomain";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
 import { NullPlacement } from "@voltis/modules/Database/Query/Ast/NullPlacement";
@@ -221,7 +221,12 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
             );
         }
 
-        return this.bindComparand(DatabaseValueDomain.require(value));
+        if (DatabaseValueDomain.isValue(value) === false)
+        {
+            throw new QueryBuildError(DatabaseValueDomain.refusal(value));
+        }
+
+        return this.bindComparand(value);
     }
 
     /**
@@ -442,11 +447,16 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
                 );
             }
 
+            if (DatabaseValueDomain.isValueList(values) === false)
+            {
+                throw new QueryBuildError(DatabaseValueDomain.refusal(values));
+            }
+
             return new BooleanExpression(
                 {
                     kind: "in_list",
                     expression: this.node,
-                    list: this.bindComparandList(DatabaseValueDomain.require(values)),
+                    list: this.bindComparandList(values),
                     negated,
                 },
                 this.referencedAliases

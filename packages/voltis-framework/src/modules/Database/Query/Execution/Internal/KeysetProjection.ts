@@ -1,11 +1,14 @@
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SelectionResolver } from "@voltis/modules/Database/Query/Builders/Internal/SelectionResolver";
 import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
 import { SqlTypeNodeFactory } from "@voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
 import { TableReference } from "@voltis/modules/Database/Schema/TableReference";
+import type { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDefinition";
 import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
+import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
 import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
@@ -129,23 +132,78 @@ export class KeysetProjection
             return false;
         }
 
+        const definition = KeysetProjection.declaredColumnOf(expression, sources);
+
+        return definition !== null && (definition.isNullable === false || definition.isPrimary);
+    }
+
+    /**
+     * The crisp kind checks a decoded boundary passes before it is
+     * bound: a temporal key's cell is the server's text (a string), a
+     * boolean key's a boolean, a numeric key's a number, bigint or
+     * string (`int8` and `numeric` arrive as strings by contract), a
+     * text or enum key's a string; a key the walk cannot type — a
+     * derived expression — is checked no further, and every key is
+     * never-null by construction. A cell of the wrong kind is not a
+     * cursor, and says nothing about which check it failed.
+     */
+    public static requireCellKinds(keys: readonly OrderItemNode[], cells: readonly DatabaseValue[], sources: readonly SourceLike[]): void
+    {
+        keys.forEach((key, index) =>
+        {
+            if (KeysetProjection.cellFitsKey(cells[index], key, sources) === false)
+            {
+                throw new InvalidCursorError();
+            }
+        });
+    }
+
+    private static cellFitsKey(cell: DatabaseValue, key: OrderItemNode, sources: readonly SourceLike[]): boolean
+    {
+        if (cell === null)
+        {
+            return false;
+        }
+
+        if (key.temporalKind !== null)
+        {
+            return typeof cell === "string";
+        }
+
+        switch (KeysetProjection.declaredColumnOf(key.expression, sources)?.family ?? null)
+        {
+            case ColumnFamily.Boolean:
+                return typeof cell === "boolean";
+            case ColumnFamily.Numeric:
+                return typeof cell === "number" || typeof cell === "bigint" || typeof cell === "string";
+            case ColumnFamily.Text:
+            case ColumnFamily.Enum:
+                return typeof cell === "string";
+            default:
+                return true;
+        }
+    }
+
+    /** The declaration behind a column node, when its source is a declared table that has the column; `null` for anything else. */
+    private static declaredColumnOf(expression: ExpressionNode, sources: readonly SourceLike[]): ColumnDefinition<ColumnState, ColumnFamily, string> | null
+    {
+        if (expression.kind !== "column")
+        {
+            return null;
+        }
+
         const source = sources.find((candidate) => candidate.$alias === expression.table);
 
         if (source instanceof TableReference === false)
         {
-            return false;
+            return null;
         }
 
         const tableSource = source as TableReference<string, never>;
 
-        if (tableSource.$definition.hasColumn(expression.property) === false)
-        {
-            return false;
-        }
-
-        const definition = tableSource.$definition.column(expression.property).definition;
-
-        return definition.isNullable === false || definition.isPrimary;
+        return tableSource.$definition.hasColumn(expression.property)
+            ? tableSource.$definition.column(expression.property).definition
+            : null;
     }
 
     /** A temporal key's boundary travels as the server's own text; every other key as the value the driver hands back. */

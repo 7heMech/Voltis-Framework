@@ -44,8 +44,15 @@ export class CursorCodec
 {
     public static readonly PURPOSE: string = "database.pagination-cursor";
 
+    /** The most a token may run to before any mode looks at it — a token is ASCII (base64url, or the lockbox's own text form), so code units are bytes. */
+    public static readonly MAX_TOKEN_LENGTH: number = 16_384;
+
+    /** The most a string cell may hold, in UTF-8 bytes — a boundary is a key's value, never a document. */
+    public static readonly MAX_STRING_CELL_BYTES: number = 4_096;
+
     private static readonly PAYLOAD_VERSION = 1;
     private static readonly PLAIN_TOKEN_PATTERN = /^[A-Za-z0-9_-]+$/;
+    private static readonly BIGINT_CELL_PATTERN = /^-?\d{1,20}$/;
     private static readonly CELL_TAGS: ReadonlySet<string> = new Set(["null", "string", "number", "boolean", "bigint"]);
 
     private lockboxPromise: Promise<BoundLockbox> | null = null;
@@ -83,6 +90,13 @@ export class CursorCodec
 
     public async decode(token: string, fingerprint: string, protection: CursorProtection): Promise<CursorBoundary>
     {
+        // Bounded before any mode touches it: a token past the cap is
+        // not a cursor, whatever it decrypts or verifies to.
+        if (token.length > CursorCodec.MAX_TOKEN_LENGTH)
+        {
+            throw new InvalidCursorError();
+        }
+
         const json = await this.unprotect(token, fingerprint, protection);
         const payload = CursorCodec.parsePayload(json);
 
@@ -218,8 +232,10 @@ export class CursorCodec
                 return typeof tagged.v === "number" && Number.isFinite(tagged.v);
             case "boolean":
                 return typeof tagged.v === "boolean";
+            case "bigint":
+                return typeof tagged.v === "string" && CursorCodec.BIGINT_CELL_PATTERN.test(tagged.v);
             default:
-                return typeof tagged.v === "string";
+                return typeof tagged.v === "string" && Buffer.byteLength(tagged.v, "utf8") <= CursorCodec.MAX_STRING_CELL_BYTES;
         }
     }
 
@@ -242,6 +258,13 @@ export class CursorCodec
 
         if (typeof value === "string")
         {
+            if (Buffer.byteLength(value, "utf8") > CursorCodec.MAX_STRING_CELL_BYTES)
+            {
+                throw new QueryBuildError(
+                    `a keyset ordering value longer than ${CursorCodec.MAX_STRING_CELL_BYTES} bytes cannot ride a cursor — order by a shorter key`
+                );
+            }
+
             return { t: "string", v: value };
         }
 

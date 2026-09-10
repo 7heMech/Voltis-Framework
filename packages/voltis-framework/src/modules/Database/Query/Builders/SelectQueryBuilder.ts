@@ -630,13 +630,13 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         return first as unknown as ResultOf<State>;
     }
 
-    /** The first row's one value under the expression's decode; `EmptyResultError` over zero rows — a SQL NULL is a value. */
+    /** The first row's one value under the expression's decode — `limit 1`, exactly as `first()`; `EmptyResultError` over zero rows — a SQL NULL is a value. */
     public async value<Type, Refs extends string>(
         this: ExecutableGuard<AfterWhere<State, Refs>, SelectQueryBuilder<State>>,
         expression: Expression<Type, Refs, boolean>
     ): Promise<Type>
     {
-        const builder = this as unknown as SelectQueryBuilder<State>;
+        const builder = (this as unknown as SelectQueryBuilder<State>).limit(1);
         const item = SelectionResolver.itemFor(expression, "value");
         const compiled = builder.dependencies.services.grammar.compile(builder.projectedAs([item]));
         const result = await builder.run(compiled);

@@ -422,7 +422,7 @@ Voltis).
 |---|---|
 | `code` | `"database-sql-compilation-failed"` |
 | Fields | `parameterName: string \| null` |
-| Fires when | A statement failed **client-side, before anything reached the server** — an unmatched or unused `:name`, an `undefined` value or interpolation, `$n` mixed into named mode, an invalid `identifier()`. |
+| Fires when | A statement failed **client-side, before anything reached the server** — an unmatched or unused `:name`, an `undefined` value or interpolation, a value outside the database value domain (a class instance, a promise, a function — anything the driver would otherwise serialise as a JSON document), `$n` mixed into named mode, an invalid `identifier()`. |
 
 ```
 Named parameter :tenantId has no matching key in the parameters object.

@@ -18,10 +18,12 @@ import type { StatementNode } from "@voltis/modules/Database/Query/Ast/Statement
  * its compiled statement. `toSql()` is the bound form the framework
  * itself logs the text of; `toDebugSql()` renders the values as SQL
  * literals for the developer's eyes — never executed, never logged by
- * the framework; `dump()` writes that form to stderr through the
- * console sanitiser (rendered values are outside-the-process text) or
- * hands it to a sink, and returns the builder so it sits in a chain;
- * `explain()` runs `EXPLAIN (FORMAT JSON)` and parses the plan.
+ * the framework. `dump()` writes the statement as the module's own
+ * logs carry it — placeholders plus a parameter count, safe to leave
+ * anywhere — and `dumpDebugSql()` writes the rendered form; both go
+ * to stderr through the console sanitiser or to a sink, and return
+ * the builder so it sits in a chain. `explain()` runs
+ * `EXPLAIN (FORMAT JSON)` and parses the plan.
  */
 export abstract class StatementBuilder
 {
@@ -40,23 +42,42 @@ export abstract class StatementBuilder
     }
 
     /**
-     * Writes `toDebugSql()` to stderr — or hands it to `sink` — and
-     * returns the builder unchanged. Rendered values are outside-the-
-     * process text, so the stderr write goes through the console
-     * sanitiser; routing the string into the logging system is the
-     * sink's explicit call, never the framework's.
+     * Writes the statement as the module's own logs carry it — the text
+     * with its `$n` placeholders, then a parameter COUNT line — to
+     * stderr, or hands it to `sink`; returns the builder unchanged so
+     * it sits in a chain. No value ever appears, so a call left behind
+     * leaks nothing the slow-query log would not. `dumpDebugSql()` is
+     * the deliberate form that renders the values.
      */
     public dump(sink?: (sql: string) => void): this
     {
-        const debugSql = this.toDebugSql();
+        const compiled = this.toSql();
 
+        return this.writeDump(`${compiled.text}\n-- parameters: ${compiled.parameters.length}`, sink);
+    }
+
+    /**
+     * Writes `toDebugSql()` — the statement with its VALUES rendered as
+     * SQL literals — to stderr, or hands it to `sink`; returns the
+     * builder unchanged. A developer's debugging aid outside the log
+     * system, usable in any environment: the method's own name is what
+     * a code review greps for.
+     */
+    public dumpDebugSql(sink?: (sql: string) => void): this
+    {
+        return this.writeDump(this.toDebugSql(), sink);
+    }
+
+    /** Statement text is outside-the-process text (identifiers, rendered values), so the stderr write goes through the console sanitiser; a sink is the caller's own choice of destination. */
+    private writeDump(text: string, sink: ((sql: string) => void) | undefined): this
+    {
         if (sink !== undefined)
         {
-            sink(debugSql);
+            sink(text);
         }
         else
         {
-            process.stderr.write(`${ControlCharacterSanitiser.sanitiseMultiline(debugSql)}\n`);
+            process.stderr.write(`${ControlCharacterSanitiser.sanitiseMultiline(text)}\n`);
         }
 
         return this;

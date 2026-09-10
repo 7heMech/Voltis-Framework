@@ -1,3 +1,4 @@
+import { DatabaseValueDomain } from "@voltis/modules/Database/Sql/DatabaseValueDomain";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
 import { SqlLexer } from "@voltis/modules/Database/Sql/SqlLexer";
 import type { SqlScanResult } from "@voltis/modules/Database/Types/SqlScanResult";
@@ -98,7 +99,9 @@ export class RawSqlCompiler
     /**
      * Positional mode passes the text through verbatim; only the binds
      * themselves are checked — an `undefined` element (including an
-     * array hole) is a bug that must not silently reach the wire.
+     * array hole) is a bug that must not silently reach the wire, and
+     * so is any value outside the `DatabaseValue` domain, which the
+     * driver would otherwise serialise as a JSON document.
      */
     private static compilePositionalMode(
         sql: string,
@@ -108,10 +111,20 @@ export class RawSqlCompiler
     {
         for (let parameterIndex = 0; parameterIndex < parameters.length; parameterIndex += 1)
         {
-            if (parameters[parameterIndex] === undefined)
+            const parameterValue: unknown = parameters[parameterIndex];
+
+            if (parameterValue === undefined)
             {
                 throw new SqlCompilationError(
                     `Positional parameter $${parameterIndex + 1} is undefined — use null for SQL NULL.`
+                );
+            }
+
+            if (DatabaseValueDomain.isValue(parameterValue) === false)
+            {
+                throw new SqlCompilationError(
+                    `Positional parameter $${parameterIndex + 1} is ${DatabaseValueDomain.describe(parameterValue)}, not a database value — ` +
+                    `${DatabaseValueDomain.remedy(parameterValue)}.`
                 );
             }
         }
@@ -146,12 +159,21 @@ export class RawSqlCompiler
                 );
             }
 
-            const parameterValue = parameters[occurrence.name];
+            const parameterValue: unknown = parameters[occurrence.name];
 
             if (parameterValue === undefined)
             {
                 throw new SqlCompilationError(
                     `Named parameter :${occurrence.name} is undefined — use null for SQL NULL.`,
+                    { parameterName: occurrence.name }
+                );
+            }
+
+            if (DatabaseValueDomain.isValue(parameterValue) === false)
+            {
+                throw new SqlCompilationError(
+                    `Named parameter :${occurrence.name} is ${DatabaseValueDomain.describe(parameterValue)}, not a database value — ` +
+                    `${DatabaseValueDomain.remedy(parameterValue)}.`,
                     { parameterName: occurrence.name }
                 );
             }

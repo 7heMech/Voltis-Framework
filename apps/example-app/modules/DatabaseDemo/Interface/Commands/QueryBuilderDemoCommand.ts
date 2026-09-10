@@ -59,7 +59,7 @@ export class QueryBuilderDemoCommand extends ConsoleCommand
                 .select(users.email, teams.name.as('team'))
                 .where(users.plan.eq('pro'))
                 .orderBy(users.id.asc())
-                .dump((sql) => this.io.line(`  ${this.io.sanitise(sql)}`))
+                .dumpDebugSql((sql) => this.io.line(`  ${this.io.sanitise(sql)}`))
                 .get();
 
             for (const member of proMembers)

@@ -55,6 +55,14 @@ type StatementOrigin = {
  * first two alone. Values are names and ids, never parameter values
  * and never SQL. One consequence to know: an error's `sql` field, the
  * raw path's included, carries the annotation too.
+ *
+ * Two bounds keep a value from breaking or bloating the statement it
+ * rides: a value is made well-formed before it is encoded (a lone
+ * surrogate would make the URL encoder throw, and the statement would
+ * never run), and a value whose SERIALISED form exceeds
+ * `MAX_SERIALISED_VALUE_LENGTH` is dropped whole — never truncated,
+ * because a cut correlation id looks valid and is not — with a debug
+ * line naming the attribute, never its value.
  */
 export class StatementAnnotator
 {
@@ -62,6 +70,9 @@ export class StatementAnnotator
 
     /** `voltis:<package version>` — the framework and the version that produced the statement, one attribute. */
     public static readonly FRAMEWORK_ATTRIBUTE: string = `${StatementAnnotator.FRAMEWORK_NAME}:${packageDefinition.version}`;
+
+    /** The most one attribute's SERIALISED value (URL-encoded, so ASCII — what lands in the statement) may run to; over it, the attribute is dropped. */
+    public static readonly MAX_SERIALISED_VALUE_LENGTH: number = 256;
 
     private readonly enabled: boolean;
     private readonly applicationName: string;
@@ -138,9 +149,27 @@ export class StatementAnnotator
             attributes.push(["request_id", requestId]);
         }
 
-        return attributes
-            .map(([key, value]) => `${StatementAnnotator.serialiseKey(key)}=${StatementAnnotator.serialiseValue(value)}`)
-            .sort();
+        const serialisedPairs: string[] = [];
+
+        for (const [key, value] of attributes)
+        {
+            const serialisedValue = StatementAnnotator.serialiseValue(value);
+
+            if (serialisedValue.length > StatementAnnotator.MAX_SERIALISED_VALUE_LENGTH)
+            {
+                log().channel("Database").debug(
+                    `Statement annotation dropped the '${key}' attribute — its serialised value exceeds ` +
+                    `${StatementAnnotator.MAX_SERIALISED_VALUE_LENGTH} characters.`,
+                    { attribute: key }
+                );
+
+                continue;
+            }
+
+            serialisedPairs.push(`${StatementAnnotator.serialiseKey(key)}='${serialisedValue}'`);
+        }
+
+        return serialisedPairs.sort();
     }
 
     /**
@@ -179,9 +208,10 @@ export class StatementAnnotator
         return StatementAnnotator.escapeMetaCharacters(encodeURIComponent(key));
     }
 
+    /** The encoded value without its quotes: made well-formed first — the URL encoder throws on a lone surrogate. */
     private static serialiseValue(value: string): string
     {
-        return `'${StatementAnnotator.escapeMetaCharacters(encodeURIComponent(value))}'`;
+        return StatementAnnotator.escapeMetaCharacters(encodeURIComponent(value.toWellFormed()));
     }
 
     /** The specification's one meta character: a `'` surviving the URL encoding becomes `\'`. */
