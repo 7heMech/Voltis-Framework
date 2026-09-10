@@ -46,48 +46,48 @@ export class TemporalExpression<Type, Refs extends string, NeverNull extends boo
         return { ...super.orderItem(direction), temporalKind: this.temporalKind };
     }
 
-    public gt<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>
+    public gt<OtherRefs extends string = never>(value: Comparand<NonNullable<Type>, OtherRefs>): BooleanExpression<Refs | OtherRefs>
     {
         return this.compare(BinaryOperator.GreaterThan, value);
     }
 
-    public gte<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>
+    public gte<OtherRefs extends string = never>(value: Comparand<NonNullable<Type>, OtherRefs>): BooleanExpression<Refs | OtherRefs>
     {
         return this.compare(BinaryOperator.GreaterThanOrEqual, value);
     }
 
-    public lt<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>
+    public lt<OtherRefs extends string = never>(value: Comparand<NonNullable<Type>, OtherRefs>): BooleanExpression<Refs | OtherRefs>
     {
         return this.compare(BinaryOperator.LessThan, value);
     }
 
-    public lte<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>
+    public lte<OtherRefs extends string = never>(value: Comparand<NonNullable<Type>, OtherRefs>): BooleanExpression<Refs | OtherRefs>
     {
         return this.compare(BinaryOperator.LessThanOrEqual, value);
     }
 
     public between<OtherRefs extends string = never>(
-        low: Comparand<Type, OtherRefs>,
-        high: Comparand<Type, OtherRefs>
+        low: Comparand<NonNullable<Type>, OtherRefs>,
+        high: Comparand<NonNullable<Type>, OtherRefs>
     ): BooleanExpression<Refs | OtherRefs>
     {
         return this.range(low, high, false);
     }
 
     public notBetween<OtherRefs extends string = never>(
-        low: Comparand<Type, OtherRefs>,
-        high: Comparand<Type, OtherRefs>
+        low: Comparand<NonNullable<Type>, OtherRefs>,
+        high: Comparand<NonNullable<Type>, OtherRefs>
     ): BooleanExpression<Refs | OtherRefs>
     {
         return this.range(low, high, true);
     }
 
-    public before<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>
+    public before<OtherRefs extends string = never>(value: Comparand<NonNullable<Type>, OtherRefs>): BooleanExpression<Refs | OtherRefs>
     {
         return this.lt(value);
     }
 
-    public after<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>
+    public after<OtherRefs extends string = never>(value: Comparand<NonNullable<Type>, OtherRefs>): BooleanExpression<Refs | OtherRefs>
     {
         return this.gt(value);
     }
@@ -216,8 +216,8 @@ export class TemporalExpression<Type, Refs extends string, NeverNull extends boo
     }
 
     private range<OtherRefs extends string>(
-        low: Comparand<Type, OtherRefs>,
-        high: Comparand<Type, OtherRefs>,
+        low: Comparand<NonNullable<Type>, OtherRefs>,
+        high: Comparand<NonNullable<Type>, OtherRefs>,
         negated: boolean
     ): BooleanExpression<Refs | OtherRefs>
     {

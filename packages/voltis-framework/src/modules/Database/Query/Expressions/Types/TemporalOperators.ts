@@ -51,8 +51,8 @@ export type TemporalPartsFor<Type, Refs extends string> =
 /** The temporal family's operators beyond ordering; `plus` / `minus` bind a `Duration` as an interval. */
 export type TemporalOperators<Refs extends string, Type> =
     & {
-        before<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>;
-        after<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>;
+        before<OtherRefs extends string = never>(value: Comparand<NonNullable<Type>, OtherRefs>): BooleanExpression<Refs | OtherRefs>;
+        after<OtherRefs extends string = never>(value: Comparand<NonNullable<Type>, OtherRefs>): BooleanExpression<Refs | OtherRefs>;
         plus(duration: Duration): TemporalExpression<Type, Refs>;
         minus(duration: Duration): TemporalExpression<Type, Refs>;
     }

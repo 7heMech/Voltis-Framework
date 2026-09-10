@@ -1,5 +1,6 @@
 import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DatabaseValueDomain } from "@voltis/modules/Database/Internal/DatabaseValueDomain";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
 import { NullPlacement } from "@voltis/modules/Database/Query/Ast/NullPlacement";
@@ -191,7 +192,17 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
         return { kind: "bind", value: values, castTo: null };
     }
 
-    /** A comparison argument's node: an expression contributes its own node — never an encrypted one — and anything else binds. */
+    /**
+     * An operand's node — THE funnel every comparison, range, pattern,
+     * arithmetic and assignment argument passes through: an expression
+     * contributes its own node (never an encrypted one), and anything
+     * else binds, validated to the value domain first. `null` is
+     * refused here for the same reason `in()` refuses a null element:
+     * an unknown operand makes the whole expression unknown for every
+     * row — a comparison matches nothing, a computation yields null —
+     * and only the null-safe pair means it, which binds null on its
+     * own path in `compare()`.
+     */
     protected comparandNode(value: unknown): ExpressionNode
     {
         if (value instanceof Expression)
@@ -201,10 +212,16 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
             return value.node;
         }
 
-        // The bind boundary: the phantom cell type is, by construction,
-        // a member of the value domain — the declaration lens guarantees
-        // it — so the one widening lives here.
-        return this.bindComparand(value as DatabaseValue);
+        if (value === null)
+        {
+            throw new QueryBuildError(
+                "a null operand makes the expression unknown for every row — a comparison then matches nothing and a computation yields " +
+                "null; test for null with isNull() / isNotNull(), compare null-safely with isDistinctFrom() / isNotDistinctFrom(), or " +
+                "coalesce() the operand"
+            );
+        }
+
+        return this.bindComparand(DatabaseValueDomain.require(value));
     }
 
     /**
@@ -228,12 +245,11 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
     }
 
     /**
-     * One binary comparison. A `null` comparand is refused for every
-     * operator but the two null-safe ones: `x = null`, `x <> null`,
-     * `x > null` are unknown for every row, so the predicate would
-     * silently match nothing — the same silent class `in()` refuses
-     * for a null list element — and `isNull()` / `isNotNull()` ask the
-     * question the caller meant.
+     * One binary comparison. The null-safe pair — `is distinct from`
+     * and its negation — is the one position that MEANS a null
+     * comparand, so it binds null on its own path past the funnel's
+     * refusal; every other operator's null goes through the funnel
+     * and is refused there.
      */
     protected compare<OtherRefs extends string>(
         operator: BinaryOperator,
@@ -241,17 +257,10 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
     ): BooleanExpression<Refs | OtherRefs>
     {
         const isNullSafe = operator === BinaryOperator.IsDistinctFrom || operator === BinaryOperator.IsNotDistinctFrom;
-
-        if (value === null && isNullSafe === false)
-        {
-            throw new QueryBuildError(
-                `a comparison with '${operator}' against null matches nothing — SQL compares null as unknown for every row; ` +
-                "test for it with isNull() / isNotNull(), or compare null-safely with isDistinctFrom() / isNotDistinctFrom()"
-            );
-        }
+        const right = isNullSafe && value === null ? this.bindComparand(null) : this.comparandNode(value);
 
         return new BooleanExpression(
-            { kind: "binary", operator, left: this.node, right: this.comparandNode(value) },
+            { kind: "binary", operator, left: this.node, right },
             this.referencesWith(value)
         );
     }
@@ -437,7 +446,7 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
                 {
                     kind: "in_list",
                     expression: this.node,
-                    list: this.bindComparandList(values as unknown as readonly DatabaseValue[]),
+                    list: this.bindComparandList(DatabaseValueDomain.require(values)),
                     negated,
                 },
                 this.referencedAliases

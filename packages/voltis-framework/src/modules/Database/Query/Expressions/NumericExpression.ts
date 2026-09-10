@@ -27,63 +27,63 @@ export class NumericExpression<Type, Refs extends string, NeverNull extends bool
 {
     public declare readonly $family: "numeric";
 
-    public gt<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>
+    public gt<OtherRefs extends string = never>(value: Comparand<NonNullable<Type>, OtherRefs>): BooleanExpression<Refs | OtherRefs>
     {
         return this.compare(BinaryOperator.GreaterThan, value);
     }
 
-    public gte<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>
+    public gte<OtherRefs extends string = never>(value: Comparand<NonNullable<Type>, OtherRefs>): BooleanExpression<Refs | OtherRefs>
     {
         return this.compare(BinaryOperator.GreaterThanOrEqual, value);
     }
 
-    public lt<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>
+    public lt<OtherRefs extends string = never>(value: Comparand<NonNullable<Type>, OtherRefs>): BooleanExpression<Refs | OtherRefs>
     {
         return this.compare(BinaryOperator.LessThan, value);
     }
 
-    public lte<OtherRefs extends string = never>(value: Comparand<Type, OtherRefs>): BooleanExpression<Refs | OtherRefs>
+    public lte<OtherRefs extends string = never>(value: Comparand<NonNullable<Type>, OtherRefs>): BooleanExpression<Refs | OtherRefs>
     {
         return this.compare(BinaryOperator.LessThanOrEqual, value);
     }
 
     public between<OtherRefs extends string = never>(
-        low: Comparand<Type, OtherRefs>,
-        high: Comparand<Type, OtherRefs>
+        low: Comparand<NonNullable<Type>, OtherRefs>,
+        high: Comparand<NonNullable<Type>, OtherRefs>
     ): BooleanExpression<Refs | OtherRefs>
     {
         return this.range(low, high, false);
     }
 
     public notBetween<OtherRefs extends string = never>(
-        low: Comparand<Type, OtherRefs>,
-        high: Comparand<Type, OtherRefs>
+        low: Comparand<NonNullable<Type>, OtherRefs>,
+        high: Comparand<NonNullable<Type>, OtherRefs>
     ): BooleanExpression<Refs | OtherRefs>
     {
         return this.range(low, high, true);
     }
 
-    public plus<OtherRefs extends string = never>(amount: Comparand<Type, OtherRefs>): NumericExpression<Type, Refs | OtherRefs>
+    public plus<OtherRefs extends string = never>(amount: Comparand<NonNullable<Type>, OtherRefs>): NumericExpression<Type, Refs | OtherRefs>
     {
         return this.arithmetic(BinaryOperator.Plus, amount);
     }
 
-    public minus<OtherRefs extends string = never>(amount: Comparand<Type, OtherRefs>): NumericExpression<Type, Refs | OtherRefs>
+    public minus<OtherRefs extends string = never>(amount: Comparand<NonNullable<Type>, OtherRefs>): NumericExpression<Type, Refs | OtherRefs>
     {
         return this.arithmetic(BinaryOperator.Minus, amount);
     }
 
-    public times<OtherRefs extends string = never>(factor: Comparand<Type, OtherRefs>): NumericExpression<Type, Refs | OtherRefs>
+    public times<OtherRefs extends string = never>(factor: Comparand<NonNullable<Type>, OtherRefs>): NumericExpression<Type, Refs | OtherRefs>
     {
         return this.arithmetic(BinaryOperator.Times, factor);
     }
 
-    public dividedBy<OtherRefs extends string = never>(divisor: Comparand<Type, OtherRefs>): NumericExpression<Type, Refs | OtherRefs>
+    public dividedBy<OtherRefs extends string = never>(divisor: Comparand<NonNullable<Type>, OtherRefs>): NumericExpression<Type, Refs | OtherRefs>
     {
         return this.arithmetic(BinaryOperator.DividedBy, divisor);
     }
 
-    public modulo<OtherRefs extends string = never>(divisor: Comparand<Type, OtherRefs>): NumericExpression<Type, Refs | OtherRefs>
+    public modulo<OtherRefs extends string = never>(divisor: Comparand<NonNullable<Type>, OtherRefs>): NumericExpression<Type, Refs | OtherRefs>
     {
         return this.arithmetic(BinaryOperator.Modulo, divisor);
     }
@@ -137,8 +137,8 @@ export class NumericExpression<Type, Refs extends string, NeverNull extends bool
     }
 
     private range<OtherRefs extends string>(
-        low: Comparand<Type, OtherRefs>,
-        high: Comparand<Type, OtherRefs>,
+        low: Comparand<NonNullable<Type>, OtherRefs>,
+        high: Comparand<NonNullable<Type>, OtherRefs>,
         negated: boolean
     ): BooleanExpression<Refs | OtherRefs>
     {
@@ -150,7 +150,7 @@ export class NumericExpression<Type, Refs extends string, NeverNull extends bool
 
     private arithmetic<OtherRefs extends string>(
         operator: BinaryOperator,
-        value: Comparand<Type, OtherRefs>
+        value: Comparand<NonNullable<Type>, OtherRefs>
     ): NumericExpression<Type, Refs | OtherRefs>
     {
         return new NumericExpression(this.partsWith({
