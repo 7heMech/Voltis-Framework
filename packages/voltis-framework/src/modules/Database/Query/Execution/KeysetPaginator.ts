@@ -2,6 +2,7 @@ import { KeysetFingerprint } from "@voltis/modules/Database/Query/Execution/Inte
 import { KeysetJoinShape } from "@voltis/modules/Database/Query/Execution/Internal/KeysetJoinShape";
 import { KeysetPredicate } from "@voltis/modules/Database/Query/Execution/Internal/KeysetPredicate";
 import { KeysetProjection } from "@voltis/modules/Database/Query/Execution/Internal/KeysetProjection";
+import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryOptionValidator } from "@voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
 import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
@@ -185,9 +186,13 @@ export class KeysetPaginator
     {
         const boundary = await this.context.dependencies.services.cursorCodec.decode(token, walk.fingerprint, protection);
 
+        // The fingerprint hashes the resolved ordering, so a token the
+        // codec accepted carries as many cells as the walk has keys —
+        // unless a plain (inspectable) token was edited. A bad token is
+        // one detail-free answer, whichever check it failed.
         if (boundary.cells.length !== walk.ordering.length)
         {
-            throw new QueryBuildError("the cursor carries a different number of ordering values than the query orders by");
+            throw new InvalidCursorError();
         }
 
         KeysetProjection.requireCellKinds(walk.ordering, boundary.cells, this.context.sources);

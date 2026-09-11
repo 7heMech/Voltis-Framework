@@ -344,18 +344,26 @@ describe("KeysetPaginator", () => {
             expect(error.message).toContain("paginate() owns the query's limit and offset");
         });
 
-        test("Regression: a token whose cell count disagrees with the ordering is refused before it is bound — a PLAIN token is editable, so the shape is re-checked", async () => {
+        test("Regression: a PLAIN token edited to the wrong cell count is a bad token like any other — one detail-free InvalidCursorError, and no statement runs", async () => {
             // The fingerprint matches (same query), so the codec accepts
-            // the token; the walk itself notices the extra cell.
-            const builders = buildersOver(walkingTarget());
+            // the token and the walk itself notices the extra cell. The
+            // answer used to be a query-build error naming what was
+            // wrong — a 500 where every other bad token is a 400, and a
+            // hint the protected modes exist to withhold.
+            const target = walkingTarget();
+            const builders = buildersOver(target);
             const minted = requireCursor((await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 })).nextCursor, "a next cursor");
             const payload = JSON.parse(Buffer.from(minted, "base64url").toString("utf8")) as { cells: unknown[] };
             const widened = Buffer.from(JSON.stringify({ ...payload, cells: [...payload.cells, ...payload.cells] })).toString("base64url") as Cursor;
+            const statementsBefore = target.executedStatements.length;
 
             const error = await captureRejection(() => builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2, after: widened }));
 
-            expect(error).toBeInstanceOf(QueryBuildError);
-            expect(error.message).toContain("the cursor carries a different number of ordering values than the query orders by");
+            expect(error).toBeInstanceOf(InvalidCursorError);
+            expect((error as InvalidCursorError).code).toBe("database-cursor-invalid");
+            expect(error.cause).toBeUndefined();
+            expect(error.message).not.toContain("different number");
+            expect(target.executedStatements).toHaveLength(statementsBefore);
         });
 
         test("a scope that is not a non-empty string is refused", async () => {
