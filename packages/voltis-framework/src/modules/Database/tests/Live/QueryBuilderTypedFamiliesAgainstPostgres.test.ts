@@ -167,6 +167,32 @@ describe("typed column families against Postgres", () => {
             expect(kinds.map((row) => row.kind)).toEqual(["object", "object"]);
         });
 
+        liveTest("the rewrites the server executes: setField() replaces one key in place, append() extends the array — read back as the builder typed them", async () => {
+            const readBack = await withConnection(async (connection) => {
+                const [inserted] = await connection.insert(documents)
+                    .values({ plan: "free", meta: { age: 1, label: "temporary" }, tags: ["x"], numbers: [], body: "temporary" })
+                    .returning(documents.id)
+                    .get();
+                const identifier = (inserted as { id: number }).id;
+
+                try
+                {
+                    await connection.update(documents)
+                        .set({ meta: documents.meta.setField("age", 2), tags: documents.tags.append("y") })
+                        .where(documents.id.eq(identifier))
+                        .execute();
+
+                    return await connection.from(documents).select(documents.meta, documents.tags).where(documents.id.eq(identifier)).first();
+                }
+                finally
+                {
+                    await connection.delete(documents).where(documents.id.eq(identifier)).execute();
+                }
+            });
+
+            expect(readBack).toEqual({ meta: { age: 2, label: "temporary" }, tags: ["x", "y"] } as never);
+        });
+
         liveTest("a planted prototype key is stripped on the way in, while the server keeps holding it", async () => {
             const { readBack, storedKeys } = await withConnection(async (connection) => ({
                 readBack: await connection.from(documents).where(documents.plan.eq("pro")).value(documents.meta),
@@ -374,14 +400,18 @@ describe("typed column families against Postgres", () => {
             expect(rows.map((row) => (row as { plan: string }).plan)).toEqual(["pro", "free"]);
         });
 
-        liveTest("a vector of the wrong dimension is refused by the SERVER, whatever the declaration says", async () => {
+        liveTest.each([
+            ["a vector of the wrong dimension", "select embedding <-> '[1,0]'::vector as d from voltis_live_qb_families", "different vector dimensions"],
+            ["a NaN component", "select '[1,NaN,0]'::vector", "NaN not allowed"],
+            ["an infinite component", "select '[1,Infinity,0]'::vector", "infinite value not allowed"],
+        ])("%s is refused by the SERVER as a data exception — the builder's own refusals mirror what the extension enforces", async (_label, sql, phrase) => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
-                    () => connection.select("select embedding <-> '[1,0]'::vector as d from voltis_live_qb_families")
-                )
+                async (connection) => await captureRejection(() => connection.select(sql))
             );
 
             expect(rejection).toBeInstanceOf(QueryExecutionError);
+            expect((rejection as QueryExecutionError).sqlState).toBe("22000");
+            expect((rejection as Error).message).toContain(phrase);
         });
     });
 });

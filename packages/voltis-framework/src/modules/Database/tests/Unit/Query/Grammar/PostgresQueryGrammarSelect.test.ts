@@ -4,6 +4,7 @@ import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
 import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
 import { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
 import { archive, audit, memberships, notes, posts, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
@@ -11,12 +12,17 @@ import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
 import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
 import { coalesce } from "@voltis/modules/Database/Query/Helpers/coalesce";
 import { count } from "@voltis/modules/Database/Query/Helpers/count";
+import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
+import { exists } from "@voltis/modules/Database/Query/Helpers/exists";
+import { mergeAction } from "@voltis/modules/Database/Query/Helpers/mergeAction";
+import { recursive } from "@voltis/modules/Database/Query/Helpers/recursive";
+import { rowNumber } from "@voltis/modules/Database/Query/Helpers/rowNumber";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
 import type { FromState } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
+import type { SelectStatementNode, StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
 import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
-import type { StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
 
 /**
  * The grammar is where SQL text is asserted, byte for byte, and this
@@ -27,6 +33,7 @@ import type { StatementNode } from "@voltis/modules/Database/Query/Ast/Statement
 
 const grammar = QueryGrammarResolver.resolve(new PostgresDialect());
 const dependencies = buildQueryBuilderDependencies();
+const builders = new QueryBuilderFactory(dependencies);
 
 function captureQueryBuildError(work: () => unknown): QueryBuildError
 {
@@ -53,6 +60,12 @@ function compiledFrom(node: StatementNode): CompiledQuery
 function selectFrom<Source extends SourceLike>(source: Source): SelectQueryBuilder<FromState<Source>>
 {
     return SelectQueryBuilder.from(dependencies, source, null);
+}
+
+/** A select node the builder would never produce: the archive select with one field overridden, for the grammar's own guards. */
+function archiveSelectWith(patch: Partial<SelectStatementNode>): SelectStatementNode
+{
+    return { ...(selectFrom(archive).node as SelectStatementNode), ...patch };
 }
 
 describe("PostgresQueryGrammar — select", () => {
@@ -127,6 +140,29 @@ describe("PostgresQueryGrammar — select", () => {
 
             expect(compiledFrom(byVerb[verb]().node).statement.text)
                 .toContain(`${keyword} "teams" on "archive"."team_id" = "teams"."id"`);
+        });
+
+        test("a lateral join with no on condition emits `on true` — the subquery correlates on the sources before it", () => {
+            const latestPost = selectFrom(posts).select(posts.title).where(posts.userId.eq(archive.id as never)).orderBy(posts.id.desc()).limit(1).as("latest_post");
+            const compiled = compiledFrom(selectFrom(archive).leftJoinLateral(latestPost as never).select(archive.email, (latestPost as never as { title: typeof posts.title }).title).node);
+
+            expect(compiled.statement.text).toBe(
+                "select \"archive\".\"email\" as \"c0\", \"latest_post\".\"title\" as \"c1\" from \"archive\" left join lateral " +
+                "(select \"posts\".\"title\" as \"title\" from \"posts\" where \"posts\".\"user_id\" = \"archive\".\"id\" order by \"posts\".\"id\" desc limit $1) " +
+                "as \"latest_post\" on true"
+            );
+            expect(compiled.statement.parameters).toEqual([1]);
+        });
+
+        test("an inner lateral join with an on condition emits it — the keyword pair and the condition both ride", () => {
+            const latestPost = selectFrom(posts).select(posts.title, posts.userId).where(posts.userId.eq(archive.id as never)).limit(1).as("latest_post");
+            const latestColumns = latestPost as never as { readonly userId: typeof posts.userId };
+            const compiled = compiledFrom(selectFrom(archive).innerJoinLateral(latestPost as never, latestColumns.userId.eq(archive.id as never) as never).node);
+
+            // The named query's column is reached by its OUTPUT KEY —
+            // the nested select aliased it `as "userId"`.
+            expect(compiled.statement.text).toContain("inner join lateral (select");
+            expect(compiled.statement.text).toContain("as \"latest_post\" on \"latest_post\".\"userId\" = \"archive\".\"id\"");
         });
 
         test("a cross join emits no on clause", () => {
@@ -247,7 +283,7 @@ describe("PostgresQueryGrammar — select", () => {
         test("a condition naming a table the query never joined is refused, listing what IS in scope", () => {
             const error = captureQueryBuildError(() => compiledFrom(selectFrom(archive).where(posts.title.eq("x") as never).node));
 
-            expect(error.message).toContain("posts");
+            expect(error.message).toContain("the query references 'posts', but no source in scope is called that");
             expect(error.message).toContain("archive");
         });
 
@@ -267,6 +303,230 @@ describe("PostgresQueryGrammar — select", () => {
     describe("session state", () => {
         test("a builder's select never dirties the session — it declares nothing the connection must be reset for", () => {
             expect(compiledFrom(selectFrom(archive).node).statement.dirtiesSessionState ?? false).toBe(false);
+        });
+    });
+
+    describe("named queries as sources", () => {
+        test("the declaration itself under its name emits the bare identifier, and the outer select expands the declaration's columns", () => {
+            const declared = builders.from(archive).select(archive.email).as("recent");
+
+            expect(builders.with(declared).from(declared).toSql().text).toBe(
+                "with \"recent\" as (select \"archive\".\"email\" as \"email\" from \"archive\") select \"recent\".\"email\" as \"c0\" from \"recent\""
+            );
+        });
+
+        test("a recursive member emits `with recursive`, and the step's self reference — the base under the member's name — emits the name", () => {
+            const walk = recursive(
+                "walk",
+                builders.from(archive).select(archive.id),
+                (self) => builders.from(archive).innerJoin(self, archive.teamId.eq(self.id as never)).select(archive.id)
+            );
+
+            expect(builders.with(walk).from(walk).toSql().text).toBe(
+                "with recursive \"walk\" as ((select \"archive\".\"id\" as \"id\" from \"archive\") union all " +
+                "(select \"archive\".\"id\" as \"id\" from \"archive\" inner join \"walk\" on \"archive\".\"team_id\" = \"walk\".\"id\")) " +
+                "select \"walk\".\"id\" as \"c0\" from \"walk\""
+            );
+        });
+
+        test("Regression: a source reusing a with-clause member's NAME for a different query is refused, never silently replaced by the declaration", () => {
+            const declared = builders.from(archive).select(archive.email).as("recent");
+            const impostor = builders.from(teams).select(teams.name).as("recent");
+            const error = captureQueryBuildError(() => builders.with(declared).from(impostor).toSql());
+
+            expect(error.message).toContain("the source 'recent' shadows the with-clause member 'recent' but is a different query");
+            expect(error.message).toContain("reference the named query with() declared, or alias the source differently");
+        });
+
+        test("the shadowing refusal reaches a joined source and a subquery nested inside the statement alike", () => {
+            const declared = builders.from(archive).select(archive.id).as("recent");
+            const impostor = builders.from(teams).select(teams.id).as("recent");
+
+            expect(captureQueryBuildError(() =>
+                builders.with(declared).from(archive).innerJoin(impostor, archive.id.eq(impostor.id as never)).toSql()
+            ).message).toContain("shadows the with-clause member 'recent' but is a different query");
+            expect(captureQueryBuildError(() =>
+                builders.with(declared).from(archive).where(exists(builders.from(impostor).select(impostor.id))).toSql()
+            ).message).toContain("shadows the with-clause member 'recent' but is a different query");
+        });
+
+        test("a data-modifying named query standing OUTSIDE a with clause is refused — it cannot be inlined", () => {
+            const inserted = builders.insert(teams).values({ name: "a" }).returning(teams.id).as("ins");
+            const error = captureQueryBuildError(() => compiledFrom(selectFrom(inserted as never).node));
+
+            expect(error.message).toContain("the named query 'ins' is a data-modifying statement — it stands only in a with clause; declare it with with()");
+        });
+
+        test("a with-clause member declaring MORE column names than its query selects is refused, counting both", () => {
+            const declared = builders.from(archive).select(archive.email).as("recent");
+            const cte = declared.$toCteNode();
+            const statement = archiveSelectWith({
+                with: { kind: "with", recursive: false, ctes: [{ ...cte, columnNames: ["a", "b"] }] },
+                from: declared.$toSourceNode(),
+            });
+
+            expect(captureQueryBuildError(() => compiledFrom(statement)).message)
+                .toContain("the named query 'recent' declares 2 column name(s) for 1 selected column(s)");
+        });
+
+        test("a write declared as a member with NO returning clause exposes no row, so a select over it is refused", () => {
+            const writeNode = builders.insert(teams).values({ name: "a" }).node;
+            const statement = archiveSelectWith({
+                with: { kind: "with", recursive: false, ctes: [{ kind: "cte", name: "ins", statement: writeNode, recursive: false, columnNames: null }] },
+                from: { kind: "subquery_source", statement: writeNode, alias: "ins" },
+            });
+
+            expect(captureQueryBuildError(() => compiledFrom(statement)).message)
+                .toContain("a data-modifying named query needs a returning clause to expose a row — add returning()");
+        });
+
+        test("a JOINED query with nothing selected has a nested shape and no row to expose as a source", () => {
+            const joined = selectFrom(archive).innerJoin(teams, archive.teamId.eq(teams.id as never)).node as SelectStatementNode;
+            const statement = archiveSelectWith({ from: { kind: "subquery_source", statement: joined, alias: "j" } });
+
+            expect(captureQueryBuildError(() => compiledFrom(statement)).message)
+                .toContain("a joined query with nothing selected has a nested shape and no row to expose — select the columns it should expose");
+        });
+
+        test("a source-less select with nothing selected exposes no row either", () => {
+            const bare = archiveSelectWith({ from: null });
+            const statement = archiveSelectWith({ from: { kind: "subquery_source", statement: bare, alias: "bare" } });
+
+            expect(captureQueryBuildError(() => compiledFrom(statement)).message)
+                .toContain("a select with no source needs an explicit projection");
+        });
+    });
+
+    describe("set operations", () => {
+        test("each side is parenthesised, and the compound orders by the LEFT side's output alias of the column it names", () => {
+            const compound = builders.from(archive).select(archive.id).union(builders.from(teams).select(teams.id));
+            const compiled = compound.orderBy(archive.id.desc()).limit(3).toSql();
+
+            expect(compiled.text).toBe(
+                "(select \"archive\".\"id\" as \"c0\" from \"archive\") union (select \"teams\".\"id\" as \"c0\" from \"teams\") " +
+                "order by \"c0\" desc limit $1"
+            );
+            expect(compiled.parameters).toEqual([3]);
+        });
+
+        test("ordering a compound by a column it does NOT select is refused — the compound has no sources of its own", () => {
+            const compound = builders.from(archive).select(archive.id).union(builders.from(teams).select(teams.id));
+            const error = captureQueryBuildError(() => compound.orderBy(archive.email.asc() as never).toSql());
+
+            expect(error.message).toContain("ordering a set operation needs one of its selected columns — the compound has no sources of its own");
+        });
+    });
+
+    describe("windows and the on-conflict row", () => {
+        test("a window declared on the query is referenced by name, and emitted once in the window clause", () => {
+            const compiled = compiledFrom(
+                selectFrom(archive).select(rowNumber().over("w").as("n")).window("w", { orderBy: [archive.id.asc()] }).node
+            );
+
+            expect(compiled.statement.text).toBe(
+                "select row_number() over \"w\" as \"c0\" from \"archive\" window \"w\" as (order by \"archive\".\"id\" asc)"
+            );
+        });
+
+        test("a window name the query never declared is refused, pointing at window()", () => {
+            const error = captureQueryBuildError(() => compiledFrom(selectFrom(archive).select(rowNumber().over("w").as("n")).node));
+
+            expect(error.message).toContain("the query declares no window called 'w' — declare it with .window(name, spec)");
+        });
+
+        test("mergeAction() is refused anywhere but a merge's returning list — a select has no merge to report on", () => {
+            const error = captureQueryBuildError(() => compiledFrom(selectFrom(archive).select(mergeAction().as("action")).node));
+
+            expect(error.message).toContain("mergeAction() is only meaningful in a merge's returning()");
+        });
+
+        test("excluded() is refused anywhere but an on conflict … do update arm — a select has no proposed row", () => {
+            const error = captureQueryBuildError(() => compiledFrom(selectFrom(archive).select(excluded(archive.id).as("proposed")).node));
+
+            expect(error.message).toContain("excluded() is only meaningful inside an on conflict … do update arm");
+        });
+    });
+
+    describe("statement shapes the builder cannot produce, refused at the grammar", () => {
+        test("an unknown statement kind is refused, naming it", () => {
+            expect(captureQueryBuildError(() => grammar.compile({ kind: "nonsense" } as never)).message)
+                .toContain("unknown statement node kind 'nonsense'");
+        });
+
+        test("a join with no from source to join to", () => {
+            const joined = selectFrom(archive).innerJoin(teams, archive.teamId.eq(teams.id as never)).node as SelectStatementNode;
+
+            expect(captureQueryBuildError(() => compiledFrom({ ...joined, from: null })).message)
+                .toContain("a join needs a from source to join to");
+        });
+
+        test("an explicit projection with no item", () => {
+            expect(captureQueryBuildError(() => compiledFrom(archiveSelectWith({ projection: [] }))).message)
+                .toContain("a select needs at least one item");
+        });
+
+        test("no source and nothing selected — there is nothing to expand", () => {
+            expect(captureQueryBuildError(() => compiledFrom(archiveSelectWith({ from: null }))).message)
+                .toContain("a select with no source needs an explicit projection");
+        });
+
+        test("a table source declaring no columns", () => {
+            expect(captureQueryBuildError(() => compiledFrom(archiveSelectWith({ from: { ...archive.$toSourceNode(), columns: [] } }))).message)
+                .toContain("the sources declare no columns to select");
+        });
+
+        test("a with clause holding no member", () => {
+            expect(captureQueryBuildError(() => compiledFrom(archiveSelectWith({ with: { kind: "with", recursive: false, ctes: [] } }))).message)
+                .toContain("a with clause needs at least one named query");
+        });
+
+        test("a cross join carrying an on condition", () => {
+            const crossed = selectFrom(archive).crossJoin(teams).node as SelectStatementNode;
+            const [join] = crossed.joins;
+
+            expect(captureQueryBuildError(() => compiledFrom({ ...crossed, joins: [{ ...join, on: archive.teamId.eq(teams.id as never).node }] })).message)
+                .toContain("a cross join takes no on condition");
+        });
+
+        test("a non-lateral inner join with no on condition, named by its keyword", () => {
+            const joined = selectFrom(archive).innerJoin(teams, archive.teamId.eq(teams.id as never)).node as SelectStatementNode;
+            const [join] = joined.joins;
+
+            expect(captureQueryBuildError(() => compiledFrom({ ...joined, joins: [{ ...join, on: null }] })).message)
+                .toContain("inner join needs an on condition");
+        });
+
+        test("a joined table source declaring a primary key over a property that is not one of its columns", () => {
+            const joined = selectFrom(archive).innerJoin(teams, archive.teamId.eq(teams.id as never)).node as SelectStatementNode;
+            const [join] = joined.joins;
+            const statement = { ...joined, joins: [{ ...join, source: { ...teams.$toSourceNode(), primaryKey: ["ghost"] } }] };
+
+            expect(captureQueryBuildError(() => compiledFrom(statement)).message)
+                .toContain("source 'teams' declares a primary key over 'ghost', which is not one of its columns");
+        });
+
+        test("a values source whose row holds more cells than it declares columns", () => {
+            const statement = archiveSelectWith({
+                from: {
+                    kind: "values",
+                    alias: "v",
+                    columns: [{ name: "label", type: { kind: "sql_type", typeName: "text", schemaName: null, isUserDefined: false, isArray: false }, family: ColumnFamily.Text, decode: DeclaredDecode.None }],
+                    rows: [[{ kind: "bind", value: "a", castTo: null }, { kind: "bind", value: "b", castTo: null }]],
+                },
+            });
+
+            expect(captureQueryBuildError(() => compiledFrom(statement)).message)
+                .toContain("a values row holds 2 cell(s) for 1 column(s)");
+        });
+    });
+
+    describe("count over an expression", () => {
+        test("count(expression) over a query that must be wrapped is refused — the wrapped form counts rows as a whole", () => {
+            const distinct = selectFrom(archive).select(archive.plan).distinct().node as SelectStatementNode;
+            const error = captureQueryBuildError(() => grammar.compileCount(distinct, archive.id.node));
+
+            expect(error.message).toContain("count(expression) needs a query without distinct, grouping, having, limits, locks or set operations");
+            expect(error.message).toContain("those are counted as a whole with count()");
         });
     });
 });

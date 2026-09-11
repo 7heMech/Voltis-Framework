@@ -131,5 +131,12 @@ describe("ExplainPlanParser", () => {
             expect(captureQueryBuildError(() => ExplainPlanParser.parse(output)).message)
                 .toContain("explain returned an unexpected shape — expected a JSON plan holding a 'Plan' object");
         });
+
+        test("a CHILD plan that is not an object is refused by the node parser, not the root check — the root was well-formed", () => {
+            const output = [{ Plan: { "Node Type": "Hash Join", Plans: [{ "Node Type": "Seq Scan" }, 42] } }];
+
+            expect(captureQueryBuildError(() => ExplainPlanParser.parse(output)).message)
+                .toContain("explain returned a plan node that is not an object");
+        });
     });
 });

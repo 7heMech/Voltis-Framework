@@ -229,6 +229,26 @@ describe("Expression", () => {
         });
     });
 
+    describe("not(), isTrue() and isFalse() wrap a condition in a unary operator", () => {
+        test.each([
+            ["not", "not", (): { readonly node: unknown; readonly referencedAliases: readonly string[] } => users.active.eq(true).not()],
+            ["isTrue", "is true", (): { readonly node: unknown; readonly referencedAliases: readonly string[] } => users.active.isTrue()],
+            ["isFalse", "is false", (): { readonly node: unknown; readonly referencedAliases: readonly string[] } => users.active.isFalse()],
+        ])("%s() emits %p over the expression's own node and keeps its references", (_label, operator, build) => {
+            const condition = build();
+
+            expect(condition.node).toMatchObject({ kind: "unary", operator });
+            expect((condition.node as { readonly operand: { readonly kind: string } }).operand.kind).toMatch(/^(binary|column)$/);
+            expect(condition.referencedAliases).toEqual(["users"]);
+        });
+
+        test("isTrue() over a nullable boolean answers false for NULL — the three-valued gap `= true` leaves open", () => {
+            // `x is true` is false for NULL; `x = true` is unknown. The
+            // node records the operator so the grammar emits the former.
+            expect(users.active.isTrue().node).toMatchObject({ operator: "is true", operand: users.active.node });
+        });
+    });
+
     describe("ordering", () => {
         test("asc() and desc() build an order item over the expression's node", () => {
             expect(users.email.asc().node).toEqual({

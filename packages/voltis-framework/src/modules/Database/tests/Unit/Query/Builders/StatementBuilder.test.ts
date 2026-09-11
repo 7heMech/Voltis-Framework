@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
 import { RecordingQueryTarget, driverResult } from "@voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
 import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
 import { UnrestrictedWriteError } from "@voltis/modules/Database/Errors/UnrestrictedWriteError";
 import { archive, teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
+import type { StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
 
 /**
  * The base every builder shares: explain, the two dump surfaces and
@@ -40,7 +43,33 @@ async function captureRejection(work: () => Promise<unknown>): Promise<Error>
     throw new Error("expected the call to reject, but it resolved");
 }
 
+/** A builder whose statement IS an explain — nothing in the module builds one, so the guard is reached only this way. */
+class ExplainingBuilder extends StatementBuilder
+{
+    public constructor(dependencies: QueryBuilderDependencies)
+    {
+        super(dependencies);
+    }
+
+    protected compile(): never
+    {
+        throw new Error("never compiled — the explain guard fires first");
+    }
+
+    protected statementNode(): StatementNode
+    {
+        return { kind: "explain", statement: { kind: "truncate", tables: [teams.$toSourceNode()], restartIdentity: false, cascade: false }, analyze: false, buffers: false, verbose: false };
+    }
+}
+
 describe("StatementBuilder — explain()", () => {
+    test("a statement that is itself an explain cannot be explained", async () => {
+        const error = await captureRejection(() => new ExplainingBuilder(buildQueryBuilderDependencies(new RecordingQueryTarget())).explain());
+
+        expect(error).toBeInstanceOf(QueryBuildError);
+        expect(error.message).toContain("a statement cannot explain an explain");
+    });
+
     test("the plain form asks for a JSON plan and nothing else", async () => {
         const { target, builders } = harness();
 

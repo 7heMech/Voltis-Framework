@@ -467,6 +467,17 @@ describe("DatabaseConfigValidator", () => {
     });
 
     describe("read replica hosts", () => {
+        test.each([
+            ["a string", "replica.internal"],
+            ["a number", 5],
+            ["null", null],
+        ])("a read side given as %s rather than an object of overrides fails naming the side key", (_label, side) => {
+            const failure = captureInvalidError(configWith({ read: side as never }));
+
+            expect(failure.configKeyPath).toBe("database.connections.primary.read");
+            expect(failure.message).toContain("a side must be an object of overrides.");
+        });
+
         test("an empty list and non-string entries fail naming the hosts key", () => {
             const emptyFailure = captureInvalidError(configWith({ read: { hosts: [] } }));
             expect(emptyFailure.configKeyPath).toBe("database.connections.primary.read.hosts");
@@ -619,6 +630,17 @@ describe("DatabaseConfigValidator", () => {
                 read: { ssl: { mode: "tls" as never } },
             }));
             expect(readSideFailure.configKeyPath).toBe("database.connections.primary.read.ssl.mode");
+        });
+
+        test.each([
+            ["a bare string", "/etc/ssl/ca.pem"],
+            ["a number", 5],
+            ["null", null],
+        ])("certificate material given as %s rather than a source object fails naming the shape it takes", (_label, source) => {
+            const failure = captureInvalidError(configWith({ ssl: { mode: "verify-full", ca: source as never } }));
+
+            expect(failure.configKeyPath).toBe("database.connections.primary.ssl.ca");
+            expect(failure.message).toContain("certificate material is { path: ... } or { pem: ... }.");
         });
 
         test("certificate material must be exactly one of path or pem, non-empty", () => {

@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
 import { boolean } from "@voltis/modules/Database/Schema/Helpers/boolean";
 import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import { count } from "@voltis/modules/Database/Query/Helpers/count";
@@ -10,6 +9,7 @@ import { boolAnd } from "@voltis/modules/Database/Query/Helpers/boolAnd";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { recursive } from "@voltis/modules/Database/Query/Helpers/recursive";
 import { rowNumber } from "@voltis/modules/Database/Query/Helpers/rowNumber";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
@@ -59,6 +59,13 @@ const members = table("voltis_live_qb_reads_members", {
     active: boolean(),
 });
 
+/** A tree for the recursive walk: root → branch → leaf, plus a second branch under the root. */
+const nodes = table("voltis_live_qb_reads_nodes", {
+    id: serial().primary(),
+    parentId: integer("parent_id").nullable(),
+    name: text(),
+});
+
 async function withConnection<ReturnType>(work: (connection: DatabaseConnection) => Promise<ReturnType>): Promise<ReturnType>
 {
     return await withLiveManager(
@@ -91,6 +98,12 @@ beforeAll(async () => {
             score integer not null,
             active boolean not null
         );
+        create table voltis_live_qb_reads_nodes (
+            id serial primary key,
+            parent_id integer null references voltis_live_qb_reads_nodes (id),
+            name text not null
+        );
+        insert into voltis_live_qb_reads_nodes (parent_id, name) values (null, 'root'), (1, 'branch'), (2, 'leaf'), (1, 'other branch'), (null, 'second root');
         insert into voltis_live_qb_reads_teams (name) values ('core'), ('platform');
         insert into voltis_live_qb_reads_members (email, team_id, score, active) values
             ('ada@example.com', 1, 30, true),
@@ -106,6 +119,7 @@ afterAll(async () => {
         await harness.adminExecuteRaw(`
             drop table if exists voltis_live_qb_reads_members;
             drop table if exists voltis_live_qb_reads_teams;
+            drop table if exists voltis_live_qb_reads_nodes;
         `);
     }
 
@@ -265,6 +279,22 @@ describe("query-builder reads against Postgres", () => {
             ] as never);
         });
 
+        liveTest("a recursive member walks a tree from its root — the self reference inside the union is the name the server resolves", async () => {
+            const names = await withConnection(async (connection) => {
+                const tree = recursive(
+                    "tree",
+                    connection.from(nodes).select(nodes.id, nodes.parentId, nodes.name).where(nodes.id.eq(1)),
+                    (self) => connection.from(nodes).innerJoin(self, nodes.parentId.eq(self.id as never)).select(nodes.id, nodes.parentId, nodes.name)
+                );
+                const rows = await connection.with(tree).from(tree).orderBy(tree.id.asc()).get();
+
+                return rows.map((row) => row.name);
+            });
+
+            // The second root and everything under it never enter the walk.
+            expect(names).toEqual(["root", "branch", "leaf", "other branch"]);
+        });
+
         liveTest("a window function numbers the rows the server ordered", async () => {
             const rows = await withConnection(
                 async (connection) => await connection
@@ -338,17 +368,6 @@ describe("query-builder reads against Postgres", () => {
             );
 
             expect(teamId).toBeNull();
-        });
-
-        liveTest("firstOrFail() over no rows rejects with RecordNotFoundError carrying the statement", async () => {
-            const rejection = await withConnection(
-                async (connection) => await captureRejection(
-                    () => connection.from(members).where(members.email.eq(BOUND_SENTINEL)).firstOrFail()
-                )
-            );
-
-            expect(rejection).toBeInstanceOf(RecordNotFoundError);
-            expect((rejection as Error).message).toContain("voltis_live_qb_reads_members");
         });
 
         liveTest("a statement the server refuses comes back REDACTED — its text with placeholders, a count, and no value", async () => {

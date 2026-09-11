@@ -11,6 +11,7 @@ import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Inter
 import { date } from "@voltis/modules/Database/Schema/Helpers/date";
 import { doublePrecision } from "@voltis/modules/Database/Schema/Helpers/doublePrecision";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { genRandomUuid } from "@voltis/modules/Database/Query/Helpers/genRandomUuid";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { numeric } from "@voltis/modules/Database/Schema/Helpers/numeric";
@@ -301,6 +302,18 @@ describe("scalar decodes against Postgres", () => {
             const identifier = (inserted as { id: string }).id;
 
             expect(identifier).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+        });
+
+        liveTest("the two helpers mint on the server as write values: uuidv7() a version-7 key, genRandomUuid() a version-4 one", async () => {
+            const versions = await withConnection(async (connection) => {
+                const [seven] = await connection.insert(keyed).values({ id: uuidv7(), label: "v7" }).returning(keyed.id).get();
+                const [four] = await connection.insert(keyed).values({ id: genRandomUuid(), label: "v4" }).returning(keyed.id).get();
+
+                return [(seven as { id: string }).id, (four as { id: string }).id];
+            });
+
+            expect(versions[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+            expect(versions[1]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
         });
 
         liveTest("an app-supplied uuid binds, compares and reads back unchanged", async () => {

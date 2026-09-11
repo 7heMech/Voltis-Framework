@@ -26,6 +26,19 @@ function archiveSelect(): SelectQueryBuilder<FromState<typeof archive>>
 
 type ArchiveSelect = ReturnType<typeof archiveSelect>;
 
+/** A compound loosened to every clause method, so each refusal is reached through the method that names it. */
+type CompoundSelect = {
+    where(condition: unknown): unknown;
+    groupBy(expression: unknown): unknown;
+    having(condition: unknown): unknown;
+    distinct(): unknown;
+    distinctOn(expression: unknown): unknown;
+    window(name: string, spec: unknown): unknown;
+    select(item: unknown): unknown;
+    innerJoin(source: unknown, on: unknown): unknown;
+    lockForUpdate(): unknown;
+};
+
 function captureQueryBuildError(work: () => unknown): QueryBuildError
 {
     try
@@ -190,7 +203,34 @@ describe("SelectQueryBuilder — shape", () => {
         });
 
         test("latest() on a table with no createdAt is refused, naming what it looked for", () => {
-            expect(captureQueryBuildError(() => builders.from(teams).latest()).message).toContain("createdAt");
+            expect(captureQueryBuildError(() => builders.from(teams).latest()).message)
+                .toContain("latest() needs a column — the first source declares no createdAt property to infer one from");
+        });
+
+        test("window() records a named window on the node, for a window call to reference by name", () => {
+            const node = builders.from(archive).window("w", { orderBy: [archive.id.asc()] }).node as { readonly windows: readonly { readonly name: string }[] };
+
+            expect(node.windows.map((window) => window.name)).toEqual(["w"]);
+        });
+
+        test.each([
+            ["an empty name", ""],
+            ["a name holding NUL", "w\x00"],
+        ])("window() with %s is refused", (_label, name) => {
+            expect(captureQueryBuildError(() => builders.from(archive).window(name, { orderBy: [archive.id.asc()] })).message)
+                .toContain("a window name must be a non-empty name without NUL characters");
+        });
+
+        test("declaring the same window name twice is refused, naming it", () => {
+            const declared = builders.from(archive).window("w", { orderBy: [archive.id.asc()] });
+
+            expect(captureQueryBuildError(() => declared.window("w", { orderBy: [archive.id.desc()] })).message)
+                .toContain("the query already declares a window called 'w'");
+        });
+
+        test("window() takes a specification — a window NAME in its place is refused, since a name only refers", () => {
+            expect(captureQueryBuildError(() => builders.from(archive).window("w", "other" as never)).message)
+                .toContain("window() takes a window specification, not a window name");
         });
 
         test("distinctOn() with no expression is refused", () => {
@@ -289,7 +329,56 @@ describe("SelectQueryBuilder — shape", () => {
         test("single() over a two-item projection is refused — a scalar subquery has one column", () => {
             const twoItems = builders.from(archive).select(archive.email, archive.plan) as never as { single(): unknown };
 
-            expect(captureQueryBuildError(() => twoItems.single()).message).toContain("single()");
+            expect(captureQueryBuildError(() => twoItems.single()).message)
+                .toContain("single() needs exactly one selected column — the query selects 2");
+        });
+
+        test("as() over a JOINED query with nothing selected is refused — a nested shape has no flat row to name", () => {
+            const joined = builders.from(archive).innerJoin(teams, archive.teamId.eq(teams.id as never)) as never as { as(name: string): unknown };
+
+            expect(captureQueryBuildError(() => joined.as("j")).message)
+                .toContain("a joined query with nothing selected has a nested shape and no flat row — select the columns it should expose");
+        });
+    });
+
+    describe("what select() takes", () => {
+        test("an item that is not a column, an aliased expression, a free function, a table or a column set is refused, naming the verb", () => {
+            const select = builders.from(archive) as never as { select(...items: readonly unknown[]): unknown };
+
+            expect(captureQueryBuildError(() => select.select(42)).message)
+                .toContain("select() takes column references, aliased expressions, free functions, table references and column sets");
+        });
+
+        test("an expression with no key of its own needs an alias — a comparison carries none", () => {
+            const select = builders.from(archive) as never as { select(...items: readonly unknown[]): unknown };
+
+            expect(captureQueryBuildError(() => select.select(archive.id.eq(1))).message)
+                .toContain("a select() item needs an output key — give the expression an alias with .as(name); columns and free functions carry their own");
+        });
+    });
+
+    describe("a set operation takes only ordering, limit and offset", () => {
+        test.each([
+            ["where()", (compound: CompoundSelect): unknown => compound.where(archive.id.eq(1))],
+            ["groupBy()", (compound: CompoundSelect): unknown => compound.groupBy(archive.id)],
+            ["having()", (compound: CompoundSelect): unknown => compound.having(count().gt(1))],
+            ["distinct()", (compound: CompoundSelect): unknown => compound.distinct()],
+            ["distinctOn()", (compound: CompoundSelect): unknown => compound.distinctOn(archive.id)],
+            ["window()", (compound: CompoundSelect): unknown => compound.window("w", { orderBy: [archive.id.asc()] })],
+            ["select()", (compound: CompoundSelect): unknown => compound.select(archive.id)],
+            ["a join", (compound: CompoundSelect): unknown => compound.innerJoin(teams, archive.teamId.eq(teams.id))],
+            ["a row lock", (compound: CompoundSelect): unknown => compound.lockForUpdate()],
+        ])("%s on a compound is refused, pointing at the sides", (clause, apply) => {
+            const compound = builders.from(archive).select(archive.id).union(builders.from(teams).select(teams.id)) as never as CompoundSelect;
+            const error = captureQueryBuildError(() => apply(compound));
+
+            expect(error.message).toContain(`${clause} applies to a select — a set operation takes only ordering, limit and offset; apply it to a side before combining`);
+        });
+
+        test("ordering, limit and offset DO apply to the compound", () => {
+            const compound = builders.from(archive).select(archive.id).union(builders.from(teams).select(teams.id));
+
+            expect(() => compound.orderBy(archive.id.asc()).limit(1).offset(1)).not.toThrow();
         });
     });
 });

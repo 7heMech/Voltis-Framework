@@ -3,7 +3,9 @@ import { describe, expect, test } from "bun:test";
 import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
 import { KeysetPredicate } from "@voltis/modules/Database/Query/Execution/Internal/KeysetPredicate";
 import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
+import { boolean } from "@voltis/modules/Database/Schema/Helpers/boolean";
 import { date } from "@voltis/modules/Database/Schema/Helpers/date";
+import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
@@ -30,7 +32,25 @@ const events = table("events", {
     happenedAtTime: time("happened_at_time"),
     rank: integer(),
     label: text(),
+    kind: enumType("event_kind", ["click", "view"]),
+    isPublic: boolean("is_public"),
 });
+
+/** The comparison operators a predicate node makes, in emission order — the left-to-right shape of the whole condition. */
+function operatorsOf(node: ExpressionNode): readonly string[]
+{
+    switch (node.kind)
+    {
+        case "binary":
+            return node.left.kind === "row" || node.right.kind === "bind"
+                ? [node.operator]
+                : [...operatorsOf(node.left), node.operator, ...operatorsOf(node.right)];
+        case "logical":
+            return node.operands.flatMap((operand) => operatorsOf(operand));
+        default:
+            return [];
+    }
+}
 
 /** The binds a predicate node carries, in emission order — the right-hand side of every comparison it makes. */
 function bindsOf(node: ExpressionNode): readonly BindNode[]
@@ -119,6 +139,81 @@ describe("KeysetPredicate", () => {
             const predicate = KeysetPredicate.beyond([events.createdAt.asc().node], ["2026-01-01 12:00:00.123456+00"], false);
 
             expect(predicate.kind === "binary" && predicate.left).toEqual(events.createdAt.node);
+        });
+    });
+
+    describe("the comparison's shape, by ordering and direction", () => {
+        test("a uniform ascending ordering is one row comparison, strictly greater — the rows beyond the boundary", () => {
+            const predicate = KeysetPredicate.beyond([events.rank.asc().node, events.id.asc().node], [3, 9], false);
+
+            expect(predicate.kind === "binary" && predicate.operator).toBe(BinaryOperator.GreaterThan);
+            expect(predicate.kind === "binary" && predicate.left.kind).toBe("row");
+            expect(predicate.kind === "binary" && predicate.left.kind === "row" && predicate.left.items).toEqual([events.rank.node, events.id.node]);
+        });
+
+        test("REVERSED flips every direction: the same ascending ordering walked backwards compares strictly less", () => {
+            const predicate = KeysetPredicate.beyond([events.rank.asc().node, events.id.asc().node], [3, 9], true);
+
+            expect(predicate.kind === "binary" && predicate.operator).toBe(BinaryOperator.LessThan);
+        });
+
+        test("INCLUSIVE admits the boundary row itself on the uniform form — the cursor an empty page hands back", () => {
+            const forward = KeysetPredicate.beyond([events.rank.asc().node, events.id.asc().node], [3, 9], false, true);
+            const backward = KeysetPredicate.beyond([events.rank.asc().node, events.id.asc().node], [3, 9], true, true);
+
+            expect(forward.kind === "binary" && forward.operator).toBe(BinaryOperator.GreaterThanOrEqual);
+            expect(backward.kind === "binary" && backward.operator).toBe(BinaryOperator.LessThanOrEqual);
+        });
+
+        test("a single key collapses to a plain comparison rather than a one-item row", () => {
+            const predicate = KeysetPredicate.beyond([events.id.asc().node], [9], false);
+
+            expect(predicate.kind === "binary" && predicate.left).toEqual(events.id.node);
+            expect(predicate.kind === "binary" && predicate.right.kind).toBe("bind");
+        });
+
+        test("a mixed ordering expands to strict-or-equal-prefix alternatives, each direction its own operator", () => {
+            const predicate = KeysetPredicate.beyond([events.rank.desc().node, events.id.asc().node], [3, 9], false);
+
+            // rank < $1  OR  (rank = $1 AND id > $2)
+            expect(operatorsOf(predicate)).toEqual([BinaryOperator.LessThan, BinaryOperator.Equal, BinaryOperator.GreaterThan]);
+        });
+
+        test("reversing a mixed ordering flips each step's direction individually", () => {
+            const predicate = KeysetPredicate.beyond([events.rank.desc().node, events.id.asc().node], [3, 9], true);
+
+            // rank > $1  OR  (rank = $1 AND id < $2)
+            expect(operatorsOf(predicate)).toEqual([BinaryOperator.GreaterThan, BinaryOperator.Equal, BinaryOperator.LessThan]);
+        });
+
+        test("inclusive over a mixed ordering adds the all-equal alternative — the boundary row itself — as the LAST operand", () => {
+            const predicate = KeysetPredicate.beyond([events.rank.desc().node, events.id.asc().node], [3, 9], false, true);
+
+            expect(predicate.kind === "logical" && predicate.operands.length).toBe(3);
+            expect(operatorsOf(predicate)).toEqual([
+                BinaryOperator.LessThan,
+                BinaryOperator.Equal, BinaryOperator.GreaterThan,
+                BinaryOperator.Equal, BinaryOperator.Equal,
+            ]);
+        });
+
+        test("the fixed-boundary cap over a single key is a plain at-or-before comparison", () => {
+            const cap = KeysetPredicate.atOrBefore([events.id.asc().node], [9]);
+
+            expect(cap.kind === "binary" && cap.operator).toBe(BinaryOperator.LessThanOrEqual);
+            expect(cap.kind === "binary" && cap.left).toEqual(events.id.node);
+            expect(bindsOf(cap).map((bind) => bind.value)).toEqual([9]);
+        });
+
+        test("numeric, text, enum and boolean keys bind their boundary bare — no cast, the driver typed the cell already", () => {
+            const predicate = KeysetPredicate.beyond(
+                [events.rank.asc().node, events.label.asc().node, events.kind.asc().node, events.isPublic.asc().node],
+                [7, "n", "click", true],
+                false
+            );
+
+            expect(bindsOf(predicate).map((bind) => bind.value)).toEqual([7, "n", "click", true]);
+            expect(bindsOf(predicate).every((bind) => bind.castTo === null)).toBe(true);
         });
     });
 });

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
 import { RecordingQueryTarget, driverResult } from "@voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
 import { UnrestrictedWriteError } from "@voltis/modules/Database/Errors/UnrestrictedWriteError";
 import { archive, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
@@ -232,6 +233,46 @@ describe("DeleteQueryBuilder", () => {
     });
 });
 
+describe("DeleteQueryBuilder — the conditional and functional methods", () => {
+    test.each([
+        ["when", (builders: QueryBuilderFactory): unknown => builders.delete(teams).when(true, (query) => query.where(teams.id.eq(1)))],
+        ["unless", (builders: QueryBuilderFactory): unknown => builders.delete(teams).unless(false, (query) => query.where(teams.id.eq(1)))],
+        ["whenPresent", (builders: QueryBuilderFactory): unknown => builders.delete(teams).whenPresent(1, (query, id) => query.where(teams.id.eq(id)))],
+        ["whenAbsent", (builders: QueryBuilderFactory): unknown => builders.delete(teams).whenAbsent(null, (query) => query.where(teams.id.eq(1)))],
+        ["pipe", (builders: QueryBuilderFactory): unknown => builders.delete(teams).pipe((query) => query.where(teams.id.eq(1)))],
+    ])("%s reaches the delete builder too, so the shape is the same as the select's", (_label, work) => {
+        const { builders } = harness();
+
+        expect((work(builders) as { toSql(): { readonly text: string } }).toSql().text).toContain("where \"teams\".\"id\" = $1");
+    });
+
+    test("when(false), unless(true), whenPresent(null) and whenAbsent(value) each leave the query untouched", () => {
+        const { builders } = harness();
+        const untouched = builders.delete(teams).allowUnrestricted().toSql().text;
+
+        expect(builders.delete(teams).allowUnrestricted().when(false, (query) => query.where(teams.id.eq(1))).toSql().text).toBe(untouched);
+        expect(builders.delete(teams).allowUnrestricted().unless(true, (query) => query.where(teams.id.eq(1))).toSql().text).toBe(untouched);
+        expect(builders.delete(teams).allowUnrestricted().whenPresent(null, (query) => query.where(teams.id.eq(1))).toSql().text).toBe(untouched);
+        expect(builders.delete(teams).allowUnrestricted().whenAbsent(1, (query) => query.where(teams.id.eq(1))).toSql().text).toBe(untouched);
+    });
+
+    test("when() refuses a non-boolean here as well", () => {
+        const { builders } = harness();
+
+        expect(captureQueryBuildError(() => builders.delete(teams).when("yes" as never, (query) => query)).message)
+            .toContain("when() takes a boolean — received");
+    });
+
+    test("pipe() with a using() inside widens the scope, and tap() hands over the same builder", () => {
+        const { builders } = harness();
+        const base = builders.delete(teams);
+        const widened = base.pipe((query) => query.using(archive).where(teams.id.eq(archive.id as never)));
+
+        expect(widened.toSql().text).toContain("delete from \"teams\" using \"archive\" where");
+        expect(base.tap(() => undefined)).toBe(base);
+    });
+});
+
 describe("MergeQueryBuilder", () => {
     test("an arm's action must match its arm", () => {
         const { builders } = harness();
@@ -244,6 +285,35 @@ describe("MergeQueryBuilder", () => {
 
         expect(matched.message).toContain("thenInsert() is not an action of a 'when matched' arm");
         expect(notMatched.message).toContain("thenUpdate() is not an action of a 'when not matched' arm");
+    });
+
+    test("a not-matched-by-source arm deletes the target rows the source no longer carries — the third arm of a full sync", () => {
+        const { builders } = harness();
+        const compiled = builders.merge(teams).using(archive, teams.id.eq(archive.id as never))
+            .whenMatched().thenUpdate({ name: "x" })
+            .whenNotMatched().thenInsert({ name: "y" })
+            .whenNotMatchedBySource().thenDelete()
+            .toSql();
+
+        expect(compiled.text).toContain("when matched then update set \"name\" = $1 when not matched then insert (\"name\") values ($2) when not matched by source then delete");
+        expect(compiled.parameters).toEqual(["x", "y"]);
+    });
+
+    test("an arm's condition narrows it — `when matched and <condition>`", () => {
+        const { builders } = harness();
+        const compiled = builders.merge(teams).using(archive, teams.id.eq(archive.id as never))
+            .whenMatched(archive.plan.eq("pro")).thenDelete()
+            .toSql();
+
+        expect(compiled.text).toContain("when matched and \"archive\".\"plan\" = $1::\"plan\" then delete");
+    });
+
+    test("thenDelete() is not an action of a not-matched arm — there is no target row to delete", () => {
+        const { builders } = harness();
+        const notMatchedArm = builders.merge(teams).using(archive, teams.id.eq(archive.id as never)).whenNotMatched() as never as { thenDelete(): unknown };
+
+        expect(captureQueryBuildError(() => notMatchedArm.thenDelete()).message)
+            .toContain("thenDelete() is not an action of a 'when not matched' arm");
     });
 
     test("thenDoNothing() is legal on either arm", () => {
@@ -323,10 +393,25 @@ describe("ReturningQuery", () => {
         expect(error.message).toContain("the returning list lands two items on the output key 'k' — alias one of them");
     });
 
-    test("firstOrFail() over a returning that matched nothing rejects", async () => {
+    test("firstOrFail() over a returning that matched nothing rejects with RecordNotFoundError", async () => {
         const { builders } = harness();
+        const error = await captureRejection(() => builders.insert(teams).values({ name: "a" }).returning().firstOrFail());
 
-        await expect(builders.insert(teams).values({ name: "a" }).returning().firstOrFail()).rejects.toThrow("expected to find a record");
+        expect(error).toBeInstanceOf(RecordNotFoundError);
+        expect(error.message).toContain("expected to find a record");
+    });
+
+    test.each([
+        ["value()", (query: { value(): Promise<unknown> }): Promise<unknown> => query.value()],
+        ["pluck()", (query: { pluck(): Promise<unknown> }): Promise<unknown> => query.pluck()],
+    ])("%s over a returning list of two columns is refused, counting them", async (_verb, terminal) => {
+        const { target, builders } = harness();
+        const twoColumns = builders.insert(teams).values({ name: "a" }).returning(teams.id, teams.name) as never as { value(): Promise<unknown>; pluck(): Promise<unknown> };
+        const error = await captureRejection(() => terminal(twoColumns));
+
+        expect(error).toBeInstanceOf(QueryBuildError);
+        expect(error.message).toContain("value() and pluck() need exactly one returned column — the statement returns 2");
+        expect(target.executedStatements).toHaveLength(0);
     });
 
     test("the write's own guard runs BEFORE the read terminal's", async () => {

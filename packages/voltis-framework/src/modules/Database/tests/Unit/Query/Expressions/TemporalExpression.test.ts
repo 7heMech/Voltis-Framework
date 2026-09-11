@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { Duration } from "@voltis/modules/DateTime/Duration";
+import { Instant } from "@voltis/modules/DateTime/Instant";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { TemporalKind } from "@voltis/modules/Database/Schema/Types/TemporalKind";
 import { currentDate } from "@voltis/modules/Database/Query/Helpers/currentDate";
@@ -40,6 +41,27 @@ describe("TemporalExpression", () => {
         test("before() and after() are the ordered operators under temporal names", () => {
             expect(users.createdAt.before(users.updatedAt as never).node).toMatchObject({ kind: "binary", operator: "<" });
             expect(users.createdAt.after(users.updatedAt as never).node).toMatchObject({ operator: ">" });
+        });
+
+        test.each([
+            ["gt", ">", (): { readonly node: unknown } => users.createdAt.gt(users.updatedAt as never)],
+            ["gte", ">=", (): { readonly node: unknown } => users.createdAt.gte(users.updatedAt as never)],
+            ["lt", "<", (): { readonly node: unknown } => users.createdAt.lt(users.updatedAt as never)],
+            ["lte", "<=", (): { readonly node: unknown } => users.createdAt.lte(users.updatedAt as never)],
+        ])("the plain ordered operator %s() emits %p over the two temporal nodes", (_label, operator, build) => {
+            expect(build().node).toMatchObject({ kind: "binary", operator, left: users.createdAt.node, right: users.updatedAt.node });
+        });
+
+        test("between() and notBetween() take two temporal bounds and bind a primitive comparand under the column's own type", () => {
+            const bound = Instant.fromEpochMilliseconds(0);
+
+            expect(users.createdAt.between(bound, users.updatedAt as never).node).toMatchObject({
+                kind: "between",
+                negated: false,
+                low: { kind: "bind", value: bound },
+                high: users.updatedAt.node,
+            });
+            expect(users.createdAt.notBetween(bound, bound).node).toMatchObject({ kind: "between", negated: true });
         });
     });
 
@@ -123,6 +145,15 @@ describe("TemporalExpression", () => {
                 .toContain("atZone() needs a non-empty IANA time zone name");
         });
 
+        test.each([
+            ["a timestamp", (): unknown => (users.updatedAt as never as { atZone(zone: string): unknown }).atZone("UTC")],
+            ["a date", (): unknown => (users.born as never as { atZone(zone: string): unknown }).atZone("UTC")],
+            ["a time", (): unknown => (users.wake as never as { atZone(zone: string): unknown }).atZone("UTC")],
+        ])("atZone() on %s is refused — a zone-free temporal already has its parts directly", (_label, work) => {
+            expect(captureQueryBuildError(work).message)
+                .toContain("atZone() applies to a timestamptz — a zone-free temporal already has its parts directly");
+        });
+
         test("a date part on a timestamptz is refused until a zone is chosen — the day boundary depends on it", () => {
             const error = captureQueryBuildError(() => (users.createdAt as never as { year(): unknown }).year());
 
@@ -152,9 +183,34 @@ describe("TemporalExpression", () => {
             expect(users.born.year().family).toBe(ColumnFamily.Numeric);
         });
 
+        test.each([
+            ["year", "year"],
+            ["month", "month"],
+            ["day", "day"],
+            ["hour", "hour"],
+            ["minute", "minute"],
+            ["second", "second"],
+        ])("%s() extracts the %p field, on a zone-free temporal and on a zoned one alike", (part, field) => {
+            const zoneFree = (users.updatedAt as never as Record<string, () => { readonly node: unknown }>)[part]();
+            const zoned = (users.createdAt.atZone("UTC") as never as Record<string, () => { readonly node: unknown }>)[part]();
+
+            expect(zoneFree.node).toMatchObject({ kind: "extract", field });
+            expect(zoned.node).toMatchObject({ kind: "extract", field, expression: { kind: "at_time_zone" } });
+        });
+
         test("date() and time() cast a zoned value to the part of it being asked for", () => {
             expect(users.createdAt.atZone("UTC").date().node).toMatchObject({ kind: "cast", targetType: { typeName: "date" } });
             expect(users.createdAt.atZone("UTC").time().node).toMatchObject({ kind: "cast", targetType: { typeName: "time" } });
+        });
+
+        test("a zone-free timestamp projects its date() and time() directly, each carrying the projected kind", () => {
+            const projectedDate = (users.updatedAt as never as { date(): { readonly node: unknown; readonly temporalKind: TemporalKind } }).date();
+            const projectedTime = (users.updatedAt as never as { time(): { readonly node: unknown; readonly temporalKind: TemporalKind } }).time();
+
+            expect(projectedDate.node).toMatchObject({ kind: "cast", targetType: { typeName: "date" }, expression: users.updatedAt.node });
+            expect(projectedDate.temporalKind).toBe(TemporalKind.LocalDate);
+            expect(projectedTime.node).toMatchObject({ kind: "cast", targetType: { typeName: "time" } });
+            expect(projectedTime.temporalKind).toBe(TemporalKind.LocalTime);
         });
 
         test("a zoned value orders as a timestamp — the kind its keyset boundary casts back to", () => {

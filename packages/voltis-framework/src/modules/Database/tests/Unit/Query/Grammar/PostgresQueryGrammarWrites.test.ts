@@ -1,12 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
 import { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
+import { MergeMatch } from "@voltis/modules/Database/Query/Ast/MergeMatch";
+import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
 import { archive, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
 import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
 import { mergeAction } from "@voltis/modules/Database/Query/Helpers/mergeAction";
 import { now } from "@voltis/modules/Database/Query/Helpers/now";
+import type { BindNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { InsertStatementNode, MergeStatementNode, StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
 
 /**
  * The write statements, golden. Two facts beyond the text are pinned
@@ -18,6 +24,48 @@ import { now } from "@voltis/modules/Database/Query/Helpers/now";
  */
 
 const builders = new QueryBuilderFactory(buildQueryBuilderDependencies());
+const grammar = QueryGrammarResolver.resolve(new PostgresDialect());
+
+function captureQueryBuildError(work: () => unknown): QueryBuildError
+{
+    try
+    {
+        work();
+    }
+    catch (thrown)
+    {
+        expect(thrown).toBeInstanceOf(QueryBuildError);
+
+        return thrown as QueryBuildError;
+    }
+
+    throw new Error("expected the compilation to throw QueryBuildError, but it returned");
+}
+
+function bindOf(value: string): BindNode
+{
+    return { kind: "bind", value, castTo: null };
+}
+
+/** The one-row teams insert the builder produces, with one field overridden — a shape the builder itself would refuse to build. */
+function teamsInsertWith(patch: Partial<InsertStatementNode>): InsertStatementNode
+{
+    return { ...builders.insert(teams).values({ name: "core" }).node, ...patch };
+}
+
+/** A merge whose one arm is hand-built; the builder validates an arm's columns and values together, the grammar re-checks them apart. */
+function teamsMergeWithArm(action: MergeStatementNode["arms"][number]["action"]): StatementNode
+{
+    return {
+        kind: "merge",
+        with: null,
+        target: teams.$toSourceNode(),
+        source: archive.$toSourceNode(),
+        on: teams.id.eq(archive.id as never).node,
+        arms: [{ kind: "merge_arm", match: MergeMatch.NotMatched, condition: null, action }],
+        returning: null,
+    };
+}
 
 describe("PostgresQueryGrammar — writes", () => {
     describe("insert", () => {
@@ -153,6 +201,83 @@ describe("PostgresQueryGrammar — writes", () => {
 
         test("a select with no lock declares none, so the connection has nothing to refuse", () => {
             expect(builders.from(teams).toSql().declaredLock).toBeUndefined();
+        });
+    });
+
+    describe("write shapes the builder cannot produce, refused at the grammar", () => {
+        test("an insert with no column", () => {
+            expect(captureQueryBuildError(() => grammar.compile(teamsInsertWith({ columns: [] }))).message)
+                .toContain("an insert needs at least one column");
+        });
+
+        test.each([
+            ["both a value list and a select", { select: builders.from(archive).select(archive.email).node as never }],
+            ["neither a value list nor a select", { rows: null }],
+        ])("an insert carrying %s is refused — it takes exactly one", (_label, patch) => {
+            expect(captureQueryBuildError(() => grammar.compile(teamsInsertWith(patch as Partial<InsertStatementNode>))).message)
+                .toContain("an insert takes exactly one of a value list or a select");
+        });
+
+        test("an insert with an empty row list", () => {
+            expect(captureQueryBuildError(() => grammar.compile(teamsInsertWith({ rows: [] }))).message)
+                .toContain("an insert needs at least one row");
+        });
+
+        test("an insert row whose arity disagrees with the column list, counting both", () => {
+            expect(captureQueryBuildError(() => grammar.compile(teamsInsertWith({ rows: [[bindOf("a"), bindOf("b")]] }))).message)
+                .toContain("an insert row holds 2 value(s) for 1 column(s)");
+        });
+
+        test("an on conflict target naming no column", () => {
+            const onConflict = { kind: "on_conflict", target: { kind: "columns", columns: [] }, action: { kind: "do_nothing" } } as const;
+
+            expect(captureQueryBuildError(() => grammar.compile(teamsInsertWith({ onConflict }))).message)
+                .toContain("an on conflict target needs at least one column");
+        });
+
+        test("a do update arm with no conflict target — the server needs to know what the conflict arises on", () => {
+            const onConflict = {
+                kind: "on_conflict",
+                target: null,
+                action: { kind: "do_update", assignments: [{ kind: "assignment", column: "name", value: bindOf("x") }], where: null },
+            } as const;
+
+            expect(captureQueryBuildError(() => grammar.compile(teamsInsertWith({ onConflict }))).message)
+                .toContain("on conflict … do update needs a conflict target — the columns or the constraint the conflict arises on");
+        });
+
+        test("an empty returning list — a returning clause with no item is not the same as no clause", () => {
+            expect(captureQueryBuildError(() => grammar.compile(teamsInsertWith({ returning: [] }))).message)
+                .toContain("returning needs at least one item");
+        });
+
+        test("an update with no assignment", () => {
+            const update = { ...builders.update(teams).set({ name: "x" }).where(teams.id.eq(1)).node, assignments: [] };
+
+            expect(captureQueryBuildError(() => grammar.compile(update)).message)
+                .toContain("a set clause needs at least one assignment");
+        });
+
+        test("a merge insert action carrying values but no columns to put them in", () => {
+            expect(captureQueryBuildError(() => grammar.compile(teamsMergeWithArm({ kind: "insert", columns: [], values: [bindOf("a")] }))).message)
+                .toContain("a merge insert with values needs the columns they belong to");
+        });
+
+        test("a merge insert action whose values disagree with its columns in number", () => {
+            expect(captureQueryBuildError(() => grammar.compile(teamsMergeWithArm({ kind: "insert", columns: ["name"], values: [bindOf("a"), bindOf("b")] }))).message)
+                .toContain("a merge insert holds 2 value(s) for 1 column(s)");
+        });
+
+        test("a merge insert action with neither columns nor values emits `insert default values`", () => {
+            expect(grammar.compile(teamsMergeWithArm({ kind: "insert", columns: [], values: [] })).statement.text)
+                .toContain("when not matched then insert default values");
+        });
+
+        test("a truncate naming no table", () => {
+            const truncate = { kind: "truncate", tables: [], restartIdentity: false, cascade: false } as const;
+
+            expect(captureQueryBuildError(() => grammar.compile(truncate)).message)
+                .toContain("a truncate needs at least one table");
         });
     });
 });

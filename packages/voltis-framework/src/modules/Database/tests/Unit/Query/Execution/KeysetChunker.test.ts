@@ -233,7 +233,8 @@ describe("KeysetChunker", () => {
         test("a batch size outside its domain is refused at the CALL, before any generator exists", () => {
             const target = walkingTarget([1]);
 
-            expect(captureQueryBuildError(() => buildersOver(target).from(archive).chunk(0))).toBeInstanceOf(QueryBuildError);
+            expect(captureQueryBuildError(() => buildersOver(target).from(archive).chunk(0)).message)
+                .toContain("size takes a positive safe integer");
             expect(target.executedStatements).toHaveLength(0);
         });
 
@@ -267,6 +268,16 @@ describe("KeysetChunker", () => {
             expect(error.message).toContain("chunk() cannot walk a distinct query");
         });
 
+        test.each([
+            ["orderBy()", (): AsyncIterable<readonly DatabaseRow[]> => buildersOver(walkingTarget([1])).from(archive).orderBy(archive.id.asc()).chunk(2)],
+            ["limit()", (): AsyncIterable<readonly DatabaseRow[]> => buildersOver(walkingTarget([1])).from(archive).limit(5).chunk(2)],
+            ["offset()", (): AsyncIterable<readonly DatabaseRow[]> => buildersOver(walkingTarget([1])).from(archive).offset(5).chunk(2)],
+        ])("a query carrying its own %s is refused — the walker owns the ordering, limit and offset", async (_clause, startWalk) => {
+            const error = await captureWalkRefusal(startWalk);
+
+            expect(error.message).toContain("chunk() owns the query's ordering, limit and offset — remove orderBy() / limit() / offset() from the query");
+        });
+
         test("a NULLABLE key is refused — a row comparison against NULL loses rows silently", async () => {
             const target = walkingTarget([1]);
             const error = await captureWalkRefusal(() =>
@@ -284,6 +295,14 @@ describe("KeysetChunker", () => {
 
             expect(error.message).toContain("chunk({ by }) cannot key on the encrypted column 'journal' of 'users'");
             expect(error.message).toContain("ciphertext has no meaningful order");
+        });
+
+        test("a NAMED QUERY as the first source is refused — the walk keys on a declared table's primary key", async () => {
+            const target = walkingTarget([1]);
+            const recent = buildersOver(target).from(archive).select(archive.id).as("recent");
+            const error = await captureWalkRefusal(() => buildersOver(target).from(recent as never).chunk(2));
+
+            expect(error.message).toContain("chunk() needs a declared table as the query's first source — its primary key is the walk's");
         });
 
         test("a table with NO primary key and no explicit key is refused", async () => {

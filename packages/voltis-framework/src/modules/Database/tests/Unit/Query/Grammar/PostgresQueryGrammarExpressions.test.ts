@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
+import { AggregateName } from "@voltis/modules/Database/Query/Ast/AggregateName";
 import { Duration } from "@voltis/modules/DateTime/Duration";
+import { FrameBoundKind } from "@voltis/modules/Database/Query/Ast/FrameBoundKind";
+import { FrameMode } from "@voltis/modules/Database/Query/Ast/FrameMode";
+import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
 import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
+import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
+import { WindowFunctionName } from "@voltis/modules/Database/Query/Ast/WindowFunctionName";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
 import { caseWhen } from "@voltis/modules/Database/Query/Helpers/caseWhen";
@@ -15,7 +21,7 @@ import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { tsQuery } from "@voltis/modules/Database/Query/Helpers/tsQuery";
 import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { ExpressionNode, FrameBoundNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 
 /**
  * One emitter at a time, through `compileExpression`. The interesting
@@ -47,6 +53,18 @@ function captureQueryBuildError(work: () => unknown): QueryBuildError
 function emitted(expression: { readonly node: ExpressionNode }): CompiledStatement
 {
     return grammar.compileExpression(expression.node);
+}
+
+/** A row_number() call over a frame whose START bound is hand-built — the builder's frame validation never lets these shapes through. */
+function windowedOverFrameStart(start: FrameBoundNode): ExpressionNode
+{
+    return {
+        kind: "window_function",
+        name: WindowFunctionName.RowNumber,
+        arguments: [],
+        filter: null,
+        over: { kind: "window_spec", partitionBy: [], orderBy: [users.id.asc().node], frame: { kind: "frame", mode: FrameMode.Rows, start, end: null } },
+    };
 }
 
 describe("PostgresQueryGrammar — expressions", () => {
@@ -242,6 +260,74 @@ describe("PostgresQueryGrammar — expressions", () => {
 
             expect(captureQueryBuildError(() => grammar.compileExpression(orderItem as never)).message)
                 .toContain("unknown expression node kind 'order_item'");
+        });
+    });
+
+    describe("expression shapes the helpers cannot produce, refused at the grammar", () => {
+        test("a logical combination with no operand", () => {
+            expect(captureQueryBuildError(() => grammar.compileExpression({ kind: "logical", operator: LogicalOperator.And, operands: [] })).message)
+                .toContain("a logical combination needs at least one operand");
+        });
+
+        test("current_date is a keyword function — an argument is refused", () => {
+            const call: ExpressionNode = { kind: "function", name: SqlFunctionName.CurrentDate, arguments: [users.id.node] };
+
+            expect(captureQueryBuildError(() => grammar.compileExpression(call)).message).toContain("current_date takes no arguments");
+        });
+
+        test("an aggregate other than count with no argument, named", () => {
+            const call: ExpressionNode = { kind: "aggregate", name: AggregateName.Sum, arguments: [], distinct: false, filter: null };
+
+            expect(captureQueryBuildError(() => grammar.compileExpression(call)).message).toContain("sum() needs an argument");
+        });
+
+        test("a window call with no over clause, pointing at .over(...)", () => {
+            const call: ExpressionNode = { kind: "window_function", name: WindowFunctionName.RowNumber, arguments: [], filter: null, over: null };
+
+            expect(captureQueryBuildError(() => grammar.compileExpression(call)).message)
+                .toContain("row_number() is a window call and needs .over(...) — a window specification, or a window declared on the query");
+        });
+
+        test("a preceding frame bound with no offset", () => {
+            const call = windowedOverFrameStart({ kind: "frame_bound", bound: FrameBoundKind.Preceding, offset: null });
+
+            expect(captureQueryBuildError(() => grammar.compileExpression(call)).message).toContain("a 'preceding' frame bound needs an offset");
+        });
+
+        test("a current-row frame bound carrying an offset", () => {
+            const call = windowedOverFrameStart({ kind: "frame_bound", bound: FrameBoundKind.CurrentRow, offset: 1 });
+
+            expect(captureQueryBuildError(() => grammar.compileExpression(call)).message).toContain("a 'current row' frame bound takes no offset");
+        });
+
+        test("a well-formed single-bound frame binds its offset and emits the bound after it — the end defaults to the current row", () => {
+            const compiled = grammar.compileExpression(windowedOverFrameStart({ kind: "frame_bound", bound: FrameBoundKind.Preceding, offset: 2 }));
+
+            expect(compiled.text).toBe("row_number() over (order by \"users\".\"id\" asc rows $1 preceding)");
+            expect(compiled.parameters).toEqual([2]);
+        });
+
+        test("a row constructor with no item", () => {
+            expect(captureQueryBuildError(() => grammar.compileExpression({ kind: "row", items: [] })).message)
+                .toContain("a row constructor needs at least one item");
+        });
+
+        test("a case with no when branch", () => {
+            expect(captureQueryBuildError(() => grammar.compileExpression({ kind: "case", branches: [], otherwise: null })).message)
+                .toContain("a case expression needs at least one when branch");
+        });
+
+        test("a JSON path descending by no key", () => {
+            const path: ExpressionNode = { kind: "json_path", expression: users.meta.node, path: [], asText: false };
+
+            expect(captureQueryBuildError(() => grammar.compileExpression(path)).message).toContain("a JSON path needs at least one key");
+        });
+
+        test("a window's own structure — a spec, a name, a frame, a bound — cannot stand as an expression", () => {
+            const spec: ExpressionNode = { kind: "window_spec", partitionBy: [], orderBy: [], frame: null };
+
+            expect(captureQueryBuildError(() => grammar.compileExpression(spec)).message)
+                .toContain("a 'window_spec' node is part of a window call and cannot stand as an expression");
         });
     });
 });

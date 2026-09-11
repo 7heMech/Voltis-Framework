@@ -111,5 +111,16 @@ describe("the full-text expressions", () => {
                 arguments: [{ kind: "column", column: "email" }, { kind: "tsquery" }],
             });
         });
+
+        test("tsHeadline() with a configuration leads with it as a regconfig bind, and parses a plain string query as web search", () => {
+            expect(tsHeadline(users.email as never, "cat", "english").node).toMatchObject({
+                name: "ts_headline",
+                arguments: [
+                    { kind: "bind", value: "english", castTo: { typeName: "regconfig" } },
+                    { kind: "column", column: "email" },
+                    { kind: "tsquery", parser: "websearch_to_tsquery", configuration: "english" },
+                ],
+            });
+        });
     });
 });

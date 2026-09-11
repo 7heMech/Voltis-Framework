@@ -12,6 +12,7 @@ import { JsonColumn } from "@voltis/modules/Database/Query/Expressions/Columns/J
 import { JsonLeafColumn } from "@voltis/modules/Database/Query/Expressions/Columns/JsonLeafColumn";
 import { NumericColumn } from "@voltis/modules/Database/Query/Expressions/Columns/NumericColumn";
 import { NumericColumnDefinition } from "@voltis/modules/Database/Schema/Columns/NumericColumnDefinition";
+import { OpaqueColumn } from "@voltis/modules/Database/Query/Expressions/Columns/OpaqueColumn";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
 import { TemporalColumn } from "@voltis/modules/Database/Query/Expressions/Columns/TemporalColumn";
@@ -25,6 +26,7 @@ import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { json } from "@voltis/modules/Database/Schema/Helpers/json";
 import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
+import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
 import { tsvector } from "@voltis/modules/Database/Schema/Helpers/tsvector";
@@ -168,6 +170,16 @@ describe("ColumnReferenceFactory", () => {
             ["an encrypted expression", EncryptedColumn, (): unknown => users.journal],
         ])("%s derives its own class", (_label, columnClass, source) => {
             expect(ColumnReferenceFactory.deriveFrom(IDENTITY, source() as never)).toBeInstanceOf(columnClass);
+        });
+
+        test("an OPAQUE expression — a raw fragment selected under an alias — derives an opaque column with equality and null tests only", () => {
+            const derived = ColumnReferenceFactory.deriveFrom(IDENTITY, sql`lower(${users.email})` as never);
+
+            expect(derived).toBeInstanceOf(OpaqueColumn);
+            expect(derived.family).toBe(ColumnFamily.Opaque);
+            expect((derived as { readonly $table: string }).$table).toBe(IDENTITY.tableAlias);
+            expect((derived as { readonly $column: string }).$column).toBe(IDENTITY.propertyName);
+            expect(derived.eq("x" as never).node).toMatchObject({ kind: "binary", operator: "=" });
         });
 
         test("a JSON LEAF derives a leaf column, so it keeps comparing as a leaf rather than as a document", () => {

@@ -195,6 +195,7 @@ describe("query-builder writes against Postgres", () => {
             expect(rejection).toBeInstanceOf(QueryExecutionError);
             expect((rejection as QueryExecutionError).sqlState).toBe(sqlState);
             expect((rejection as QueryExecutionError).sql).toContain("$1");
+            expect((rejection as Error).message).not.toContain(BOUND_SENTINEL);
             expect(stillUsable).toBe(1);
         });
 
@@ -361,23 +362,35 @@ describe("query-builder writes against Postgres", () => {
     });
 
     describe("merge", () => {
-        liveTest("three arms decide per row, and mergeAction() reports which one fired", async () => {
-            await harness.adminExecute(`
-                insert into voltis_live_qb_writes_members (email, score) values ('ada@example.com', 1), ('stale@example.com', 2);
-            `);
+        liveTest("three arms decide per row — matched updates, not matched inserts, not matched by source deletes — and mergeAction() reports each", async () => {
+            // The source is the teams table's email-shaped names: ada is
+            // in both (UPDATE), grace only in the source (INSERT), stale
+            // only in the target (DELETE). The seeded team names carry
+            // no @, so the source's where keeps them out.
+            await harness.adminExecute("insert into voltis_live_qb_writes_members (email, score) values ('ada@example.com', 1), ('stale@example.com', 2)");
+            await harness.adminExecute("insert into voltis_live_qb_writes_teams (name) values ('ada@example.com'), ('grace@example.com')");
 
             const actions = await withConnection(async (connection) => {
-                const incoming = connection.from(teams).select(teams.name.as("email")).as("incoming");
+                const incoming = connection.from(teams).select(teams.name.as("email")).where(teams.name.endsWith("@example.com")).as("incoming");
 
                 return await connection.merge(members)
                     .using(incoming, members.email.eq(incoming.email as never))
                     .whenMatched().thenUpdate({ score: 100 })
                     .whenNotMatched().thenInsert({ email: incoming.email as never })
-                    .returning(mergeAction().as("action"))
+                    .whenNotMatchedBySource().thenDelete()
+                    .returning(members.email, mergeAction().as("action"))
                     .get();
             });
 
-            expect(actions.map((row) => (row as { action: string }).action).sort()).toEqual(["INSERT", "INSERT"]);
+            expect(actions.map((row) => `${(row as { email: string }).email}:${(row as { action: string }).action}`).sort()).toEqual([
+                "ada@example.com:UPDATE",
+                "grace@example.com:INSERT",
+                "stale@example.com:DELETE",
+            ]);
+
+            const remaining = await rowsOf("voltis_live_qb_writes_members");
+
+            expect(remaining.map((row) => [row["email"], row["score"]])).toEqual([["ada@example.com", 100], ["grace@example.com", 7]]);
         });
     });
 

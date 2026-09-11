@@ -15,8 +15,14 @@ import { noneOf } from "@voltis/modules/Database/Query/Helpers/noneOf";
 import { not } from "@voltis/modules/Database/Query/Helpers/not";
 import { nullif } from "@voltis/modules/Database/Query/Helpers/nullif";
 import { or } from "@voltis/modules/Database/Query/Helpers/or";
+import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
 import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { vector } from "@voltis/modules/Database/Schema/Helpers/vector";
+import { EnumExpression } from "@voltis/modules/Database/Query/Expressions/EnumExpression";
+import { TemporalExpression } from "@voltis/modules/Database/Query/Expressions/TemporalExpression";
+import { VectorExpression } from "@voltis/modules/Database/Query/Expressions/VectorExpression";
 
 /**
  * The n-ary helpers are the composition points an encrypted column
@@ -127,6 +133,23 @@ describe("the n-ary expression helpers", () => {
         });
     });
 
+    describe("nullif()", () => {
+        test("emits the two-argument function over the expression and a bound comparand, keeping the expression's family and losing never-null", () => {
+            const nulled = nullif(users.email, "");
+
+            expect(nulled.node).toMatchObject({ kind: "function", name: "nullif", arguments: [users.email.node, { kind: "bind", value: "" }] });
+            expect(nulled.family).toBe(ColumnFamily.Text);
+            expect(nulled.isNeverNull).toBe(false);
+        });
+
+        test("an expression comparand contributes its own node and its aliases", () => {
+            const nulled = nullif(users.email, users.name as never);
+
+            expect(nulled.node).toMatchObject({ arguments: [users.email.node, users.name.node] });
+            expect(nulled.referencedAliases).toEqual(["users"]);
+        });
+    });
+
     describe("cast()", () => {
         test("casts an expression to a declared type", () => {
             expect(cast(users.loginCount, text()).node).toMatchObject({
@@ -145,9 +168,31 @@ describe("the n-ary expression helpers", () => {
             expect(casted.supportsJsonbOperators).toBe(false);
         });
 
+        test.each([
+            ["an enum declaration", (): unknown => cast(users.email, enumType("plan", ["free", "pro"])), EnumExpression, "plan"],
+            ["a temporal declaration", (): unknown => cast(users.email, timestamptz()), TemporalExpression, "timestamptz"],
+            ["a vector declaration", (): unknown => cast(users.tags, vector(3)), VectorExpression, "vector"],
+        ])("casting to %s yields that family's own expression class, carrying the declaration's facts", (_label, build, expressionClass, typeName) => {
+            const casted = build() as { readonly node: { readonly targetType: { readonly typeName: string } } };
+
+            expect(casted).toBeInstanceOf(expressionClass);
+            expect(casted.node.targetType.typeName).toBe(typeName);
+        });
+
+        test("a cast to a vector declaration carries the declared dimension count, so a comparand of the wrong width is refused", () => {
+            const casted = cast(users.tags, vector(3)) as unknown as VectorExpression<readonly number[], never>;
+
+            expect(casted.declaredDimensions).toBe(3);
+        });
+
         test("casting an ENCRYPTED column is refused — the cast would work on the token", () => {
             expect(captureQueryBuildError(() => cast(users.journal as never, text())).message)
-                .toContain("cast() cannot cast an encrypted column");
+                .toContain("cast() cannot cast an encrypted column — the database holds only its ciphertext");
+        });
+
+        test("casting TO an encrypted declaration is refused — encryption happens at the execution boundary, never in the database", () => {
+            expect(captureQueryBuildError(() => cast(users.email, text().encrypted() as never)).message)
+                .toContain("cast() cannot cast to an encrypted declaration — encryption happens at the execution boundary, never in the database");
         });
     });
 

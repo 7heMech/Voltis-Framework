@@ -326,6 +326,15 @@ describe("KeysetPaginator", () => {
             expect(error.message).toContain("of a source no outer join makes nullable");
         });
 
+        test("a walk with NO ordering over a source that has no primary key to fall back on is refused, naming both ways out", async () => {
+            const builders = buildersOver(walkingTarget());
+            const recent = builders.from(archive).select(archive.id).as("recent");
+            const error = await captureRejection(() => builders.from(recent as never).paginate({ size: 2 }));
+
+            expect(error).toBeInstanceOf(QueryBuildError);
+            expect(error.message).toContain("paginate() needs an ordering: order the query, or paginate a table source with a primary key");
+        });
+
         test("a limit the walker owns is refused on the query", async () => {
             const builders = buildersOver(walkingTarget());
             const error = await captureRejection(() =>
@@ -333,6 +342,20 @@ describe("KeysetPaginator", () => {
             );
 
             expect(error.message).toContain("paginate() owns the query's limit and offset");
+        });
+
+        test("Regression: a token whose cell count disagrees with the ordering is refused before it is bound — a PLAIN token is editable, so the shape is re-checked", async () => {
+            // The fingerprint matches (same query), so the codec accepts
+            // the token; the walk itself notices the extra cell.
+            const builders = buildersOver(walkingTarget());
+            const minted = requireCursor((await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 })).nextCursor, "a next cursor");
+            const payload = JSON.parse(Buffer.from(minted, "base64url").toString("utf8")) as { cells: unknown[] };
+            const widened = Buffer.from(JSON.stringify({ ...payload, cells: [...payload.cells, ...payload.cells] })).toString("base64url") as Cursor;
+
+            const error = await captureRejection(() => builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2, after: widened }));
+
+            expect(error).toBeInstanceOf(QueryBuildError);
+            expect(error.message).toContain("the cursor carries a different number of ordering values than the query orders by");
         });
 
         test("a scope that is not a non-empty string is refused", async () => {
@@ -366,6 +389,26 @@ describe("KeysetPaginator", () => {
             const page = await builders.from(archive).orderBy(archive.id.asc()).paginateByOffset({ page: 1, size: 2 });
 
             expect(page.total).toBeNull();
+        });
+
+        test("withTotal takes a boolean — a truthy string is refused rather than read as yes", async () => {
+            const builders = buildersOver(walkingTarget());
+            const error = await captureRejection(() =>
+                builders.from(archive).orderBy(archive.id.asc()).paginateByOffset({ page: 1, size: 2, withTotal: "yes" as never })
+            );
+
+            expect(error).toBeInstanceOf(QueryBuildError);
+            expect(error.message).toContain("withTotal takes a boolean — received yes");
+        });
+
+        test("a page whose offset lies past the safe-integer ceiling is refused — page and size are each safe, their product is not", async () => {
+            const builders = buildersOver(walkingTarget());
+            const error = await captureRejection(() =>
+                builders.from(archive).orderBy(archive.id.asc()).paginateByOffset({ page: 2 ** 40, size: 2 ** 20 })
+            );
+
+            expect(error).toBeInstanceOf(QueryBuildError);
+            expect(error.message).toContain(`page ${2 ** 40} at size ${2 ** 20} lies past the safe-integer offset ceiling`);
         });
 
         test("Regression: it walks a NULLABLE ordering, which the keyset rule would have refused", async () => {

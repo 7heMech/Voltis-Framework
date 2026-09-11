@@ -45,6 +45,8 @@ describe("TextExpression", () => {
             ["notLike", "not like", (pattern: string): { readonly node: unknown } => users.email.notLike(pattern)],
             ["ilike", "ilike", (pattern: string): { readonly node: unknown } => users.email.ilike(pattern)],
             ["notIlike", "not ilike", (pattern: string): { readonly node: unknown } => users.email.notIlike(pattern)],
+            ["regex", "~", (pattern: string): { readonly node: unknown } => users.email.regex(pattern)],
+            ["iregex", "~*", (pattern: string): { readonly node: unknown } => users.email.iregex(pattern)],
         ])("%s emits %p and binds the pattern verbatim — metacharacters are the caller's own", (_label, operator, build) => {
             const condition = build("a%_b");
 

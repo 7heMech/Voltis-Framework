@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { BooleanColumnDefinition } from "@voltis/modules/Database/Schema/Columns/BooleanColumnDefinition";
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
@@ -69,6 +70,15 @@ describe("ColumnDefinition", () => {
             const modified = applyModifier(base);
 
             expect(modified).not.toBe(base);
+        });
+
+        test("a boolean declaration clones into its own class under a modifier, keeping its family and SQL type", () => {
+            const modified = boolean().nullable().default(true);
+
+            expect(modified).toBeInstanceOf(BooleanColumnDefinition);
+            expect(modified.family).toBe(ColumnFamily.Boolean);
+            expect(modified.sqlType).toBe("boolean");
+            expect(modified.isNullable).toBe(true);
         });
 
         test("the original's fields are unchanged after each modifier runs over it", () => {

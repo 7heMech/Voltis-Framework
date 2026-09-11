@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
@@ -206,6 +206,35 @@ describe("SelectQueryBuilder — terminals", () => {
 
             expect(query.dump(() => undefined)).toBe(query);
             expect(query.dumpDebugSql(() => undefined)).toBe(query);
+        });
+
+        test("with no sink, both write to stderr through the console sanitiser — a rendered value's escape sequence never reaches the terminal", () => {
+            const { builders } = harness();
+            const written: string[] = [];
+            const stderrWrite = spyOn(process.stderr, "write").mockImplementation(((chunk: string | Uint8Array) => {
+                written.push(String(chunk));
+
+                return true;
+            }) as never);
+
+            try
+            {
+                // ESC [ 2 J clears the terminal when echoed raw.
+                const hostile = builders.from(archive).where(archive.email.eq("ada\x1b[2J"));
+
+                hostile.dump();
+                hostile.dumpDebugSql();
+            }
+            finally
+            {
+                stderrWrite.mockRestore();
+            }
+
+            expect(written).toHaveLength(2);
+            expect(written[0]).toBe("select \"archive\".\"id\" as \"c0\", \"archive\".\"email\" as \"c1\", \"archive\".\"plan\" as \"c2\", " +
+                "\"archive\".\"created_at\" as \"c3\", \"archive\".\"team_id\" as \"c4\" from \"archive\" where \"archive\".\"email\" = $1\n-- parameters: 1\n");
+            expect(written[1]).toContain("where \"archive\".\"email\" = 'ada[2J'");
+            expect(written[1]).not.toContain("\x1b");
         });
     });
 

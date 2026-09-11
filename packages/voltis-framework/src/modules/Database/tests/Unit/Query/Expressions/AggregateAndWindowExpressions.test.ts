@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { FrameBoundKind } from "@voltis/modules/Database/Query/Ast/FrameBoundKind";
+import { FrameMode } from "@voltis/modules/Database/Query/Ast/FrameMode";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { arrayAgg } from "@voltis/modules/Database/Query/Helpers/arrayAgg";
 import { avg } from "@voltis/modules/Database/Query/Helpers/avg";
@@ -11,7 +13,9 @@ import { count } from "@voltis/modules/Database/Query/Helpers/count";
 import { countDistinct } from "@voltis/modules/Database/Query/Helpers/countDistinct";
 import { denseRank } from "@voltis/modules/Database/Query/Helpers/denseRank";
 import { firstValue } from "@voltis/modules/Database/Query/Helpers/firstValue";
+import { jsonbAgg } from "@voltis/modules/Database/Query/Helpers/jsonbAgg";
 import { lag } from "@voltis/modules/Database/Query/Helpers/lag";
+import { lastValue } from "@voltis/modules/Database/Query/Helpers/lastValue";
 import { lead } from "@voltis/modules/Database/Query/Helpers/lead";
 import { max } from "@voltis/modules/Database/Query/Helpers/max";
 import { min } from "@voltis/modules/Database/Query/Helpers/min";
@@ -100,6 +104,16 @@ describe("aggregates", () => {
         test("stringAgg and arrayAgg carry their own shapes", () => {
             expect(stringAgg(users.email, ",").node).toMatchObject({ kind: "aggregate", name: "string_agg" });
             expect(arrayAgg(users.email).node).toMatchObject({ name: "array_agg" });
+        });
+
+        test("jsonbAgg() answers a jsonb document — nullable over zero rows, decoded as JSON rather than as its argument's type", () => {
+            const aggregated = jsonbAgg(users.email);
+
+            expect(aggregated.node).toMatchObject({ kind: "aggregate", name: "jsonb_agg", arguments: [users.email.node] });
+            expect(aggregated.family).toBe(ColumnFamily.Jsonb);
+            expect(aggregated.decode).toBe(DeclaredDecode.None);
+            expect(aggregated.isNeverNull).toBe(false);
+            expect(aggregated.$as).toBe("jsonbAgg");
         });
     });
 
@@ -196,6 +210,47 @@ describe("aggregates", () => {
             expect(captureQueryBuildError(() => count().over("")).message)
                 .toContain("a window name must be a non-empty name without NUL characters");
         });
+
+        test("a frame's bounds ride the spec: a preceding offset binds as a non-negative integer, the end defaults to nothing", () => {
+            const windowed = count().over({ orderBy: [users.id.asc()], frame: { mode: FrameMode.Rows, start: { bound: FrameBoundKind.Preceding, offset: 2 } } });
+
+            expect(windowed.node).toMatchObject({
+                over: { kind: "window_spec", frame: { kind: "frame", mode: "rows", start: { kind: "frame_bound", bound: "preceding", offset: 2 }, end: null } },
+            });
+        });
+
+        test("a preceding or following frame bound with no offset at all is refused", () => {
+            const error = captureQueryBuildError(() =>
+                count().over({ orderBy: [users.id.asc()], frame: { mode: FrameMode.Rows, start: { bound: FrameBoundKind.Following } } })
+            );
+
+            expect(error.message).toContain("a 'following' frame bound needs a non-negative integer offset");
+        });
+
+        test.each([
+            ["a negative offset", -1],
+            ["a fractional offset", 1.5],
+            ["NaN", Number.NaN],
+            ["an offset past the safe-integer ceiling", 2 ** 53],
+        ])("a preceding or following frame bound with %s is refused", (_label, offset) => {
+            const error = captureQueryBuildError(() =>
+                count().over({ orderBy: [users.id.asc()], frame: { mode: FrameMode.Rows, start: { bound: FrameBoundKind.Following, offset } } })
+            );
+
+            expect(error.message).toContain("a 'following' frame bound needs a non-negative integer offset");
+        });
+
+        test.each([
+            ["current row", FrameBoundKind.CurrentRow],
+            ["unbounded preceding", FrameBoundKind.UnboundedPreceding],
+            ["unbounded following", FrameBoundKind.UnboundedFollowing],
+        ])("a %s frame bound carrying an offset is refused — the bound takes none", (_label, bound) => {
+            const error = captureQueryBuildError(() =>
+                count().over({ orderBy: [users.id.asc()], frame: { mode: FrameMode.Range, start: { bound: FrameBoundKind.UnboundedPreceding }, end: { bound, offset: 1 } } })
+            );
+
+            expect(error.message).toContain(`a '${bound}' frame bound takes no offset`);
+        });
     });
 
     describe("the window functions", () => {
@@ -215,8 +270,10 @@ describe("aggregates", () => {
             expect(lead(users.email).node).toMatchObject({ name: "lead" });
         });
 
-        test("firstValue() carries the expression it reads", () => {
+        test("firstValue() and lastValue() carry the expression they read, keeping its family", () => {
             expect(firstValue(users.email).node).toMatchObject({ name: "first_value" });
+            expect(lastValue(users.email).node).toMatchObject({ name: "last_value", arguments: [users.email.node] });
+            expect(lastValue(users.email).family).toBe(users.email.family);
         });
 
         test.each([
@@ -224,6 +281,21 @@ describe("aggregates", () => {
             ["a fractional offset", 1.5, "lag() needs a non-negative integer offset — received 1.5"],
         ])("lag() with %s is refused", (_label, offset, phrase) => {
             expect(captureQueryBuildError(() => lag(users.email, offset)).message).toContain(phrase);
+        });
+
+        test.each([
+            ["a negative offset", -1, "lead() needs a non-negative integer offset — received -1"],
+            ["NaN", Number.NaN, "lead() needs a non-negative integer offset — received NaN"],
+        ])("lead() with %s is refused by its own guard", (_label, offset, phrase) => {
+            expect(captureQueryBuildError(() => lead(users.email, offset)).message).toContain(phrase);
+        });
+
+        test("ntile() binds its bucket count and is never-null — every row lands in a bucket", () => {
+            const bucketed = ntile(4).over({ orderBy: [users.id.asc()] });
+
+            expect(bucketed.node).toMatchObject({ kind: "window_function", name: "ntile", arguments: [{ kind: "bind", value: 4 }] });
+            expect(bucketed.isNeverNull).toBe(true);
+            expect(bucketed.family).toBe(ColumnFamily.Numeric);
         });
 
         test.each([

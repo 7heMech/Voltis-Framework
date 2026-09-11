@@ -80,6 +80,13 @@ describe("InsertQueryBuilder", () => {
                 .toContain("table 'teams' (as 'teams') declares no column 'nope'");
         });
 
+        test("an empty row — an object naming no column — is refused: there is nothing to insert", () => {
+            const { builders } = harness();
+
+            expect(captureQueryBuildError(() => builders.insert(teams).values({} as never)).message)
+                .toContain("values() needs at least one column — an empty row has nothing to insert");
+        });
+
         test("an empty row list is refused — an insert with no rows is a question nobody asked", () => {
             const { builders } = harness();
 
@@ -162,6 +169,14 @@ describe("InsertQueryBuilder", () => {
             const error = captureQueryBuildError(() => builders.insert(teams).values({ name: "a" }).onConflict());
 
             expect(error.message).toContain("onConflict() needs at least one column — use onConflictDoNothing() for the bare form");
+        });
+
+        test("a second on conflict clause is refused — an insert takes one, whichever form declared the first", () => {
+            const { builders } = harness();
+            const withArm = builders.insert(teams).values({ name: "a" }).onConflict(teams.id).doNothing();
+
+            expect(captureQueryBuildError(() => withArm.onConflictDoNothing()).message).toContain("an insert takes one on conflict clause");
+            expect(captureQueryBuildError(() => withArm.onConflict(teams.id).doNothing()).message).toContain("an insert takes one on conflict clause");
         });
 
         test.each([

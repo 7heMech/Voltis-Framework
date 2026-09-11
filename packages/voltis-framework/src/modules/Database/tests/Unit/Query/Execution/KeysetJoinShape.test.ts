@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { KeysetJoinShape } from "@voltis/modules/Database/Query/Execution/Internal/KeysetJoinShape";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
-import { archive, notes, posts, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { archive, notes, posts, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
 import { or } from "@voltis/modules/Database/Query/Helpers/or";
 import type { SelectStatementNode, SetOperationNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
@@ -141,6 +141,16 @@ describe("KeysetJoinShape", () => {
 
             expect(captureQueryBuildError(() => shapeOf(joined.node, [posts, notes])).message)
                 .toContain("needs a primary key on 'notes' to make a joined row unique");
+        });
+
+        test("a query whose FIRST source is a named query cannot be keyed once it joins — the base primary key leads the walk's key", () => {
+            const recent = builders.from(archive).select(archive.id, archive.teamId).as("recent");
+            const recentColumns = recent as never as { readonly teamId: never };
+            const joined = builders.from(recent as never).innerJoin(teams, teams.id.eq(recentColumns.teamId) as never);
+            const error = captureQueryBuildError(() => shapeOf(joined.node, [recent as never, teams], "chunk()"));
+
+            expect(error.message).toContain("chunk() needs a declared table as the query's first source when it joins — its primary key leads the walk's key");
+            expect(error.message).toContain("a named query's uniqueness cannot be verified");
         });
 
         test("a joined NAMED QUERY is refused — its uniqueness cannot be verified", () => {

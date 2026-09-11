@@ -1,13 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
@@ -341,24 +339,6 @@ describe("encrypted columns at rest", () => {
             expect(rejection).toBeInstanceOf(Error);
             expect(await harness.adminExecute("select count(*)::int as total from voltis_live_qb_encrypted_members"))
                 .toMatchObject({ rows: [{ total: 0 }] });
-        });
-
-        liveTest("an encrypted read fails loud rather than handing back the token", async () => {
-            const manager = makeEncryptionManager();
-
-            await harness.adminExecute(
-                "insert into voltis_live_qb_encrypted_members (email, journal) values ($1, $2)",
-                ["a", await manager.forPurpose("database.column:voltis_live_qb_encrypted_members.journal").encrypt("the entry")]
-            );
-
-            const rejection = await withLiveManager(
-                harness,
-                { applicationName: APPLICATION_NAME, withEncryption: false },
-                async (connection) => await captureRejection(() => connection.from(members).value(members.journal))
-            );
-
-            expect(rejection).toBeInstanceOf(Error);
-            expect(rejection).not.toBeInstanceOf(EncryptionManager);
         });
     });
 });

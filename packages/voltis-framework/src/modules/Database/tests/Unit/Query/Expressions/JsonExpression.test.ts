@@ -250,10 +250,31 @@ describe("JsonExpression", () => {
             });
         });
 
-        test("an ordered comparison casts the same way, so a leaf sorts as its own type", () => {
-            expect(users.meta.field("age").gt(1 as never).node).toMatchObject({
-                operator: ">",
+        test.each([
+            ["gt", ">", (): { readonly node: unknown } => users.meta.field("age").gt(1 as never)],
+            ["gte", ">=", (): { readonly node: unknown } => users.meta.field("age").gte(1 as never)],
+            ["lt", "<", (): { readonly node: unknown } => users.meta.field("age").lt(1 as never)],
+            ["lte", "<=", (): { readonly node: unknown } => users.meta.field("age").lte(1 as never)],
+        ])("the ordered comparison %s() emits %p and casts the same way, so a leaf sorts as its own type", (_label, operator, build) => {
+            expect(build().node).toMatchObject({
+                operator,
                 right: { name: "to_jsonb", arguments: [{ castTo: { typeName: "numeric" } }] },
+            });
+        });
+
+        test("between() and notBetween() lift BOTH bounds the same way", () => {
+            expect(users.meta.field("age").between(1 as never, 9 as never).node).toMatchObject({
+                kind: "between",
+                negated: false,
+                low: { name: "to_jsonb", arguments: [{ kind: "bind", value: 1 }] },
+                high: { name: "to_jsonb", arguments: [{ kind: "bind", value: 9 }] },
+            });
+            expect(users.meta.field("age").notBetween(1 as never, 9 as never).node).toMatchObject({ kind: "between", negated: true });
+        });
+
+        test("a null-safe comparison against null binds a plain SQL NULL — there is no document to lift", () => {
+            expect(users.meta.field("age").isDistinctFrom(null as never).node).toMatchObject({
+                right: { kind: "bind", value: null, castTo: null },
             });
         });
 

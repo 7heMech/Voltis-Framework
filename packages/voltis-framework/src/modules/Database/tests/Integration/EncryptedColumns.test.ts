@@ -161,6 +161,10 @@ describe("encrypted columns through the wired connection", () => {
             expect(compiled.parameters).toContain("the entry");
             expect(mark.encryption).toEqual({ purpose: JOURNAL_PURPOSE, plaintextKind: "text" });
             expect(compiled.parameters[mark.index - 1]).toBe("the entry");
+            // The debug rendering inlines the same plaintext — inspection
+            // shows what was bound, and encryption happens only at the
+            // execution boundary.
+            expect(harness.connection.insert(users).values({ ...REQUIRED_USER_VALUES, journal: "the entry" }).toDebugSql()).toContain("'the entry'");
         });
 
         test("what reaches the driver is a TOKEN, and the plaintext is nowhere in the statement", async () => {
