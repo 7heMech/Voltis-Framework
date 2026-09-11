@@ -292,6 +292,50 @@ describe("PostgresQueryGrammar — expressions", () => {
             expect(compiled.text).toBe("lower(\"users\".\"email\") = $1");
             expect(compiled.parameters).toEqual(["x"]);
         });
+
+        const search = users.name.eq("match").or(users.email.eq("match"));
+
+        test.each([
+            ["OR before AND", sql`${search} and ${users.teamId.eq(1)}`, '("users"."name" = $1 or "users"."email" = $2) and ("users"."team_id" = $3)', ["match", "match", 1]],
+            ["OR after AND", sql`${users.teamId.eq(1)} and ${search}`, '("users"."team_id" = $1) and ("users"."name" = $2 or "users"."email" = $3)', [1, "match", "match"]],
+            ["OR after NOT", sql`not ${search}`, 'not ("users"."name" = $1 or "users"."email" = $2)', ["match", "match"]],
+            ["AND before IS NULL", sql`${users.active.eq(true).and(users.email.eq("x"))} is null`, '("users"."active" = $1 and "users"."email" = $2) is null', [true, "x"]],
+            ["addition before multiplication", sql`${users.loginCount.plus(1)} * ${2}`, '("users"."login_count" + $1) * $2', [1, 2]],
+            ["NOT before equality", sql`${users.active.not()} = ${false}`, '(not "users"."active") = $1', [false]],
+        ] as const)("Regression: interpolated %s preserves the expression's grouping", (_label, fragment, expectedText, expectedParameters) => {
+            // Losing the OR's grouping lets one search branch bypass
+            // a following tenant filter. Other operators need the same boundary.
+            const compiled = emitted(fragment);
+
+            expect(compiled.text).toBe(expectedText);
+            expect(compiled.parameters).toEqual(expectedParameters);
+        });
+
+        test("interpolated NOT EXISTS stays inside a fragment's empty ANY comparison", () => {
+            const builders = new QueryBuilderFactory(buildQueryBuilderDependencies());
+            const absent = notExists(builders.from(teams).select(teams.id).where(teams.id.eq(7)));
+            const compiled = emitted(sql`${absent} = any(${[]})`);
+
+            expect(compiled.text).toBe('(not exists (select "teams"."id" as "id" from "teams" where "teams"."id" = $1)) = any($2)');
+            expect(compiled.parameters).toEqual([7, []]);
+        });
+
+        test("nested raw fragments inline SQL clauses while their expression interpolations remain grouped", () => {
+            const where = sql`where ${search} and ${users.teamId.eq(1)}`;
+            const compiled = emitted(sql`select ${users.id} from ${users} ${where}`);
+
+            expect(compiled.text).toBe('select "users"."id" from "users" where ("users"."name" = $1 or "users"."email" = $2) and ("users"."team_id" = $3)');
+            expect(compiled.parameters).toEqual(["match", "match", 1]);
+        });
+
+        test("a scalar subquery keeps its own parentheses and shares the surrounding bind sequence", () => {
+            const builders = new QueryBuilderFactory(buildQueryBuilderDependencies());
+            const teamId = builders.from(teams).select(teams.id).where(teams.id.eq(7)).single();
+            const compiled = emitted(sql`${1} + ${teamId} + ${2}`);
+
+            expect(compiled.text).toBe('$1 + (select "teams"."id" as "id" from "teams" where "teams"."id" = $2) + $3');
+            expect(compiled.parameters).toEqual([1, 7, 2]);
+        });
     });
 
     describe("nodes the expression position cannot take", () => {

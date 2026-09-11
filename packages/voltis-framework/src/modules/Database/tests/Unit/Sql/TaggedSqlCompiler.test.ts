@@ -205,6 +205,14 @@ describe("TaggedSqlCompiler — the splice protocol from the template side", () 
 
     const builders = new QueryBuilderFactory(buildQueryBuilderDependencies());
 
+    test("Regression: an interpolated OR cannot escape the template's following tenant filter", () => {
+        const search = users.name.eq("match").or(users.email.eq("match"));
+        const compiled = compiler.compile(fragmentOf`select ${users.id} from ${users} where ${search} and ${users.teamId} = ${1}`);
+
+        expect(compiled.text).toBe('select "users"."id" from "users" where ("users"."name" = $1 or "users"."email" = $2) and "users"."team_id" = $3');
+        expect(compiled.parameters).toEqual(["match", "match", 1]);
+    });
+
     test("a table reference writes its escaped name", () => {
         expect(compiler.compile(new SqlFragment(["select 1 from ", ""], [teams as never])).text)
             .toBe("select 1 from \"teams\"");

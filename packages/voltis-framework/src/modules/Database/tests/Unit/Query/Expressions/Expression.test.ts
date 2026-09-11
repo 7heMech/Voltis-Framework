@@ -371,7 +371,7 @@ describe("Expression", () => {
 
             users.email.eq("x")[SPLICE_INTO](sink, dialect);
 
-            expect(sink.textPieces.join("")).toBe("\"users\".\"email\" = $1");
+            expect(sink.textPieces.join("")).toBe("(\"users\".\"email\" = $1)");
             expect(sink.parameters).toEqual(["x"]);
         });
 
@@ -381,7 +381,7 @@ describe("Expression", () => {
             sink.parameters.push("already-bound");
             users.email.eq("x")[SPLICE_INTO](sink, dialect);
 
-            expect(sink.textPieces.join("")).toBe("\"users\".\"email\" = $2");
+            expect(sink.textPieces.join("")).toBe("(\"users\".\"email\" = $2)");
             expect(sink.parameters).toEqual(["already-bound", "x"]);
         });
     });

@@ -286,7 +286,18 @@ export class PostgresQueryGrammar implements QueryGrammar
 
     public spliceExpression(expression: ExpressionNode, sink: SpliceSink): void
     {
-        this.emitExpression(expression, new StatementEmission(sink, ScopeStack.unrestricted(), this.dialect));
+        const emission = new StatementEmission(sink, ScopeStack.unrestricted(), this.dialect);
+
+        // Raw fragments can carry SQL clauses and deliberately inline.
+        // Structured expressions are operands of unknown surrounding SQL:
+        // their operators must stay grouped, including OR beside a tenant filter.
+        if (expression.kind === "sql_fragment")
+        {
+            this.emitExpression(expression, emission);
+            return;
+        }
+
+        this.emitOperand(expression, "sql_fragment", emission);
     }
 
     public spliceSource(source: SourceNode, sink: SpliceSink): void

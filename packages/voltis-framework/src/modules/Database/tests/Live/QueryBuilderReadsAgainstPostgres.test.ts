@@ -13,6 +13,7 @@ import { notExists } from "@voltis/modules/Database/Query/Helpers/notExists";
 import { recursive } from "@voltis/modules/Database/Query/Helpers/recursive";
 import { rowNumber } from "@voltis/modules/Database/Query/Helpers/rowNumber";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
+import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { valuesSource } from "@voltis/modules/Database/Schema/Helpers/valuesSource";
@@ -195,6 +196,38 @@ describe("query-builder reads against Postgres", () => {
             );
 
             expect(Object.keys(rows[0] as object).sort()).toEqual(["active", "id", "score"]);
+        });
+    });
+
+    describe("interpolated expression precedence", () => {
+        liveTest("Regression: both search branches stay inside the tenant filter when interpolated", async () => {
+            await withConnection(async (connection) => {
+                const people = valuesSource("people", { id: integer(), tenantId: integer(), name: text(), email: text() }, [
+                    { id: 1, tenantId: 1, name: "match", email: "first@example.test" },
+                    { id: 2, tenantId: 1, name: "second", email: "match" },
+                    { id: 3, tenantId: 2, name: "match", email: "private@example.test" },
+                    { id: 4, tenantId: 2, name: "private", email: "match" },
+                    { id: 5, tenantId: 1, name: "unmatched", email: "unmatched@example.test" },
+                ]);
+                const search = people.name.eq("match").or(people.email.eq("match"));
+                const tenant = people.tenantId.eq(1);
+                const query = connection.from(people).orderBy(people.id.asc());
+
+                // Each OR branch matches both tenants; an ungrouped
+                // interpolation leaks a different tenant's row in either order.
+                expect(await query.where(search).pluck(people.id)).toEqual([1, 2, 3, 4]);
+                expect(await query.where(search).where(tenant).pluck(people.id)).toEqual([1, 2]);
+                expect(await query.where(sql<boolean>`${search} and ${tenant}`).pluck(people.id)).toEqual([1, 2]);
+                expect(await query.where(sql<boolean>`${tenant} and ${search}`).pluck(people.id)).toEqual([1, 2]);
+
+                const predicate = sql<boolean>`${search} and ${tenant}`;
+
+                expect(await query.where(sql<boolean>`${predicate}`).pluck(people.id)).toEqual([1, 2]);
+
+                const taggedRows = await connection.sql<{ id: number }>`select ${people.id} as id from ${people} where ${search} and ${tenant} order by ${people.id}`;
+
+                expect(taggedRows).toEqual([{ id: 1 }, { id: 2 }]);
+            });
         });
     });
 

@@ -65,7 +65,7 @@ describe("FragmentSplicer", () => {
 
         test("a value carrying the splice protocol writes ITSELF into the shared sink", () => {
             expect(splicedOf(new SqlFragment(["where ", ""], [users.email.eq("v") as never])))
-                .toEqual({ text: "where \"users\".\"email\" = $1", parameters: ["v"] });
+                .toEqual({ text: "where (\"users\".\"email\" = $1)", parameters: ["v"] });
         });
 
         test("everything else binds", () => {
