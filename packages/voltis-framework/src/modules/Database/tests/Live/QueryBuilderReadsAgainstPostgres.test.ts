@@ -9,11 +9,13 @@ import { boolAnd } from "@voltis/modules/Database/Query/Helpers/boolAnd";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { notExists } from "@voltis/modules/Database/Query/Helpers/notExists";
 import { recursive } from "@voltis/modules/Database/Query/Helpers/recursive";
 import { rowNumber } from "@voltis/modules/Database/Query/Helpers/rowNumber";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { valuesSource } from "@voltis/modules/Database/Schema/Helpers/valuesSource";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 
 /**
@@ -193,6 +195,35 @@ describe("query-builder reads against Postgres", () => {
             );
 
             expect(Object.keys(rows[0] as object).sort()).toEqual(["active", "id", "score"]);
+        });
+    });
+
+    describe("NOT EXISTS operand precedence", () => {
+        liveTest("Regression: an empty permitted-value list admits no rows, including rows with a matching denial", async () => {
+            await withConnection(async (connection) => {
+                const resources = valuesSource("resources", { id: integer() }, [{ id: 1 }, { id: 2 }]);
+                const denials = valuesSource("denials", { resourceId: integer() }, [{ resourceId: 2 }]);
+                const absent = notExists(connection.from(denials).where(denials.resourceId.eq(resources.id)));
+                const query = connection.from(resources).orderBy(resources.id.asc());
+
+                expect(await query.where(absent).pluck(resources.id)).toEqual([1]);
+
+                // Both truth values occur in the correlated subquery.
+                // Empty and complete sets catch NOT escaping outside ANY/ALL;
+                // singleton sets ensure the predicate still filters by value.
+                const cases = [
+                    { values: [], included: [], excluded: [1, 2] },
+                    { values: [true], included: [1], excluded: [2] },
+                    { values: [false], included: [2], excluded: [1] },
+                    { values: [true, false], included: [1, 2], excluded: [] },
+                ] as const;
+
+                for (const { values, included, excluded } of cases)
+                {
+                    expect(await query.where(absent.in(values)).pluck(resources.id)).toEqual(included);
+                    expect(await query.where(absent.notIn(values)).pluck(resources.id)).toEqual(excluded);
+                }
+            });
         });
     });
 

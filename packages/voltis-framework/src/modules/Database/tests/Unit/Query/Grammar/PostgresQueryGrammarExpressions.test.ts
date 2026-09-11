@@ -6,6 +6,7 @@ import { FrameBoundKind } from "@voltis/modules/Database/Query/Ast/FrameBoundKin
 import { FrameMode } from "@voltis/modules/Database/Query/Ast/FrameMode";
 import { LogicalOperator } from "@voltis/modules/Database/Query/Ast/LogicalOperator";
 import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
+import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
 import { SqlFunctionName } from "@voltis/modules/Database/Query/Ast/SqlFunctionName";
 import { WindowFunctionName } from "@voltis/modules/Database/Query/Ast/WindowFunctionName";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
@@ -14,12 +15,14 @@ import { caseWhen } from "@voltis/modules/Database/Query/Helpers/caseWhen";
 import { cast } from "@voltis/modules/Database/Query/Helpers/cast";
 import { coalesce } from "@voltis/modules/Database/Query/Helpers/coalesce";
 import { count } from "@voltis/modules/Database/Query/Helpers/count";
+import { notExists } from "@voltis/modules/Database/Query/Helpers/notExists";
 import { rowNumber } from "@voltis/modules/Database/Query/Helpers/rowNumber";
 import { sql } from "@voltis/modules/Database/Query/Helpers/sql";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { tsQuery } from "@voltis/modules/Database/Query/Helpers/tsQuery";
-import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ExpressionNode, FrameBoundNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 
@@ -106,6 +109,48 @@ describe("PostgresQueryGrammar — expressions", () => {
 
         test("a unary null test emits as a postfix operator", () => {
             expect(emitted(users.name.isNull()).text).toBe("\"users\".\"name\" is null");
+        });
+    });
+
+    describe("NOT EXISTS operand precedence", () => {
+        const builders = new QueryBuilderFactory(buildQueryBuilderDependencies());
+        const subquery = builders.from(teams).select(teams.id).where(teams.id.eq(7));
+        const absent = notExists(subquery);
+        const absenceSql = 'not exists (select "teams"."id" as "id" from "teams" where "teams"."id" = $1)';
+
+        test.each([
+            ["empty IN", absent.in([]), `(${absenceSql}) = any($2)`, [7, []]],
+            ["empty NOT IN", absent.notIn([]), `(${absenceSql}) <> all($2)`, [7, []]],
+            ["IS NULL", absent.isNull(), `(${absenceSql}) is null`, [7]],
+            ["IS NOT NULL", absent.isNotNull(), `(${absenceSql}) is not null`, [7]],
+            ["null-safe equality", absent.isNotDistinctFrom(null), `(${absenceSql}) is not distinct from $2`, [7, null]],
+            ["null-safe inequality", absent.isDistinctFrom(null), `(${absenceSql}) is distinct from $2`, [7, null]],
+            ["negation", absent.not(), `not (${absenceSql})`, [7]],
+            ["a cast", cast(absent, text()), `(${absenceSql})::text`, [7]],
+            ["a comparison's right operand", users.active.eq(absent), `"users"."active" = (${absenceSql})`, [7]],
+        ] as const)("Regression: %s applies to the whole NOT EXISTS expression", (_label, expression, expectedText, expectedParameters) => {
+            // Without the parentheses, NOT can negate the surrounding
+            // operation instead — an empty IN list then admits every row.
+            const compiled = emitted(expression);
+
+            expect(compiled.text).toBe(expectedText);
+            expect(compiled.parameters).toEqual(expectedParameters);
+        });
+
+        test("subquery membership groups NOT EXISTS before the IN operator", () => {
+            const compiled = emitted(absent.in(builders.from(users).select(users.active).single()));
+
+            expect(compiled.text).toBe(`(${absenceSql}) in (select "users"."active" as "active" from "users")`);
+            expect(compiled.parameters).toEqual([7]);
+        });
+
+        test("a standalone predicate and its AND chain keep their natural precedence", () => {
+            expect(emitted(absent).text).toBe(absenceSql);
+
+            const compiled = emitted(absent.and(users.active.eq(true)));
+
+            expect(compiled.text).toBe(`${absenceSql} and "users"."active" = $2`);
+            expect(compiled.parameters).toEqual([7, true]);
         });
     });
 

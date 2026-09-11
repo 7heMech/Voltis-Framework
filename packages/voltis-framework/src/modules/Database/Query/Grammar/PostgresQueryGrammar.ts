@@ -170,7 +170,11 @@ export class PostgresQueryGrammar implements QueryGrammar
         ...Object.values(AggregateName),
     ]);
 
-    /** Operator expressions — parenthesised when they stand as an operand, so the tree's structure, not the precedence table, decides the meaning. */
+    /**
+     * Operator expressions are parenthesised as operands so the tree
+     * decides their meaning. `exists` includes `not exists`, whose NOT
+     * must stay inside a surrounding comparison, membership or cast.
+     */
     private static readonly COMPOUND_KINDS: ReadonlySet<ExpressionNode["kind"]> = new Set<ExpressionNode["kind"]>([
         "binary",
         "unary",
@@ -178,6 +182,7 @@ export class PostgresQueryGrammar implements QueryGrammar
         "between",
         "in_list",
         "in_subquery",
+        "exists",
         "vector_distance",
         "json_path",
         "sql_fragment",
