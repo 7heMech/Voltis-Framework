@@ -913,14 +913,12 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
 
     private combine<Next extends QueryState, Other extends QueryState>(operator: SetOperator, other: SelectQueryBuilder<Other>): SelectQueryBuilder<Next>
     {
-        const dedupingVerb = SelectQueryBuilder.dedupingVerbOf(operator);
+        const encryptionGuard = SelectQueryBuilder.encryptedSetOperationGuardFor(operator);
 
-        if (dedupingVerb !== null)
+        if (encryptionGuard !== null)
         {
-            const consequence = `never collapse into one row; use ${dedupingVerb.replace("()", "All()")}, or leave the column out of the select list`;
-
-            SelectQueryBuilder.requireUnencryptedProjection(dedupingVerb, this.node, consequence);
-            SelectQueryBuilder.requireUnencryptedProjection(dedupingVerb, other.node, consequence);
+            SelectQueryBuilder.requireUnencryptedProjection(encryptionGuard.verb, this.node, encryptionGuard.consequence);
+            SelectQueryBuilder.requireUnencryptedProjection(encryptionGuard.verb, other.node, encryptionGuard.consequence);
         }
 
         return this.deriveBuilder<Next>({
@@ -973,10 +971,10 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     }
 
     // ------------------------------------------------------------------
-    // The dedupe and grouping refusal for encrypted columns: ciphertext
+    // The equality and grouping refusal for encrypted columns: ciphertext
     // is randomised per encryption, so equal plaintexts never compare
-    // equal at the server — a distinct, a group or a deduping set
-    // operation over one is valid SQL with a silently wrong answer.
+    // equal at the server — a distinct, a group or a set operation that
+    // compares rows is valid SQL with a silently wrong answer.
     // ------------------------------------------------------------------
 
     private static requireUnencryptedExpressions(verb: string, expressions: readonly AnyExpression[], consequence: string): void
@@ -1004,20 +1002,40 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         return new QueryBuildError(`${verb} cannot use ${subject} — ciphertext is randomised per encryption, so equal plaintexts ${consequence}`);
     }
 
-    /** The verb of a set operation that de-duplicates; `null` for the `All` forms, which keep every row and need no guard. */
-    private static dedupingVerbOf(operator: SetOperator): string | null
+    /** Every set operation that compares rows; only UNION ALL concatenates its inputs without testing equality. */
+    private static encryptedSetOperationGuardFor(
+        operator: SetOperator
+    ): { readonly verb: string; readonly consequence: string } | null
     {
         switch (operator)
         {
             case SetOperator.Union:
-                return "union()";
+                return {
+                    verb: "union()",
+                    consequence: "never collapse into one row; use unionAll(), or leave the column out of the select list",
+                };
             case SetOperator.Intersect:
-                return "intersect()";
+            case SetOperator.IntersectAll:
+                return {
+                    verb: operator === SetOperator.Intersect ? "intersect()" : "intersectAll()",
+                    consequence: "do not compare equal and the operation cannot reliably retain matching plaintexts; leave the column out of the select list",
+                };
             case SetOperator.Except:
-                return "except()";
-            default:
+            case SetOperator.ExceptAll:
+                return {
+                    verb: operator === SetOperator.Except ? "except()" : "exceptAll()",
+                    consequence: "do not compare equal and the operation cannot reliably exclude matching plaintexts; leave the column out of the select list",
+                };
+            case SetOperator.UnionAll:
                 return null;
+            default:
+                return SelectQueryBuilder.unknownSetOperator(operator);
         }
+    }
+
+    private static unknownSetOperator(operator: never): never
+    {
+        throw new QueryBuildError(`unknown set operator '${String(operator)}'`);
     }
 
     /** Every cell a statement projects, down to the leaves of a set operation: the select list, or the sources' declared columns when nothing was selected. */

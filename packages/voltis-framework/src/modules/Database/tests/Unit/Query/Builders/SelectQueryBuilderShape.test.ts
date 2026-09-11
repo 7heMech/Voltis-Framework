@@ -253,7 +253,7 @@ describe("SelectQueryBuilder — shape", () => {
         });
     });
 
-    describe("the encrypted dedupe matrix", () => {
+    describe("the encrypted equality matrix", () => {
         test.each([
             ["distinct", "de-duplicate", (): unknown => (builders.from(users).select(users.journal) as never as { distinct(): unknown }).distinct()],
             ["distinctOn", "de-duplicate", (): unknown => builders.from(users).distinctOn(users.journal as never)],
@@ -266,22 +266,34 @@ describe("SelectQueryBuilder — shape", () => {
         });
 
         test.each([
-            ["union", (): unknown => (builders.from(users).select(users.journal) as never as { union(other: unknown): unknown }).union(builders.from(users).select(users.journal))],
-            ["intersect", (): unknown => (builders.from(users).select(users.journal) as never as { intersect(other: unknown): unknown }).intersect(builders.from(users).select(users.journal))],
-            ["except", (): unknown => (builders.from(users).select(users.journal) as never as { except(other: unknown): unknown }).except(builders.from(users).select(users.journal))],
-        ])("%s over an encrypted projection is refused, pointing at the non-deduping twin", (verb, work) => {
+            ["union", "use unionAll()", (): unknown => (builders.from(users).select(users.journal) as never as { union(other: unknown): unknown }).union(builders.from(users).select(users.journal))],
+            ["intersect", "cannot reliably retain matching plaintexts", (): unknown => (builders.from(users).select(users.journal) as never as { intersect(other: unknown): unknown }).intersect(builders.from(users).select(users.journal))],
+            ["intersectAll", "cannot reliably retain matching plaintexts", (): unknown => (builders.from(users).select(users.journal) as never as { intersectAll(other: unknown): unknown }).intersectAll(builders.from(users).select(users.journal))],
+            ["except", "cannot reliably exclude matching plaintexts", (): unknown => (builders.from(users).select(users.journal) as never as { except(other: unknown): unknown }).except(builders.from(users).select(users.journal))],
+            ["exceptAll", "cannot reliably exclude matching plaintexts", (): unknown => (builders.from(users).select(users.journal) as never as { exceptAll(other: unknown): unknown }).exceptAll(builders.from(users).select(users.journal))],
+        ])("%s over an encrypted projection is refused because independently encrypted equals do not compare equal", (verb, consequence, work) => {
             const error = captureQueryBuildError(work);
 
             expect(error.message).toContain(`${verb}() cannot use`);
-            expect(error.message).toContain(`${verb}All()`);
+            expect(error.message).toContain(consequence);
         });
 
-        test.each([
-            ["unionAll", (): unknown => (builders.from(users).select(users.journal) as never as { unionAll(other: unknown): unknown }).unionAll(builders.from(users).select(users.journal))],
-            ["intersectAll", (): unknown => (builders.from(users).select(users.journal) as never as { intersectAll(other: unknown): unknown }).intersectAll(builders.from(users).select(users.journal))],
-            ["exceptAll", (): unknown => (builders.from(users).select(users.journal) as never as { exceptAll(other: unknown): unknown }).exceptAll(builders.from(users).select(users.journal))],
-        ])("%s is allowed — it de-duplicates nothing, so ciphertext costs it nothing", (_label, work) => {
-            expect(work).not.toThrow();
+        test("unionAll() is allowed — it concatenates rows without comparing their ciphertext", () => {
+            expect(() => (builders.from(users).select(users.journal) as never as { unionAll(other: unknown): unknown })
+                .unionAll(builders.from(users).select(users.journal))).not.toThrow();
+        });
+
+        test("exceptAll() checks the RIGHT projection too — either side can carry independently encrypted values", () => {
+            const plaintext = builders.from(users).select(users.name);
+            const encrypted = builders.from(teams).select(teams.journal);
+            const operation = plaintext as never as { exceptAll(other: unknown): unknown };
+            const error = captureQueryBuildError(() => operation.exceptAll(encrypted));
+
+            expect(error.message).toContain("exceptAll() cannot use the encrypted column 'journal'");
+        });
+
+        test("exceptAll() over plaintext remains valid", () => {
+            expect(() => builders.from(users).select(users.name).exceptAll(builders.from(users).select(users.name))).not.toThrow();
         });
 
         test("a plaintext projection passes every one of those guards", () => {

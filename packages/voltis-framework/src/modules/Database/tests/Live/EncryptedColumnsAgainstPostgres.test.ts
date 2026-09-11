@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 
 import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
@@ -190,6 +191,31 @@ describe("encrypted columns at rest", () => {
                 );
 
                 expect(searchable.rows[0]?.["total"]).toBe(0);
+            });
+        });
+
+        liveTest("Regression: EXCEPT ALL refuses an encrypted projection before unequal tokens can defeat the exclusion", async () => {
+            await withConnection(async (connection) => {
+                await connection.insert(members).values([
+                    { email: "left@example.com", journal: "the same entry" },
+                    { email: "right@example.com", journal: "the same entry" },
+                ]).execute();
+
+                const stored = await harness.adminExecute(
+                    "select journal from voltis_live_qb_encrypted_members order by id"
+                );
+
+                // Randomised encryption gives equal plaintexts unequal
+                // tokens, while EXCEPT ALL still compares them for equality.
+                expect(stored.rows[0]?.["journal"]).not.toBe(stored.rows[1]?.["journal"]);
+
+                const left = connection.from(members).select(members.journal).where(members.id.eq(1));
+                const right = connection.from(members).select(members.journal).where(members.id.eq(2));
+                const setOperation = left as never as { exceptAll(other: unknown): unknown };
+                const buildExceptAll = (): unknown => setOperation.exceptAll(right);
+
+                expect(buildExceptAll).toThrow(QueryBuildError);
+                expect(buildExceptAll).toThrow("exceptAll() cannot use the encrypted column 'journal'");
             });
         });
     });
