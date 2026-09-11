@@ -8,6 +8,7 @@ import { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { withEncryption } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
 import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
@@ -250,6 +251,26 @@ describe("ColumnCipher", () => {
             expect((rejection as ColumnDecryptionError).message).not.toContain(tampered);
             expect((rejection as ColumnDecryptionError).message).not.toContain("the journal entry");
             expect((rejection as ColumnDecryptionError).cause).toBeDefined();
+        });
+
+        test("Regression: a token written for the table literally named `tenant.users` is refused as a cell of `users` in the schema `tenant` — a dot in a name no longer collides the two purposes", async () => {
+            // With the purposes derived by bare-dot joining, the two
+            // columns shared one purpose and a stored ciphertext could
+            // be copied between them without the key.
+            const cipher = cipherWithEncryption();
+            const dottedTable = text().encrypted().encryptionFor({ schemaName: null, tableName: "tenant.users" }, "secret");
+            const qualified = text().encrypted().encryptionFor({ schemaName: "tenant", tableName: "users" }, "secret");
+            const token = await cipher.encryptMarkedBinds(
+                statementWithMarks(["a", "the secret"], [{ index: 2, encryption: dottedTable }])
+            ).then((statement) => statement.parameters[1] as string);
+
+            expect(await cipher.decryptCell(token, dottedTable, "tenant.users.secret")).toBe("the secret");
+
+            const rejection = await captureRejection(() => cipher.decryptCell(token, qualified, "users.secret"));
+
+            expect(rejection).toBeInstanceOf(ColumnDecryptionError);
+            expect((rejection as ColumnDecryptionError).message).toContain("users.secret");
+            expect((rejection as ColumnDecryptionError).message).not.toContain("the secret");
         });
 
         test("a JSON plaintext is parsed prototype-safe: a planted key is stripped rather than making the row unreadable", async () => {

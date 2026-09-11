@@ -213,6 +213,18 @@ describe("TableReference", () => {
             expect(tenantJournal?.encryption?.purpose).not.toBe("database.column:users.journal");
         });
 
+        test("Regression: a table literally named `tenant.users` and `users` under the schema `tenant` are two columns, so their references carry two purposes", () => {
+            const dotted = table("tenant.users", { secret: text().encrypted() });
+            const qualified = table("users", { secret: text().encrypted() }, { schema: "tenant" });
+            const purposeOf = (declared: typeof dotted | typeof qualified): string | undefined =>
+                declared.$toSourceNode().columns.find((column) => column.property === "secret")?.encryption?.purpose;
+
+            expect(purposeOf(dotted)).toBe("database.column:tenant\\.users.secret");
+            expect(purposeOf(qualified)).toBe("database.column:tenant.users.secret");
+            expect(dotted.secret.encryption?.purpose).toBe(purposeOf(dotted));
+            expect(qualified.secret.encryption?.purpose).toBe(purposeOf(qualified));
+        });
+
         test("an explicit purpose is used verbatim, and carries the declaration's plaintext kind", () => {
             const profile = users.$toSourceNode().columns.find((column) => column.property === "profile");
 

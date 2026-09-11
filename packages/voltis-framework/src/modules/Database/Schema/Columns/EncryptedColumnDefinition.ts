@@ -76,12 +76,22 @@ export class EncryptedColumnDefinition<State extends ColumnState> extends Column
      * table name are two different columns and a token lifted from one
      * must not decrypt as the other's. An unqualified table derives the
      * bare `table.column` form.
+     *
+     * Each name is escaped before it joins the path: Postgres admits a
+     * dot inside a quoted identifier, so a table literally named
+     * `tenant.users` and the table `users` under the schema `tenant`
+     * are two different columns whose purposes must not collide, or a
+     * token copied from one would decrypt as the other's. A name
+     * holding neither `.` nor `\` derives exactly the path it reads as.
      */
     public encryptionFor(owner: ColumnOwner, columnName: string): ColumnEncryption
     {
-        const qualifiedColumn = owner.schemaName === null
-            ? `${owner.tableName}.${columnName}`
-            : `${owner.schemaName}.${owner.tableName}.${columnName}`;
+        const pathSegments = owner.schemaName === null
+            ? [owner.tableName, columnName]
+            : [owner.schemaName, owner.tableName, columnName];
+        const qualifiedColumn = pathSegments
+            .map((segment) => EncryptedColumnDefinition.escapePurposeSegment(segment))
+            .join(".");
 
         return {
             purpose: this.purpose ?? `${EncryptedColumnDefinition.DEFAULT_PURPOSE_PREFIX}:${qualifiedColumn}`,
@@ -110,6 +120,12 @@ export class EncryptedColumnDefinition<State extends ColumnState> extends Column
             { plaintextKind: this.plaintextKind, purpose: this.purpose },
             { ...this.currentPatch(), ...patch }
         );
+    }
+
+    /** A backslash doubles and a dot takes a backslash, so the joined path reads back to exactly one (schema, table, column) tuple. */
+    private static escapePurposeSegment(name: string): string
+    {
+        return name.replace(/[\\.]/g, (character) => `\\${character}`);
     }
 
     private static refusal(what: string): SchemaDefinitionError

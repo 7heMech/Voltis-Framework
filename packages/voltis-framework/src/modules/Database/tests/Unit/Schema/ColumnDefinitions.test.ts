@@ -324,6 +324,32 @@ describe("the column declaration classes", () => {
                 .toBe("database.column:tenant_a.users.ssn");
         });
 
+        test("Regression: a dot inside an owner's name is escaped, so a table named `tenant.users` and `users` under the schema `tenant` derive DIFFERENT purposes", () => {
+            // Postgres admits a dot in a quoted identifier; joined with
+            // bare dots the two names read as one path, and a token
+            // copied from one column decrypted as the other's.
+            const dottedTable = text().encrypted().encryptionFor({ schemaName: null, tableName: "tenant.users" }, "secret").purpose;
+            const qualified = text().encrypted().encryptionFor({ schemaName: "tenant", tableName: "users" }, "secret").purpose;
+
+            expect(dottedTable).toBe("database.column:tenant\\.users.secret");
+            expect(qualified).toBe("database.column:tenant.users.secret");
+            expect(dottedTable).not.toBe(qualified);
+        });
+
+        test.each([
+            ["a dot in the column name", { schemaName: null, tableName: "users" }, "a.b", "database.column:users.a\\.b"],
+            ["a dot in the schema name", { schemaName: "tenant.a", tableName: "users" }, "secret", "database.column:tenant\\.a.users.secret"],
+            ["a backslash in a name, which doubles so the escape itself stays unambiguous", { schemaName: null, tableName: "a\\b" }, "c", "database.column:a\\\\b.c"],
+            ["a backslash before a dot — each character is escaped on its own", { schemaName: null, tableName: "a\\.b" }, "c", "database.column:a\\\\\\.b.c"],
+        ])("%s is escaped in the derived purpose", (_label, owner, columnName, expected) => {
+            expect(text().encrypted().encryptionFor(owner, columnName).purpose).toBe(expected);
+        });
+
+        test("a name holding neither a dot nor a backslash derives exactly the path it reads as — the escape changes nothing for conventional names", () => {
+            expect(text().encrypted().encryptionFor({ schemaName: "tenant_a", tableName: "user_profiles" }, "ssn_number").purpose)
+                .toBe("database.column:tenant_a.user_profiles.ssn_number");
+        });
+
         test("an explicit purpose ignores the owner entirely — it is the stable escape hatch across renames", () => {
             expect(text().encrypted({ purpose: "pii.ssn" }).encryptionFor({ schemaName: "tenant_a", tableName: "users" }, "ssn").purpose)
                 .toBe("pii.ssn");
