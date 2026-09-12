@@ -139,6 +139,8 @@ Recovery paths, in priority order:
 | Embedded `purpose` semantics | Unchanged — purpose strings have the same meaning under any `APP_KEY`. |
 | AAD format | Unchanged — AAD is bound at the per-payload auth tag, not at the key. |
 | Existing payloads' auth tags | Unchanged — old payloads still verify under the old derived keys. |
+| Encrypted database columns (`database.column:…` purposes) | Reads keep working while the producing key is in `APP_PREVIOUS_KEYS`; new writes seal under the new key. A re-encryption sweep — read each row, write it back — moves stored tokens to the current key, and `Lockbox.usesCurrentKey(token)` tells you which rows still need it. See [Encrypted columns — key rotation](../database/query-builder/encrypted-columns.md#key-rotation). |
+| Keyset pagination cursors (`database.pagination-cursor`) | Cursors already issued keep working while the producing key is listed; a rotation that drops the previous key invalidates every cursor a client still holds (`InvalidCursorError` — start from the first page again). See [Pagination — cursors](../database/query-builder/pagination.md#cursors). |
 
 ---
 

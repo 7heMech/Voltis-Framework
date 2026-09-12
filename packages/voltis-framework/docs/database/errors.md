@@ -320,7 +320,7 @@ or give up.
 |---|---|
 | `code` | `"database-empty-result"` |
 | Fields | `sql: string` |
-| Fires when | `scalar()` (or a tagged handle's `value()`) promised a single value and the query produced no rows — or a row with no columns. |
+| Fires when | `scalar()`, a tagged handle's `value()`, or a query builder's `value(expression)` (and a `returning(...).value()`) promised a single value and the query produced no rows — or a row with no columns. |
 
 ```
 The query was expected to produce at least one row but produced none —
@@ -328,7 +328,7 @@ statement: select balance from accounts where id = $1. Use selectOne()
 (Row | null) for reads that may legitimately match nothing.
 ```
 
-**Resolution:** the message states it — a read that may match nothing belongs on `selectOne()`; `scalar()` is for values that must exist.
+**Resolution:** the message states it — a read that may match nothing belongs on `selectOne()`; `scalar()` is for values that must exist. The message names `selectOne()` whichever surface threw; from a builder, the absence-typed read is [`first()`](./query-builder/reading.md#terminals).
 
 ### `RecordNotFoundError`
 
@@ -336,7 +336,7 @@ statement: select balance from accounts where id = $1. Use selectOne()
 |---|---|
 | `code` | `"database-record-not-found"` |
 | Fields | `sql: string` |
-| Fires when | A query builder's `firstOrFail()` matched no row. The `first()` sibling returns `Row | null` for reads that may legitimately match nothing. |
+| Fires when | A query builder's `firstOrFail()` matched no row. The `first()` sibling returns `Row \| null` for reads that may legitimately match nothing. |
 
 ```
 The query was expected to find a record but matched none — statement: select
@@ -345,7 +345,7 @@ The query was expected to find a record but matched none — statement: select
 legitimately match nothing.
 ```
 
-**Resolution:** the builder's twin of `EmptyResultError` — `firstOrFail()` states that a row must exist, so the throw is the contract working. Where absence is a normal outcome, `first()` types it as `null` and the branch is yours.
+**Resolution:** the builder's twin of `EmptyResultError` — `firstOrFail()` states that a row must exist, so the throw is the contract working. Where absence is a normal outcome, `first()` types it as `null` and the branch is yours. See [Reading — terminals](./query-builder/reading.md#terminals).
 
 ### `AmbiguousColumnError`
 
@@ -397,7 +397,7 @@ received '9007199254740993'. Read the cell undecoded to receive its exact text
 form, or constrain the data or the expression to the representable domain.
 ```
 
-**Resolution:** read the column as its honest type — `int8` and `numeric` arrive as strings by design, and `.asNumber()` is an explicit narrowing you opt into per expression. Where the data genuinely exceeds the double's integer range, keep the string form (or a `bigint` decode) and do the arithmetic where the precision lives. The offending value is echoed capped at 64 characters: it is a **result** value from the server, not a bound parameter, and a decode failure naming nothing would be undiagnosable.
+**Resolution:** read the column as its honest type — `int8` and `numeric` arrive as strings by design, and `.asNumber()` is an explicit narrowing you opt into per column or expression ([Column types — numbers](./query-builder/columns.md#numbers)). Where the data genuinely exceeds the double's integer range, keep the string form (or a `bigint` decode) and do the arithmetic where the precision lives. The offending value is echoed capped at 64 characters: it is a **result** value from the server, not a bound parameter, and a decode failure naming nothing would be undiagnosable.
 
 ### `ColumnDecryptionError`
 
@@ -414,7 +414,7 @@ no longer holds, or belongs to another column's purpose (values withheld by
 Voltis).
 ```
 
-**Resolution:** the three causes need different answers, so check them in order — a rotated `APP_KEY` needs its predecessor in `previousKeys` (rotation keeps reads working); a token written under a different purpose (moved between columns, or written by hand under the wrong one) needs the purpose it was sealed with; genuinely corrupt storage needs restoring. The message names the column and never the cell: neither the ciphertext nor any plaintext appears in it.
+**Resolution:** the causes need different answers, so check them in order — a rotated `APP_KEY` needs its predecessor in `previousKeys` (rotation keeps reads working — see [Key rotation](../encryption/key-rotation.md)); a token written under a different purpose (moved between columns, a table or column renamed without pinning its `purpose`, or written by hand under the wrong one) needs the purpose it was sealed with ([Encrypted columns — the purpose contract](./query-builder/encrypted-columns.md#the-purpose-contract), [Purposes](../encryption/purposes.md)); genuinely corrupt storage needs restoring. The message names the column and never the cell: neither the ciphertext nor any plaintext appears in it.
 
 ### `SqlCompilationError`
 
@@ -442,8 +442,8 @@ Raised by the typed query builder. Most of these fire **before anything reaches 
 | | |
 |---|---|
 | `code` | `"database-schema-definition-invalid"` |
-| Fields | `tableName: string \| null`, `columnName: string \| null` — both `null` when a column builder refuses before it knows its table |
-| Fires when | A `table()` declaration or a column builder is illegal — a duplicate or `$`-prefixed property, an empty or NUL-bearing name, a `primaryKey` option naming an unknown column or one twice, `oneOf()` with no values or duplicates, an enum with no values, a vector without dimensions, or an encrypted column carrying a default, a primary key or a reference. Thrown where the declaration is evaluated, which for a module-level `table()` is **at import time** — a wrong declaration cannot reach a request. |
+| Fields | `tableName: string \| null`, `columnName: string \| null` — both `null` when a column helper refuses before it knows its table; the table name alone when `table()` refuses the declaration as a whole; both when a named column is the problem |
+| Fires when | A `table()` declaration or a column helper is illegal — a duplicate or `$`-prefixed property, an empty or NUL-bearing name, a `primaryKey` option naming an unknown column or one twice, `oneOf()` with no values or duplicates, an enum with no values or a default outside its values, a `vector()` dimension that is not a positive integer, an array over an element kind that cannot be read back, or an encrypted column carrying a default, a primary key, a reference or `oneOf()`. Thrown where the declaration is evaluated, which for a module-level `table()` is **at import time** — a wrong declaration cannot reach a request. See [Declaring tables — declaration checks](./query-builder/schema.md#declaration-checks). |
 
 ```
 Invalid schema definition for table 'users', column 'email': the property is
@@ -458,14 +458,13 @@ declared twice.
 |---|---|
 | `code` | `"database-query-build-invalid"` |
 | Fields | none — the message carries the problem |
-| Fires when | A builder was asked for something it cannot compile, or that would silently mislead: an option outside its honest domain (a negative `limit`, a non-integer page size), a keyset walk ordered by an expression that can be `NULL` (row comparison against `NULL` loses rows silently), `chunk()` over a source with no primary key, `explain({ analyze: true })` on a write, an empty `values()`, a `columns(...).from(select)` whose select does not produce the listed columns in order, or an operation an encrypted column refuses (a comparison by value, an ordering, an expression over it). |
+| Fires when | A builder was asked for something it cannot compile, or that would silently mislead. At the call: an option outside its honest domain (a negative `limit`, a non-integer page size, `noWait` beside `skipLocked`), a `null` comparand or a `null` inside an `in()` list, an empty combinator, an `undefined` value, `when()` given a non-boolean, `excluded()` or `mergeAction()` outside the clause that gives them meaning, a `jsonb` operator on a `json` column, a lock on a query that is then streamed, and every operation an [encrypted column](./query-builder/encrypted-columns.md#what-is-refused-and-why) refuses (a comparison by value, an ordering, an expression over it, an aggregate, a window, a grouping). When the statement compiles — from a terminal, `toSql()` or a splice alike: `distinctOn()` not leading the ordering, an `update` with no `set()`, an insert with no rows, a `columns(...).from(select)` whose select does not produce the listed columns in order. When a walk is planned: a keyset ordered by an expression that can be `NULL` (row comparison against `NULL` loses rows silently), `chunk()` or `paginate()` over a source with no primary key, a join shape the walk cannot carry, `distinct` under `paginate()`. And `explain({ analyze: true })` on a write, or `explain()` on `truncate`. |
 
 ```
-The query cannot be built: chunk() walks by a keyset and the source has no
-primary key — pass by: [...] naming the columns to walk by.
+The query cannot be built: chunk() needs a primary key on 'events' to walk by
 ```
 
-**Resolution:** a call-site bug in every case, and the message names both the refusal and the way to express what you meant. Nothing here is a runtime condition — the same builder fails the same way every time.
+**Resolution:** a call-site bug in every case, and the message names both the refusal and the way to express what you meant. Nothing here is a runtime condition — the same builder fails the same way every time. Each refusal is documented on the page that owns the feature: [Reading](./query-builder/reading.md), [Composing queries](./query-builder/composing-queries.md), [Expressions](./query-builder/expressions.md), [Writing](./query-builder/writing.md), [Locking reads](./query-builder/locking.md), [Chunking](./query-builder/chunking.md#what-every-keyset-walk-requires), [Pagination](./query-builder/pagination.md) and [Inspecting and explaining](./query-builder/debugging.md).
 
 ### `UnrestrictedWriteError`
 
@@ -481,7 +480,7 @@ Add where(...) to target rows, or call allowUnrestricted() to state that
 touching every row is intended.
 ```
 
-**Resolution:** add the `where(...)`, or — when touching every row genuinely is the intent — say so with `allowUnrestricted()`. That method exists precisely so the intentional case is written down at the call site rather than inferred from an absence.
+**Resolution:** add the `where(...)`, or — when touching every row genuinely is the intent — say so with `allowUnrestricted()`. That method exists precisely so the intentional case is written down at the call site rather than inferred from an absence. A `where` that is always true — `where(users.id.isNotNull())` on a primary key, say — is not a guard: it is a `where` clause, and the builder does not read its meaning. The guard fires before the statement compiles, from `execute()`, the `returning()` terminals, `returning().as(name)` and `explain({ analyzeAndWrite: true })`; `toSql()` never trips it. See [Writing — the unrestricted-write guard](./query-builder/writing.md#the-unrestricted-write-guard).
 
 ### `LockOutsideTransactionError`
 
@@ -489,7 +488,7 @@ touching every row is intended.
 |---|---|
 | `code` | `"database-lock-outside-transaction"` |
 | Fields | `connectionName: string`, `strength: LockStrength` |
-| Fires when | A statement carrying a row lock (`lockForUpdate()` and its siblings, at the top level or nested in a CTE or subquery) was run outside a transaction. A lock is held only for the duration of the transaction that took it, so outside one it is released at statement end and protects nothing. |
+| Fires when | A statement carrying a row lock (`lockForUpdate()` and its siblings — at the top level, nested in a CTE or subquery, or inside a tagged template the locking select was spliced into) was run outside a transaction. A lock is held only for the duration of the transaction that took it, so outside one it is released at statement end and protects nothing. |
 
 ```
 A 'for update' row lock on connection 'primary' was requested outside a
@@ -498,7 +497,7 @@ protects nothing — run the query inside transaction(...) or on a transaction
 handle.
 ```
 
-**Resolution:** run the locking read inside `db().transaction(...)`, or on a transaction handle, together with the work the lock is protecting. The refusal is made by the connection that would run the statement, so a lock spliced in from anywhere is caught the same way.
+**Resolution:** run the locking read inside `db().transaction(...)`, or on a transaction handle, together with the work the lock is protecting. The refusal is made by the connection that would run the statement, so a lock spliced in from anywhere is caught the same way — and inspection (`toSql()`, `toDebugSql()`) never throws for a lock. See [Locking reads](./query-builder/locking.md#a-lock-needs-a-transaction).
 
 ---
 
@@ -520,7 +519,7 @@ this long should raise idleTimeoutMs, or use chunk() to hold nothing between
 batches.
 ```
 
-**Resolution:** the two honest answers are in the message. A consumer that legitimately pauses (waiting on a slow API, say) should raise its own `idleTimeoutMs`; a consumer that does not need to hold a connection at all should walk with `chunk()`, which holds nothing between batches.
+**Resolution:** the honest answers are in the message. A consumer that legitimately pauses (waiting on a slow API, say) should raise its own `idleTimeoutMs`; a consumer that does not need to hold a connection at all should walk with `chunk()`, which holds nothing between batches. The watchdog exists because nothing else catches an abandoned stream: its suspended cursor looks *active* to the server, so `idle_in_transaction_session_timeout` and `idle_session_timeout` never fire on it, and it keeps its connection and its locks until something closes it. See [Streaming — what a stream holds](./query-builder/streaming.md#what-a-stream-holds--read-this-before-you-ship-one).
 
 ### `InvalidCursorError`
 
@@ -528,7 +527,7 @@ batches.
 |---|---|
 | `code` | `"database-cursor-invalid"` |
 | Fields | none, and **no `cause`** — deliberately |
-| Fires when | A cursor handed to `paginate({ after })` / `{ before }` could not be decoded, was minted for a different query or ordering, or has been tampered with. |
+| Fires when | A cursor handed to `paginate({ after })` / `{ before }` / `{ cursor }` could not be used: it could not be decoded, it was issued under another protection mode or for a different query, ordering or `scope`, its cells do not match the walk, or it has been tampered with. |
 
 ```
 The pagination cursor is invalid: it could not be decoded, it was issued for a
@@ -536,7 +535,9 @@ different query or ordering, or it has been tampered with. Request the first
 page again.
 ```
 
-**Resolution:** treat it as a client-facing 400 and start the walk again — a cursor is a position in one query's ordering, and nothing else can be made of it. The message is fixed and carries no `cause` on purpose: which of the three causes fired (a failed decryption, a failed signature, a fingerprint mismatch) is exactly what an attacker probing cursors wants to learn, so the class never distinguishes them.
+**Resolution:** treat it as a client-facing 400 and start the walk again — a cursor is a position in one query's ordering, and nothing else can be made of it (the handler below shows the mapping; [Pagination — handling a bad cursor](./query-builder/pagination.md#handling-a-bad-cursor) has the pattern in context). The message is fixed and carries no `cause` on purpose: which cause fired (a failed decryption, a failed signature, a fingerprint mismatch, a malformed payload) is exactly what an attacker probing cursors wants to learn, so the class never distinguishes them.
+
+---
 
 ## Transaction errors
 
@@ -583,7 +584,7 @@ a new transaction for further statements.
 |---|---|
 | `code` | `"database-transaction-stream-open"` |
 | Fields | `connectionName: string` |
-| Fires when | A statement was issued on a transaction that has a stream open. A transaction is one connection running one statement at a time, and a stream holds that queue between pulls — so the statement would wait for the stream, while a consumer waiting on the statement would never pull again. |
+| Fires when | A statement — a verb, a tagged handle, a raw statement, or a second `stream()` at its first pull — was issued on a transaction that has a stream open. A transaction is one connection running one statement at a time, and a stream holds that queue between pulls — so the statement would wait for the stream, while a consumer waiting on the statement would never pull again. |
 
 ```
 The transaction on connection 'primary' has a stream open. A stream holds the
@@ -593,7 +594,7 @@ deadlock itself. Consume or break out of the stream first, or stream outside
 the transaction and write inside it.
 ```
 
-**Resolution:** the refusal turns a deadlock into an error, so the fix is structural: finish or `break` out of the stream before issuing other statements, or use the shape the message recommends — stream outside the transaction, write inside it. Committing or rolling back never hits this: the framework closes an open stream first, as part of settling.
+**Resolution:** the refusal turns a deadlock into an error, so the fix is structural: finish or `break` out of the stream before issuing other statements, or use the shape the message recommends — stream outside the transaction, write inside it. Committing or rolling back never hits this: the framework closes an open stream first, as part of settling, and drops the rows it had fetched. See [Streaming — streams inside a transaction](./query-builder/streaming.md#streams-inside-a-transaction).
 
 ### `TransactionOptionsInvalidError`
 
@@ -646,6 +647,8 @@ import {
     ConnectionFailedError,
     ConnectionLostError,
     DatabaseError,
+    InvalidCursorError,
+    RecordNotFoundError,
 } from 'voltis/database';
 
 export class DatabaseFailureHandler extends HttpExceptionHandler
@@ -665,10 +668,25 @@ export class DatabaseFailureHandler extends HttpExceptionHandler
                 .setHeader('Retry-After', '5');
         }
 
-        // QueryExecutionError, SqlCompilationError, EmptyResultError and
-        // AmbiguousColumnError are code bugs by the time they escape a
-        // handler — fall through to the framework's 500 default rather
-        // than dressing them up.
+        if (error instanceof InvalidCursorError)
+        {
+            // A pagination cursor the client sent is unusable — the
+            // request, not the database, is the problem. Ask for the
+            // first page again.
+            return context.response.json({ error: error.message }, HttpStatus.BAD_REQUEST);
+        }
+
+        if (error instanceof RecordNotFoundError)
+        {
+            // firstOrFail() promised a row and found none.
+            return context.response.json({ error: 'Not found' }, HttpStatus.NOT_FOUND);
+        }
+
+        // QueryExecutionError, SqlCompilationError, EmptyResultError,
+        // AmbiguousColumnError and the builder's own refusals
+        // (QueryBuildError, SchemaDefinitionError, UnrestrictedWriteError)
+        // are code bugs by the time they escape a handler — fall through
+        // to the framework's 500 default rather than dressing them up.
         return null;
     }
 
@@ -733,7 +751,7 @@ Prototype-chain dispatch means the one mapping receives every subclass — curre
 | `TransactionOptionsInvalidError` | `database-transaction-options-invalid` |
 | `AfterCommitHookError` | `database-after-commit-hook-failed` |
 
-The query-failure family's codes are also published as a closed union type, `DatabaseQueryFailureCode` (from `voltis/database`): `QueryExecutionError` declares its `code` as the union — a typed SQLSTATE subclass IS a `QueryExecutionError`, so the base's type admits the subclass literals — and each subclass narrows to its own literal, keeping `===` and `switch` narrowing intact for code typed against the codes. The union covers the four subclasses beside the base: the class-40 retryable pair, the statement timeout and the unavailable lock.
+The query-failure family's codes are also published as a closed union type, `DatabaseQueryFailureCode` (from `voltis/database`): `QueryExecutionError` declares its `code` as the union — a typed SQLSTATE subclass IS a `QueryExecutionError`, so the base's type admits the subclass literals — and each subclass narrows to its own literal, keeping `===` and `switch` narrowing intact for code typed against the codes. The union covers the subclasses beside the base: the class-40 retryable pair, the statement timeout and the unavailable lock.
 
 ---
 
@@ -744,4 +762,5 @@ The query-failure family's codes are also published as a closed union type, `Dat
 - [Pooling](./pooling.md) — the acquire flow behind `ConnectionAcquireTimeoutError`, and the drain behind `PoolClosedError`.
 - [Monitoring](./monitoring.md#the-boot-health-check) — the check behind `DatabaseBootCheckFailedError`.
 - [Connections](./connections.md#redaction--targets-never-leak-credentials) — the redacted target form these messages carry.
+- [Query builder](./query-builder/index.md) — the pages behind the builder's own error group, [Streaming](./query-builder/streaming.md) behind `StreamIdleTimeoutError`, and [Pagination](./query-builder/pagination.md) behind `InvalidCursorError`.
 - [Exception handling](../core-concepts/exception-handling.md) — the dispatch system the catch-all example plugs into.

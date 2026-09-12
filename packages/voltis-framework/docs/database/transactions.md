@@ -20,7 +20,7 @@ const orderId = await db().transaction(async (trx) => {
 });
 ```
 
-The handle (`trx`) is the connection's full query surface — the verbs, `sql` tagged templates, `identifier()` — plus the transaction-only members: `savepoint()`, `afterCommit()` / `afterRollback()`, and `batch()`. It deliberately has **no** `commit` or `rollback`: on the callback path the framework owns settlement, and an early exit is spelt `return` or `throw`. The [manual escape hatch](#manual-transactions--the-escape-hatch) exists for the rare flow a callback cannot express.
+The handle (`trx`) is the connection's full query surface — the verbs, `sql` tagged templates, `identifier()`, and the [query builder's](./query-builder/index.md) entry points (`trx.from(users)`, `trx.insert(users)`, `trx.with(...)`, `trx.merge(...)`, `trx.truncate(...)`) — plus the transaction-only members: `savepoint()`, `afterCommit()` / `afterRollback()`, and `batch()`. It deliberately has **no** `commit` or `rollback`: on the callback path the framework owns settlement, and an early exit is spelt `return` or `throw`. The [manual escape hatch](#manual-transactions--the-escape-hatch) exists for the rare flow a callback cannot express.
 
 `DB.transaction(...)` is the static spelling of the same call, and both work identically on a named connection: `db('analytics').transaction(...)`.
 
@@ -28,7 +28,7 @@ The handle (`trx`) is the connection's full query surface — the verbs, `sql` t
 
 ## Ambient participation — everything inside joins
 
-Code inside the callback's async graph that uses `db()`, `DB.*`, or a constructor-injected `DatabaseConnection` runs **on the transaction's connection automatically** — no handle threading through repositories or services:
+Code inside the callback's async graph that uses `db()`, `DB.*`, or a constructor-injected `DatabaseConnection` runs **on the transaction's connection automatically** — no handle threading through repositories or services. A query builder joins the same way, at its terminal: `db().from(users).get()` inside the callback runs on the transaction, and `trx.from(users)` is the explicit spelling of the same thing:
 
 ```typescript
 import { db } from 'voltis/database';
@@ -72,7 +72,7 @@ Every option is validated loudly before a socket is touched — a bad value, an 
 | `readOnly` | `BEGIN READ ONLY`, **server-enforced**: any write inside fails with the server's own `25006` — never a client-side guess. |
 | `deferrable` | Legal only with `isolation: IsolationLevel.Serializable` and `readOnly: true` — the one combination Postgres gives it meaning. See [read-only transactions](#read-only-transactions-and-the-read-side). |
 | `retries` | Automatic re-runs on deadlock / serialisation failure. See [automatic retry](#automatic-retry). |
-| `statementTimeoutMs` / `lockTimeoutMs` / `idleInTransactionTimeoutMs` | Transaction-scoped server settings, applied with `SET LOCAL` semantics: they override any session value for this transaction only and **revert at settlement**, so a pooled session is returned exactly as it was borrowed. Integers in `0 … 2_147_483_647` (the engine's timeout settings are 32-bit); per-call `0` keeps its Postgres meaning — that setting disabled for this transaction. |
+| `statementTimeoutMs` / `lockTimeoutMs` / `idleInTransactionTimeoutMs` | Transaction-scoped server settings, applied with `SET LOCAL` semantics: they override any session value for this transaction only and **revert at settlement**, so a pooled session is returned exactly as it was borrowed. Integers in `0 … 2_147_483_647` (the engine's timeout settings are 32-bit); per-call `0` keeps its Postgres meaning — that setting disabled for this transaction. `statementTimeoutMs: 0` is how a legitimately slow `stream()` consumer lifts the one guard that would otherwise end its cursor ([Streaming](./query-builder/streaming.md)); `lockTimeoutMs` is what bounds a locking read's wait ([Locking reads](./query-builder/locking.md#timeouts)). |
 | `afterCommitHookFailure` | Per-call override of the hook-failure policy. See [hooks](#hooks--aftercommit-and-afterrollback). |
 
 The app-wide defaults behind `retries`, `idleInTransactionTimeoutMs`, and `afterCommitHookFailure` live in [`database.transactions`](./configuration.md); every per-call option overrides its setting.
@@ -99,7 +99,7 @@ await db().transaction(async (trx) => {
 The behaviour, precisely:
 
 - **What retries:** [`DeadlockDetectedError`](./errors.md#deadlockdetectederror) and [`SerializationFailureError`](./errors.md#serializationfailureerror) only — matched by class, never by message text. `40003 statement_completion_unknown` means *maybe committed* and is never retried.
-- **What re-runs:** the **entire callback**, as a fresh attempt — new connection, new `BEGIN`, new ambient scope, new handle. Between attempts the framework sleeps a full-jitter exponential backoff: attempt N waits `random(0, min(cap, base × 2^(N−1)))` ms — base 50ms, capped at 1 second.
+- **What re-runs:** the **entire callback**, as a fresh attempt — new connection, new `BEGIN`, new ambient scope, new handle. A query builder built inside the callback is simply built again — builders are values, and nothing about one is bound to the attempt that created it. Between attempts the framework sleeps a full-jitter exponential backoff: attempt N waits `random(0, min(cap, base × 2^(N−1)))` ms — base 50ms, capped at 1 second.
 - **Commit-time failures count.** Serialisable isolation can report a conflict as late as `COMMIT` — that is a clean, retryable failure like any other.
 - **Exhaustion rethrows the final error unchanged** — no wrapper class, so `instanceof DeadlockDetectedError` works identically whether retry was on or off — and logs one warning naming the connection, the attempt count, and the time spent.
 - **Retry policy belongs to the transaction owner.** Only the outermost transaction retries — a class-40 failure taints the whole physical transaction, so no inner scope could honour the option. An explicit `retries` on a nested `transaction()` call (any value, `0` included) throws the teaching error; the `database.transactions.defaultRetries` setting is consulted only at the outermost scope, so services that compose into callers' transactions inherit the right policy automatically.
@@ -212,11 +212,15 @@ An `afterRollback` hook that throws is always logged and never masks the transac
 
 Everything inside a transaction runs on one physical connection, and the Postgres wire protocol runs one statement at a time per session. The handle owns an internal execution queue: statements — ambient and explicit alike — run strictly one at a time, in arrival order. `Promise.all` inside a callback is therefore *legal but serialised*: correct results, no corruption, and none of the parallelism `Promise.all` usually implies — one session simply cannot run two statements at once. The queue is also what makes the aborted-state guards race-free: a statement queued behind a failing one observes the abort and throws the typed error instead of hitting the server's `25P02`.
 
+### One cursor per transaction
+
+A `stream()` opened on the transaction holds a server-side cursor on that one connection, and while it is open the session runs nothing else: any other statement — a verb, a tagged handle, a second `stream()` at its first pull — throws [`TransactionStreamOpenError`](./errors.md#transactionstreamopenerror) rather than interleave with the cursor. Finish the stream, or `close()` it, before the next statement. Settlement does not wait for you: `COMMIT`, `ROLLBACK` and a savepoint's own control statements close a still-open stream's cursor first and drop the rows it had already fetched, so its next pull throws `TransactionSettledError` (or `TransactionAbortedError`) instead of draining a buffer in silence — with a warning on the `Database` channel naming the boundary that ended it. See [Streaming — streams inside a transaction](./query-builder/streaming.md#streams-inside-a-transaction).
+
 ---
 
 ## Read-only transactions and the read side
 
-- `readOnly: true` issues `BEGIN READ ONLY`, and the **server** enforces it: any write inside fails with `25006`.
+- `readOnly: true` issues `BEGIN READ ONLY`, and the **server** enforces it: any write inside fails with `25006` — a locking read (`lockForUpdate()` and its siblings) included, since a row lock is a write to the server. A locking read *outside* any transaction is refused before it runs, with [`LockOutsideTransactionError`](./errors.md#lockoutsidetransactionerror); see [Locking reads](./query-builder/locking.md#a-lock-needs-a-transaction).
 - On an unpinned connection a read-only transaction is read-natured and routes accordingly — including sticky pulling it to the write side after the request has written, which is correct: the snapshot then includes the request's own writes.
 - The replica reporting shape is the pin plus the mode, and requiring both is deliberate — a write-mode transaction on a replica is a lie the validation rejects before any socket:
 
@@ -298,6 +302,7 @@ The callback API cannot leak — settlement is built in. An abandoned manual han
 
 - `Promise.all` of two **top-level** `transaction()` calls is two independent transactions on two connections — legal, and the classic self-deadlock shape when both lock the same rows in opposite order. The server detects the cycle, one side loses as a typed `DeadlockDetectedError`, and `retries` is the remedy.
 - A transaction holds pool capacity for its whole span. Heavy transactional concurrency under a small `pool.max` is an acquire-queue question — the pool's own [timeout diagnostics](./pooling.md) name it when it bites.
+- A `stream()` created inside a transaction but first pulled after the transaction settled runs pooled, outside it, and outside the request's leak net if the request has settled too — the `Database` channel warns that no leak net will close it. Consume streams inside the callback that created them; see [Streaming](./query-builder/streaming.md#nothing-happens-until-the-first-pull).
 
 ---
 
@@ -316,3 +321,5 @@ The app-wide defaults live in [`config/database.ts`](./configuration.md): `datab
 - [Configuration](./configuration.md) — the `database.transactions` settings and their boot validation.
 - [Monitoring](./monitoring.md) — the transaction lifecycle log lines, the slow-transaction warning, and the redaction rules they follow.
 - [Pooling](./pooling.md) — the pool the transaction borrows from, and the shutdown drain that bounds it.
+- [Locking reads](./query-builder/locking.md) — `lockForUpdate()` and its siblings: why a lock needs a transaction, the wait options, and the timeouts that bound it.
+- [Streaming](./query-builder/streaming.md) — one cursor per transaction, what settlement does to an open stream, and what a suspended cursor holds.

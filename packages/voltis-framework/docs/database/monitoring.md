@@ -20,7 +20,7 @@ The `database.bootCheck` key — required, stated by every app — decides what 
 
 Choosing for production: `'require'` is right when the app is useless without its database — refusing to boot keeps a broken instance out of the load balancer. `'warn'` is right when the app must come up and serve what it can. The template ships `'warn'`; the choice is deliberately yours.
 
-Two boundary notes:
+Boundary notes:
 
 - **Shape is not reachability.** A structurally wrong config fails the boot in *every* mode — `bootCheck` only governs whether an unreachable-but-well-configured database does.
 - **Neither is the version floor.** Voltis requires PostgreSQL 18 or later. A probe that reaches a server below that floor — or one whose `server_version_num` cannot be read — reports it as `unsupported`, and the boot aborts with `DatabaseBootCheckFailedError` under `'warn'` and `'require'` alike: the floor is a compatibility contract, not an outage. Only `'off'` skips the probe that would find it.
@@ -35,6 +35,7 @@ Two boundary notes:
 ```
 Database   primary — PostgreSQL 18.6 — connected (3ms)
 Database   primary — unreachable — continuing (bootCheck: warn): connect ECONNREFUSED 127.0.0.1:5432
+Database   primary — PostgreSQL 17.6 — unsupported: the server is PostgreSQL 17.6 (server_version_num 170006) — Voltis requires PostgreSQL 18 or later
 Database   primary — bootCheck off
 Database   not configured
 ```
@@ -83,7 +84,7 @@ Off by default; enabled by one config value:
 logging: { slowQueryMs: 500 },
 ```
 
-Every query — verbs, tagged templates, `unsafeRaw`, failures included — is timed around the driver call. One that runs strictly longer than the threshold warns on the `Database` channel:
+Every query — verbs, tagged templates, query-builder statements, `unsafeRaw`, failures included — is timed around the driver call. A `stream()` is timed differently: from open to close, as a whole, under the same threshold (below). One that runs strictly longer than the threshold warns on the `Database` channel:
 
 ```
 Slow query on 'primary' (write): 743ms (threshold 500ms).
@@ -138,13 +139,23 @@ select "users"."id" as "c0" from "users" where "users"."id" = $1 /*application='
 - **`route`** on the HTTP channel (the matched route's name; an unnamed route contributes nothing) or **`command`** on the console channel.
 - **`request_id`** — the logger's request id, whenever one is in scope.
 
-Keys are sorted and values are URL-encoded and single-quoted with `'` escaped as `\'`, exactly as the specification says, so no value can close the comment early. Two more rules follow from the specification: a statement that **already contains a comment** (`--` or `/*` anywhere in its text) is never annotated — a trailing `--` would swallow the annotation, and a statement another layer annotated must not carry two — and an error's statement text carries the annotation, because the annotation is part of the statement. Values are names and ids, never data. `toSql()` and `toDebugSql()` show the compiled statement without it. Off by default, and off is exactly off: the text on the wire is byte-for-byte what the compiler emitted.
+Keys are sorted and values are URL-encoded and single-quoted with `'` escaped as `\'`, exactly as the specification says, so no value can close the comment early. Two more rules follow from the specification: a statement that **already contains a comment** (`--` or `/*` anywhere in its text) is never annotated — a trailing `--` would swallow the annotation, and a statement another layer annotated must not carry two — and an error's statement text carries the annotation, because the annotation is part of the statement. Values are names and ids, never data, and an attribute whose serialised value exceeds 256 characters is dropped whole — never truncated, because a cut correlation id looks valid and is not — with a debug line naming the attribute and never its value. The annotation is applied where the statement executes, so the builder's [`toSql()` and `toDebugSql()`](./query-builder/debugging.md) show the compiled statement without it. Off by default, and off is exactly off: the text on the wire is byte-for-byte what the compiler emitted.
 
 ---
 
 ## The `Database` log channel
 
-`Database` is a reserved framework channel — everything operational rides it: boot-check outcomes, the production plaintext warning, slow queries and slow transactions, the transaction lifecycle and retry lines, leaked-handle and hook-failure reports, pool-maintenance failures (a reaper backfill that could not create, a validation ping that found a corpse), and shutdown-drain stragglers. Streams ride it too, because a stream holds a pooled connection between pulls and must never be invisible to the "who is holding the pool?" question: a **debug** line when a stream opens and another when it closes (batches, rows and the span it was open — never the statement text), a **warn** when a stream's open-to-close span exceeds `logging.slowQueryMs` (text and parameter count, under the same redaction rules as a slow query), a **warn** when the idle watchdog closes a stream that went `streaming.idleTimeoutMs` without a pull, and a **warn** when a stream — or a manual transaction — was still open as its request settled and the framework closed it for you. Filter or route it like any channel — see [Logging](../logging/index.md). Being reserved, a userland app cannot register its own channel under the same name.
+`Database` is a reserved framework channel — everything operational rides it: boot-check outcomes, the production plaintext warning, slow queries and slow transactions, the transaction lifecycle and retry lines, leaked-handle and hook-failure reports, pool-maintenance failures (a reaper backfill that could not create, a validation ping that found a corpse), and shutdown-drain stragglers. Streams ride it too, because a stream holds a pooled connection between pulls and must never be invisible to the "who is holding the pool?" question: a **debug** line when a stream opens and another when it closes (batches, rows and the span it was open — never the statement text), a **warn** when a stream's open-to-close span exceeds `logging.slowQueryMs` (text and parameter count, under the same redaction rules as a slow query), a **warn** when the idle watchdog closes a stream that went `streaming.idleTimeoutMs` without a pull, and a **warn** when a stream — or a manual transaction — was still open as its request settled and the framework closed it for you. The stream lines, as they read:
+
+```
+Slow stream on 'primary': 12043ms open (threshold 500ms).
+A stream on 'primary' went 30000ms without a pull — its cursor is closed and its connection released; the next pull fails with StreamIdleTimeoutError.
+A stream on 'primary' was still open when its request settled — closing its cursor and returning the connection to the pool. It had been open for 812ms; finish every stream, break out of it, or close() it before the request ends.
+A stream on 'primary' opened after its request had settled — no leak net will close it. Finish or close() the stream yourself, or set 'streaming.idleTimeoutMs' so an abandoned one is reclaimed.
+A stream on 'primary' was still open when the transaction reached its own commit or rollback — its cursor is closed and the stream ends there.
+```
+
+A cleanup that itself fails — closing a leaked stream, releasing an idle stream's connection, closing a transaction's open stream at settlement — warns once more and names the consequence (the connection is evicted, and its pool heals independently). One more line belongs to shutdown: when the database drain's grace window is clamped to what remains of `app.shutdown.timeoutMs`, a warn names both numbers. Filter or route it like any channel — see [Logging](../logging/index.md). Being reserved, a userland app cannot register its own channel under the same name.
 
 ---
 
@@ -176,5 +187,6 @@ const drain = DB.current().shutdownReport();   // totals once a shutdown has run
 - [Transactions](./transactions.md) — the machinery behind every signal in the transaction section: settlement, retry, hooks, and the leak net.
 - [TLS](./tls.md) — answering the `(unencrypted)` suffix: modes, certificates, and the production posture.
 - [Pooling](./pooling.md) — `stats()` in depth, maintenance warnings, and the shutdown drain's narrative line.
+- [Streaming](./query-builder/streaming.md) — what a stream holds between pulls, the idle watchdog, the leak net, and every stream line on this channel in context.
 - [Errors](./errors.md) — `DatabaseBootCheckFailedError` and the family-wide redaction guarantees.
 - [Logging](../logging/index.md) — channels, transports, and where the `Database` channel's lines land.

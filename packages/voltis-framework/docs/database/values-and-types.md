@@ -29,9 +29,9 @@ export type DatabaseValue =
 
 The four datetime types are the framework's own immutable primitives from [`voltis/datetime`](../datetime/index.md) — matched to what each temporal column *means*, and the honest fix for a classic corruption class: a JS `Date` is an *instant*, so it can represent `timestamptz` but silently lies about the zone-free types (`date` read as local midnight shifts a day across deployments in different timezones).
 
-Two deliberate exclusions:
+The deliberate exclusions:
 
-- **`undefined` is not a value.** SQL has one absence, `NULL`, and `null` is its spelling. `undefined` is rejected at the type level *and* loudly at compile time on every path — a named value, a positional element (including array holes), a template interpolation — with `SqlCompilationError` telling you to use `null`. A silently-dropped `undefined` is how a `where` clause quietly stops filtering; Voltis refuses to guess.
+- **`undefined` is not a value.** SQL has one absence, `NULL`, and `null` is its spelling. `undefined` is rejected at the type level *and* loudly at compile time on every path — a named value, a positional element (including array holes), a template interpolation — with `SqlCompilationError` telling you to use `null`. The query builder makes the same refusal for a comparand, an `in()` list element or a `values()` / `set()` cell, as a `QueryBuildError` naming the call or the column. A silently-dropped `undefined` is how a `where` clause quietly stops filtering; Voltis refuses to guess.
 - **No driver-specific wrapper types.** Rows are plain values — strings, numbers, the immutable datetime primitives, byte arrays, nested arrays and objects — with no ORM-ish behaviour attached. The primitives are value types (`toJSON()` serialises them as their ISO forms), never live objects.
 
 ---
@@ -112,7 +112,7 @@ create table users (
 
 `timestamp(3)` and `time(3)` work the same way; `date` has no fractional part. What precision 3 gives up is ordering between rows written within the same millisecond — which nothing should depend on, and which keyset pagination already settles with its primary-key tie-breaker.
 
-When a column must stay at precision 6 — a table another writer owns — three rules keep you safe: compare with `gt` / `gte` / `lt` / `lte` against values your code holds rather than `eq` against a value read from that column; use a version column, not a timestamp, for optimistic concurrency; and cast `::text` in a raw statement when the full six digits matter to you. **Keyset pagination is exact at either precision**: `paginate()` and `chunk()` carry a temporal boundary as the server's own literal, never through the primitives, so a walk over a precision-6 column visits every row exactly once.
+When a column must stay at precision 6 — a table another writer owns — these rules keep you safe: compare with `gt` / `gte` / `lt` / `lte` against values your code holds rather than `eq` against a value read from that column; use a version column, not a timestamp, for optimistic concurrency; and cast `::text` in a raw statement when the full six digits matter to you. **Keyset pagination is exact at either precision**: `paginate()` and `chunk()` carry a temporal boundary as the server's own literal, never through the primitives, so a walk over a precision-6 column visits every row exactly once.
 
 > **Planned: microsecond precision for the datetime primitives — this limitation is temporary.** The millisecond ceiling belongs to `Instant`, `LocalDateTime` and `LocalTime`, not to the database: Postgres stores and returns all six digits today, and the query builder already carries them where it must. A later release lifts the primitives to microseconds. From that release on, a precision-6 column round-trips exactly, `eq()` against a value read back from a `default now()` column holds at any precision, and the precision-3 guidance above becomes a choice rather than a rule. **Until then, treat precision 3 as the contract** — it is the one setting under which every read-then-compare is exact today.
 
@@ -124,6 +124,10 @@ When a column must stay at precision 6 — a table another writer owns — three
 | `bytea` | `Uint8Array` | Concretely a Node `Buffer`, which **is** a `Uint8Array`. |
 | arrays (`int4[]`, `text[]`, …) | a JavaScript array | Element conversions follow the element type's own row above — `int8[]` is an array of *strings*, and the temporal arrays (`date[]`, `time[]`, `timestamp[]`, `timestamptz[]`) arrive as arrays of the same primitives as their scalars. |
 | `citext` | `string` | An extension type whose OID is assigned per database, so it cannot be pinned statically. |
+
+### Column families and declared decodes
+
+The query builder types every column from its declaration rather than from a lens you write: `integer()` cells are `number`, `bigint()` cells are `string` under exactly this map, `timestamptz()` cells are `Instant`, `jsonb<Shape>()` cells are your shape. Where the map's string rule is inconvenient, the declaration carries the decode — `bigint().asNumber()` decodes under a safe-integer guard and refuses a value it cannot carry rather than rounding it; `bigint().asBigInt()` decodes exactly. See [Column types](./query-builder/columns.md) for every family and its cell type, and [Declaring tables](./query-builder/schema.md) for how a declaration becomes a row type.
 
 ### Why `int8` and `numeric` stay strings
 
@@ -169,16 +173,17 @@ const users = await DB.select<UserRow>('select id, email, active, last_seen_at f
 // users: readonly UserRow[]
 ```
 
-Two things to know:
+Things to know:
 
 - **Nothing checks the shape at runtime.** The generic asserts what you believe the SQL produces; if the statement selects different columns, the lie is yours. Write row types that follow the type map — an `int8` field is a `string`, a nullable column is `| null`.
 - **Declare row types with `type`, not `interface`.** The constraint behind the generic is `Record<string, DatabaseValue>`, and TypeScript grants the implicit index signature that satisfies it to type *aliases* only — an `interface UserRow { … }` will not compile as a row type. This is a TypeScript structural rule, not a Voltis choice.
+- **The query builder needs no lens.** A `table()` declaration *is* the row type: `typeof users.$row` (or `InferRow<typeof users>`) is inferred from the columns, follows this type map automatically, and is what `db().from(users).get()` returns — no assertion, nothing to keep in step with the SQL. The lens above is for SQL text you write yourself; when you want the row shape of a declared table in a signature, name it from the declaration. See [Declaring tables](./query-builder/schema.md#the-tables-metadata).
 
 ---
 
 ## Unicode and encoding
 
-Voltis is UTF-8 end to end, and the database boundary negotiates it explicitly: every session pins `client_encoding=UTF8` at establishment — never left to a server or locale default. Text round-trips byte-faithfully, emoji and combining marks included:
+Voltis is UTF-8 end to end, and the database boundary negotiates it explicitly: every session pins `client_encoding=UTF8` at [establishment](./connections.md) — never left to a server or locale default. Text round-trips byte-faithfully, emoji and combining marks included:
 
 ```typescript
 await DB.insert('insert into notes (body) values (:body)', { body: 'wired 🙂 é päö 中' });
@@ -195,5 +200,7 @@ const note = await DB.scalar<string>('select body from notes limit 1');
 - [Running queries](./running-queries.md) — the verbs these values flow through, and the parameter-binding rules.
 - [Tagged templates](./tagged-templates.md) — the same value domain, bound per interpolation.
 - [Connections](./connections.md) — where `client_encoding=UTF8` is pinned, and the rest of session establishment.
+- [Declaring tables](./query-builder/schema.md) — the query builder's `table()` declarations: one typed column per property, and a row type inferred instead of asserted.
+- [Column types](./query-builder/columns.md) — every column helper with the cell type it arrives as, and the declared decodes for `bigint`.
 - [Errors](./errors.md) — `SqlCompilationError` for `undefined` values, `QueryExecutionError` for server-side rejections, `UnrepresentableTemporalValueError` for temporal values outside the primitives' domain.
 - [DateTime](../datetime/index.md) — the datetime primitives themselves: construction, arithmetic, formatting, and the `Clock` facade.

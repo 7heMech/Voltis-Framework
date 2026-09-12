@@ -1,6 +1,6 @@
 # Pooling
 
-Every connection side owns a **framework-managed pool** of physical connections: bounded by `max`, healed at the checkout boundary, swept by a background reaper, and drained gracefully at shutdown. You never manage a physical connection yourself — a verb acquires one, runs, and releases it in a `finally`, failure included. The deliberate long holds are still framework-managed: a `db().transaction(...)` span holds ONE connection from `BEGIN` to settlement and releases it before its hooks run; a `db().batch(...)` holds one for its statement list (which is what lets a temp-table script keep its session); and a manual `beginTransaction()` handle holds one until you `commit()` / `rollback()` — a handle still open when its request settles is rolled back and released by the leak net, with a warning.
+Every connection side owns a **framework-managed pool** of physical connections: bounded by `max`, healed at the checkout boundary, swept by a background reaper, and drained gracefully at shutdown. You never manage a physical connection yourself — a verb acquires one, runs, and releases it in a `finally`, failure included. The deliberate long holds are still framework-managed: a `db().transaction(...)` span holds ONE connection from `BEGIN` to settlement and releases it before its hooks run; a `db().batch(...)` holds one for its statement list (which is what lets a temp-table script keep its session); a manual `beginTransaction()` handle holds one until you `commit()` / `rollback()` — a handle still open when its request settles is rolled back and released by the leak net, with a warning; and a query builder's [`stream()`](./query-builder/streaming.md) holds one from its first pull until the stream is exhausted or closed — the same leak net closes a stream its request abandoned, and the `streaming.idleTimeoutMs` watchdog is the only bound on one that keeps its connection with no request to settle.
 
 The design stance throughout: **heal at the boundaries, never mid-flight**. A dead or expired connection is destroyed when it is *handed out* or *handed back* — an in-flight query is never interrupted by pool housekeeping.
 
@@ -17,7 +17,7 @@ The design stance throughout: **heal at the boundaries, never mid-flight**. A de
 
 ## The settings
 
-Six per-pool settings, all optional — each omitted setting falls back to the framework default. The unit convention: operation **timeouts** are milliseconds (`…Ms`); connection **ages** are seconds (`…Seconds`).
+The per-pool settings are all optional — each omitted setting falls back to the framework default. The unit convention: operation **timeouts** are milliseconds (`…Ms`); connection **ages** are seconds (`…Seconds`).
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -29,6 +29,8 @@ Six per-pool settings, all optional — each omitted setting falls back to the f
 | `validatePingAfterIdleSeconds` | `60` | An acquire pays a validation ping when the connection sat idle longer than this. |
 
 Values layer per setting: the framework defaults, then the entry's `pool`, then the side's `pool` — so a side overriding only `max` keeps the entry's other numbers. The merged result is validated at boot, per side, on paths like `database.connections.primary.pool (read side).max` — see [Configuration](./configuration.md#what-gets-validated-at-boot).
+
+One setting outside the `pool` block also bounds how long a connection is held: `streaming.idleTimeoutMs` closes a `stream()` whose consumer has not pulled within the window and returns its connection — off by default, because cutting off a slow consumer is an operator's decision. See [Streaming](./query-builder/streaming.md#what-a-stream-holds--read-this-before-you-ship-one).
 
 ---
 
@@ -102,7 +104,7 @@ The reaper's timer is **unref'd**: it never holds the process open. A one-shot c
 |---|---|---|
 | `size` | gauge | Physical connections the pool currently owns — always exactly `idle + inUse + checkingOut`. |
 | `idle` | gauge | Open and waiting for work. |
-| `inUse` | gauge | Checked out to a running query right now. |
+| `inUse` | gauge | Checked out to a running query — or held by an open `stream()` between pulls — right now. A stream's connection is counted here like any other; nothing in the snapshot attributes it to the stream. |
 | `checkingOut` | gauge | Mid-boundary-check: claimed by an acquire whose validation ping is still running, or held by a release whose [session reset](#session-hygiene-at-release) is — a brief window, but still owned and counted against `max`. |
 | `creating` | gauge | Connection establishments in flight. Not yet owned (no socket exists until the connect settles), but already claiming capacity against `max`. |
 | `waiting` | gauge | Callers queued for a connection right now. |
@@ -121,7 +123,7 @@ When the application shuts down — a `SIGTERM` to a serving process, or a one-s
 1. **Waiting callers are rejected** with `PoolClosedError` — shutdown does not serve a queue.
 2. **Idle connections close immediately.**
 3. **Outstanding connections get a grace window** — `shutdownDrainGraceMs`, default 5 seconds; ONE shared window for every pool and every connection collectively, so the total drain time is one window regardless of pool count — to finish and come home: connections running queries, any an acquire had claimed but not yet been handed, and any mid-way through a release-time session reset. The drain completes *early* the moment the last one settles.
-4. **Survivors are force-closed** when the window expires — and counted, never hidden.
+4. **Survivors are force-closed** when the window expires — and counted, never hidden. An open `stream()` is a survivor like any other: its pending read fails with [`ConnectionLostError`](./errors.md#connectionlosterror) rather than hanging, and the stream is over.
 
 The grace can never blow the overall shutdown ceiling, twice over: setting `shutdownDrainGraceMs` at or above `app.shutdown.timeoutMs` **fails the boot** (a grace the ceiling could never honour), and at drain time the effective window is **clamped to the budget actually remaining** — the HTTP drain and earlier hooks may have spent most of it — with a `Database`-channel warning naming both numbers when the clamp bites. The database drain is never the step the shutdown watchdog names.
 
@@ -146,4 +148,5 @@ The drain runs inside the framework's ordered shutdown sequence — after the HT
 - [Read/write splitting](./read-write-splitting.md) — why a side owns a pool, and per-side pool sizing.
 - [Transactions](./transactions.md) — the deliberate long holds this page names: the transaction span, the batch list, and the manual handle with its leak net.
 - [Monitoring](./monitoring.md) — `stats()` as a monitoring surface, and the maintenance warnings' log channel.
+- [Streaming](./query-builder/streaming.md) — the long hold a stream is: one connection from the first pull to the close, the idle watchdog, and what the drain does to an open stream.
 - [Graceful shutdown](../system/shutdown.md) — the sequence the drain runs inside.

@@ -207,6 +207,8 @@ The most common cause is **not** active tampering — it's usually a caller-side
 
 The error message **does not** name which field diverged — version, purpose, AAD, ciphertext, IV. Surfacing that would create a discriminating oracle that helps an attacker narrow down what they tampered with. Debugging legitimate mismatches is the caller's responsibility (check your own AAD/purpose call sites).
 
+A read of an [encrypted database column](../database/query-builder/encrypted-columns.md#failures) that hits this error surfaces it as [`ColumnDecryptionError`](../database/errors.md#columndecryptionerror), naming the column and carrying this error as its `cause` — the row fails as a whole rather than handing back a `null` where a value should be.
+
 The error carries `algorithm` so logs can capture which cipher rejected the payload during incident response:
 
 ```typescript

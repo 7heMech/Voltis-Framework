@@ -11,7 +11,7 @@ config entry ('primary')
             search_path, statement_timeout applied at establishment
 ```
 
-What you hold in code — the thing `db()` returns, `DB.*` delegates to, and DI injects — is the *logical* connection for an entry: the query surface over that entry's sides and pools. You never hold a physical connection; the pool hands one out per query and takes it back in a `finally`. See [Pooling](./pooling.md).
+What you hold in code — the thing `db()` returns, `DB.*` delegates to, and DI injects — is the *logical* connection for an entry: the query surface over that entry's sides and pools. You never hold a physical connection; the pool hands one out per query and takes it back in a `finally` — the deliberate exceptions being a transaction's span and a query builder [`stream()`](./query-builder/streaming.md), which keeps its connection from the first pull until the stream is exhausted or closed. See [Pooling](./pooling.md).
 
 ---
 
@@ -113,7 +113,7 @@ Postgres schema resolution order — PATH, but for schemas — as an array of na
 
 A **server-side** kill switch for runaway queries on this entry's sessions, in milliseconds. When a query exceeds it, the *server* cancels the statement: the query rejects with [`StatementTimeoutError`](./errors.md#statementtimeouterror) (a `QueryExecutionError` subclass carrying SQLSTATE `57014`, "canceling statement due to statement timeout"), and — because cancellation is a query-level event — **the connection survives** and returns to the pool healthy. `null` means no server-side timeout.
 
-This is a different instrument from the pool's `acquireTimeoutMs` (how long a caller waits for a connection) — one bounds waiting for capacity, the other bounds the query itself.
+This is a different instrument from the pool's `acquireTimeoutMs` (how long a caller waits for a connection) — one bounds waiting for capacity, the other bounds the query itself — and from `streaming.idleTimeoutMs`, which bounds how long a query builder `stream()` may sit between pulls. The three cover different phases: a suspended stream cursor looks *active* to the server, so `statement_timeout` is the only server-side guard that can end one no request will settle, and it only fires on a pull that is actually running. See [Streaming](./query-builder/streaming.md#what-a-stream-holds--read-this-before-you-ship-one).
 
 ---
 

@@ -144,7 +144,7 @@ Every multi-page documentation topic must end with a `## Related` section listin
 ### What NOT to include
 
 - Tutorials, blog posts, or external links.
-- Every page in the module — pick the 3–6 most relevant.
+- Every page in the module. Aim for the 3–6 most relevant — a target, not a cap. A page that genuinely touches more (a deployment checklist that spans every production-relevant setting, a module's `errors.md`, a page several modules meet at) may list more, provided every link still earns its place with a reason a reader would follow it. Trim by relevance, never by count.
 - Pages the current page does not actually relate to. The section is curated navigation, not a sitemap.
 
 ### Shape
@@ -171,7 +171,7 @@ A leading `---` separator above the heading is conventional — it visually anch
 
 Treat the Related sections as part of the codebase, not as one-time content. When you:
 
-- **Add a new page**: scan the sibling pages and add back-links from any that should now mention the new page. If `errors.md` already lists `aad.md` as related, and you're adding `purposes.md`, `errors.md`'s Related section probably wants to mention `purposes.md` too.
+- **Add a new page**: scan the sibling pages and add back-links from any that should now mention the new page. If `errors.md` already lists `aad.md` as related, and you're adding `purposes.md`, `errors.md`'s Related section probably wants to mention `purposes.md` too. A new back-link is added **beside** the existing links, never in place of one — dropping a still-relevant link to keep the list at some length is how a footer loses the page a reader actually needed.
 - **Rename or move a page**: grep for the old path across all `## Related` sections and update the references.
 - **Delete a page**: same — grep and remove dangling links.
 

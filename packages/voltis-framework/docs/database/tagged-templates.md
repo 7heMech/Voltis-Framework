@@ -19,7 +19,7 @@ The tag returns a **lazy handle** — nothing executes until you consume it — 
 
 ## What an interpolation becomes
 
-Three kinds of interpolation are recognised structurally; **everything else is a bound value**:
+Some kinds of interpolation are recognised structurally; **everything else is a bound value**:
 
 | You interpolate | It becomes |
 |---|---|
@@ -27,6 +27,11 @@ Three kinds of interpolation are recognised structurally; **everything else is a
 | An **array** | **One** bound Postgres array parameter — pair it with `any(...)`, it is never expanded into an IN-list. |
 | `identifier('column_name')` | An escaped identifier spliced into the text — never bound, never raw. |
 | Another (unconsumed) `sql` handle | Its text spliced inline, its binds renumbered into this statement. |
+| A **select builder** — `db().from(users).where(…)` | Its compiled statement spliced inline as a subquery, its binds renumbered into this statement. A lock clause it carries rides the top-level command and is judged where the template executes (see [Locking reads](./query-builder/locking.md)). A builder that binds an **encrypted column's** value is refused — the template path never encrypts. |
+| A `table()` or `alias()` reference | The escaped, schema-qualified name — `"users"`, `"app"."users"`, `"users" as "u"` for an alias. |
+| A column — `users.email` — or any builder expression | Its SQL, qualified by the table's alias: `"users"."email"`; values inside an expression stay bound. |
+| A column set — `users.$except(users.settings)` | A comma-separated select list of the remaining columns; a set that holds an encrypted column, or excludes every column, is refused. |
+| A named query — `select.as('recent')` — or a `valuesSource(...)` list | A row source: the subquery (or `values` list) with its alias, ready for a `from` or `join`. |
 | `undefined` | A loud `SqlCompilationError` — use `null` for SQL `NULL`. |
 
 ```typescript
@@ -35,13 +40,13 @@ const matched = await db().sql`select * from users where email = any(${emails})`
 // One bind: the whole array travels as a single Postgres array value.
 ```
 
-Values follow the same domain and type map as the verbs — see [Values and types](./values-and-types.md).
+Values follow the same domain and type map as the verbs — see [Values and types](./values-and-types.md). The **write builders** (`insert` / `update` / `delete` / `merge` / `truncate`) do not splice: interpolating one is refused as "not a database value" — run a write through its own `execute()`, or name it as a data-modifying CTE with the builder's `with()` ([Composing queries](./query-builder/composing-queries.md#data-modifying-ctes)).
 
 ---
 
 ## Dynamic identifiers — `identifier(name)`
 
-Column and table names cannot be bound parameters — the server needs them at parse time. Interpolating a plain string would bind it (and produce SQL comparing a column *to a string*), so dynamic identifiers go through `identifier()`:
+Column and table names cannot be bound parameters — the server needs them at parse time. Interpolating a plain string would bind it (and produce SQL comparing a column *to a string*), so dynamic identifiers go through `identifier()`. A name the schema already declares needs none of this — interpolate the column reference (`${users.email}`) or the table (`${users}`) and it writes its own escaped identifier; `identifier()` is the escape hatch for a name no declaration carries:
 
 ```typescript
 import { db } from 'voltis/database';
@@ -88,6 +93,7 @@ The semantics that make the handle safe to pass around:
 - **`value()` throws `EmptyResultError`** over zero rows (and a zero-column row), and [`AmbiguousColumnError`](./errors.md#ambiguouscolumnerror) when the first column's name recurs in the projection — same contract as `scalar()`, [rules and rationale there](./running-queries.md#scalarsql-parameters).
 - **Failures are rejections, never sync throws.** Even a compile-time problem (an `undefined` interpolation) surfaces as a rejection at consumption — a thenable must never throw synchronously.
 - **The row type parameter is a typed lens**, exactly as on the verbs — it asserts, nothing validates. See [Typing your rows](./values-and-types.md#typing-your-rows).
+- **A handle cannot run while the transaction's stream is open.** One cursor at a time per transaction: consuming a handle inside a `transaction()` callback while a `stream()` opened on that transaction is still open throws [`TransactionStreamOpenError`](./errors.md#transactionstreamopenerror) — finish or `close()` the stream first. See [Streaming](./query-builder/streaming.md#streams-inside-a-transaction).
 - **A handle written inside a transaction belongs inside it — and BINDS to it.** The session active at creation is captured, so a handle created in a `transaction()` callback — via `trx.sql` or `db().sql` — but consumed after settlement throws [`TransactionSettledError`](./errors.md#transactionsettlederror) rather than silently running outside the transaction it was written in. A handle created outside any transaction joins whatever is ambient when it is consumed. Consume your queries inside the callback; see [Transactions](./transactions.md#ambient-participation--everything-inside-joins).
 
 ---
@@ -103,7 +109,7 @@ pending.toStatement();
 // → { text: "select * from users where id = $1", parameters: [42] }
 ```
 
-It compiles fresh on every call and does not consume the handle — the query is still lazy, still unexecuted.
+It compiles fresh on every call and does not consume the handle — the query is still lazy, still unexecuted. The builder's counterparts are `toSql()` (the same `{ text, parameters }` form) and `toDebugSql()` (values rendered inline for reading); a handle has `toStatement()` only. See [Inspecting and explaining](./query-builder/debugging.md).
 
 ---
 
@@ -173,7 +179,7 @@ const posts = await postsOrderedBy(db().identifier('title'), since);
 
 ## Routing — tagged SQL is a write
 
-Templates are **never parsed to guess intent**: on a split connection, a tagged statement routes to the **write side** regardless of its text — even with zero interpolations, `` db().sql`select 1` `` is treated as a potential write. This is the deliberate asymmetry with the verbs, whose names declare their nature.
+Templates are **never parsed to guess intent**: on a split connection, a tagged statement routes to the **write side** regardless of its text — even with zero interpolations, `` db().sql`select 1` `` is treated as a potential write. This is the deliberate asymmetry with the verbs, whose names declare their nature — and with the query builder, which derives the nature from the statement it compiled (a select is a read, a write or a select whose `with()` carries a write is a write). Three surfaces, three answers: the verbs declare, templates always write, builders derive.
 
 Reading from a replica is a three-character pin:
 
@@ -193,4 +199,6 @@ The side is resolved when the handle first *executes* (consumption time), not wh
 - [Values and types](./values-and-types.md) — what an interpolated value may be, and what the rows come back as.
 - [Read/write splitting](./read-write-splitting.md) — why the tag routes write, the `read` pin, and sticky read-your-writes.
 - [Transactions](./transactions.md) — templates join a transaction ambiently, and the consume-inside-the-callback rule for lazy handles.
+- [Composing queries](./query-builder/composing-queries.md) — splicing a select builder into a template, and the builder's own `with()` for the writes a template cannot splice.
+- [Expressions](./query-builder/expressions.md#the-sql-fragment) — the `sql` fragment helper: the composing twin of this tag, for a fragment *inside* a builder.
 - [Errors](./errors.md) — `SqlCompilationError` for bad interpolations and identifiers; `QueryExecutionError` for server failures.

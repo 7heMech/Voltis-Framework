@@ -76,9 +76,10 @@ export const databaseConfig: DatabaseConfigShape = {
      * Streaming — the idle watchdog for stream() consumers. A stream holds
      * its connection between pulls; when this window passes with no pull,
      * the cursor is closed, the connection released, and the next pull
-     * rejects with StreamIdleTimeoutError. null → off: cutting off a slow
-     * consumer is an operator's decision. stream({ idleTimeoutMs })
-     * overrides per call.
+     * rejects with StreamIdleTimeoutError. An abandoned stream looks active
+     * to the server — idle-session timeouts never reclaim it — so this
+     * window is the safeguard. null → off: cutting off a slow consumer is
+     * an operator's decision. stream({ idleTimeoutMs }) overrides per call.
      */
     streaming: {
         idleTimeoutMs: null,            // e.g. 30_000

@@ -154,6 +154,15 @@ A purpose name is a stable string identifier you pick once and live with. There 
 
 Treat purpose strings as carefully as you treat config keys — once a purpose ships to production, renaming it is a real migration. See [Renaming or rotating a purpose](#renaming-or-rotating-a-purpose) for the pattern.
 
+### Framework-minted purposes
+
+Two framework features mint purposes of their own, through the same `forPurpose(...)` machinery — so they are cryptographically independent of every purpose you pick, and of each other:
+
+- **Encrypted database columns** derive `database.column:<table>.<column>` — or `database.column:<schema>.<table>.<column>` for a table declared under a schema — from the declaration, unless the column pins an explicit `purpose`. A `.` or `\` inside a name is escaped (`\.` and `\\`), so a table literally named `tenant.users` and the table `users` under the schema `tenant` never share a purpose. The derived name lands in every stored token's envelope like any other purpose, and `Lockbox.forPurpose('database.column:users.journal')` reads what the builder wrote. See [Encrypted columns](../database/query-builder/encrypted-columns.md#the-purpose-contract).
+- **Keyset pagination cursors** are protected under `database.pagination-cursor`, with the query's fingerprint as AAD. See [Pagination — cursors](../database/query-builder/pagination.md#cursors).
+
+Neither name is reserved from you — a userland `forPurpose('database.column:…')` derives the same key, which is exactly what makes the interop above work — but pick your own names outside the `database.` prefix so intent stays legible.
+
 ---
 
 ## Renaming or rotating a purpose
@@ -165,6 +174,8 @@ Changing `Lockbox.forPurpose('email-verify')` to `Lockbox.forPurpose('verify-ema
 There is **no in-framework alias mechanism** for purpose-name changes. There can't be one without weakening the symmetry guarantee that makes `forPurpose` a real isolation primitive: any "try the new name, fall back to the old name" path would let an attacker who controls the envelope's purpose field shift bytes between purpose spaces.
 
 If you must change a purpose name, you have two patterns — both work, but they're for different situations.
+
+The same rule reaches encrypted database columns from the other direction: a column that never pinned a `purpose` derives it from its table and column names, so **renaming the column, the table or its schema is a purpose rename** — every stored token stops decrypting, surfacing as [`ColumnDecryptionError`](../database/errors.md#columndecryptionerror) on the first read. Pin `purpose` to the old derived name *before* the rename, or migrate with the patterns below. See [Encrypted columns — renaming is a purpose change](../database/query-builder/encrypted-columns.md#renaming-is-a-purpose-change).
 
 ### Pattern 1 — Parallel-purpose migration (recommended)
 
@@ -276,3 +287,4 @@ This is invisible to userland — the cache only matters if you're writing a str
 - [AAD](./aad.md) — instance-level binding, often combined with purposes.
 - [Key rotation](./key-rotation.md) — how purposes interact with `APP_KEY` rotation.
 - [Wire format](./wire-format.md) — how `purpose` appears in the envelope and what gets bound into the auth tag.
+- [Encrypted columns](../database/query-builder/encrypted-columns.md) — the database module's purpose-minting consumer: the derived `database.column:…` names, the rename hazard, and reading the tokens yourself.
