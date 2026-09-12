@@ -54,7 +54,9 @@ export const databaseConfig: DatabaseConfigShape = {
 
         // The server terminates a session idle inside a transaction this
         // long (the pool heals from it) — the deep safety net for leaked
-        // beginTransaction() handles. null → off.
+        // beginTransaction() handles. It never reclaims an abandoned
+        // stream() — a suspended cursor looks active to the server, not
+        // idle; streaming.idleTimeoutMs is that net. null → off.
         idleInTransactionTimeoutMs: null,   // e.g. 60_000
 
         // 'log' — a failing afterCommit hook is logged at error level and

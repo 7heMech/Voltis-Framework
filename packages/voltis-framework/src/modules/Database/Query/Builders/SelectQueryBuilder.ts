@@ -498,7 +498,8 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     }
 
     // ------------------------------------------------------------------
-    // Locks — write-natured, refused outside a transaction
+    // Locks — a property of the compiled statement, not a routing
+    // nature; the executing connection refuses one outside a transaction
     // ------------------------------------------------------------------
 
     public lockForUpdate(options: LockOptions = {}): SelectQueryBuilder<State>

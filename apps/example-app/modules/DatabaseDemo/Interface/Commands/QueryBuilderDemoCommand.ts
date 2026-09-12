@@ -9,9 +9,9 @@ import { declareDemoUsers, demoUsersCreateStatement } from '@modules/DatabaseDem
  * builder the HTTP routes use, inside the command's own request scope.
  * It declares and creates its OWN copies of the two demo tables so the
  * routes' rows are never touched, runs the tour — a typed join with
- * `dump()` printing the SQL it is about to run, an upsert, a filtered
- * count, a fixed-boundary `chunk()` walk, a `stream()`, a keyset page
- * and a transaction — and drops its tables on the way out.
+ * `dumpDebugSql()` printing the SQL it is about to run, an upsert, a
+ * filtered count, a fixed-boundary `chunk()` walk, a `stream()`, a
+ * keyset page and a transaction — and drops its tables on the way out.
  *
  *   bun voltis db:query-demo
  */
@@ -20,7 +20,7 @@ export class QueryBuilderDemoCommand extends ConsoleCommand
     public static readonly signature = defineSignature('db:query-demo');
 
     public static readonly description =
-        'Showcase the query builder: typed reads and writes, dump(), chunk(), stream() and pagination.';
+        'Showcase the query builder: typed reads and writes, dumpDebugSql(), chunk(), stream() and pagination.';
 
     public async handle(): Promise<number>
     {
@@ -47,13 +47,15 @@ export class QueryBuilderDemoCommand extends ConsoleCommand
             this.io.info(`Inserted ${insertedCount} row(s) from one values() list.`);
             this.io.newline();
 
-            // dump() prints the debug rendering — values inlined, a
-            // developer's aid outside the log system — then the query
-            // runs exactly as built. Given a sink, dump() hands over the
-            // raw string, so the sink owns the echo: the rendering
-            // embeds bound values, which in a real app came from outside
-            // this process, and every such echo goes through sanitise().
-            this.io.comment('The join, as dump() renders it:');
+            // dumpDebugSql() prints the debug rendering — values inlined,
+            // a developer's aid outside the log system (dump() prints the
+            // placeholder form with a parameter count) — then the query
+            // runs exactly as built. Given a sink, dumpDebugSql() hands
+            // over the raw string, so the sink owns the echo: the
+            // rendering embeds bound values, which in a real app came from
+            // outside this process, and every such echo goes through
+            // sanitise().
+            this.io.comment('The join, as dumpDebugSql() renders it:');
             const proMembers = await db().from(users)
                 .innerJoin(teams, teams.id.eq(users.teamId))
                 .select(users.email, teams.name.as('team'))
