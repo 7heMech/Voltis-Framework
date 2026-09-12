@@ -504,7 +504,7 @@ v.zonedDateTime({ format?: string, requireZoneSuffix?: boolean });
 v.duration({ allowCalendarUnits?: boolean });   // no `format` — ISO 8601 duration only
 ```
 
-`{ format }` accepts the same [Voltis format tokens](../datetime/formatting.md#format-tokens---formattoken--locale--) that `.format(token)` uses on each type — `yyyy`, `MM`, `dd`, `HH`, `mm`, `ss`, `SSS`, `XXX`, etc. With a format set, the canonical ISO form is no longer accepted.
+`{ format }` accepts the same [Voltis format tokens](../datetime/formatting.md#format-tokens--formattoken--locale-) that `.format(token)` uses on each type — `yyyy`, `MM`, `dd`, `HH`, `mm`, `ss`, `SSS`, `XXX`, etc. With a format set, the canonical ISO form is no longer accepted.
 
 ```typescript
 v.localDate({ format: 'dd/MM/yyyy' }).required();    // accepts '15/06/2024'

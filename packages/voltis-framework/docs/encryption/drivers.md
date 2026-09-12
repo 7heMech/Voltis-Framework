@@ -222,6 +222,6 @@ That separation keeps drivers stateless and replaceable. Adding a new driver doe
 ## Related
 
 - [The Lockbox facade — `driver(...)`](./lockbox.md#lockboxdrivername) — selecting a non-default driver per call.
-- [Configuration](./configuration.md#config-encryption-ts-cipher-selection-and-tunables) — `default` cipher and `aes-256-cbc.hmac` tunable.
+- [Configuration](./configuration.md#configencryptionts--cipher-selection-and-tunables) — `default` cipher and `aes-256-cbc.hmac` tunable.
 - [Wire format — alg + per-algorithm fields](./wire-format.md) — what each driver writes to the envelope.
 - [Errors — `UnsupportedAlgorithmError`](./errors.md#unsupportedalgorithmerror) — decrypt-time mismatch handling.

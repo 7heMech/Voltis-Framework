@@ -17,7 +17,7 @@ import { lockbox } from 'voltis/encryption';
 const token = await lockbox().encrypt('hello');
 ```
 
-For explicit constructor injection, `EncryptionManager` is also exported as a class — see [the engine](#the-engine-encryptionmanager) at the bottom.
+For explicit constructor injection, `EncryptionManager` is also exported as a class — see [the engine](#the-engine--encryptionmanager) at the bottom.
 
 ---
 
@@ -93,7 +93,7 @@ const plaintext = await Lockbox.decryptBuffer(envelopeBytes);
 
 `Result`-returning variant for callers where a failed decrypt is a normal flow — iterating over rows where some may have been encrypted with a long-gone key, validating user-supplied tokens that might be stale, etc.
 
-Only `EncryptionError` subclasses are wrapped into `Result.error`; anything else (a driver bug, a native crypto failure, an unrelated programmer error) still throws. See the family-scoped catch in [Errors](./errors.md#tryDecrypt).
+Only `EncryptionError` subclasses are wrapped into `Result.error`; anything else (a driver bug, a native crypto failure, an unrelated programmer error) still throws. See the family-scoped catch in [Errors](./errors.md#catching-the-whole-family).
 
 ```typescript
 import { Lockbox, KeyNotFoundError, TamperedPayloadError } from 'voltis/encryption';

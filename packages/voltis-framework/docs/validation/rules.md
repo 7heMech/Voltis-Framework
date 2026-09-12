@@ -397,7 +397,7 @@ v.duration({ allowCalendarUnits? }).required();           // → Duration
 | `v.zonedDateTime()` | Voltis token override (interpreted in `config('app.timezone')`) | — | `requireZoneSuffix: boolean` |
 | `v.duration()` | — | — | `allowCalendarUnits: boolean` |
 
-The format-token grammar is shared with `.format(token)` on each `voltis/datetime` type — see [Formatting](../datetime/formatting.md#format-tokens---formattoken--locale--) for the full reference.
+The format-token grammar is shared with `.format(token)` on each `voltis/datetime` type — see [Formatting](../datetime/formatting.md#format-tokens--formattoken--locale-) for the full reference.
 
 ### Comparison rules
 

@@ -269,7 +269,7 @@ Every method that can fail surfaces failure through one of two patterns:
 - **`make` / `verify`** never throw and never return `Result`. They return `Promise<string>` and `Promise<boolean>` respectively; failure of `verify` collapses to `false`.
 - **`inspect`** returns `Result<HashInfo, InvalidHashFormatError>` — invalid input is a parser outcome, not an exception.
 - **`driver(name)`** throws `UnsupportedAlgorithmError` for a name not in `HashAlgorithm`. The error message lists every registered algorithm so the developer sees the menu immediately.
-- **`calibrate()`** throws `CalibrationFailedError` when the configured budget excludes the OWASP-recommended safety floor (19 MiB minimum). See [Calibration](./calibration.md#failure-mode).
+- **`calibrate()`** throws `CalibrationFailedError` when the configured budget excludes the OWASP-recommended safety floor (19 MiB minimum). See [Calibration](./calibration.md#failure-mode--calibrationfailederror).
 
 All of these extend `HashingError`, the module-level family base. A single HttpKernel mapping catches the whole module:
 
