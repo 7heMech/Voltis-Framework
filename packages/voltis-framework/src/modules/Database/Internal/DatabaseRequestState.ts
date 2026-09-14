@@ -1,5 +1,6 @@
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { OpenManualTransaction } from "@voltis/modules/Database/Types/OpenManualTransaction";
+import type { OpenStream } from "@voltis/modules/Database/Query/Execution/Types/OpenStream";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 
 /**
@@ -8,23 +9,27 @@ import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifet
  * command invocation, or out-of-band frame, never shared across
  * concurrent work.
  *
- * It carries two concerns. The sticky read-your-writes flags: once an
+ * It carries three concerns. The sticky read-your-writes flags: once an
  * invocation performs a write-routed query on a connection, that
  * connection's name is flagged here and the invocation's later
  * read-routed queries stay on the write side, so replication lag can
- * never lose the caller's own writes. And the open-manual-transaction
+ * never lose the caller's own writes. The open-manual-transaction
  * registry: every `beginTransaction()` handle opened inside a live
  * frame registers here, so a handle still open when the request
  * settles is rolled back, its connection returned to the pool, and
- * the leak named in a warning. Both ride a request-scoped SERVICE
- * rather than a channel context deliberately — the instance store
- * exists in every frame kind, so they behave identically for HTTP,
- * console, and out-of-band work.
+ * the leak named in a warning. And the open-stream registry, the same
+ * net for the other object that holds a connection across awaits: a
+ * stream nobody finished iterating is closed when the request settles.
+ * All three ride a request-scoped SERVICE rather than a channel
+ * context deliberately — the instance store exists in every frame
+ * kind, so they behave identically for HTTP, console, and out-of-band
+ * work.
  */
 export class DatabaseRequestState
 {
     private readonly stickyWriteConnectionNames = new Set<string>();
     private readonly openManualTransactionRegisteredAtMs = new Map<OpenManualTransaction, number>();
+    private readonly openStreamRegisteredAtMs = new Map<OpenStream, number>();
     private hasRegisteredDisposalListener = false;
 
     public flagStickyWrite(connectionName: string): void
@@ -48,7 +53,40 @@ export class DatabaseRequestState
     public registerOpenManualTransaction(handle: OpenManualTransaction, store: RequestScopedInstanceStore): void
     {
         this.openManualTransactionRegisteredAtMs.set(handle, performance.now());
+        this.armDisposalSweep(store);
+    }
 
+    /** A settled handle needs no net — the settle path clears its registration. */
+    public clearSettledManualTransaction(handle: OpenManualTransaction): void
+    {
+        this.openManualTransactionRegisteredAtMs.delete(handle);
+    }
+
+    /**
+     * Arm the leak net for one open stream, on the same terms as a
+     * manual transaction: `store` is this instance's OWN store, and the
+     * disposal listener is registered once for both registries.
+     */
+    public registerOpenStream(stream: OpenStream, store: RequestScopedInstanceStore): void
+    {
+        this.openStreamRegisteredAtMs.set(stream, performance.now());
+        this.armDisposalSweep(store);
+    }
+
+    /** A stream that reached its own end, or was closed, needs no net. */
+    public clearClosedStream(stream: OpenStream): void
+    {
+        this.openStreamRegisteredAtMs.delete(stream);
+    }
+
+    /**
+     * One disposal listener for both registries. Streams are swept
+     * FIRST: a stream opened inside a manual transaction holds that
+     * transaction's own connection, and the rollback about to be sent
+     * on it is a statement the session refuses while a stream is open.
+     */
+    private armDisposalSweep(store: RequestScopedInstanceStore): void
+    {
         if (this.hasRegisteredDisposalListener)
         {
             return;
@@ -57,14 +95,84 @@ export class DatabaseRequestState
         this.hasRegisteredDisposalListener = true;
         store.onDispose(() =>
         {
+            this.closeLeakedStreams();
             this.rollBackLeakedManualTransactions();
         });
     }
 
-    /** A settled handle needs no net — the settle path clears its registration. */
-    public clearSettledManualTransaction(handle: OpenManualTransaction): void
+    /**
+     * The stream half of the store-disposal sweep: every stream still
+     * open when its request settled is holding a connection nobody
+     * will pull from again. Each close is fire-and-forget with its own
+     * `.catch` — disposal is synchronous — and per-stream isolated, so
+     * one broken stream cannot strand the rest.
+     */
+    private closeLeakedStreams(): void
     {
-        this.openManualTransactionRegisteredAtMs.delete(handle);
+        try
+        {
+            for (const [stream, registeredAtMonotonicMs] of this.openStreamRegisteredAtMs)
+            {
+                try
+                {
+                    this.closeOneLeakedStream(stream, registeredAtMonotonicMs);
+                }
+                catch (streamSweepFailure)
+                {
+                    this.reportStreamSweepFailure(stream, streamSweepFailure);
+                }
+            }
+        }
+        finally
+        {
+            this.openStreamRegisteredAtMs.clear();
+        }
+    }
+
+    private closeOneLeakedStream(stream: OpenStream, registeredAtMonotonicMs: number): void
+    {
+        if (stream.isOpen === false)
+        {
+            return;
+        }
+
+        const openForMs = Math.round(performance.now() - registeredAtMonotonicMs);
+
+        log().channel("Database").warn(
+            `A stream on '${stream.connectionName}' was still open when its request settled — closing its cursor ` +
+            `and returning the connection to the pool. It had been open for ${openForMs}ms; finish every stream, ` +
+            `break out of it, or close() it before the request ends.`,
+            {
+                connection: stream.connectionName,
+                openForMs,
+                sql: stream.statementDescription.sql,
+                parameterCount: stream.statementDescription.parameterCount,
+            }
+        );
+
+        stream.close().catch((closeFailure: unknown) =>
+        {
+            this.reportStreamSweepFailure(stream, closeFailure);
+        });
+    }
+
+    private reportStreamSweepFailure(stream: OpenStream, sweepFailure: unknown): void
+    {
+        try
+        {
+            log().channel("Database").warn(
+                `Closing the leaked stream on '${stream.connectionName}' failed — the connection is likely already ` +
+                `gone, and its pool heals independently.`,
+                {
+                    connection: stream.connectionName,
+                    error: sweepFailure instanceof Error ? sweepFailure.message : String(sweepFailure),
+                }
+            );
+        }
+        catch (reportingFailure)
+        {
+            reportError(reportingFailure);
+        }
     }
 
     /**

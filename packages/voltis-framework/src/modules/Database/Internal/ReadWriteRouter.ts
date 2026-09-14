@@ -1,7 +1,14 @@
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+
+/** The per-invocation state and the store it was resolved through — what a leak-net registration needs, as one value. */
+export type ResolvedRequestState = {
+    readonly state: DatabaseRequestState;
+    readonly store: RequestScopedInstanceStore;
+};
 
 /**
  * Decides which pool side serves one operation, in strict priority
@@ -67,9 +74,9 @@ export class ReadWriteRouter
             return ConnectionSide.Write;
         }
 
-        const requestState = await this.resolveRequestState();
+        const resolved = await this.resolveRequestState();
 
-        if (requestState !== null && requestState.hasStickyWrite(this.connectionName))
+        if (resolved !== null && resolved.state.hasStickyWrite(this.connectionName))
         {
             return ConnectionSide.Write;
         }
@@ -86,11 +93,11 @@ export class ReadWriteRouter
             return;
         }
 
-        const requestState = await this.resolveRequestState();
+        const resolved = await this.resolveRequestState();
 
-        if (requestState !== null)
+        if (resolved !== null)
         {
-            requestState.flagStickyWrite(this.connectionName);
+            resolved.state.flagStickyWrite(this.connectionName);
         }
     }
 
@@ -100,8 +107,15 @@ export class ReadWriteRouter
      * request-scoped registration memoises there, so every resolution
      * within one invocation returns the same instance and nothing
      * lands on this singleton.
+     *
+     * Public because sticky is not its only reader: a stream's pooled
+     * lease registers with the same per-invocation state so an
+     * abandoned stream is closed when the request settles, and both
+     * must reach it by exactly this route. The store comes back beside
+     * the state because a registration needs it, as
+     * `registerOpenManualTransaction(handle, store)` does.
      */
-    private async resolveRequestState(): Promise<DatabaseRequestState | null>
+    public async resolveRequestState(): Promise<ResolvedRequestState | null>
     {
         // No LIVE scope: either this call is outside any request or
         // command invocation, or it is a continuation that outlived its
@@ -122,6 +136,8 @@ export class ReadWriteRouter
             return null;
         }
 
-        return await this.container.resolve(DatabaseRequestState, activeFrame.requestScopedInstanceStore);
+        const store = activeFrame.requestScopedInstanceStore;
+
+        return { state: await this.container.resolve(DatabaseRequestState, store), store };
     }
 }

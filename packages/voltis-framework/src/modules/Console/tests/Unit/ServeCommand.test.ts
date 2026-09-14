@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { CommandContext } from "@voltis/modules/Console/CommandContext";
+import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { ServeCommand } from "@voltis/modules/Console/Commands/ServeCommand";
 import { Input } from "@voltis/modules/Console/Input/Input";
 import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
@@ -8,6 +9,7 @@ import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/Con
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
 import { ShutdownConsoleReporter } from "@voltis/modules/Console/Rendering/ShutdownConsoleReporter";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import type { BootCheckReport } from "@voltis/modules/Database/Types/BootCheckReport";
 import type { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
 import type { Application } from "@voltis/modules/System/Application";
 import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
@@ -62,6 +64,9 @@ function createDiscardingStream(collect: (chunk: string) => void): NodeJS.WriteS
 type StartupBoxSources = {
     readonly serverUrl?: string;
     readonly environment?: string;
+
+    /** What the Database rows are rendered from; defaults to a database nobody configured. */
+    readonly bootCheckReport?: BootCheckReport;
 };
 
 /**
@@ -97,9 +102,9 @@ function createRecordingApplication(
             resolve: async function (): Promise<unknown>
             {
                 return {
-                    bootCheckReport: function (): { kind: "not-configured" }
+                    bootCheckReport: function (): BootCheckReport
                     {
-                        return { kind: "not-configured" };
+                        return boxSources.bootCheckReport ?? { kind: "not-configured" };
                     },
                     shutdownReport: function (): null
                     {
@@ -303,6 +308,59 @@ describe("ServeCommand — the startup box and --detached", () => {
         // remainder — the rows still carry their (defanged) content.
         expect(probe.stdout()).toContain("http://spoofed.internal[2J/");
         expect(probe.stdout()).toContain("produc]0;pwnedtion");
+    });
+
+
+    test("an unsupported server is rendered as its own Database row — the version, the verdict, and the server's own detail", async () => {
+        // The floor aborts the boot under every mode, so this row is
+        // what an operator reads on the way to that failure: the box is
+        // rendered before the abort surfaces, and a row that said
+        // "unreachable" would send them to check a network that is
+        // perfectly fine.
+        const probe = createServeCommandProbe({
+            bootCheckReport: {
+                kind: "checked",
+                outcomes: [{
+                    connectionName: "primary",
+                    side: ConnectionSide.Write,
+                    status: "unsupported",
+                    serverVersion: "PostgreSQL 17.13",
+                    serverVersionNum: 170013,
+                    isEncrypted: false,
+                    durationMs: 4,
+                    failureDetail: "the server is PostgreSQL 17.13 (server_version_num 170013) — Voltis requires PostgreSQL 18 or later",
+                }],
+            },
+        });
+
+        await runServeUntilItParks(probe, { detached: false });
+
+        expect(probe.stdout()).toContain("primary — PostgreSQL 17.13 — unsupported:");
+        expect(probe.stdout()).toContain("Voltis requires PostgreSQL 18 or later");
+    });
+
+    test("the unsupported row sanitises the server's own text — a version banner is outside-the-process state like any other", async () => {
+        const probe = createServeCommandProbe({
+            bootCheckReport: {
+                kind: "checked",
+                outcomes: [{
+                    connectionName: "primary",
+                    side: ConnectionSide.Write,
+                    status: "unsupported",
+                    serverVersion: "PostgreSQL 17\u001B[2J.13",
+                    serverVersionNum: 170013,
+                    isEncrypted: false,
+                    durationMs: 4,
+                    failureDetail: "too old\u0007",
+                }],
+            },
+        });
+
+        await runServeUntilItParks(probe, { detached: false });
+
+        expect(probe.stdout()).not.toContain("\u001B");
+        expect(probe.stdout()).not.toContain("\u0007");
+        expect(probe.stdout()).toContain("PostgreSQL 17[2J.13 — unsupported: too old");
     });
 
     test("--detached skips the startup box while the shutdown reporter stays attached", async () => {

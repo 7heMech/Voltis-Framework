@@ -9,6 +9,12 @@ import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompile
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
 import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
 
+import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { archive, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "@voltis/modules/Database/Schema/Helpers/table";
+
 const compiler = new TaggedSqlCompiler(new PostgresDialect());
 
 /** A tag function producing the raw fragment a tagged template yields. */
@@ -184,5 +190,111 @@ describe("TaggedSqlCompiler", () => {
 
             expect(() => compiler.compile(fragment)).toThrow(SqlCompilationError);
         });
+    });
+});
+
+describe("TaggedSqlCompiler — the splice protocol from the template side", () => {
+    /**
+     * A template and a builder can each contain the other, and both
+     * drive the SAME splicer — so the numbering is one sequence
+     * whichever composed which. What the template CANNOT do is
+     * encrypt: it binds parameters as written, so a statement carrying
+     * an encrypted column's plaintext is refused rather than sending
+     * it in the clear.
+     */
+
+    const builders = new QueryBuilderFactory(buildQueryBuilderDependencies());
+
+    test("Regression: an interpolated OR cannot escape the template's following tenant filter", () => {
+        const search = users.name.eq("match").or(users.email.eq("match"));
+        const compiled = compiler.compile(fragmentOf`select ${users.id} from ${users} where ${search} and ${users.teamId} = ${1}`);
+
+        expect(compiled.text).toBe('select "users"."id" from "users" where ("users"."name" = $1 or "users"."email" = $2) and "users"."team_id" = $3');
+        expect(compiled.parameters).toEqual(["match", "match", 1]);
+    });
+
+    test("a table reference writes its escaped name", () => {
+        expect(compiler.compile(new SqlFragment(["select 1 from ", ""], [teams as never])).text)
+            .toBe("select 1 from \"teams\"");
+    });
+
+    test("a schema-qualified table writes both parts", () => {
+        const qualified = table("widgets", { id: serial().primary() }, { schema: "app" });
+
+        expect(compiler.compile(new SqlFragment(["select 1 from ", ""], [qualified as never])).text)
+            .toBe("select 1 from \"app\".\"widgets\"");
+    });
+
+    test("a column set writes its columns comma-separated", () => {
+        expect(compiler.compile(new SqlFragment(["select ", " from t"], [archive.$except(archive.teamId) as never])).text)
+            .toBe("select \"archive\".\"id\", \"archive\".\"email\", \"archive\".\"plan\", \"archive\".\"created_at\" from t");
+    });
+
+    test("a column set that excludes everything is refused rather than splicing nothing", () => {
+        const empty = archive.$except(archive.id, archive.email, archive.plan, archive.createdAt, archive.teamId);
+
+        expect(() => compiler.compile(new SqlFragment(["select ", " from t"], [empty as never])))
+            .toThrow("excludes every column — there is nothing to splice");
+    });
+
+    test("a column set still holding an encrypted column is refused — the template never decrypts", () => {
+        expect(() => compiler.compile(new SqlFragment(["select ", " from t"], [users.$except(users.email) as never])))
+            .toThrow("holds the encrypted column 'journal'");
+    });
+
+    test("a select builder splices inline, and a template value beside it shares ONE bind sequence", () => {
+        const compiled = compiler.compile(
+            new SqlFragment(["select ", " , ", ""], ["a" as never, builders.from(archive).select(archive.email) as never])
+        );
+
+        expect(compiled.text).toBe("select $1 , select \"archive\".\"email\" as \"email\" from \"archive\"");
+        expect(compiled.parameters).toEqual(["a"]);
+    });
+});
+
+describe("TaggedSqlCompiler — a spliced builder's lock rides by the top-level command", () => {
+    const builders = new QueryBuilderFactory(buildQueryBuilderDependencies());
+
+    function lockOf(fragment: SqlFragment): unknown
+    {
+        return compiler.compile(fragment).declaredLock;
+    }
+
+    test.each([
+        ["a select", ["select * from (", ") x"]],
+        ["a with-select", ["with a as (", ") select * from a"]],
+    ])("%s carries the lock, so the connection can refuse it outside a transaction", (_label, strings) => {
+        expect(lockOf(new SqlFragment(strings, [builders.from(archive).lockForUpdate() as never])))
+            .toEqual({ strength: "update" });
+    });
+
+    test("an UNRESOLVABLE command carries it too — the fail-loud polarity", () => {
+        expect(lockOf(new SqlFragment(["(", ")"], [builders.from(archive).lockForUpdate() as never])))
+            .toEqual({ strength: "update" });
+    });
+
+    test("inside an insert the lock is NOT carried — the write's own nature decides how it routes", () => {
+        expect(lockOf(new SqlFragment(["insert into t select * from (", ") x"], [builders.from(archive).lockForUpdate() as never])))
+            .toBeUndefined();
+    });
+
+    test("a spliced builder with no lock declares none", () => {
+        expect(lockOf(new SqlFragment(["select * from (", ") x"], [builders.from(archive) as never]))).toBeUndefined();
+    });
+});
+
+describe("TaggedSqlCompiler — encrypted binds cannot be spliced", () => {
+    const builders = new QueryBuilderFactory(buildQueryBuilderDependencies());
+
+    test("a statement binding an encrypted column's plaintext is refused, naming the way that does encrypt", () => {
+        const writeCte = builders.with(builders.insert(teams).values({ name: "a", journal: "secret" }).returning().as("ins")).from(users);
+
+        expect(() => compiler.compile(new SqlFragment(["", ""], [writeCte as never])))
+            .toThrow("cannot be spliced into a tagged template");
+    });
+
+    test("merely SELECTING an encrypted column splices fine — reading a token is not binding a plaintext", () => {
+        expect(compiler.compile(new SqlFragment(["", ""], [builders.from(users).select(users.journal) as never])).text)
+            .toBe("select \"users\".\"journal\" as \"journal\" from \"users\"");
     });
 });

@@ -1,0 +1,365 @@
+import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
+import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
+import { Instant } from "@voltis/modules/DateTime/Instant";
+import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
+import { KeysetFingerprint } from "@voltis/modules/Database/Query/Execution/Internal/KeysetFingerprint";
+import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
+import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
+import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
+import { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import type { BoundLockbox } from "@voltis/modules/Encryption/BoundLockbox";
+import type { Cursor } from "@voltis/modules/Database/Query/Execution/Types/Cursor";
+import type { CursorDirection, CursorPayload, EncodedCell } from "@voltis/modules/Database/Query/Execution/Types/CursorPayload";
+import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+
+/** A boundary as the paginator holds it: the boundary row's ordering values as the values they were, the side to walk, and whether the row itself is included. */
+export type CursorBoundary = {
+    readonly cells: readonly DatabaseValue[];
+    readonly direction: CursorDirection;
+    readonly inclusive: boolean;
+};
+
+/**
+ * Mints and reads keyset cursors. A cursor is a payload — the
+ * boundary (its ordering values tagged by kind so they round-trip as
+ * the values they were, the side to walk, whether the row itself is
+ * included) plus the fingerprint of the query shape it belongs to
+ * (`KeysetFingerprint`) — protected in one of three modes:
+ * `Encrypted` (unreadable, unforgeable; the fingerprint bound in as
+ * AAD so an intact token cannot be replayed against a differently
+ * shaped query), `Signed` (readable, unforgeable) or `Plain`
+ * (base64url of the UTF-8 JSON). Every failure to decrypt, verify,
+ * decode or match the fingerprint is ONE `InvalidCursorError` with no
+ * cause — the mode never leaks through the error.
+ *
+ * The lockbox is resolved through the container on first use and
+ * memoised: `EncryptionManager` is a framework singleton registered
+ * ahead of Database, so production never misses it, and a hand-wired
+ * container without Encryption fails loud at the first protected
+ * cursor rather than at boot.
+ */
+export class CursorCodec
+{
+    public static readonly PURPOSE: string = "database.pagination-cursor";
+
+    /** The most a token may run to before any mode looks at it — a token is ASCII (base64url, or the lockbox's own text form), so code units are bytes. */
+    public static readonly MAX_TOKEN_LENGTH: number = 16_384;
+
+    /** The most a string cell may hold, in UTF-8 bytes — a boundary is a key's value, never a document. */
+    public static readonly MAX_STRING_CELL_BYTES: number = 4_096;
+
+    private static readonly PAYLOAD_VERSION = 1;
+    private static readonly PLAIN_TOKEN_PATTERN = /^[A-Za-z0-9_-]+$/;
+    private static readonly BIGINT_CELL_PATTERN = /^-?\d{1,20}$/;
+    private static readonly CELL_TAGS: ReadonlySet<string> = new Set(["null", "string", "number", "boolean", "bigint"]);
+
+    private lockboxPromise: Promise<BoundLockbox> | null = null;
+
+    public constructor(
+        private readonly container: ServiceContainer,
+        public readonly defaultProtection: CursorProtection
+    )
+    {
+    }
+
+    public async encode(boundary: CursorBoundary, fingerprint: string, protection: CursorProtection): Promise<Cursor>
+    {
+        const payload: CursorPayload = {
+            version: CursorCodec.PAYLOAD_VERSION,
+            fingerprint,
+            direction: boundary.direction,
+            inclusive: boundary.inclusive,
+            cells: boundary.cells.map((cell) => CursorCodec.encodeCell(cell)),
+        };
+        const json = JSON.stringify(payload);
+
+        switch (protection)
+        {
+            case CursorProtection.Plain:
+                return Buffer.from(new TextEncoder().encode(json)).toString("base64url") as Cursor;
+            case CursorProtection.Signed:
+                return (await this.lockbox()).sign(json, { aad: fingerprint }) as Cursor;
+            case CursorProtection.Encrypted:
+                return await (await this.lockbox()).encrypt(json, { aad: fingerprint }) as Cursor;
+            default:
+                return CursorCodec.unknownProtection(protection);
+        }
+    }
+
+    public async decode(token: string, fingerprint: string, protection: CursorProtection): Promise<CursorBoundary>
+    {
+        // Bounded before any mode touches it: a token past the cap is
+        // not a cursor, whatever it decrypts or verifies to.
+        if (token.length > CursorCodec.MAX_TOKEN_LENGTH)
+        {
+            throw new InvalidCursorError();
+        }
+
+        const json = await this.unprotect(token, fingerprint, protection);
+        const payload = CursorCodec.parsePayload(json);
+
+        if (payload.fingerprint !== fingerprint)
+        {
+            throw new InvalidCursorError();
+        }
+
+        return {
+            direction: payload.direction,
+            inclusive: payload.inclusive,
+            cells: payload.cells.map((cell) => CursorCodec.decodeCell(cell)),
+        };
+    }
+
+    private async unprotect(token: string, fingerprint: string, protection: CursorProtection): Promise<string>
+    {
+        switch (protection)
+        {
+            case CursorProtection.Plain:
+                return CursorCodec.decodePlain(token);
+            case CursorProtection.Signed:
+            {
+                const verified = (await this.lockbox()).tryVerify(token, { aad: fingerprint });
+
+                if (verified.ok === false)
+                {
+                    throw new InvalidCursorError();
+                }
+
+                return verified.value;
+            }
+            case CursorProtection.Encrypted:
+            {
+                const decrypted = await (await this.lockbox()).tryDecrypt(token, { aad: fingerprint });
+
+                if (decrypted.ok === false)
+                {
+                    throw new InvalidCursorError();
+                }
+
+                return decrypted.value;
+            }
+            default:
+                return CursorCodec.unknownProtection(protection);
+        }
+    }
+
+    /** base64url of UTF-8 JSON, refused — never repaired — when the bytes are not well-formed UTF-8. */
+    private static decodePlain(token: string): string
+    {
+        if (token.length === 0 || CursorCodec.PLAIN_TOKEN_PATTERN.test(token) === false)
+        {
+            throw new InvalidCursorError();
+        }
+
+        try
+        {
+            return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(token, "base64url"));
+        }
+        catch
+        {
+            // Malformed UTF-8 is a refusal, not a repair. The cause is
+            // deliberately not carried: which check a token failed is
+            // exactly what the protected modes exist to withhold.
+            throw new InvalidCursorError();
+        }
+    }
+
+    /** Prototype-safe parse, then every field validated to its domain. */
+    private static parsePayload(json: string): CursorPayload
+    {
+        let parsed: unknown;
+
+        try
+        {
+            parsed = PrototypeSafeJson.parse<unknown>(json);
+        }
+        catch
+        {
+            // Unparseable, or carrying a prototype-pollution key the
+            // prototype-safe parser refuses. One answer either way.
+            throw new InvalidCursorError();
+        }
+
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+        {
+            throw new InvalidCursorError();
+        }
+
+        const record = parsed as Record<string, unknown>;
+        const isValid = record["version"] === CursorCodec.PAYLOAD_VERSION
+            && typeof record["fingerprint"] === "string"
+            && record["fingerprint"].length === KeysetFingerprint.LENGTH
+            && (record["direction"] === "after" || record["direction"] === "before")
+            && typeof record["inclusive"] === "boolean"
+            && Array.isArray(record["cells"])
+            && record["cells"].every((cell) => CursorCodec.isEncodedCell(cell));
+
+        if (isValid === false)
+        {
+            throw new InvalidCursorError();
+        }
+
+        return {
+            version: CursorCodec.PAYLOAD_VERSION,
+            fingerprint: record["fingerprint"] as string,
+            direction: record["direction"] as CursorDirection,
+            inclusive: record["inclusive"] as boolean,
+            cells: record["cells"] as readonly EncodedCell[],
+        };
+    }
+
+    private static isEncodedCell(cell: unknown): cell is EncodedCell
+    {
+        if (typeof cell !== "object" || cell === null || Array.isArray(cell))
+        {
+            return false;
+        }
+
+        const tagged = cell as { readonly t?: unknown; readonly v?: unknown };
+
+        if (typeof tagged.t !== "string" || CursorCodec.CELL_TAGS.has(tagged.t) === false)
+        {
+            return false;
+        }
+
+        switch (tagged.t)
+        {
+            case "null":
+                return tagged.v === undefined;
+            case "number":
+                return typeof tagged.v === "number" && Number.isFinite(tagged.v);
+            case "boolean":
+                return typeof tagged.v === "boolean";
+            case "bigint":
+                return typeof tagged.v === "string" && CursorCodec.BIGINT_CELL_PATTERN.test(tagged.v);
+            default:
+                return typeof tagged.v === "string" && Buffer.byteLength(tagged.v, "utf8") <= CursorCodec.MAX_STRING_CELL_BYTES;
+        }
+    }
+
+    /**
+     * An ordering value as the cursor carries it, chosen by the value's
+     * identity. A datetime primitive is refused rather than carried: the
+     * primitives hold milliseconds and the column holds microseconds, so
+     * a boundary that travelled as one would repeat or skip the rows
+     * sharing its millisecond. A temporal KEY never gets here — its
+     * boundary is projected as the server's own text — so a temporal
+     * value can only arrive from an expression the walk cannot type,
+     * and the refusal names the way to type it.
+     */
+    private static encodeCell(value: DatabaseValue): EncodedCell
+    {
+        if (value === null)
+        {
+            return { t: "null" };
+        }
+
+        if (typeof value === "string")
+        {
+            if (Buffer.byteLength(value, "utf8") > CursorCodec.MAX_STRING_CELL_BYTES)
+            {
+                throw new QueryBuildError(
+                    `a keyset ordering value longer than ${CursorCodec.MAX_STRING_CELL_BYTES} bytes cannot ride a cursor — order by a shorter key`
+                );
+            }
+
+            return { t: "string", v: value };
+        }
+
+        if (typeof value === "number")
+        {
+            if (Number.isFinite(value) === false)
+            {
+                throw new QueryBuildError("a keyset ordering value must be a finite number to ride a cursor");
+            }
+
+            return { t: "number", v: value };
+        }
+
+        if (typeof value === "boolean")
+        {
+            return { t: "boolean", v: value };
+        }
+
+        if (typeof value === "bigint")
+        {
+            return { t: "bigint", v: value.toString() };
+        }
+
+        if (value instanceof Instant || value instanceof LocalDate || value instanceof LocalDateTime || value instanceof LocalTime || value instanceof Date)
+        {
+            throw new QueryBuildError(
+                "a temporal keyset ordering value must travel as the server's own text to keep its precision — order by a declared " +
+                "temporal column, or cast the expression to a temporal declaration with cast(), so the walk knows its kind"
+            );
+        }
+
+        throw new QueryBuildError(
+            "a keyset ordering value must be a scalar — text, number, boolean or bigint; order by such a column to paginate"
+        );
+    }
+
+    private static decodeCell(cell: EncodedCell): DatabaseValue
+    {
+        try
+        {
+            switch (cell.t)
+            {
+                case "null":
+                    return null;
+                case "string":
+                    return cell.v;
+                case "number":
+                    return cell.v;
+                case "boolean":
+                    return cell.v;
+                case "bigint":
+                    return BigInt(cell.v);
+                default:
+                    return CursorCodec.unknownCell(cell);
+            }
+        }
+        catch (parseFailure)
+        {
+            if (parseFailure instanceof InvalidCursorError)
+            {
+                throw parseFailure;
+            }
+
+            // A bigint that will not parse is a bad cursor like any
+            // other; the parser's own message stays out of it.
+            throw new InvalidCursorError();
+        }
+    }
+
+    private async lockbox(): Promise<BoundLockbox>
+    {
+        if (this.lockboxPromise === null)
+        {
+            this.lockboxPromise = this.container.resolve(EncryptionManager)
+                .then((manager) => manager.forPurpose(CursorCodec.PURPOSE))
+                .catch((resolutionFailure: unknown) =>
+                {
+                    // A failed resolution is not memoised, so a container
+                    // that gains Encryption later is not stuck on the
+                    // first miss.
+                    this.lockboxPromise = null;
+                    throw resolutionFailure;
+                });
+        }
+
+        return await this.lockboxPromise;
+    }
+
+    private static unknownProtection(protection: never): never
+    {
+        throw new QueryBuildError(`unknown cursor protection '${String(protection)}'`);
+    }
+
+    private static unknownCell(_cell: never): never
+    {
+        throw new InvalidCursorError();
+    }
+}

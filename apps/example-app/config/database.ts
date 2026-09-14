@@ -54,13 +54,47 @@ export const databaseConfig: DatabaseConfigShape = {
 
         // The server terminates a session idle inside a transaction this
         // long (the pool heals from it) — the deep safety net for leaked
-        // beginTransaction() handles. null → off.
+        // beginTransaction() handles. It never reclaims an abandoned
+        // stream() — a suspended cursor looks active to the server, not
+        // idle; streaming.idleTimeoutMs is that net. null → off.
         idleInTransactionTimeoutMs: null,   // e.g. 60_000
 
         // 'log' — a failing afterCommit hook is logged at error level and
         // the remaining hooks still run (the commit already stood).
         // 'throw' — stop at the first failure, surface AfterCommitHookError.
         afterCommitHookFailure: 'log',
+    },
+
+    /**
+     * Statement annotations — a sqlcommenter-style trailing comment on
+     * every statement (route or command, request id), so pg_stat_activity
+     * and the server log trace a query to its origin.
+     */
+    annotations: {
+        enabled: false,                 // e.g. true
+    },
+
+    /**
+     * Streaming — the idle watchdog for stream() consumers. A stream holds
+     * its connection between pulls; when this window passes with no pull,
+     * the cursor is closed, the connection released, and the next pull
+     * rejects with StreamIdleTimeoutError. An abandoned stream looks active
+     * to the server — idle-session timeouts never reclaim it — so this
+     * window is the safeguard. null → off: cutting off a slow consumer is
+     * an operator's decision. stream({ idleTimeoutMs }) overrides per call.
+     */
+    streaming: {
+        idleTimeoutMs: null,            // e.g. 30_000
+    },
+
+    /**
+     * Keyset pagination cursors. 'encrypted' (default) hides and binds the
+     * ordering values a cursor carries; 'signed' keeps them readable but
+     * tamper-evident; 'plain' is inspectable and unverified.
+     * paginate({ cursor }) overrides per call.
+     */
+    pagination: {
+        cursor: 'encrypted',            // 'encrypted' | 'signed' | 'plain'
     },
 
     connections: {

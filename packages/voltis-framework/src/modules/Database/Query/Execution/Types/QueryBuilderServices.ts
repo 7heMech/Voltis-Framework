@@ -1,0 +1,23 @@
+import type { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
+import type { CursorCodec } from "@voltis/modules/Database/Query/Execution/CursorCodec";
+import type { DebugSqlRenderer } from "@voltis/modules/Database/Query/Execution/DebugSqlRenderer";
+import type { QueryBuilderSettings } from "@voltis/modules/Database/Query/Execution/Types/QueryBuilderSettings";
+import type { QueryGrammar } from "@voltis/modules/Database/Query/Grammar/QueryGrammar";
+import type { RowAssembler } from "@voltis/modules/Database/Query/Execution/RowAssembler";
+import type { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
+
+/**
+ * The builder-side services one connection entry shares: built once
+ * in `DatabaseManager.buildConnection` beside the dialect, required by
+ * the connection, optional on the transaction runner (a hand-built
+ * runner without them refuses the builder verbs).
+ */
+export type QueryBuilderServices = {
+    readonly grammar: QueryGrammar;
+    readonly assembler: RowAssembler;
+    readonly debugRenderer: DebugSqlRenderer;
+    readonly cursorCodec: CursorCodec;
+    readonly annotator: StatementAnnotator;
+    readonly columnCipher: ColumnCipher;
+    readonly settings: QueryBuilderSettings;
+};

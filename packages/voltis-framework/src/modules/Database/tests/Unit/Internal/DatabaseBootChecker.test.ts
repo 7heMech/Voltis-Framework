@@ -39,7 +39,21 @@ function versionAnsweringDriver(options: { encrypted?: boolean } = {}): FakeDriv
         configureNewConnection: (connection) =>
         {
             connection.scriptResultFor("select version()", {
-                rows: [{ version: FULL_VERSION_BANNER }],
+                rows: [{ version: FULL_VERSION_BANNER, version_num: "180006" }],
+                affectedCount: 1,
+            });
+        },
+    });
+}
+
+/** A server that answers the probe with the version the case is about. */
+function driverReportingVersion(versionNum: string, banner: string = FULL_VERSION_BANNER): FakeDriver
+{
+    return new FakeDriver({
+        configureNewConnection: (connection) =>
+        {
+            connection.scriptResultFor("select version()", {
+                rows: [{ version: banner, version_num: versionNum }],
                 affectedCount: 1,
             });
         },
@@ -172,7 +186,7 @@ describe("DatabaseBootChecker", () => {
                 configureNewConnection: (connection) =>
                 {
                     connection.scriptResultFor("select version()", {
-                        rows: [{ version: "weird" }],
+                        rows: [{ version: "weird", version_num: "180006" }],
                         affectedCount: 1,
                     });
                 },
@@ -186,6 +200,76 @@ describe("DatabaseBootChecker", () => {
             expect(oddReport.kind === "checked" ? oddReport.outcomes[0].serverVersion : null).toBe("weird");
             expect(missingReport.kind === "checked" ? missingReport.outcomes[0].serverVersion : null)
                 .toBe("unknown");
+
+            // A probe with no version column has not proven the floor,
+            // so the honest verdict is unsupported — reading it as
+            // connected would let an unknown server through.
+            expect(missingReport.kind === "checked" ? missingReport.outcomes[0].status : null).toBe("unsupported");
+        });
+    });
+
+    describe("the PostgreSQL version floor", () => {
+        test("the floor is stated once, as the server's own numeric version", () => {
+            expect(DatabaseBootChecker.MINIMUM_SERVER_VERSION_NUM).toBe(180000);
+        });
+
+        test("a server below the floor is UNSUPPORTED, naming what it is and what is required", async () => {
+            const report = await buildChecker(
+                singleEntryConfig(),
+                driverReportingVersion("170013", "PostgreSQL 17.13 (Ubuntu 17.13-1) on aarch64-unknown-linux-gnu")
+            ).checkConfiguredConnections();
+            const outcome = report.kind === "checked" ? report.outcomes[0] : null;
+
+            expect(outcome).toMatchObject({ status: "unsupported", serverVersionNum: 170013 });
+            expect(outcome?.failureDetail).toBe(
+                "the server is PostgreSQL 17.13 (server_version_num 170013) — Voltis requires PostgreSQL 18 or later"
+            );
+        });
+
+        test("an unsupported verdict is logged at ERROR — it is a compatibility failure, not a reachability warning", async () => {
+            await buildChecker(singleEntryConfig(), driverReportingVersion("170013")).checkConfiguredConnections();
+
+            const [unsupportedLine] = (await databaseRecords()).filter((record) => record.message.includes("is UNSUPPORTED"));
+
+            expect(unsupportedLine.levelName).toBe("ERROR");
+            expect(unsupportedLine.message).toContain("'primary' (write)");
+        });
+
+        test("the floor itself passes — the bound is inclusive", async () => {
+            const report = await buildChecker(singleEntryConfig(), driverReportingVersion("180000")).checkConfiguredConnections();
+
+            expect(report.kind === "checked" ? report.outcomes[0].status : null).toBe("connected");
+        });
+
+        test.each([
+            ["a fractional number", "180000.5"],
+            ["more digits than a version has", "1800001234"],
+            ["a word", "eighteen"],
+            ["an empty string", ""],
+        ])("%s in server_version_num is not a version — the verdict is unsupported and the number stays null", async (_label, reported) => {
+            // Never a guess: a version the checker cannot read is a
+            // version it cannot vouch for.
+            const report = await buildChecker(singleEntryConfig(), driverReportingVersion(reported))
+                .checkConfiguredConnections();
+            const outcome = report.kind === "checked" ? report.outcomes[0] : null;
+
+            expect(outcome).toMatchObject({ status: "unsupported", serverVersionNum: null });
+            expect(outcome?.failureDetail).toContain("reported no parseable server_version_num (banner:");
+        });
+
+        test("a bare major version is read as the number it is, and refused by the floor — never widened to meet it", async () => {
+            const report = await buildChecker(singleEntryConfig(), driverReportingVersion("18")).checkConfiguredConnections();
+            const outcome = report.kind === "checked" ? report.outcomes[0] : null;
+
+            expect(outcome).toMatchObject({ status: "unsupported", serverVersionNum: 18 });
+        });
+
+        test("an unsupported probe still closes its connection — the verdict is about the server, not the socket", async () => {
+            const driver = driverReportingVersion("170013");
+
+            await buildChecker(singleEntryConfig(), driver).checkConfiguredConnections();
+
+            expect(driver.openedConnections[0].closeCount).toBe(1);
         });
     });
 

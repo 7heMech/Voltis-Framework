@@ -3,9 +3,11 @@ import { describe, expect, test } from "bun:test";
 import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
+import { LockNotAvailableError } from "@voltis/modules/Database/Errors/LockNotAvailableError";
 import { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
+import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 
 const translator = new PgErrorTranslator();
@@ -97,14 +99,59 @@ describe("PgErrorTranslator", () => {
             expect((translated as QueryExecutionError).sqlState).toBe("XX000");
         });
 
-        test("a statement timeout (57014) arrives as plain ERROR and stays a query failure — the docblock's own boundary example", () => {
+        test("a statement timeout (57014) arrives as plain ERROR and stays a query failure — typed StatementTimeoutError, a QueryExecutionError subclass, and the docblock's own boundary example", () => {
+            // The typed identity is the point: a caller catching a
+            // cancellation must be able to name the class rather than
+            // compare a SQLSTATE string, so the rung is pinned by CLASS
+            // and code, not by the state alone.
             const translated = translateQuery(driverError("canceling statement due to statement timeout", {
                 code: "57014",
                 severity: "ERROR",
             }));
 
+            expect(translated).toBeInstanceOf(StatementTimeoutError);
             expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect((translated as StatementTimeoutError).code).toBe("database-statement-timeout");
             expect((translated as QueryExecutionError).sqlState).toBe("57014");
+            expect((translated as QueryExecutionError).message).toContain("canceling statement due to statement timeout");
+        });
+
+        test("a lock that could not be taken (55P03) is typed LockNotAvailableError, carrying the server's own message", () => {
+            // Typed for IDENTITY, never for retry: nowait and
+            // lock_timeout both land here, and neither is safe to
+            // re-run on the caller's behalf.
+            const translated = translateQuery(driverError("could not obtain lock on row in relation \"users\"", {
+                code: "55P03",
+                severity: "ERROR",
+            }));
+
+            expect(translated).toBeInstanceOf(LockNotAvailableError);
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect((translated as LockNotAvailableError).code).toBe("database-lock-not-available");
+            expect((translated as QueryExecutionError).sqlState).toBe("55P03");
+            expect((translated as QueryExecutionError).message).toContain("could not obtain lock on row in relation \"users\"");
+        });
+
+        test.each([
+            ["57014", "canceling statement due to statement timeout"],
+            ["55P03", "could not obtain lock on row"],
+        ])("FATAL outranks the %s rung — a backend closing the connection is a loss whatever the state says", (sqlState, message) => {
+            const translated = translateQuery(driverError(message, { code: sqlState, severity: "FATAL" }));
+
+            expect(translated).toBeInstanceOf(ConnectionLostError);
+        });
+
+        test("a 55P03 with NO severity is not read as a SQLSTATE at all, so it stays an untyped query failure", () => {
+            // A five-character code alone is ambiguous — a network errno
+            // looks the same — and the evidence ladder will not promote
+            // one to a SQLSTATE without the severity beside it. The safe
+            // direction: a query failure that loses its typed identity,
+            // never an errno mistaken for a lock refusal.
+            const translated = translateQuery(driverError("could not obtain lock on row", { code: "55P03" }));
+
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect(translated).not.toBeInstanceOf(LockNotAvailableError);
+            expect((translated as QueryExecutionError).sqlState).toBeNull();
         });
 
         test("FATAL on a SQLSTATE outside the enumerated termination list is caught by severity alone", () => {

@@ -139,6 +139,8 @@ Recovery paths, in priority order:
 | Embedded `purpose` semantics | Unchanged — purpose strings have the same meaning under any `APP_KEY`. |
 | AAD format | Unchanged — AAD is bound at the per-payload auth tag, not at the key. |
 | Existing payloads' auth tags | Unchanged — old payloads still verify under the old derived keys. |
+| Encrypted database columns (`database.column:…` purposes) | Reads keep working while the producing key is in `APP_PREVIOUS_KEYS`; new writes seal under the new key. A re-encryption sweep — read each row, write it back — moves stored tokens to the current key, and `Lockbox.usesCurrentKey(token)` tells you which rows still need it. See [Encrypted columns — key rotation](../database/query-builder/encrypted-columns.md#key-rotation). |
+| Keyset pagination cursors (`database.pagination-cursor`) | Cursors already issued keep working while the producing key is listed; a rotation that drops the previous key invalidates every cursor a client still holds (`InvalidCursorError` — start from the first page again). See [Pagination — cursors](../database/query-builder/pagination.md#cursors). |
 
 ---
 
@@ -153,7 +155,7 @@ Voltis embeds a `kid` in every payload so lookup is O(1): one `Map.get` produces
 
 The kid is 16 hex characters (64 bits) of `SHA-256(APP_KEY)`. Collision probability between any two distinct keys is ~2⁻⁶⁴ — mathematically negligible in practice. Even if a collision somehow occurred, the auth tag would still catch a wrong-key decrypt (a kid match is a *lookup hint*, not authentication).
 
-See [Wire format — kid](./wire-format.md#kid-key-fingerprint) for the format spec.
+See [Wire format — kid](./wire-format.md#kid--key-fingerprint) for the format spec.
 
 ---
 
@@ -179,4 +181,4 @@ Skipping step 2 (forgetting to add the old key to `APP_PREVIOUS_KEYS`) is the mo
 - [Signing](./signing.md) — signed tokens embed the same `kid` and survive rotation identically; a rotated-out key surfaces as `KeyNotFoundError`.
 - [The Lockbox facade — `inspect`](./lockbox.md#lockboxinspecttoken) — read kid / algorithm / purpose without decrypting.
 - [Errors — `KeyNotFoundError`](./errors.md#keynotfounderror) — recovery patterns when a kid no longer matches.
-- [Wire format — kid](./wire-format.md#kid-key-fingerprint) — how the kid is computed and embedded.
+- [Wire format — kid](./wire-format.md#kid--key-fingerprint) — how the kid is computed and embedded.

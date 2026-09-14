@@ -60,7 +60,7 @@ Default: **off**.
 
 ### `RequestIdProcessor`
 
-Reads from a per-request `AsyncLocalStorage` frame and attaches `extra.requestId`. The frame is populated by `RequestLoggingMiddleware` for HTTP requests, or by calling `log().runWithRequestId(id, fn)` directly for background work (queue jobs, scheduled tasks, etc.).
+Reads from a per-request `AsyncLocalStorage` frame and attaches `extra.requestId`. The frame is populated by `RequestLoggingMiddleware` for HTTP requests, or by calling `log().runWithRequestId(id, fn)` directly for background work (queue jobs, scheduled tasks, etc.). The same id is readable in code as `log().currentRequestId()` (`null` outside a scope, or when the processor is off) — which is how the database module's [statement annotations](../database/monitoring.md#statement-annotations) carry it to the server as `request_id`.
 
 ```typescript
 processors: { requestId: true }

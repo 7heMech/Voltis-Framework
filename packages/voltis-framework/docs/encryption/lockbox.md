@@ -17,7 +17,7 @@ import { lockbox } from 'voltis/encryption';
 const token = await lockbox().encrypt('hello');
 ```
 
-For explicit constructor injection, `EncryptionManager` is also exported as a class — see [the engine](#the-engine-encryptionmanager) at the bottom.
+For explicit constructor injection, `EncryptionManager` is also exported as a class — see [the engine](#the-engine--encryptionmanager) at the bottom.
 
 ---
 
@@ -93,7 +93,7 @@ const plaintext = await Lockbox.decryptBuffer(envelopeBytes);
 
 `Result`-returning variant for callers where a failed decrypt is a normal flow — iterating over rows where some may have been encrypted with a long-gone key, validating user-supplied tokens that might be stale, etc.
 
-Only `EncryptionError` subclasses are wrapped into `Result.error`; anything else (a driver bug, a native crypto failure, an unrelated programmer error) still throws. See the family-scoped catch in [Errors](./errors.md#tryDecrypt).
+Only `EncryptionError` subclasses are wrapped into `Result.error`; anything else (a driver bug, a native crypto failure, an unrelated programmer error) still throws. See the family-scoped catch in [Errors](./errors.md#catching-the-whole-family).
 
 ```typescript
 import { Lockbox, KeyNotFoundError, TamperedPayloadError } from 'voltis/encryption';
@@ -163,7 +163,7 @@ const verificationToken = await Lockbox.forPurpose('email-verification').encrypt
 const recovered        = await Lockbox.forPurpose('email-verification').decrypt(verificationToken);
 ```
 
-On decrypt, the bound purpose is enforced symmetrically against the payload's `purpose` field — mismatch throws `TamperedPayloadError` before cipher work even starts. See [Purposes](./purposes.md) for the full mental model.
+On decrypt, the bound purpose is enforced symmetrically against the payload's `purpose` field — mismatch throws `TamperedPayloadError` before cipher work even starts. See [Purposes](./purposes.md) for the full mental model. The database module's encrypted columns are built on exactly this call — a column's tokens are sealed under `database.column:<table>.<column>`, and a read that hits the same mismatch surfaces it as [`ColumnDecryptionError`](../database/errors.md#columndecryptionerror), the encryption error as its `cause`. See [Encrypted columns](../database/query-builder/encrypted-columns.md#working-with-the-tokens-yourself).
 
 ---
 
@@ -281,3 +281,4 @@ The full `EncryptionManager` API matches `Lockbox`'s one-to-one (every static fa
 - [Drivers and algorithms](./drivers.md) — what `driver(name)` switches between.
 - [Errors](./errors.md) — every exception thrown from the methods above.
 - [Facades & Helpers](../core-concepts/facades-and-helpers.md) — the framework-wide pattern `Lockbox` exemplifies, and `create:facade` for building your own.
+- [Encrypted columns](../database/query-builder/encrypted-columns.md) — the query builder's `.encrypted()` columns: `forPurpose(...)` under the hood, and how to read their tokens with this facade.

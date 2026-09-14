@@ -8,12 +8,24 @@ import type { BatchStatementResult } from "@voltis/modules/Database/Types/BatchS
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { FromState } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
 import type { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
 import type { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
 import type { ManualTransactionOptions, TransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
+import type { NamedQueryLike } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryLike";
 import type { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 import type { QueryParameters } from "@voltis/modules/Database/Types/QueryParameters";
+import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import type { DeleteQueryBuilder } from "@voltis/modules/Database/Query/Builders/DeleteQueryBuilder";
+import type { InsertQueryBuilder } from "@voltis/modules/Database/Query/Builders/InsertQueryBuilder";
+import type { MergeUsingStep } from "@voltis/modules/Database/Query/Builders/MergeUsingStep";
+import type { SourceEntryOf, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { TruncateOptions } from "@voltis/modules/Database/Query/Builders/Types/TruncateOptions";
+import type { TruncateStatement } from "@voltis/modules/Database/Query/Builders/TruncateStatement";
+import type { UpdateQueryBuilder } from "@voltis/modules/Database/Query/Builders/UpdateQueryBuilder";
+import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
 import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
+import type { WithClauseBuilder } from "@voltis/modules/Database/Query/Builders/WithClauseBuilder";
 
 /**
  * Static facade for the database — the `DB.select(...)` /
@@ -57,6 +69,18 @@ export abstract class DB
         return DB.connection().write;
     }
 
+    /** The query builder's read entry on the default connection: `DB.from(users)`. */
+    public static from<Source extends SourceLike>(source: Source): SelectQueryBuilder<FromState<Source>>
+    {
+        return DB.connection().from(source);
+    }
+
+    /** CTEs on the default connection: `DB.with(busy).from(busy)`. */
+    public static with<Members extends readonly NamedQueryLike[]>(...named: Members): WithClauseBuilder<Members[number]["$free"]>
+    {
+        return DB.connection().with(...named);
+    }
+
     public static async select<Row extends DatabaseRow = DatabaseRow>(
         sql: string,
         parameters?: QueryParameters
@@ -81,19 +105,52 @@ export abstract class DB
         return await DB.connection().scalar<Value>(sql, parameters);
     }
 
-    public static async insert(sql: string, parameters?: QueryParameters): Promise<number>
+    public static insert(sql: string, parameters?: QueryParameters): Promise<number>;
+    /** The insert builder on the default connection: `DB.insert(users).values(...)`. */
+    public static insert<Target extends WriteTarget>(target: Target): InsertQueryBuilder<Target>;
+    public static insert(sqlOrTarget: string | WriteTarget, parameters?: QueryParameters): Promise<number> | InsertQueryBuilder<WriteTarget>
     {
-        return await DB.connection().insert(sql, parameters);
+        return typeof sqlOrTarget === "string"
+            ? DB.connection().insert(sqlOrTarget, parameters)
+            : DB.connection().insert(sqlOrTarget);
     }
 
-    public static async update(sql: string, parameters?: QueryParameters): Promise<number>
+    public static update(sql: string, parameters?: QueryParameters): Promise<number>;
+    /** The update builder on the default connection: `DB.update(users).set(...).where(...)`. */
+    public static update<Target extends WriteTarget>(target: Target): UpdateQueryBuilder<Target, readonly [SourceEntryOf<Target>]>;
+    public static update(
+        sqlOrTarget: string | WriteTarget,
+        parameters?: QueryParameters
+    ): Promise<number> | UpdateQueryBuilder<WriteTarget, readonly [SourceEntryOf<WriteTarget>]>
     {
-        return await DB.connection().update(sql, parameters);
+        return typeof sqlOrTarget === "string"
+            ? DB.connection().update(sqlOrTarget, parameters)
+            : DB.connection().update(sqlOrTarget);
     }
 
-    public static async delete(sql: string, parameters?: QueryParameters): Promise<number>
+    public static delete(sql: string, parameters?: QueryParameters): Promise<number>;
+    /** The delete builder on the default connection: `DB.delete(users).where(...)`. */
+    public static delete<Target extends WriteTarget>(target: Target): DeleteQueryBuilder<Target, readonly [SourceEntryOf<Target>]>;
+    public static delete(
+        sqlOrTarget: string | WriteTarget,
+        parameters?: QueryParameters
+    ): Promise<number> | DeleteQueryBuilder<WriteTarget, readonly [SourceEntryOf<WriteTarget>]>
     {
-        return await DB.connection().delete(sql, parameters);
+        return typeof sqlOrTarget === "string"
+            ? DB.connection().delete(sqlOrTarget, parameters)
+            : DB.connection().delete(sqlOrTarget);
+    }
+
+    /** The merge builder on the default connection: `DB.merge(stock).using(incoming, on)`. */
+    public static merge<Target extends WriteTarget>(target: Target): MergeUsingStep<Target>
+    {
+        return DB.connection().merge(target);
+    }
+
+    /** `truncate table` on the default connection. */
+    public static truncate(target: WriteTarget, options: TruncateOptions = {}): TruncateStatement
+    {
+        return DB.connection().truncate(target, options);
     }
 
     public static async insertReturning<Row extends DatabaseRow = DatabaseRow>(

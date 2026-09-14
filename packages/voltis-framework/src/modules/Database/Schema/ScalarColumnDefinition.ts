@@ -1,0 +1,83 @@
+import { ArrayColumnDefinition } from "@voltis/modules/Database/Schema/Columns/ArrayColumnDefinition";
+import { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDefinition";
+import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
+import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
+import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+import type { Fresh } from "@voltis/modules/Database/Schema/Types/Fresh";
+
+/**
+ * Every family but the array family itself: `.array()` lifts the
+ * declaration into the array family over this element type. It lives
+ * here rather than on the base because the base module must never
+ * import a module that extends it — an ESM load-order failure, not a
+ * type error.
+ */
+export abstract class ScalarColumnDefinition<State extends ColumnState, Family extends ColumnFamily, SqlType extends string>
+    extends ColumnDefinition<State, Family, SqlType>
+{
+    /**
+     * The element types whose ARRAY reads back as the type this
+     * declaration promises — an allow-list, because the driver parses
+     * an array cell through its own registry, which covers the
+     * BUILT-IN array types alone. Outside the set a cell arrives as
+     * something other than its declared type and nothing says so: a
+     * per-database type (an enum, `citext`, a vector) arrives as the
+     * raw array literal, `numeric[]` arrives through a FLOAT parser
+     * and loses exactly the precision the scalar pin exists to keep,
+     * and `serial` names a type no database holds. Declaring one is
+     * therefore refused rather than accepted and read back wrong.
+     *
+     * TODO(VOLT-481): element-wise decoding and the missing parsers
+     * retire this restriction; the allow-list goes with them.
+     */
+    private static readonly READABLE_ARRAY_ELEMENT_TYPES: ReadonlySet<string> = new Set([
+        "boolean",
+        "int2",
+        "int4",
+        "int8",
+        "float4",
+        "float8",
+        "text",
+        "varchar",
+        "uuid",
+        "bytea",
+        "json",
+        "jsonb",
+        "date",
+        "time",
+        "timestamp",
+        "timestamptz",
+    ]);
+
+    /** A fresh array declaration over this element type (one dimension); nullability and defaults are declared on the array, and the element's column-name override travels onto it. */
+    public array(): ArrayColumnDefinition<Fresh<readonly State["type"][]>>
+    {
+        this.requireReadableArrayElement();
+
+        return new ArrayColumnDefinition(this, { columnName: this.columnName });
+    }
+
+    private requireReadableArrayElement(): void
+    {
+        if (ScalarColumnDefinition.READABLE_ARRAY_ELEMENT_TYPES.has(this.sqlType) === false)
+        {
+            throw new SchemaDefinitionError(
+                `an array of '${this.sqlType}' would not read back as the type it declares — the driver parses the built-in ` +
+                `array types only. Declare the element as one of those (an enum's values as text().oneOf([...]), citext as ` +
+                `text()) or hold the collection in a jsonb column.`,
+                { tableName: null, columnName: null }
+            );
+        }
+
+        if (this.declaredDecode !== DeclaredDecode.None)
+        {
+            throw new SchemaDefinitionError(
+                `an array element cannot carry the '${this.declaredDecode}' decode — a declared decode converts ONE cell, not ` +
+                `each element, so the elements would arrive undecoded under a type that says otherwise. Drop the decode and ` +
+                `convert the elements where you read them.`,
+                { tableName: null, columnName: null }
+            );
+        }
+    }
+}

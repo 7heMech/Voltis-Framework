@@ -160,9 +160,10 @@ This documentation covers how to use the framework, understand its architecture,
 
 ## Database
 
-- [Overview](./database/index.md) — the SQL foundation: the three access surfaces (`DB`, `db()`, injected `DatabaseConnection`), direct SQL with bound parameters, and how the module fits together
+- [Overview](./database/index.md) — the SQL foundation: the three access surfaces (`DB`, `db()`, injected `DatabaseConnection`), direct SQL with bound parameters, the typed query builder, and how the module fits together
 - [Configuration](./database/configuration.md) — `config/database.ts` annotated, the `DB_*` env vars, required keys, the explicit no-database state, URL vs discrete targets, and everything validated at boot
-- [Running queries](./database/running-queries.md) — the query verbs on all three surfaces, named and positional parameters, count semantics, `…Returning`, `statement()`, and the `unsafeRaw` last resort
+- [Running queries](./database/running-queries.md) — the query verbs on all three surfaces, named and positional parameters, count semantics, `…Returning`, `statement()`, the table-taking overloads that open the query builder, and the `unsafeRaw` last resort
+- [Query builder](./database/query-builder/index.md) — typed statements over `table()` declarations: schema and column types, reading, composing, expressions and operators, writing, upserts and merge, locking, streaming, chunking, pagination, encrypted columns, and inspecting what a builder compiles to — its own set of pages with their own index
 - [Transactions](./database/transactions.md) — the callback API (`db().transaction`), ambient participation, options up to serialisable, savepoints, hooks, automatic deadlock/serialisation retry, and the manual escape hatch with its leak net
 - [Batch statements](./database/batch.md) — `db().batch([...])`: a list of bound single statements as the safe stacked-script replacement, atomic by default, with per-statement results
 - [Values and types](./database/values-and-types.md) — the honest value domain, the pinned Postgres type map (`int8` and `numeric` arrive as strings), typing rows, and the UTF-8 contract
@@ -170,9 +171,9 @@ This documentation covers how to use the framework, understand its architecture,
 - [Connections](./database/connections.md) — entry → sides → pools → sessions, named connections, lazy construction, session establishment and settings, and credential redaction
 - [Read/write splitting](./database/read-write-splitting.md) — declaring sides, replica fan-out, the routing priority, pinned views, and sticky read-your-writes
 - [Pooling](./database/pooling.md) — the pool model and its settings, the acquire flow and checkout healing, the reaper, `stats()`, and the graceful shutdown drain
-- [Monitoring](./database/monitoring.md) — the boot health check and its modes, the serve startup box, the production plaintext warning, slow-query logging, and the `Database` channel
+- [Monitoring](./database/monitoring.md) — the boot health check and its modes, the serve startup box, the production plaintext warning, slow-query logging, statement annotations, and the `Database` channel
 - [TLS](./database/tls.md) — the `sslmode` ladder from `require` to `verify-full`, certificate material, mutual TLS, URL precedence, and the current Bun-on-Linux verification caveat
-- [Errors](./database/errors.md) — the `DatabaseError` family grouped by lifecycle, stable codes, literal messages, the catch-all handler pattern, and the redaction guarantees
+- [Errors](./database/errors.md) — the `DatabaseError` family grouped by lifecycle — boot, connection, query, query-builder, streaming and pagination, transaction — stable codes, literal messages, the catch-all handler pattern, and the redaction guarantees
 
 ---
 

@@ -27,6 +27,7 @@ The framework's `Security` module is reserved for higher-level concerns (CSRF, r
 - **Key rotation is transparent**. Drop the old key into `APP_PREVIOUS_KEYS`, set the new `APP_KEY`, restart — old data keeps decrypting via embedded `kid` lookup. See [Key rotation](./key-rotation.md).
 - **AAD-bound payloads** stop ciphertext copy/paste between contexts. See [Additional Authenticated Data](./aad.md).
 - **Per-purpose key isolation** via `Lockbox.forPurpose(...)` — each purpose gets its own HKDF-derived key independent of every other purpose. See [Purposes](./purposes.md).
+- **Encrypted database columns** are the shipped consumer of both: declare a column `.encrypted()` and the query builder seals every value under a per-column purpose (`database.column:<table>.<column>`) on the way in and opens it on the way out, with `Lockbox.forPurpose(...)` reading the same tokens. See [Encrypted columns](../database/query-builder/encrypted-columns.md).
 - **Signing** keeps a value readable but tamper-evident — `Lockbox.sign` / `verify` / `tryVerify`, the synchronous counterpart to encrypt. See [Signing](./signing.md).
 - Every error in the module extends `EncryptionError` — one catch-all handler covers the whole family.
 

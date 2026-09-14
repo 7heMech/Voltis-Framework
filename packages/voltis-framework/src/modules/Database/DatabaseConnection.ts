@@ -3,9 +3,12 @@ import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionL
 import { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
 import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
+import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { RoutedQueryTarget } from "@voltis/modules/Database/Internal/RoutedQueryTarget";
 import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
 import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
+import { LockOutsideTransactionError } from "@voltis/modules/Database/Errors/LockOutsideTransactionError";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { BatchOptions } from "@voltis/modules/Database/Types/BatchOptions";
@@ -21,11 +24,24 @@ import type { ConnectionPoolStats } from "@voltis/modules/Database/Types/PoolSta
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
+import type { FromState } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
+import type { NamedQueryLike } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryLike";
+import type { QueryBuilderServices } from "@voltis/modules/Database/Query/Execution/Types/QueryBuilderServices";
 import type { QueryParameters } from "@voltis/modules/Database/Types/QueryParameters";
 import type { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
 import type { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
+import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import type { DeleteQueryBuilder } from "@voltis/modules/Database/Query/Builders/DeleteQueryBuilder";
+import type { InsertQueryBuilder } from "@voltis/modules/Database/Query/Builders/InsertQueryBuilder";
+import type { MergeUsingStep } from "@voltis/modules/Database/Query/Builders/MergeUsingStep";
+import type { SourceEntryOf, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { TruncateOptions } from "@voltis/modules/Database/Query/Builders/Types/TruncateOptions";
+import type { TruncateStatement } from "@voltis/modules/Database/Query/Builders/TruncateStatement";
+import type { UpdateQueryBuilder } from "@voltis/modules/Database/Query/Builders/UpdateQueryBuilder";
+import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
 import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
 import type { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
+import type { WithClauseBuilder } from "@voltis/modules/Database/Query/Builders/WithClauseBuilder";
 
 type DatabaseConnectionDependencies = {
     readonly connectionName: string;
@@ -35,6 +51,7 @@ type DatabaseConnectionDependencies = {
     readonly rawCompiler: RawSqlCompiler;
     readonly taggedCompiler: TaggedSqlCompiler;
     readonly transactionRunner: TransactionRunner;
+    readonly queryBuilderServices: QueryBuilderServices;
     readonly slowQueryThresholdMs: number | null;
     readonly pinnedSide: ConnectionSide | null;
 };
@@ -85,8 +102,16 @@ export class DatabaseConnection
     private readonly rawCompiler: RawSqlCompiler;
     private readonly taggedCompiler: TaggedSqlCompiler;
     private readonly transactionRunner: TransactionRunner;
+    private readonly queryBuilderServices: QueryBuilderServices;
     private readonly slowQueryThresholdMs: number | null;
     private readonly pinnedSide: ConnectionSide | null;
+
+    /**
+     * A FIELD, not a method: the builder verbs are the only members
+     * the facade and handle sweeps see. Its target is this view's own
+     * routed execution — a pinned view's builders carry its pin.
+     */
+    private readonly queryBuilders: QueryBuilderFactory;
 
     private readPinnedView: DatabaseConnection | null = null;
     private writePinnedView: DatabaseConnection | null = null;
@@ -100,8 +125,21 @@ export class DatabaseConnection
         this.rawCompiler = dependencies.rawCompiler;
         this.taggedCompiler = dependencies.taggedCompiler;
         this.transactionRunner = dependencies.transactionRunner;
+        this.queryBuilderServices = dependencies.queryBuilderServices;
         this.slowQueryThresholdMs = dependencies.slowQueryThresholdMs;
         this.pinnedSide = dependencies.pinnedSide;
+        this.queryBuilders = new QueryBuilderFactory({
+            target: new RoutedQueryTarget({
+                connectionName: dependencies.connectionName,
+                runRouted: (naturalSide: ConnectionSide, statement: CompiledStatement) => this.runRouted(naturalSide, statement),
+                router: dependencies.router,
+                pinnedSide: dependencies.pinnedSide,
+                poolForSide: (side: ConnectionSide) => this.poolForSide(side),
+                annotator: dependencies.queryBuilderServices.annotator,
+                cipher: dependencies.queryBuilderServices.columnCipher,
+            }),
+            services: dependencies.queryBuilderServices,
+        });
     }
 
     /** The full surface, pinned to the read side. */
@@ -118,6 +156,27 @@ export class DatabaseConnection
         this.writePinnedView ??= this.buildPinnedView(ConnectionSide.Write);
 
         return this.writePinnedView;
+    }
+
+    /**
+     * The query builder's read entry: a typed, immutable select over a
+     * table reference, an aliased table, a named query or a typed values
+     * list. A select routes read unless its `with` clause carries a
+     * data-modifying query; a row lock is not a routing nature — the
+     * connection running a locking select refuses it outside a
+     * transaction, and inside one the select runs on the transaction's
+     * session. Inside a `transaction()` callback the terminal joins the
+     * transaction ambiently, exactly like the raw verbs.
+     */
+    public from<Source extends SourceLike>(source: Source): SelectQueryBuilder<FromState<Source>>
+    {
+        return this.queryBuilders.from(source);
+    }
+
+    /** Heads a statement with CTEs — `with(busy).from(busy)`; `with recursive` when any member was declared with `recursive()`. */
+    public with<Members extends readonly NamedQueryLike[]>(...named: Members): WithClauseBuilder<Members[number]["$free"]>
+    {
+        return this.queryBuilders.with(...named);
     }
 
     /** Rows back. Read-routed. */
@@ -162,21 +221,63 @@ export class DatabaseConnection
     }
 
     /** Affected row count. Write-routed. */
-    public async insert(sql: string, parameters?: QueryParameters): Promise<number>
+    public insert(sql: string, parameters?: QueryParameters): Promise<number>;
+    /** The insert builder over a declared table — `db().insert(users).values(...)` — write-routed like the raw verb. */
+    public insert<Target extends WriteTarget>(target: Target): InsertQueryBuilder<Target>;
+    public insert(sqlOrTarget: string | WriteTarget, parameters?: QueryParameters): Promise<number> | InsertQueryBuilder<WriteTarget>
     {
-        return await this.runWriteForAffectedCount(sql, parameters);
+        if (typeof sqlOrTarget === "string")
+        {
+            return this.runWriteForAffectedCount(sqlOrTarget, parameters);
+        }
+
+        return this.queryBuilders.insert(sqlOrTarget);
     }
 
     /** Affected row count. Write-routed. */
-    public async update(sql: string, parameters?: QueryParameters): Promise<number>
+    public update(sql: string, parameters?: QueryParameters): Promise<number>;
+    /** The update builder over a declared table — `db().update(users).set(...).where(...)` — write-routed like the raw verb. */
+    public update<Target extends WriteTarget>(target: Target): UpdateQueryBuilder<Target, readonly [SourceEntryOf<Target>]>;
+    public update(
+        sqlOrTarget: string | WriteTarget,
+        parameters?: QueryParameters
+    ): Promise<number> | UpdateQueryBuilder<WriteTarget, readonly [SourceEntryOf<WriteTarget>]>
     {
-        return await this.runWriteForAffectedCount(sql, parameters);
+        if (typeof sqlOrTarget === "string")
+        {
+            return this.runWriteForAffectedCount(sqlOrTarget, parameters);
+        }
+
+        return this.queryBuilders.update(sqlOrTarget);
     }
 
     /** Affected row count. Write-routed. */
-    public async delete(sql: string, parameters?: QueryParameters): Promise<number>
+    public delete(sql: string, parameters?: QueryParameters): Promise<number>;
+    /** The delete builder over a declared table — `db().delete(users).where(...)` — write-routed like the raw verb. */
+    public delete<Target extends WriteTarget>(target: Target): DeleteQueryBuilder<Target, readonly [SourceEntryOf<Target>]>;
+    public delete(
+        sqlOrTarget: string | WriteTarget,
+        parameters?: QueryParameters
+    ): Promise<number> | DeleteQueryBuilder<WriteTarget, readonly [SourceEntryOf<WriteTarget>]>
     {
-        return await this.runWriteForAffectedCount(sql, parameters);
+        if (typeof sqlOrTarget === "string")
+        {
+            return this.runWriteForAffectedCount(sqlOrTarget, parameters);
+        }
+
+        return this.queryBuilders.delete(sqlOrTarget);
+    }
+
+    /** The merge builder over a declared table — `db().merge(stock).using(incoming, on)` — write-routed. */
+    public merge<Target extends WriteTarget>(target: Target): MergeUsingStep<Target>
+    {
+        return this.queryBuilders.merge(target);
+    }
+
+    /** `truncate table` over a declared table — write-routed; the option names are the Postgres keywords. */
+    public truncate(target: WriteTarget, options: TruncateOptions = {}): TruncateStatement
+    {
+        return this.queryBuilders.truncate(target, options);
     }
 
     /**
@@ -262,7 +363,7 @@ export class DatabaseConnection
 
         try
         {
-            await pooledConnection.driverConnection.executeRaw(sql);
+            await pooledConnection.driverConnection.executeRaw(this.queryBuilderServices.annotator.annotateRawText(sql));
         }
         catch (queryFailure)
         {
@@ -481,6 +582,7 @@ export class DatabaseConnection
             rawCompiler: this.rawCompiler,
             taggedCompiler: this.taggedCompiler,
             transactionRunner: this.transactionRunner,
+            queryBuilderServices: this.queryBuilderServices,
             slowQueryThresholdMs: this.slowQueryThresholdMs,
             pinnedSide: side,
         });
@@ -530,6 +632,19 @@ export class DatabaseConnection
             });
         }
 
+        // A lock a builder declared — at the top level or nested in a
+        // CTE or a subquery, in its own statement or in a template it
+        // was spliced into — is released at statement end outside a
+        // transaction and protects nothing: refused here, on the
+        // connection that would run it, before any socket is touched.
+        // The refusal is also why a locking select needs no write-side
+        // nature of its own: the only place such a statement ever runs
+        // is its transaction's session.
+        if (statement.declaredLock !== undefined)
+        {
+            throw new LockOutsideTransactionError(this.connectionName, statement.declaredLock.strength);
+        }
+
         const side = await this.router.resolveSideForOperation(naturalSide, this.pinnedSide);
 
         return await this.runOnSide(side, statement);
@@ -543,7 +658,7 @@ export class DatabaseConnection
 
         try
         {
-            const result = await pooledConnection.driverConnection.execute(statement);
+            const result = await pooledConnection.driverConnection.execute(this.queryBuilderServices.annotator.annotate(statement));
 
             // Outside a transaction each statement is its own implicit
             // transaction, so only a SUCCEEDED session-state statement
@@ -633,7 +748,9 @@ export class DatabaseConnection
 
                 try
                 {
-                    const result = await pooledConnection.driverConnection.execute(compiledStatement);
+                    const result = await pooledConnection.driverConnection.execute(
+                        this.queryBuilderServices.annotator.annotate(compiledStatement)
+                    );
 
                     statementResults.push({ rows: result.rows, affectedCount: result.affectedCount });
                 }

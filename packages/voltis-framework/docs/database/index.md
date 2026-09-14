@@ -1,6 +1,6 @@
 # Database
 
-Voltis ships a first-class database module built around **direct SQL**: named connections defined in `config/database.ts`, a framework-owned connection pool per connection side, query verbs (`select`, `insert`, `update`, …) with named-parameter binding, a tagged-template `sql` surface that turns every interpolation into a bound parameter, and **first-class transactions** — ambient, savepoint-aware, with automatic deadlock/serialisation retry. PostgreSQL is the supported engine in this release — the driver seam underneath is deliberate, so further dialects widen the `driver` union rather than changing the API.
+Voltis ships a first-class database module built around **direct SQL**: named connections defined in `config/database.ts`, a framework-owned connection pool per connection side, query verbs (`select`, `insert`, `update`, …) with named-parameter binding, a tagged-template `sql` surface that turns every interpolation into a bound parameter, a **typed query builder** over declared tables — `db().from(users).where(users.plan.eq('pro')).get()` — and **first-class transactions** — ambient, savepoint-aware, with automatic deadlock/serialisation retry. PostgreSQL 18 or later is the supported engine in this release — the driver seam underneath is deliberate, so further dialects widen the `driver` union rather than changing the API.
 
 Three surfaces sit on the same engine:
 
@@ -14,7 +14,7 @@ Every value that reaches the server travels as a **bound parameter** — the ver
 
 ## The SQL foundation
 
-This module is the framework's SQL foundation: configuration, connections, pooling, routing, and direct SQL execution. It is a deliberate, permanent layer — the place you reach for hand-written SQL with full control — not a stop-gap. **Transactions and batch statement lists are built on it and ship today**: `db().transaction(...)` with savepoints, automatic deadlock/serialisation retry and hooks, and `db().batch(...)` as the safe replacement for stacked scripts. The remaining higher layers — a query builder, the ORM, migrations — build on the same foundation in later phases and will slot in beside these pages.
+This module is the framework's SQL foundation: configuration, connections, pooling, routing, and direct SQL execution. It is a deliberate, permanent layer — the place you reach for hand-written SQL with full control — not a stop-gap. **Transactions, batch statement lists and the typed query builder are built on it and ship today**: `db().transaction(...)` with savepoints, automatic deadlock/serialisation retry and hooks, `db().batch(...)` as the safe replacement for stacked scripts, and `db().from(users)…` for typed reads and writes over declared tables. Direct SQL is never the fallback — the builder compiles to the same `CompiledStatement` the verbs run, and the two mix freely in one codebase. The remaining higher layers — the ORM and migrations — build on the same foundation in later phases and will slot in beside these pages. The query builder has its own set of pages under [Query builder](./query-builder/index.md).
 
 ---
 
@@ -23,9 +23,14 @@ This module is the framework's SQL foundation: configuration, connections, pooli
 - Configure connections once in `config/database.ts` — connection targets, pooling, TLS, and the boot health check, all validated loudly at boot. See [Configuration](./configuration.md).
 - Run direct SQL through the query verbs — `select` / `selectOne` / `scalar` for reads, `insert` / `update` / `delete` (+ their `…Returning` forms) for writes, `statement` for DDL — with named or positional parameters. See [Running queries](./running-queries.md).
 - Or write **tagged-template SQL** — `` db().sql`select * from users where id = ${userId}` `` — lazy, composable, and bound-by-construction. See [Tagged templates](./tagged-templates.md).
+- Or build the statement in TypeScript with the **typed query builder** — `db().from(users).where(users.plan.eq('pro')).get()` — over `table()` declarations that give every column its operators and every row its type; `toSql()` shows exactly what any builder compiles to. See [Query builder](./query-builder/index.md).
+- Walk a large result without holding it in memory — `stream()` over a server-side cursor for one row at a time, `chunk()` for keyset batches with a fresh query per batch. See [Streaming](./query-builder/streaming.md) and [Chunking](./query-builder/chunking.md).
+- Page a feed with **keyset pagination** — `paginate({ size: 20 })` hands back tamper-evident cursors bound to the query's shape — or numbered pages with `paginateByOffset()`. See [Pagination](./query-builder/pagination.md).
+- Declare a column `.encrypted()` and the builder encrypts on the way in and decrypts on the way out, under a per-column purpose derived from the Encryption module. See [Encrypted columns](./query-builder/encrypted-columns.md).
+- Switch on **statement annotations** (`annotations.enabled`) and every statement the module executes carries a trailing SQL comment — the application, framework version, route or command and request id — so a slow query in the server's own logs traces back to the request that ran it. See [Monitoring](./monitoring.md#statement-annotations).
 - Wrap work in a **transaction** — `db().transaction(async (trx) => { … })` — commit on return, rollback on throw, ambient inside the callback, with savepoints, hooks, and automatic deadlock/serialisation retry. See [Transactions](./transactions.md).
 - Run a **statement list** — `db().batch([...])` — a stacked script's ergonomics with binding and single-statement protocol enforcement per entry, atomic by default. See [Batch statements](./batch.md).
-- Know exactly what comes back: the honest value domain and the pinned Postgres type map (`bigint` columns arrive as strings, on purpose). See [Values and types](./values-and-types.md).
+- Know exactly what comes back: the honest value domain and the pinned Postgres type map (`bigint` columns arrive as strings, on purpose — a declared `bigint().asNumber()` is the guarded decode when a number is what you want). See [Values and types](./values-and-types.md).
 - Understand what a connection *is* — named entries, lazy construction, sessions and their settings. See [Connections](./connections.md).
 - Split reads onto replicas with `read` / `write` sides, explicit pins, and **sticky read-your-writes** per request. See [Read/write splitting](./read-write-splitting.md).
 - The pool is framework-owned: bounded, self-healing at checkout, reaped in the background, drained on shutdown. See [Pooling](./pooling.md).
@@ -79,6 +84,28 @@ const matched = await db().sql`select * from users where email = any(${emails})`
 
 Interpolations are never spliced into the text — each becomes a bound parameter. The returned handle is lazy and composable; see [Tagged templates](./tagged-templates.md).
 
+### Build a typed query
+
+```typescript
+// Illustrative — assumes a `users` table declared with `table()`; see Query builder → Declaring tables.
+const pros = await db().from(users)
+    .where(users.plan.eq('pro'))
+    .orderBy(users.createdAt.desc())
+    .limit(20)
+    .get();
+// → readonly rows typed from the declaration — every column, every operator, checked before the query runs
+
+const page = await db().from(users).orderBy(users.createdAt.desc()).paginate({ size: 20 });
+// → { items, hasNext, hasPrevious, nextCursor, previousCursor }
+
+for await (const user of db().from(users).stream())
+{
+    // one row at a time over a server-side cursor
+}
+```
+
+The builder compiles to the same `CompiledStatement` the verbs run, so the two mix freely; `toSql()` shows the statement any builder would send. See [Query builder](./query-builder/index.md).
+
 ### All-or-nothing
 
 ```typescript
@@ -121,7 +148,7 @@ await db().insert('insert into audits …', values);     // → the primary
 
 ```typescript
 const stats = DB.stats();
-// → { write: { size, idle, inUse, waiting, acquiredTotal, createdTotal, evictedTotal }, read: … | null }
+// → { write: { size, idle, inUse, checkingOut, creating, waiting, acquiredTotal, createdTotal, evictedTotal }, read: … | null }
 ```
 
 ---
@@ -140,7 +167,7 @@ All three resolve to the same singletons at runtime. Mixing them in one codebase
 
 ## Architecture in one paragraph
 
-At boot, `DatabaseFrameworkModule` requires the `database.*` config keys (a missing `config/database.ts` fails the boot loudly), structurally validates every connection entry — including a socket-free dry run of target resolution, so a malformed URL fails at boot rather than at the first query — constructs the `DatabaseManager` without opening any sockets, binds the `DB` facade and `db()` helper, registers the manager and the default `DatabaseConnection` on the container, and then runs the boot health check per `database.bootCheck` (`"warn"` reports and continues; `"require"` aborts the boot while a connection is unreachable; `"off"` skips the sockets entirely). At runtime, every query routes to a connection side (an active ambient transaction > explicit pin > the verb's nature > sticky read-your-writes > read), acquires a pooled physical connection — healing dead or expired ones at the checkout boundary — compiles `:name` placeholders or template interpolations to `$n` binds, executes, releases in a `finally`, and reports slow queries to the `Database` log channel with statement text and parameter *count*, never values. On shutdown, every instantiated pool is drained gracefully — idle connections close immediately, in-flight work gets a grace window — and the serve narrative reports the drain on its own line.
+At boot, `DatabaseFrameworkModule` requires the `database.*` config keys (a missing `config/database.ts` fails the boot loudly), structurally validates every connection entry — including a socket-free dry run of target resolution, so a malformed URL fails at boot rather than at the first query — constructs the `DatabaseManager` without opening any sockets, binds the `DB` facade and `db()` helper, registers the manager and the default `DatabaseConnection` on the container, and then runs the boot health check per `database.bootCheck` (`"warn"` reports and continues; `"require"` aborts the boot while a connection is unreachable; `"off"` skips the sockets entirely; a server below the PostgreSQL 18 floor is reported as `unsupported` and aborts the boot under `"warn"` and `"require"` alike). At runtime, every query routes to a connection side (an active ambient transaction > explicit pin > the statement's nature — declared by a verb, derived from the compiled statement for a builder > sticky read-your-writes > read), acquires a pooled physical connection — healing dead or expired ones at the checkout boundary — compiles `:name` placeholders, template interpolations or a builder's statement tree to `$n` binds, encrypts any bind headed for an encrypted column, appends the statement annotation when `annotations.enabled` is on, executes, releases in a `finally`, and reports slow queries to the `Database` log channel with statement text and parameter *count*, never values. A keyset page mints its cursors after the page statement ran, protected under the Encryption module's `database.pagination-cursor` purpose. On shutdown, every instantiated pool is drained gracefully — idle connections close immediately, in-flight work gets a grace window — and the serve narrative reports the drain on its own line.
 
 ---
 
@@ -148,6 +175,7 @@ At boot, `DatabaseFrameworkModule` requires the `database.*` config keys (a miss
 
 - [Configuration](./configuration.md) — `config/database.ts` annotated, the `DB_*` env vars, required keys, `default: null`, URL vs discrete fields, and everything validated at boot.
 - [Running queries](./running-queries.md) — the query verbs, named and positional parameters, count semantics, `…Returning`, `statement()`, batch statement lists, and the `unsafeRaw` last resort.
+- [Query builder](./query-builder/index.md) — typed statements over `table()` declarations: reading, composing, writing, upserts and merge, locking, streaming, chunking, pagination, encrypted columns, and inspecting what a builder compiles to — its own set of pages with their own index.
 - [Transactions](./transactions.md) — the callback API, ambient participation, options up to serialisable, savepoints, hooks, automatic class-40 retry, and the manual escape hatch with its leak net.
 - [Batch statements](./batch.md) — a list of bound single statements, atomic by default, `atomic: false` for the statements Postgres refuses inside a transaction, and per-statement results.
 - [Tagged templates](./tagged-templates.md) — the `sql` tag: interpolation binding, arrays, `identifier()`, the lazy single-flight handle, and composition.

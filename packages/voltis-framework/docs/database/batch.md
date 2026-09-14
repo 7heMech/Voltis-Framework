@@ -98,7 +98,7 @@ The contract, stated plainly:
 
 ---
 
-## Routing, and two edges
+## Routing, and the edges
 
 - A batch is **write-natured**: it routes to the write side, and sticky read-your-writes is flagged once for the invocation — exactly like the write verbs. On a pinned view the pin applies with one asymmetry: `db().write.batch(...)` runs as any write, but a **read-pinned atomic batch requires `readOnly: true`** — the default batch IS a transaction, and a write-mode transaction pinned to the read side is refused loudly (the working spellings are `db().read.batch(statements, { readOnly: true })`, or `{ atomic: false }`, which is non-transactional and routes to the read side normally). Inside an active transaction the call composes as a savepoint scope and the pin question never arises.
 - **An empty list returns `[]` without touching a socket** — but its options are still validated first, and inside an ambient transaction the usability guard still runs: option validity is data-independent, so `atomic: false` beside a transaction option, or an invalid option value, refuses on an empty list exactly as it would on a full one — and `batch([])` joining an aborted or settled transaction throws the typed error rather than resolving in silence. Generated statement lists are legitimately empty sometimes; an empty script is a no-op, not an error.
@@ -112,6 +112,8 @@ The contract, stated plainly:
 |---|---|
 | Statements around **your own code** — reads feeding decisions, conditional writes | [`transaction()`](./transactions.md) |
 | A **fixed list of statements**, no logic between them | `batch()` — atomic by default |
+| **Typed writes** over declared tables — many rows in one `insert`, an upsert, a `merge` from a values list | The [query builder](./query-builder/writing.md): `insert(users).values(rows)`, [`onConflict` and `merge`](./query-builder/upserts-and-merge.md) — one statement, every value bound |
+| A **large read** to walk without holding it in memory | [`chunk()`](./query-builder/chunking.md) for keyset batches, [`stream()`](./query-builder/streaming.md) for a server-side cursor |
 | Statements Postgres **refuses inside a transaction** (`create index concurrently`, `vacuum`) | `batch(..., { atomic: false })` |
 | **Opaque multi-statement text** you did not write — a vendor script, a dump restore | [`unsafeRaw()`](./running-queries.md#the-last-resort--unsaferawsql) — the last resort |
 
@@ -124,3 +126,4 @@ The contract, stated plainly:
 - [Errors](./errors.md) — `QueryExecutionError` for a failing statement, `TransactionOptionsInvalidError` for option misuse, and the redaction guarantees.
 - [Read/write splitting](./read-write-splitting.md) — where a write-natured batch routes, and what sticky means for the rest of the request.
 - [Pooling](./pooling.md) — the held-connection story behind both batch modes.
+- [Query builder](./query-builder/index.md) — the typed alternative for writes you build rather than script, and for reads too large for one result.

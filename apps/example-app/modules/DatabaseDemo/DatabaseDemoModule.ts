@@ -6,16 +6,23 @@ import { registerDatabaseDemoRoutes } from '@modules/DatabaseDemo/Interface/Rout
 /**
  * Showcase module for the framework's database surface — the db()
  * helper and DB facade, tagged-template SQL, named parameters,
- * RETURNING verbs, transactions, and pool statistics, over both
- * channels: HTTP routes (a read-only `GET /database` tour, the write
- * demo on `POST /database`, the transactions tour on
- * `POST /database/transaction`) and a console command
- * (`bun voltis db:demo`).
+ * RETURNING verbs, transactions, pool statistics, and the typed query
+ * builder — over both channels. HTTP: the direct-SQL routes (a
+ * read-only `GET /database` tour, the write demo on `POST /database`,
+ * the transactions tour on `POST /database/transaction`, the
+ * socket-free `GET /database/wiring`) and the query-builder group
+ * (`GET /database/query-builder/compile`, socket-free; the read tour
+ * on `GET /database/query-builder`; the write tour on
+ * `POST /database/query-builder`; `GET /database/query-builder/stream`;
+ * `GET /database/query-builder/page`). Console: `bun voltis db:demo`
+ * and `bun voltis db:query-demo`.
  *
- * It is deliberately Interface-only: it has no domain of its own and
+ * It is Interface-plus-Schema only: it has no domain of its own and
  * exists purely to demonstrate how a real app talks to its database.
- * See `Interface/Routes/database-demo.routes.ts` and
- * `Interface/Commands/DatabaseDemoCommand.ts` for the worked examples.
+ * The two `table()` declarations the builder types against live in
+ * `Infrastructure/Persistence/Schema/`; see
+ * `Interface/Routes/database-demo.routes.ts` and the two commands under
+ * `Interface/Commands/` for the worked examples.
  */
 export class DatabaseDemoModule extends Module
 {

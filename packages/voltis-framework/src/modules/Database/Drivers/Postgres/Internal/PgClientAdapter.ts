@@ -1,8 +1,12 @@
 import { Client, types as pgTypeRegistry } from "pg";
 import type { ClientConfig, CustomTypesConfig, QueryConfig } from "pg";
+import Cursor from "pg-cursor";
+import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { PgCursorAdapter } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgCursorAdapter";
 import { PgTypeParsers } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgTypeParsers";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { DriverCursor } from "@voltis/modules/Database/Types/DriverCursor";
 import type { ConnectionOptions } from "node:tls";
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import { Instant } from "@voltis/modules/DateTime/Instant";
@@ -46,6 +50,13 @@ import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/Re
  *   - the `types` client config is consulted per result field, which
  *     lets the pinned scalar map (`PgTypeParsers`) sit in front of
  *     pg's own registry with everything else delegating to it.
+ *   - a SUBMITTABLE handed to `client.query(...)` (the native cursor
+ *     included) inherits those same parsers with no per-cursor
+ *     wiring: the client assigns its `TypeOverrides` to any
+ *     submittable whose result carries none
+ *     (`query._result._types = this._types` in pg's client), and the
+ *     result selects parsers from that assignment per field — so
+ *     cursor batches decode identically to `execute()` rows.
  *   - pg's `prepareValue` already converts any `ArrayBuffer` view
  *     (`Uint8Array` included) to a `Buffer`, a `bigint` to its
  *     decimal string, a `Date` to a timestamp literal, arrays to
@@ -72,6 +83,14 @@ import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/Re
  *     the query was already sent — which is what lets `ping()` and
  *     `resetSession()` bound housekeeping wedged on a half-open
  *     socket.
+ *   - `end()` has two branches. With a query ACTIVE (a suspended
+ *     cursor between reads counts) it destroys the socket outright,
+ *     so a stream's pending read rejects `Connection terminated` and
+ *     the promise settles at once. With none it is GRACEFUL: it
+ *     writes Terminate, half-closes the socket, and waits for the
+ *     peer's close — which a half-open link never sends until the
+ *     OS abandons retransmission, minutes later. `close()` bounds
+ *     that branch below.
  */
 export class PgClientAdapter implements DriverConnection
 {
@@ -204,6 +223,47 @@ export class PgClientAdapter implements DriverConnection
                 this.targetDescription
             );
         }
+    }
+
+    /**
+     * Opens a server-side cursor: the statement is parsed and bound
+     * to a named portal over the extended protocol (so the server
+     * rejects stacked text exactly as `execute()`'s pin does), and
+     * batches are pulled through the returned `PgCursorAdapter`.
+     * Rows decode through the client's pinned type parsers with no
+     * cursor-side wiring — see the submittable fact in the class
+     * docblock.
+     *
+     * An unusable connection is refused HERE, at the call — an
+     * explicit guard, so the rejection is not deferred to the first
+     * read — with the library's own lazy rejection (a submittable
+     * queued on a closed client errors on first use) as the backstop
+     * for a connection lost between this guard and the first pull.
+     */
+    public async openCursor(statement: CompiledStatement, batchSize: number): Promise<DriverCursor>
+    {
+        const connectionLoss = this.resolveConnectionLoss();
+
+        if (connectionLoss !== null)
+        {
+            throw connectionLoss;
+        }
+
+        const nativeCursor = new Cursor(
+            statement.text,
+            PgClientAdapter.serialiseBindParameters(statement.parameters)
+        );
+
+        this.client.query(nativeCursor);
+
+        return new PgCursorAdapter({
+            nativeCursor,
+            statement,
+            batchSize,
+            errorTranslator: this.errorTranslator,
+            targetDescription: this.targetDescription,
+            resolveConnectionLoss: () => this.resolveConnectionLoss(),
+        });
     }
 
     /**
@@ -355,10 +415,111 @@ export class PgClientAdapter implements DriverConnection
         return socketStream?.encrypted === true;
     }
 
+    /**
+     * Deliberate teardown, bounded like every other housekeeping
+     * round trip: the pool awaits close on the reaper's sweep and on
+     * the drain's idle pass, so a graceful end stalled on a half-open
+     * socket has to end here rather than at the OS's TCP timeout.
+     * Past the housekeeping deadline the socket is destroyed — pg's
+     * own end-of-connection bookkeeping then settles its `end()`
+     * promise — and the stall is reported as a rejection: the
+     * connection is closed either way, and the rejection is what
+     * carries "this socket was half-open" to the pool's maintenance
+     * channel. Without a configured connect timeout the wait is
+     * unbounded, exactly as the ping's and the reset's are.
+     */
     public async close(): Promise<void>
     {
         this.isClosingDeliberately = true;
-        await this.client.end();
+
+        const ending = this.client.end();
+
+        if (this.housekeepingQueryTimeoutMs === null)
+        {
+            await ending;
+
+            return;
+        }
+
+        const gracefulEnd = await PgClientAdapter.settlesWithin(ending, this.housekeepingQueryTimeoutMs);
+
+        if (gracefulEnd === "settled")
+        {
+            return;
+        }
+
+        this.destroySocket();
+        await ending;
+
+        throw new ConnectionLostError(
+            this.targetDescription,
+            `the graceful close did not complete within ${this.housekeepingQueryTimeoutMs}ms — the peer never closed its ` +
+            `side, so the socket was destroyed`
+        );
+    }
+
+    /**
+     * pg's own force path — what `end()` does itself when a query is
+     * active — reached through the same private seam `isEncrypted()`
+     * reads. Destroying the socket makes pg emit its end-of-connection
+     * event, which is what a pending `end()` promise waits on.
+     */
+    private destroySocket(): void
+    {
+        const socketStream = (this.client as unknown as {
+            connection?: { stream?: { destroy(): void } };
+        }).connection?.stream;
+
+        socketStream?.destroy();
+    }
+
+    private static async settlesWithin(work: Promise<unknown>, deadlineMs: number): Promise<"settled" | "expired">
+    {
+        let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+        const expiry = new Promise<"expired">((resolveExpiry) =>
+        {
+            deadlineTimer = setTimeout(() => resolveExpiry("expired"), deadlineMs);
+        });
+
+        try
+        {
+            return await Promise.race([work.then((): "settled" => "settled"), expiry]);
+        }
+        finally
+        {
+            clearTimeout(deadlineTimer);
+        }
+    }
+
+    /**
+     * The connection-usability read the cursor adapter leans on:
+     * `null` while the connection can accept work, otherwise a fresh
+     * `ConnectionLostError` saying why it cannot — a deliberate
+     * `close()` (the pool drain's force-close path sets the flag
+     * before ending the client) or an announced death, which rides as
+     * `cause`. Fresh per call so every rejection carries its own
+     * stack.
+     */
+    private resolveConnectionLoss(): ConnectionLostError | null
+    {
+        if (this.isClosingDeliberately)
+        {
+            return new ConnectionLostError(
+                this.targetDescription,
+                "the connection was closed and is not queryable"
+            );
+        }
+
+        if (this.announcedDeath !== null)
+        {
+            return new ConnectionLostError(
+                this.targetDescription,
+                "the connection has died and is not queryable",
+                { cause: this.announcedDeath }
+            );
+        }
+
+        return null;
     }
 
     private announceDeath(rawError: unknown): void

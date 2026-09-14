@@ -147,7 +147,7 @@ The scope settles **with the stream** — whichever comes first:
 - the producer [fails mid-stream](#when-a-producer-fails-mid-stream), or
 - the server [drains for shutdown](#what-happens-on-server-shutdown).
 
-At that point the request is over: its store is disposed, and a request-scoped read from work that outlives the stream fails loud with `RequestScopeEndedError` — including reads after your own `close()` call, so do scoped work *before* closing. Observing "the client is gone" stays the job of [`stream.signal`](#the-client-disconnect-signal); normal completion just ends the scope quietly.
+At that point the request is over: its store is disposed, and a request-scoped read from work that outlives the stream fails loud with `RequestScopeEndedError` — including reads after your own `close()` call, so do scoped work *before* closing. Observing "the client is gone" stays the job of [`stream.signal`](#the-client-disconnect-signal); normal completion just ends the scope quietly. The database module's leak net runs at the same moment: a query-builder [`stream()`](../../database/query-builder/streaming.md) the producer opened and left open is closed then, with a warning, and its connection returned to the pool.
 
 A request whose armed stream never reaches the wire — a `HEAD` request, an error thrown after arming — settles immediately when the handler returns, exactly like a buffered response: the producer never ran, so there is nothing to wait for.
 

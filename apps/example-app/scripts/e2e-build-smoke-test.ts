@@ -1047,6 +1047,87 @@ async function runDatabaseWiringCheck(port: number): Promise<boolean>
     return true;
 }
 
+async function runQueryBuilderCompileCheck(port: number): Promise<boolean>
+{
+    log("Step 3g — query builder compile (schema DSL, grammar and cursor decode, post-mangle, socket-free)");
+
+    type CompiledForm = { text?: unknown; parameters?: unknown };
+    type CompileBody = {
+        declarations?: { users?: { columns?: unknown } };
+        read?: CompiledForm;
+        upsert?: CompiledForm;
+        cursorRejection?: unknown;
+    };
+
+    const { status, body } = await httpRequest(port, "GET", "/database/query-builder/compile");
+
+    if (status !== 200)
+    {
+        console.error(`  FAIL [query builder compile]: expected status 200, got ${status}. Body: ${JSON.stringify(body)}`);
+        return false;
+    }
+
+    const compile = body as CompileBody;
+
+    // The declarations evaluated at module load and kept their column
+    // keys — `table()` reads property names, never `.name`.
+    const declaredColumns = compile.declarations?.users?.columns;
+
+    if (Array.isArray(declaredColumns) === false || declaredColumns.includes("email") === false)
+    {
+        console.error(`  FAIL [query builder compile]: the users declaration lost its columns. Body: ${JSON.stringify(body)}`);
+        return false;
+    }
+
+    // The joined read compiled through the grammar: a bound placeholder
+    // for the where value and the internal `c0` projection alias.
+    const readText = compile.read?.text;
+    const readParameters = compile.read?.parameters;
+
+    if (typeof readText !== "string" || readText.includes("$1") === false || readText.includes('"c0"') === false)
+    {
+        console.error(`  FAIL [query builder compile]: the read did not compile to a bound, aliased select. Body: ${JSON.stringify(body)}`);
+        return false;
+    }
+
+    // Every placeholder in the text is a bound parameter, and nothing
+    // more — the count is self-consistent, whatever the grammar binds.
+    const placeholderCount = new Set(readText.match(/\$\d+/g) ?? []).size;
+
+    if (Array.isArray(readParameters) === false || readParameters.length !== placeholderCount)
+    {
+        console.error(
+            `  FAIL [query builder compile]: the read text carries ${placeholderCount} placeholder(s) but ` +
+            `${Array.isArray(readParameters) ? readParameters.length : "no"} parameter(s). Body: ${JSON.stringify(body)}`
+        );
+        return false;
+    }
+
+    const upsertText = compile.upsert?.text;
+
+    if (typeof upsertText !== "string" || upsertText.includes("on conflict") === false || upsertText.includes("excluded") === false)
+    {
+        console.error(`  FAIL [query builder compile]: the upsert did not compile its conflict arm. Body: ${JSON.stringify(body)}`);
+        return false;
+    }
+
+    // The cursor decode ran before any socket: the container-resolved
+    // codec and the error class both survived mangling, and the code
+    // is the explicit literal the class carries.
+    if (compile.cursorRejection !== "database-cursor-invalid")
+    {
+        console.error(
+            `  FAIL [query builder compile]: expected the cursor decode to reject with "database-cursor-invalid", got ` +
+            `${JSON.stringify(compile.cursorRejection)}. Body: ${JSON.stringify(body)}`
+        );
+        return false;
+    }
+
+    log("  PASS — declarations, grammar output, bind count and cursor decode all resolved post-mangle");
+
+    return true;
+}
+
 /**
  * Run a dedicated check function with escape containment: a thrown error
  * (a fetch rejection, an unexpected body shape) is reported as that
@@ -1959,8 +2040,13 @@ const requestScopePassed = await runCheckSafely(
 
 const databaseWiringPassed = await runCheckSafely("database wiring", () => runDatabaseWiringCheck(directPort));
 
+const queryBuilderCompilePassed = await runCheckSafely(
+    "query builder compile",
+    () => runQueryBuilderCompileCheck(directPort)
+);
+
 const directPassed = directBatchPassed && signedRoundTripPassed && inputExpansionPassed && formValidationPassed
-    && requestScopePassed && databaseWiringPassed;
+    && requestScopePassed && databaseWiringPassed && queryBuilderCompilePassed;
 
 const directShutdownPassed = await stopBundleGracefully(
     "Stopping direct server — SIGTERM must complete a graceful, exit-0 shutdown",

@@ -3,6 +3,9 @@ import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
+import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
+import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
+import { StreamSlot } from "@voltis/modules/Database/Transactions/StreamSlot";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
@@ -11,6 +14,7 @@ import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSi
 import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
 import type { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
+import type { StatementDescription } from "@voltis/modules/Database/Query/Execution/Types/StatementDescription";
 import type { TransactionBeginModes } from "@voltis/modules/Database/Types/TransactionBeginModes";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 import type { TransactionStatementContext } from "@voltis/modules/Database/Types/TransactionStatementContext";
@@ -23,6 +27,9 @@ type TransactionSessionDependencies = {
     readonly beginModes: TransactionBeginModes;
     readonly afterCommitHookFailureMode: AfterCommitHookFailureMode;
     readonly slowQueryThresholdMs: number | null;
+
+    /** Optional so a hand-built session (the two test bags) annotates nothing; the runner always passes the entry's. */
+    readonly annotator?: StatementAnnotator;
 };
 
 /** The hook-queue lengths at a savepoint scope's entry — see {@link TransactionSession.hookQueueWatermark}. */
@@ -68,6 +75,9 @@ export class TransactionSession
     public readonly afterCommitHookFailureMode: AfterCommitHookFailureMode;
     public readonly startedAtMonotonicMs: number;
 
+    /** Every statement this session sends — the stream lease's cursor open included — passes through it last. */
+    public readonly annotator: StatementAnnotator;
+
     private readonly slowQueryThresholdMs: number | null;
 
     private executionQueueTail: Promise<unknown> = Promise.resolve();
@@ -75,6 +85,7 @@ export class TransactionSession
     private abortedCauseError: unknown = null;
     private hasConnectionClassAbortState = false;
     private settlingOutcome: "committed" | "rolled back" | null = null;
+    private streamSlot: StreamSlot | null = null;
     private settledCleanup: (() => void) | null = null;
     private savepointNameCounter = 0;
     private currentSavepointDepth = 0;
@@ -92,6 +103,7 @@ export class TransactionSession
         this.beginModes = dependencies.beginModes;
         this.afterCommitHookFailureMode = dependencies.afterCommitHookFailureMode;
         this.slowQueryThresholdMs = dependencies.slowQueryThresholdMs;
+        this.annotator = dependencies.annotator ?? StatementAnnotator.disabled();
         this.startedAtMonotonicMs = performance.now();
     }
 
@@ -146,6 +158,12 @@ export class TransactionSession
     public get hasConnectionClassAbort(): boolean
     {
         return this.hasConnectionClassAbortState;
+    }
+
+    /** True while one of this transaction's streams holds the session's statement queue. */
+    public get hasOpenStream(): boolean
+    {
+        return this.streamSlot !== null;
     }
 
     public get statementTotal(): number
@@ -209,7 +227,7 @@ export class TransactionSession
 
             try
             {
-                const result = await this.pooledConnection.driverConnection.execute(statement);
+                const result = await this.pooledConnection.driverConnection.execute(this.annotator.annotate(statement));
 
                 if (context.countsTowardStatementTotal)
                 {
@@ -266,7 +284,7 @@ export class TransactionSession
 
             try
             {
-                await this.pooledConnection.driverConnection.executeRaw(sqlText);
+                await this.pooledConnection.driverConnection.executeRaw(this.annotator.annotateRawText(sqlText));
                 this.executedStatementTotal += 1;
                 // Always-dirty surface: a raw script's session effects
                 // are arbitrary and unscannable.
@@ -282,6 +300,198 @@ export class TransactionSession
                 this.reportSlowStatementIfOverThreshold(context, performance.now() - startedAtMs);
             }
         });
+    }
+
+    /**
+     * Claim the session's ONE stream slot — at a stream's FIRST PULL,
+     * never at its creation, so a stream that is built and never
+     * iterated holds nothing. While the slot is held every other
+     * statement is refused at the door
+     * ({@link TransactionStreamOpenError}), because a stream owns the
+     * serialised queue until it is consumed or closed and a consumer
+     * awaiting a statement inside its own iteration would deadlock
+     * itself.
+     */
+    public claimStreamSlot(statementDescription: StatementDescription): StreamSlot
+    {
+        this.assertUsableForNewWork();
+
+        if (this.streamSlot !== null)
+        {
+            throw new TransactionStreamOpenError(this.connectionName);
+        }
+
+        this.streamSlot = new StreamSlot(statementDescription);
+
+        return this.streamSlot;
+    }
+
+    /**
+     * Release the slot — but only the slot the caller holds, so a
+     * control statement that already closed the stream and the
+     * stream's own release cannot clear each other's successor.
+     */
+    public releaseStreamSlot(slot: StreamSlot): void
+    {
+        if (this.streamSlot === slot)
+        {
+            this.streamSlot = null;
+        }
+    }
+
+    /**
+     * A stream's own work — opening its cursor, every read, its close
+     * — on the session's serialised queue, so a read in flight always
+     * completes before whatever is enqueued after it. It deliberately
+     * bypasses the stream-open refusal that
+     * {@link executeStatement} runs: the slot IS this work's claim on
+     * the queue. `allowAborted` is the close path's opt-out — a cursor
+     * on an aborted session is exactly what still needs closing.
+     */
+    public enqueueStreamWork<ResultType>(
+        work: () => Promise<ResultType>,
+        options: { readonly allowAborted: boolean }
+    ): Promise<ResultType>
+    {
+        if (this.settlingOutcome !== null)
+        {
+            throw new TransactionSettledError(this.connectionName, this.settlingOutcome);
+        }
+
+        if (this.hasConnectionClassAbortState)
+        {
+            throw new TransactionAbortedError(this.connectionName, { cause: this.abortedCauseError });
+        }
+
+        if (options.allowAborted === false && this.abortedCauseError !== null)
+        {
+            throw new TransactionAbortedError(this.connectionName, { cause: this.abortedCauseError });
+        }
+
+        return this.enqueue(async () =>
+        {
+            try
+            {
+                return await work();
+            }
+            catch (streamFailure)
+            {
+                this.recordStatementFailure(streamFailure);
+                throw streamFailure;
+            }
+        });
+    }
+
+    /**
+     * Close an open stream's cursor before a savepoint's control
+     * statements run: `ROLLBACK TO SAVEPOINT` and `RELEASE` are
+     * statements like any other, and the stream-open refusal would
+     * turn a scope exit into a failure. The close is enqueued, so a
+     * read in flight finishes first; the slot is surrendered
+     * synchronously, so the control statements that follow pass the
+     * refusal. The rows the stream would still have produced are gone
+     * with the scope either way — the warn says so.
+     */
+    public async closeOpenStreamBeforeControl(): Promise<void>
+    {
+        const slot = this.takeStreamSlotForControl("a savepoint boundary");
+
+        if (slot === null || slot.cursor === null)
+        {
+            return;
+        }
+
+        const cursor = slot.cursor;
+
+        try
+        {
+            await this.enqueue(async () => await cursor.close());
+        }
+        catch (closeFailure)
+        {
+            this.reportStreamCloseFailure(closeFailure);
+            this.markConnectionDead(closeFailure);
+        }
+    }
+
+    /**
+     * The settle path's twin, called from INSIDE the terminal queue
+     * link — so it closes the cursor directly rather than enqueuing
+     * behind itself, which would wait on a link that has not run yet.
+     * A doomed or dead connection has nothing left to close: a native
+     * close waits on a ready signal a terminated backend never sends.
+     */
+    private async closeStreamSlotForSettlement(): Promise<void>
+    {
+        const slot = this.takeStreamSlotForControl("its own commit or rollback");
+
+        if (slot === null || slot.cursor === null)
+        {
+            return;
+        }
+
+        if (this.hasConnectionClassAbortState || this.pooledConnection.state === PooledConnectionState.Dead)
+        {
+            return;
+        }
+
+        try
+        {
+            await slot.cursor.close();
+        }
+        catch (closeFailure)
+        {
+            this.reportStreamCloseFailure(closeFailure);
+            this.markConnectionDead(closeFailure);
+        }
+    }
+
+    /**
+     * Surrender the slot to a control statement: the stream's lease
+     * learns from the token that the cursor is already closed and must
+     * not close it again, and the session is free to run statements.
+     */
+    private takeStreamSlotForControl(controlDescription: string): StreamSlot | null
+    {
+        const slot = this.streamSlot;
+
+        if (slot === null)
+        {
+            return null;
+        }
+
+        this.streamSlot = null;
+        slot.markClosedByControl();
+
+        // The rows the stream already fetched belong to a cursor that
+        // no longer exists; dropping them sends its next pull back to
+        // the queue, where this session's settled and aborted guards
+        // answer honestly instead of a buffer draining in silence.
+        slot.stream?.dropFetchedRows();
+
+        log().channel("Database").warn(
+            `A stream on '${this.connectionName}' was still open when the transaction reached ${controlDescription} — ` +
+            `its cursor is closed and the stream ends there.`,
+            {
+                connection: this.connectionName,
+                sql: slot.statementDescription.sql,
+                parameterCount: slot.statementDescription.parameterCount,
+            }
+        );
+
+        return slot;
+    }
+
+    private reportStreamCloseFailure(closeFailure: unknown): void
+    {
+        log().channel("Database").warn(
+            `Closing the transaction's open stream on '${this.connectionName}' failed — the connection is evicted ` +
+            `rather than returned with a live cursor on it.`,
+            {
+                connection: this.connectionName,
+                error: closeFailure instanceof Error ? closeFailure.message : String(closeFailure),
+            }
+        );
     }
 
     /**
@@ -339,6 +549,12 @@ export class TransactionSession
         {
             try
             {
+                // A stream still open at settlement holds a cursor on
+                // the very connection about to be committed and
+                // released; its read (if one is in flight) has already
+                // run ahead of this link in arrival order.
+                await this.closeStreamSlotForSettlement();
+
                 if (terminalStatement === null)
                 {
                     return;
@@ -360,7 +576,7 @@ export class TransactionSession
 
                 try
                 {
-                    await this.pooledConnection.driverConnection.execute(statementToSend);
+                    await this.pooledConnection.driverConnection.execute(this.annotator.annotate(statementToSend));
                 }
                 catch (terminalFailure)
                 {
@@ -572,6 +788,17 @@ export class TransactionSession
      */
     private guardStatement(guardMode: TransactionStatementContext["guard"]): void
     {
+        // A stream owns the serialised queue until it is consumed or
+        // closed, so any statement issued now would wait behind it —
+        // and a consumer awaiting that statement inside its own
+        // iteration would deadlock itself. The stream's OWN work never
+        // arrives here; it takes {@link enqueueStreamWork}, and the
+        // runner surrenders the slot before its control statements.
+        if (this.streamSlot !== null)
+        {
+            throw new TransactionStreamOpenError(this.connectionName);
+        }
+
         if (guardMode === "recovery")
         {
             if (this.settlingOutcome !== null)

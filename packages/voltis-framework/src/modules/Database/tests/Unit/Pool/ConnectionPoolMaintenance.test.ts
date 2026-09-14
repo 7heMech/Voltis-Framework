@@ -103,6 +103,7 @@ function gatedCloseConnection(): {
     const connection: DriverConnection = {
         execute: (statement) => underlying.execute(statement),
         executeRaw: (sqlText) => underlying.executeRaw(sqlText),
+        openCursor: (statement, batchSize) => underlying.openCursor(statement, batchSize),
         ping: () => underlying.ping(),
         onDeath: (notifyDeath): void =>
         {

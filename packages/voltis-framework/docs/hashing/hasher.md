@@ -112,7 +112,7 @@ const valid = Hasher.verifyHmac('payload-to-sign', 'secret-key', mac);
 
 ### Why HMAC-SHA512 as the default (not HMAC-SHA256)
 
-The framework defaults to HMAC-SHA512 for the same reasons it defaults to SHA-512 for [the pepper layer](./pepper.md#why-sha-512-specifically-not-sha-256) and [token hashing](#why-sha-512-specifically-not-sha-256-2):
+The framework defaults to HMAC-SHA512 for the same reasons it defaults to SHA-512 for [the pepper layer](./pepper.md#why-sha-512-specifically-not-sha-256) and [token hashing](#why-sha-512-specifically-not-sha-256):
 
 - **Speed on 64-bit platforms.** SHA-512 operates on 64-bit words natively, so on Bun it is typically ~1.3–1.6× faster than SHA-256 per HMAC call.
 - **Compliance optics.** Audit frameworks that mandate "largest available SHA-2 digest" satisfy cleanly.

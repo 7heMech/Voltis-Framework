@@ -1,5 +1,8 @@
 import { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
 import { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { SessionQueryTarget } from "@voltis/modules/Database/Transactions/SessionQueryTarget";
 import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
 import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
 import type { BatchStatement } from "@voltis/modules/Database/Types/BatchStatement";
@@ -8,19 +11,35 @@ import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledS
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
+import type { FromState } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryTransitions";
+import type { NamedQueryLike } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryLike";
+import type { QueryBuilderServices } from "@voltis/modules/Database/Query/Execution/Types/QueryBuilderServices";
 import type { QueryParameters } from "@voltis/modules/Database/Types/QueryParameters";
 import type { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
+import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import type { DeleteQueryBuilder } from "@voltis/modules/Database/Query/Builders/DeleteQueryBuilder";
+import type { InsertQueryBuilder } from "@voltis/modules/Database/Query/Builders/InsertQueryBuilder";
+import type { MergeUsingStep } from "@voltis/modules/Database/Query/Builders/MergeUsingStep";
+import type { SourceEntryOf, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { TruncateOptions } from "@voltis/modules/Database/Query/Builders/Types/TruncateOptions";
+import type { TruncateStatement } from "@voltis/modules/Database/Query/Builders/TruncateStatement";
+import type { UpdateQueryBuilder } from "@voltis/modules/Database/Query/Builders/UpdateQueryBuilder";
+import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
 import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
 import type { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 import type { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
 import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import type { WithClauseBuilder } from "@voltis/modules/Database/Query/Builders/WithClauseBuilder";
 
 type DatabaseTransactionDependencies = {
     readonly session: TransactionSession;
     readonly runner: TransactionRunner;
     readonly rawCompiler: RawSqlCompiler;
     readonly taggedCompiler: TaggedSqlCompiler;
+
+    /** `null` only for a hand-built runner without builder services — the builder verbs then refuse loud. */
+    readonly queryBuilderServices: QueryBuilderServices | null;
 };
 
 /**
@@ -55,18 +74,57 @@ export class DatabaseTransaction
     private readonly rawCompiler: RawSqlCompiler;
     private readonly taggedCompiler: TaggedSqlCompiler;
 
+    /** A FIELD, so the handle mirror sees only the builder verbs; `null` refuses them loud. */
+    private readonly queryBuilders: QueryBuilderFactory | null;
+
     public constructor(dependencies: DatabaseTransactionDependencies)
     {
         this.session = dependencies.session;
         this.runner = dependencies.runner;
         this.rawCompiler = dependencies.rawCompiler;
         this.taggedCompiler = dependencies.taggedCompiler;
+        this.queryBuilders = dependencies.queryBuilderServices === null
+            ? null
+            : new QueryBuilderFactory({
+                target: new SessionQueryTarget(
+                    dependencies.session,
+                    (statement: CompiledStatement) => this.executeUserStatement(statement),
+                    dependencies.queryBuilderServices.columnCipher
+                ),
+                services: dependencies.queryBuilderServices,
+            });
     }
 
     /** The connection entry this transaction runs on. */
     public get connectionName(): string
     {
         return this.session.connectionName;
+    }
+
+    /**
+     * The query builder's read entry on the transaction's connection —
+     * `trx.from(users)` runs on the session explicitly, the same
+     * machinery `db().from(users)` joins ambiently inside the callback.
+     */
+    public from<Source extends SourceLike>(source: Source): SelectQueryBuilder<FromState<Source>>
+    {
+        if (this.queryBuilders === null)
+        {
+            throw new QueryBuildError("this transaction handle was built without query-builder services, so from() is unavailable on it");
+        }
+
+        return this.queryBuilders.from(source);
+    }
+
+    /** Heads a statement with CTEs on the transaction's connection. */
+    public with<Members extends readonly NamedQueryLike[]>(...named: Members): WithClauseBuilder<Members[number]["$free"]>
+    {
+        if (this.queryBuilders === null)
+        {
+            throw new QueryBuildError("this transaction handle was built without query-builder services, so with() is unavailable on it");
+        }
+
+        return this.queryBuilders.with(...named);
     }
 
     /** Rows back. Runs on the transaction's connection. */
@@ -109,21 +167,88 @@ export class DatabaseTransaction
     }
 
     /** Affected row count. */
-    public async insert(sql: string, parameters?: QueryParameters): Promise<number>
+    public insert(sql: string, parameters?: QueryParameters): Promise<number>;
+    /** The insert builder on the transaction's connection. */
+    public insert<Target extends WriteTarget>(target: Target): InsertQueryBuilder<Target>;
+    public insert(sqlOrTarget: string | WriteTarget, parameters?: QueryParameters): Promise<number> | InsertQueryBuilder<WriteTarget>
     {
-        return await this.runForAffectedCount(sql, parameters);
+        if (typeof sqlOrTarget === "string")
+        {
+            return this.runForAffectedCount(sqlOrTarget, parameters);
+        }
+
+        if (this.queryBuilders === null)
+        {
+            throw new QueryBuildError("this transaction handle was built without query-builder services, so insert() is unavailable on it");
+        }
+
+        return this.queryBuilders.insert(sqlOrTarget);
     }
 
     /** Affected row count. */
-    public async update(sql: string, parameters?: QueryParameters): Promise<number>
+    public update(sql: string, parameters?: QueryParameters): Promise<number>;
+    /** The update builder on the transaction's connection. */
+    public update<Target extends WriteTarget>(target: Target): UpdateQueryBuilder<Target, readonly [SourceEntryOf<Target>]>;
+    public update(
+        sqlOrTarget: string | WriteTarget,
+        parameters?: QueryParameters
+    ): Promise<number> | UpdateQueryBuilder<WriteTarget, readonly [SourceEntryOf<WriteTarget>]>
     {
-        return await this.runForAffectedCount(sql, parameters);
+        if (typeof sqlOrTarget === "string")
+        {
+            return this.runForAffectedCount(sqlOrTarget, parameters);
+        }
+
+        if (this.queryBuilders === null)
+        {
+            throw new QueryBuildError("this transaction handle was built without query-builder services, so update() is unavailable on it");
+        }
+
+        return this.queryBuilders.update(sqlOrTarget);
     }
 
     /** Affected row count. */
-    public async delete(sql: string, parameters?: QueryParameters): Promise<number>
+    public delete(sql: string, parameters?: QueryParameters): Promise<number>;
+    /** The delete builder on the transaction's connection. */
+    public delete<Target extends WriteTarget>(target: Target): DeleteQueryBuilder<Target, readonly [SourceEntryOf<Target>]>;
+    public delete(
+        sqlOrTarget: string | WriteTarget,
+        parameters?: QueryParameters
+    ): Promise<number> | DeleteQueryBuilder<WriteTarget, readonly [SourceEntryOf<WriteTarget>]>
     {
-        return await this.runForAffectedCount(sql, parameters);
+        if (typeof sqlOrTarget === "string")
+        {
+            return this.runForAffectedCount(sqlOrTarget, parameters);
+        }
+
+        if (this.queryBuilders === null)
+        {
+            throw new QueryBuildError("this transaction handle was built without query-builder services, so delete() is unavailable on it");
+        }
+
+        return this.queryBuilders.delete(sqlOrTarget);
+    }
+
+    /** The merge builder on the transaction's connection. */
+    public merge<Target extends WriteTarget>(target: Target): MergeUsingStep<Target>
+    {
+        if (this.queryBuilders === null)
+        {
+            throw new QueryBuildError("this transaction handle was built without query-builder services, so merge() is unavailable on it");
+        }
+
+        return this.queryBuilders.merge(target);
+    }
+
+    /** `truncate table` on the transaction's connection. */
+    public truncate(target: WriteTarget, options: TruncateOptions = {}): TruncateStatement
+    {
+        if (this.queryBuilders === null)
+        {
+            throw new QueryBuildError("this transaction handle was built without query-builder services, so truncate() is unavailable on it");
+        }
+
+        return this.queryBuilders.truncate(target, options);
     }
 
     /**

@@ -4,9 +4,10 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
 
 /**
- * The one reader behind every single-value surface — `scalar()` and a
- * tagged query's `.value()` — so the call sites can never drift apart
- * on what "the first column of the first row" means.
+ * The one reader behind every single-value surface — `scalar()`, a
+ * tagged query's `.value()` and the builders' `value(expression)` —
+ * so the call sites can never drift apart on what "the first column
+ * of the first row" means.
  *
  * The resolution rules, in order: zero rows and a zero-column row are
  * the same nothing-to-return failure (`EmptyResultError`); a first

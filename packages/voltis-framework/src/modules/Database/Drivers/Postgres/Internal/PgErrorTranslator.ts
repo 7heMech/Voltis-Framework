@@ -1,8 +1,10 @@
 import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
+import { LockNotAvailableError } from "@voltis/modules/Database/Errors/LockNotAvailableError";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
+import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 
 /**
@@ -101,11 +103,13 @@ export class PgErrorTranslator
             parameterCount: statement.parameters.length,
         };
 
-        // The retryable class-40 pair get their typed identity here —
-        // one terminal rung on the SQLSTATE alone, consistent with the
-        // evidence ladder (message text never steers). `40003`
-        // (statement_completion_unknown) stays deliberately untyped:
-        // completion is UNKNOWN, so re-running it is never safe.
+        // The retryable class-40 pair and the two timeout conditions get
+        // their typed identity here — one terminal rung each on the
+        // SQLSTATE alone, consistent with the evidence ladder (message
+        // text never steers). `40003` (statement_completion_unknown)
+        // stays deliberately untyped: completion is UNKNOWN, so
+        // re-running it is never safe. `57014` and `55P03` are typed for
+        // identity only — neither is retryable by policy.
         if (failureDetails.sqlState === "40P01")
         {
             return new DeadlockDetectedError(serverMessage, failureDetails, { cause: error });
@@ -114,6 +118,16 @@ export class PgErrorTranslator
         if (failureDetails.sqlState === "40001")
         {
             return new SerializationFailureError(serverMessage, failureDetails, { cause: error });
+        }
+
+        if (failureDetails.sqlState === "57014")
+        {
+            return new StatementTimeoutError(serverMessage, failureDetails, { cause: error });
+        }
+
+        if (failureDetails.sqlState === "55P03")
+        {
+            return new LockNotAvailableError(serverMessage, failureDetails, { cause: error });
         }
 
         return new QueryExecutionError(serverMessage, failureDetails, { cause: error });

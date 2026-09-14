@@ -1,4 +1,6 @@
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { DeclaredLock } from "@voltis/modules/Database/Types/DeclaredLock";
+import type { EncryptedParameter } from "@voltis/modules/Database/Types/EncryptedParameter";
 
 /**
  * The intermediate representation every execution path converges on
@@ -27,4 +29,23 @@ export type CompiledStatement = {
      * statements the dialect composes inline are session-clean.
      */
     readonly dirtiesSessionState?: boolean;
+
+    /**
+     * A row lock a builder declared somewhere in the statement, carried
+     * so the connection that runs it can refuse it outside a
+     * transaction (`LockOutsideTransactionError`). Set only for a
+     * select-natured statement: a lock nested inside a write is spanned
+     * by the write's own statement and needs no transaction. Absent ≡
+     * none — raw text and hand-written template SQL never carry it.
+     */
+    readonly declaredLock?: DeclaredLock;
+
+    /**
+     * The parameters still holding an encrypted column's PLAINTEXT — the
+     * grammar marks each bind it writes for such a column, and the
+     * execution boundary replaces every marked value with its token
+     * before a driver sees the statement, dropping the marks. Absent ≡
+     * none: raw text and template SQL bind exactly as written.
+     */
+    readonly encryptedParameters?: readonly EncryptedParameter[];
 };

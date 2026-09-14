@@ -96,6 +96,7 @@ function gatedCloseConnection(): {
     const connection: DriverConnection = {
         execute: (statement) => underlying.execute(statement),
         executeRaw: (sqlText) => underlying.executeRaw(sqlText),
+        openCursor: (statement, batchSize) => underlying.openCursor(statement, batchSize),
         ping: () => underlying.ping(),
         onDeath: (notifyDeath): void =>
         {
@@ -155,6 +156,7 @@ function gatedPingConnection(): {
     const connection: DriverConnection = {
         execute: (statement) => underlying.execute(statement),
         executeRaw: (sqlText) => underlying.executeRaw(sqlText),
+        openCursor: (statement, batchSize) => underlying.openCursor(statement, batchSize),
         ping: async (): Promise<void> =>
         {
             await pingGate;
@@ -200,6 +202,7 @@ function gatedResetConnection(): {
     const connection: DriverConnection = {
         execute: (statement) => underlying.execute(statement),
         executeRaw: (sqlText) => underlying.executeRaw(sqlText),
+        openCursor: (statement, batchSize) => underlying.openCursor(statement, batchSize),
         ping: () => underlying.ping(),
         onDeath: (notifyDeath): void =>
         {
@@ -576,6 +579,29 @@ describe("ConnectionPool — lifecycle", () => {
             expect(programmed.builtConnections[0].closeCount).toBe(1);
         });
 
+        test("the idle connections close CONCURRENTLY — N half-open sockets cost one close window, not N", async () => {
+            // Every close is bounded at the adapter, so a serial pass
+            // would pay that bound once per half-open socket before the
+            // in-use grace window even opened.
+            const factory = new ProgrammedConnectionFactory({ closeLatencyMs: 40 });
+            const { pool } = buildPool({ max: 3 }, factory.factory);
+            const connections = await Promise.all([pool.acquire(), pool.acquire(), pool.acquire()]);
+
+            for (const connection of connections)
+            {
+                await pool.release(connection);
+            }
+
+            expect(pool.stats().idle).toBe(3);
+
+            const drainStartedAt = performance.now();
+
+            await pool.drain(0);
+
+            expect(performance.now() - drainStartedAt).toBeLessThan(100);
+            expect(factory.builtConnections.every((connection) => connection.closeCount === 1)).toBe(true);
+        });
+
         test("a second drain reports zeros — idempotent shutdown", async () => {
             const programmed = new ProgrammedConnectionFactory();
             const { pool } = buildPool({ max: 1 }, programmed.factory);
@@ -909,6 +935,7 @@ describe("ConnectionPool — lifecycle", () => {
             const clockSpendingPingConnection: DriverConnection = {
                 execute: (statement) => underlying.execute(statement),
                 executeRaw: (sqlText) => underlying.executeRaw(sqlText),
+                openCursor: (statement, batchSize) => underlying.openCursor(statement, batchSize),
                 ping: async (): Promise<void> =>
                 {
                     currentMonotonicMs += 60;

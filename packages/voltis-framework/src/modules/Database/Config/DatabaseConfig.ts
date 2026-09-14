@@ -1,6 +1,7 @@
 import type { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
 import type { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
 import type { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
+import type { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
 import type { SslMode } from "@voltis/modules/Database/Types/SslMode";
 
 /**
@@ -62,6 +63,15 @@ export type DatabaseConfigShape = {
 
     /** Transaction behaviour settings. Omitted → every default below applies. */
     readonly transactions?: DatabaseTransactionsConfig;
+
+    /** Statement annotation settings. Omitted → annotations off. */
+    readonly annotations?: DatabaseAnnotationsConfig;
+
+    /** Streaming settings. Omitted → the idle watchdog is off. */
+    readonly streaming?: DatabaseStreamingConfig;
+
+    /** Keyset pagination settings. Omitted → cursors are encrypted. */
+    readonly pagination?: DatabasePaginationConfig;
 };
 
 /**
@@ -301,4 +311,40 @@ export type DatabaseTransactionsConfig = {
      * `AfterCommitHookError`). Omitted ≡ `"log"`.
      */
     readonly afterCommitHookFailure?: AfterCommitHookFailureMode;
+};
+
+/**
+ * Statement annotations — a sqlcommenter-style trailing comment on
+ * every statement the framework sends (the route or command that
+ * issued it, the request id, the framework), so `pg_stat_activity`
+ * and the server log trace a statement to its origin.
+ */
+export type DatabaseAnnotationsConfig = {
+    /** Omitted ≡ `false`: statement texts are exactly what the compilers emit. */
+    readonly enabled?: boolean;
+};
+
+/**
+ * Streaming — the idle watchdog behind `stream()`. Every per-call
+ * `stream({ idleTimeoutMs })` value overrides its setting here.
+ */
+export type DatabaseStreamingConfig = {
+    /**
+     * A window in milliseconds: when it passes with no pull on an open
+     * stream, the cursor is closed, the connection released, and the
+     * next pull rejects with `StreamIdleTimeoutError`. Omitted ≡
+     * `null` → off: cutting off a consumer that legitimately pauses is
+     * the operator's decision. Bounded above by the JavaScript timer
+     * ceiling (`2_147_483_647`) — a longer delay would fire at once.
+     */
+    readonly idleTimeoutMs?: number | null;
+};
+
+/**
+ * Keyset pagination — how `paginate()` cursors are protected. Every
+ * per-call `paginate({ cursor })` value overrides its setting here.
+ */
+export type DatabasePaginationConfig = {
+    /** See `CursorProtection`. Omitted ≡ `"encrypted"`. */
+    readonly cursor?: CursorProtection;
 };

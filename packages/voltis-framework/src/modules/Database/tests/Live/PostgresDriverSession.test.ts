@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
 import { SslMode } from "@voltis/modules/Database/Types/SslMode";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import type { ConnectionSideConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
@@ -140,7 +141,7 @@ describe("PostgresDriver session establishment against voltis_test", () => {
         });
     });
 
-    liveTest("statementTimeoutMs is applied server-side and cancels a runaway query as a QUERY failure the connection survives", async () => {
+    liveTest("statementTimeoutMs is applied server-side and cancels a runaway query as StatementTimeoutError — a QUERY failure the connection survives", async () => {
         await withSession({ statementTimeoutMs: 100 }, async (connection) =>
         {
             expect(await currentSetting(connection, "statement_timeout")).toBe("100ms");
@@ -149,9 +150,15 @@ describe("PostgresDriver session establishment against voltis_test", () => {
                 connection.execute({ text: "select pg_sleep(0.5)", parameters: [] })
             );
 
-            // 57014 arrives as plain ERROR severity: a cancelled
-            // statement is a query failure, never a lost connection.
+            // 57014 arrives as plain ERROR severity and is typed
+            // StatementTimeoutError — a cancelled statement is a query
+            // failure the QueryExecutionError family still matches,
+            // never a lost connection. The CLASS is pinned beside the
+            // state, so a caller can catch a cancellation by name
+            // rather than by comparing a string.
+            expect(reason).toBeInstanceOf(StatementTimeoutError);
             expect(reason).toBeInstanceOf(QueryExecutionError);
+            expect((reason as StatementTimeoutError).code).toBe("database-statement-timeout");
             expect((reason as QueryExecutionError).sqlState).toBe("57014");
 
             const afterCancel = await connection.execute({ text: "select 1 as still_alive", parameters: [] });

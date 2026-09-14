@@ -1,7 +1,9 @@
 import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
 import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
+import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
+import { TimerDelayCeiling } from "@voltis/modules/Database/Internal/TimerDelayCeiling";
 import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
 import { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
 import { SslMode } from "@voltis/modules/Database/Types/SslMode";
@@ -38,6 +40,9 @@ export class DatabaseConfigValidator
         DatabaseConfigValidator.validateBootCheck(databaseConfig);
         DatabaseConfigValidator.validateLogging(databaseConfig);
         DatabaseConfigValidator.validateTransactions(databaseConfig);
+        DatabaseConfigValidator.validateAnnotations(databaseConfig);
+        DatabaseConfigValidator.validateStreaming(databaseConfig);
+        DatabaseConfigValidator.validatePagination(databaseConfig);
 
         for (const connectionName of configuredConnectionNames)
         {
@@ -203,6 +208,82 @@ export class DatabaseConfigValidator
             throw new DatabaseConfigInvalidError(
                 "database.transactions.afterCommitHookFailure",
                 `received '${String(transactionsConfig.afterCommitHookFailure)}' — use "log" or "throw".`
+            );
+        }
+    }
+
+    private static validateAnnotations(databaseConfig: DatabaseConfigShape): void
+    {
+        const annotationsConfig = databaseConfig.annotations;
+
+        if (annotationsConfig === undefined)
+        {
+            return;
+        }
+
+        DatabaseConfigValidator.requirePlainObjectBlock(annotationsConfig, "database.annotations");
+
+        if (annotationsConfig.enabled !== undefined && typeof annotationsConfig.enabled !== "boolean")
+        {
+            throw new DatabaseConfigInvalidError(
+                "database.annotations.enabled",
+                `it must be a boolean — received ${String(annotationsConfig.enabled)}.`
+            );
+        }
+    }
+
+    private static validateStreaming(databaseConfig: DatabaseConfigShape): void
+    {
+        const streamingConfig = databaseConfig.streaming;
+
+        if (streamingConfig === undefined)
+        {
+            return;
+        }
+
+        DatabaseConfigValidator.requirePlainObjectBlock(streamingConfig, "database.streaming");
+
+        // Positive-or-null, as the transactions block's timeout is: a
+        // config-level 0 would be a second spelling of null-off. The
+        // upper bound is the client's, not the engine's — the window
+        // is a JavaScript timer inside the stream object.
+        if (streamingConfig.idleTimeoutMs !== undefined && streamingConfig.idleTimeoutMs !== null)
+        {
+            DatabaseConfigValidator.requirePositiveSafeInteger(
+                streamingConfig.idleTimeoutMs,
+                "database.streaming.idleTimeoutMs"
+            );
+
+            if (streamingConfig.idleTimeoutMs > TimerDelayCeiling.MAXIMUM_DELAY_MS)
+            {
+                throw new DatabaseConfigInvalidError(
+                    "database.streaming.idleTimeoutMs",
+                    `received ${streamingConfig.idleTimeoutMs} — the window is a JavaScript timer, whose ` +
+                    `delay ceiling is ${TimerDelayCeiling.MAXIMUM_DELAY_MS}; a longer delay would fire at once.`
+                );
+            }
+        }
+    }
+
+    private static validatePagination(databaseConfig: DatabaseConfigShape): void
+    {
+        const paginationConfig = databaseConfig.pagination;
+
+        if (paginationConfig === undefined)
+        {
+            return;
+        }
+
+        DatabaseConfigValidator.requirePlainObjectBlock(paginationConfig, "database.pagination");
+
+        if (
+            paginationConfig.cursor !== undefined
+            && Object.values(CursorProtection).includes(paginationConfig.cursor) === false
+        )
+        {
+            throw new DatabaseConfigInvalidError(
+                "database.pagination.cursor",
+                `received '${String(paginationConfig.cursor)}' — use "encrypted", "signed" or "plain".`
             );
         }
     }

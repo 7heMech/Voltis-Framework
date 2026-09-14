@@ -1,6 +1,6 @@
 # Running queries
 
-The query verbs are the module's direct-SQL surface: you write the SQL, Voltis binds the parameters, routes the statement to the right connection side, and hands back honestly-typed results. This is a deliberate, permanent layer — full control over the statement text, with none of the string-splicing risk.
+The query verbs are the module's direct-SQL surface: you write the SQL, Voltis binds the parameters, routes the statement to the right connection side, and hands back honestly-typed results. This is a deliberate, permanent layer — full control over the statement text, with none of the string-splicing risk. When you would rather have the statement typed from a declared table — every column with its operators, every row with its shape, checked before the query runs — reach for the [query builder](./query-builder/index.md) instead; the two compile to the same statement and mix freely.
 
 Every verb takes the statement text and an optional parameters argument. Named parameters (`:name` + an object) are the house style; positional (`$1` + an array) is fully supported. Either way, **values always travel as bound parameters** — they are never spliced into the SQL text.
 
@@ -77,7 +77,7 @@ const total = await DB.scalar<number>('select count(*)::int from users');
 // → 12
 ```
 
-`scalar()` **throws `EmptyResultError`** when the query produces no rows (and equally over a row with no columns) — a single value was promised, and none exists. A read that may legitimately match nothing belongs on `selectOne()`. A genuine SQL `NULL` in the cell is a value, not an absence: it comes back as `null` without throwing.
+`scalar()` **throws `EmptyResultError`** when the query produces no rows (and equally over a row with no columns) — a single value was promised, and none exists. A read that may legitimately match nothing belongs on `selectOne()`. A genuine SQL `NULL` in the cell is a value, not an absence: it comes back as `null` without throwing. The builder's twins are [`value(expression)`](./query-builder/reading.md#terminals) — the same one-value contract, the same `EmptyResultError` — and `firstOrFail()`, which throws `RecordNotFoundError` when no row matches.
 
 "First column" means the statement's **own projection order**, read from the server's column metadata — so a projection whose names are integer-like (`select "2024", "2023" from totals`) still yields the `"2024"` cell, even though JavaScript object keys enumerate those ascending. And the promise is enforced: when the first column's **name recurs** in the projection (`select a.id, b.id …`), `scalar()` throws [`AmbiguousColumnError`](./errors.md#ambiguouscolumnerror) rather than answer with the wrong cell — duplicate names collapse to one key per row object (the last occurrence wins), so the first column's value is unrecoverable by the time the driver has built the row. Alias distinctly instead: `select a.id as author_id, b.id as book_id`.
 
@@ -90,6 +90,8 @@ The `::int` cast above matters: `count(*)` is a Postgres `int8`, which arrives a
 ## Writes
 
 Write verbs route to the write side — always.
+
+> **These verbs also take a declared table.** `insert` / `update` / `delete` are overloaded: given SQL text they run it and return a count, as below; given a `table()` declaration they return the typed query builder instead — `db().insert(users).values({ … })` ([Writing](./query-builder/writing.md)), with `onConflict` and `merge` on [Upserts and merge](./query-builder/upserts-and-merge.md). `db().from(...)` ([Reading](./query-builder/reading.md)), `db().with(...)` ([Composing queries](./query-builder/composing-queries.md)), `db().merge(...)` and `db().truncate(...)` are builder-only entry points beside them, and the same seven exist on `DB`, on a named connection and on a transaction handle (`trx.from(users)`). Both forms compile to the same statement and route identically. One asymmetry to know: the SQL-text verbs run exactly what you wrote, while a builder `update` or `delete` with no `where` is refused with `UnrestrictedWriteError` unless you call `allowUnrestricted()` — see [Writing](./query-builder/writing.md#the-unrestricted-write-guard).
 
 ### `insert(sql, parameters?)` / `update(sql, parameters?)` / `delete(sql, parameters?)`
 
@@ -274,6 +276,7 @@ Connections are constructed lazily and cached by name; naming one that isn't con
 ## Related
 
 - [Tagged templates](./tagged-templates.md) — the `sql` tag: the same execution path with interpolation-based binding and a lazy, composable handle.
+- [Query builder](./query-builder/index.md) — the typed alternative: statements built over `table()` declarations, compiled to the same `CompiledStatement` these verbs run.
 - [Values and types](./values-and-types.md) — what the bound values may be, and exactly what each Postgres type arrives back as.
 - [Read/write splitting](./read-write-splitting.md) — how the verbs' read/write nature becomes a routing decision, and how to pin it.
 - [Connections](./connections.md) — named connections, lazy construction, and what a connection actually is.

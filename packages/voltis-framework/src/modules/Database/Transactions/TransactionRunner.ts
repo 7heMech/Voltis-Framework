@@ -7,6 +7,7 @@ import { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
 import { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
+import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
@@ -18,6 +19,7 @@ import type { SavepointHookWatermark } from "@voltis/modules/Database/Transactio
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
 import type { ManualTransactionOptions, TransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
+import type { QueryBuilderServices } from "@voltis/modules/Database/Query/Execution/Types/QueryBuilderServices";
 import type { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
 import type { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
 import type { ReadWriteRouter } from "@voltis/modules/Database/Internal/ReadWriteRouter";
@@ -36,6 +38,13 @@ type TransactionRunnerDependencies = {
     readonly rawCompiler: RawSqlCompiler;
     readonly taggedCompiler: TaggedSqlCompiler;
     readonly container: ServiceContainer;
+
+    /**
+     * The builder services the connection entry shares; a hand-built
+     * runner may omit them, and its handles then refuse the builder
+     * verbs with `QueryBuildError` naming the cause.
+     */
+    readonly queryBuilderServices?: QueryBuilderServices;
     readonly defaultRetries: number;
     readonly configuredIdleInTransactionTimeoutMs: number | null;
     readonly defaultAfterCommitHookFailureMode: AfterCommitHookFailureMode;
@@ -79,12 +88,14 @@ export class TransactionRunner
     private readonly rawCompiler: RawSqlCompiler;
     private readonly taggedCompiler: TaggedSqlCompiler;
     private readonly container: ServiceContainer;
+    private readonly queryBuilderServices: QueryBuilderServices | null;
     private readonly defaultRetries: number;
     private readonly configuredIdleInTransactionTimeoutMs: number | null;
     private readonly defaultAfterCommitHookFailureMode: AfterCommitHookFailureMode;
     private readonly slowQueryThresholdMs: number | null;
     private readonly sleepFn: (delayMs: number) => Promise<void>;
     private readonly settler: TransactionSettler;
+    private readonly annotator: StatementAnnotator;
 
     public constructor(dependencies: TransactionRunnerDependencies)
     {
@@ -96,6 +107,7 @@ export class TransactionRunner
         this.rawCompiler = dependencies.rawCompiler;
         this.taggedCompiler = dependencies.taggedCompiler;
         this.container = dependencies.container;
+        this.queryBuilderServices = dependencies.queryBuilderServices ?? null;
         this.defaultRetries = dependencies.defaultRetries;
         this.configuredIdleInTransactionTimeoutMs = dependencies.configuredIdleInTransactionTimeoutMs;
         this.defaultAfterCommitHookFailureMode = dependencies.defaultAfterCommitHookFailureMode;
@@ -107,6 +119,7 @@ export class TransactionRunner
             dialect: dependencies.dialect,
             slowTransactionThresholdMs: dependencies.slowTransactionThresholdMs,
         });
+        this.annotator = this.queryBuilderServices?.annotator ?? StatementAnnotator.disabled();
     }
 
     /**
@@ -235,12 +248,14 @@ export class TransactionRunner
             beginModes,
             afterCommitHookFailureMode: hookFailureMode,
             slowQueryThresholdMs: this.slowQueryThresholdMs,
+            annotator: this.annotator,
         });
         const handle = new ManualDatabaseTransaction({
             session,
             runner: this,
             rawCompiler: this.rawCompiler,
             taggedCompiler: this.taggedCompiler,
+            queryBuilderServices: this.queryBuilderServices,
         });
 
         session.bindHandle(handle);
@@ -342,6 +357,11 @@ export class TransactionRunner
                 throw new TransactionAbortedError(this.connectionName, { cause: abortedCause });
             }
 
+            // A stream opened inside the scope still holds the session's
+            // queue; the control statements below are statements like
+            // any other and would be refused behind it.
+            await session.closeOpenStreamBeforeControl();
+
             const releaseStatement = this.dialect.composeReleaseSavepointStatement(savepointName);
 
             await session.executeStatement(
@@ -441,12 +461,14 @@ export class TransactionRunner
             beginModes,
             afterCommitHookFailureMode: hookFailureMode,
             slowQueryThresholdMs: this.slowQueryThresholdMs,
+            annotator: this.annotator,
         });
         const handle = new DatabaseTransaction({
             session,
             runner: this,
             rawCompiler: this.rawCompiler,
             taggedCompiler: this.taggedCompiler,
+            queryBuilderServices: this.queryBuilderServices,
         });
 
         session.bindHandle(handle);
@@ -520,6 +542,12 @@ export class TransactionRunner
 
         try
         {
+            // `ROLLBACK TO SAVEPOINT` destroys any cursor opened inside
+            // the scope server-side anyway; closing it first is what
+            // lets the recovery statements through the stream-open
+            // refusal.
+            await session.closeOpenStreamBeforeControl();
+
             const rollbackToStatement = this.dialect.composeRollbackToSavepointStatement(savepointName);
             const releaseStatement = this.dialect.composeReleaseSavepointStatement(savepointName);
 
@@ -593,7 +621,7 @@ export class TransactionRunner
         {
             for (const beginStatement of this.dialect.composeBeginStatements(beginModes))
             {
-                await pooledConnection.driverConnection.execute(beginStatement);
+                await pooledConnection.driverConnection.execute(this.annotator.annotate(beginStatement));
             }
         }
         catch (beginFailure)

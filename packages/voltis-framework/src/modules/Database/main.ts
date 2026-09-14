@@ -44,6 +44,22 @@ export { TransactionSettledError } from "@voltis/modules/Database/Errors/Transac
 export { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 export { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
 
+// Query-builder errors — declaration and build-time refusals, the
+// typed timeout conditions (subclasses of `QueryExecutionError`),
+// and the stream / pagination failures.
+export { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
+export { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+export { UnrestrictedWriteError } from "@voltis/modules/Database/Errors/UnrestrictedWriteError";
+export { LockOutsideTransactionError } from "@voltis/modules/Database/Errors/LockOutsideTransactionError";
+export { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
+export { LockNotAvailableError } from "@voltis/modules/Database/Errors/LockNotAvailableError";
+export { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
+export { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
+export { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
+export { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamIdleTimeoutError";
+export { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
+export { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
+
 // `as const` unions — the value reference and the type alias share
 // one name, so a single import binds both.
 export { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
@@ -52,6 +68,111 @@ export { SslMode } from "@voltis/modules/Database/Types/SslMode";
 export { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 export { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
 export { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
+export { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
+export { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
+export { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
+export { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
+
+// Schema DSL — `table()` / `alias()` and the column builders. Every
+// declaration check runs at module load, never at first query; the
+// table reference carries one typed column per property plus the
+// `$`-prefixed metadata.
+export { table } from "@voltis/modules/Database/Schema/Helpers/table";
+export { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
+export { valuesSource } from "@voltis/modules/Database/Schema/Helpers/valuesSource";
+export { smallint } from "@voltis/modules/Database/Schema/Helpers/smallint";
+export { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
+export { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
+export { real } from "@voltis/modules/Database/Schema/Helpers/real";
+export { doublePrecision } from "@voltis/modules/Database/Schema/Helpers/doublePrecision";
+export { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
+export { bigserial } from "@voltis/modules/Database/Schema/Helpers/bigserial";
+export { numeric } from "@voltis/modules/Database/Schema/Helpers/numeric";
+export { text } from "@voltis/modules/Database/Schema/Helpers/text";
+export { varchar } from "@voltis/modules/Database/Schema/Helpers/varchar";
+export { citext } from "@voltis/modules/Database/Schema/Helpers/citext";
+export { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
+export { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
+export { boolean } from "@voltis/modules/Database/Schema/Helpers/boolean";
+export { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
+export { timestamp } from "@voltis/modules/Database/Schema/Helpers/timestamp";
+export { date } from "@voltis/modules/Database/Schema/Helpers/date";
+export { time } from "@voltis/modules/Database/Schema/Helpers/time";
+export { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
+export { json } from "@voltis/modules/Database/Schema/Helpers/json";
+export { bytea } from "@voltis/modules/Database/Schema/Helpers/bytea";
+export { vector } from "@voltis/modules/Database/Schema/Helpers/vector";
+export { tsvector } from "@voltis/modules/Database/Schema/Helpers/tsvector";
+
+// Expression helpers — combinators, aggregates, window functions,
+// scalar functions, the full-text parsers, the `excluded` /
+// `mergeAction` references, and the free `sql` fragment. The free `sql`
+// composes into a query and `db().sql` executes — one concept in two
+// binding contexts, the receiver being the discriminator.
+export { and } from "@voltis/modules/Database/Query/Helpers/and";
+export { or } from "@voltis/modules/Database/Query/Helpers/or";
+export { not } from "@voltis/modules/Database/Query/Helpers/not";
+export { anyOf } from "@voltis/modules/Database/Query/Helpers/anyOf";
+export { allOf } from "@voltis/modules/Database/Query/Helpers/allOf";
+export { noneOf } from "@voltis/modules/Database/Query/Helpers/noneOf";
+export { exists } from "@voltis/modules/Database/Query/Helpers/exists";
+export { notExists } from "@voltis/modules/Database/Query/Helpers/notExists";
+export { count } from "@voltis/modules/Database/Query/Helpers/count";
+export { countDistinct } from "@voltis/modules/Database/Query/Helpers/countDistinct";
+export { sum } from "@voltis/modules/Database/Query/Helpers/sum";
+export { avg } from "@voltis/modules/Database/Query/Helpers/avg";
+export { min } from "@voltis/modules/Database/Query/Helpers/min";
+export { max } from "@voltis/modules/Database/Query/Helpers/max";
+export { boolAnd } from "@voltis/modules/Database/Query/Helpers/boolAnd";
+export { boolOr } from "@voltis/modules/Database/Query/Helpers/boolOr";
+export { stringAgg } from "@voltis/modules/Database/Query/Helpers/stringAgg";
+export { arrayAgg } from "@voltis/modules/Database/Query/Helpers/arrayAgg";
+export { jsonbAgg } from "@voltis/modules/Database/Query/Helpers/jsonbAgg";
+export { coalesce } from "@voltis/modules/Database/Query/Helpers/coalesce";
+export { nullif } from "@voltis/modules/Database/Query/Helpers/nullif";
+export { greatest } from "@voltis/modules/Database/Query/Helpers/greatest";
+export { least } from "@voltis/modules/Database/Query/Helpers/least";
+export { caseWhen } from "@voltis/modules/Database/Query/Helpers/caseWhen";
+export { cast } from "@voltis/modules/Database/Query/Helpers/cast";
+export { now } from "@voltis/modules/Database/Query/Helpers/now";
+export { currentDate } from "@voltis/modules/Database/Query/Helpers/currentDate";
+export { random } from "@voltis/modules/Database/Query/Helpers/random";
+export { genRandomUuid } from "@voltis/modules/Database/Query/Helpers/genRandomUuid";
+export { uuidv7 } from "@voltis/modules/Database/Query/Helpers/uuidv7";
+export { rowNumber } from "@voltis/modules/Database/Query/Helpers/rowNumber";
+export { rank } from "@voltis/modules/Database/Query/Helpers/rank";
+export { denseRank } from "@voltis/modules/Database/Query/Helpers/denseRank";
+export { ntile } from "@voltis/modules/Database/Query/Helpers/ntile";
+export { lag } from "@voltis/modules/Database/Query/Helpers/lag";
+export { lead } from "@voltis/modules/Database/Query/Helpers/lead";
+export { firstValue } from "@voltis/modules/Database/Query/Helpers/firstValue";
+export { lastValue } from "@voltis/modules/Database/Query/Helpers/lastValue";
+export { tsQuery } from "@voltis/modules/Database/Query/Helpers/tsQuery";
+export { plainTsQuery } from "@voltis/modules/Database/Query/Helpers/plainTsQuery";
+export { phraseTsQuery } from "@voltis/modules/Database/Query/Helpers/phraseTsQuery";
+export { webSearchTsQuery } from "@voltis/modules/Database/Query/Helpers/webSearchTsQuery";
+export { tsRank } from "@voltis/modules/Database/Query/Helpers/tsRank";
+export { tsRankCd } from "@voltis/modules/Database/Query/Helpers/tsRankCd";
+export { tsHeadline } from "@voltis/modules/Database/Query/Helpers/tsHeadline";
+export { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
+export { mergeAction } from "@voltis/modules/Database/Query/Helpers/mergeAction";
+export { sql } from "@voltis/modules/Database/Query/Helpers/sql";
+
+// The query builder's free function: a recursive CTE declared at the
+// query, not the verb — `with()` emits `with recursive` when any
+// member is one.
+export { recursive } from "@voltis/modules/Database/Query/Helpers/recursive";
+
+// Schema and expression types — TYPE-ONLY: userland names what
+// `table()` returns (`TableReference`) and what an expression is,
+// never constructs either — references come from `table()` /
+// `alias()`, expressions from the columns and the helpers.
+export type { Table as TableReference } from "@voltis/modules/Database/Schema/Types/Table";
+export type { Expression, BooleanExpression, OrderExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
+export type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
+export type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
+export type { InferUpdate } from "@voltis/modules/Database/Schema/Types/InferUpdate";
+export type { EncryptedColumnOptions } from "@voltis/modules/Database/Schema/Types/EncryptedColumnOptions";
 
 // Transaction options — TYPE-ONLY: userland annotates and passes
 // plain object literals; the runner validates them at the call site.
@@ -74,10 +195,15 @@ export type { BatchStatementResult } from "@voltis/modules/Database/Types/BatchS
 // Tagged-template surface — TYPE-ONLY on purpose: userland can name
 // what `sql` returns (`PendingQuery<Row>`), what `identifier()`
 // returns, and what an interpolation accepts, without gaining the
-// constructors. The compiler dispatches on `instanceof`, so a
-// userland-constructed instance from a second bundle copy would
-// silently miss the splice branch — instances always come from the
-// framework's own `sql` / `identifier()`.
+// constructors. Exactly four deliberate paths lead from an
+// interpolation to SQL text: an identifier, a nested fragment, an
+// unconsumed handle — recognised by the shared `FragmentSplicer` with
+// `instanceof` against the framework's own classes, so instances must
+// come from `sql` / `identifier()` (a userland-constructed one from a
+// second bundle copy would silently miss its branch) — and the
+// symbol-keyed splice protocol, by which an expression, a table
+// reference, a column set or a builder writes itself, needing no
+// constructor at all.
 export type { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 export type { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
 export type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
@@ -89,6 +215,7 @@ export type { QueryParameters, NamedQueryParameters } from "@voltis/modules/Data
 export type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 export type { PoolStats, ConnectionPoolStats } from "@voltis/modules/Database/Types/PoolStats";
 export type { BootCheckReport, BootCheckOutcome, BootCheckStatus } from "@voltis/modules/Database/Types/BootCheckReport";
+export type { BootCheckFailureReason } from "@voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
 export type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/DatabaseShutdownReport";
 export type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/DatabaseQueryFailureCode";
 
@@ -103,4 +230,37 @@ export type {
     CertificateSource,
     DatabaseLoggingConfig,
     DatabaseTransactionsConfig,
+    DatabaseAnnotationsConfig,
+    DatabaseStreamingConfig,
+    DatabasePaginationConfig,
 } from "@voltis/modules/Database/Config/DatabaseConfig";
+
+// The query builder's type-only surface — userland names what
+// `from()` returns (`SelectQueryBuilder<State>` for a `pipe` scope),
+// its state, and the option and plan shapes; the builders are always
+// constructed by a connection, a handle or the facade, never by hand.
+export type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+export type { QueryState } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
+export type { LockOptions } from "@voltis/modules/Database/Query/Builders/Types/LockOptions";
+export type { InsertQueryBuilder } from "@voltis/modules/Database/Query/Builders/InsertQueryBuilder";
+export type { UpdateQueryBuilder } from "@voltis/modules/Database/Query/Builders/UpdateQueryBuilder";
+export type { DeleteQueryBuilder } from "@voltis/modules/Database/Query/Builders/DeleteQueryBuilder";
+export type { MergeQueryBuilder } from "@voltis/modules/Database/Query/Builders/MergeQueryBuilder";
+export type { ReturningQuery } from "@voltis/modules/Database/Query/Builders/ReturningQuery";
+export type { TruncateOptions } from "@voltis/modules/Database/Query/Builders/Types/TruncateOptions";
+export type { ExplainOptions } from "@voltis/modules/Database/Query/Execution/Types/ExplainOptions";
+export type { ExplainPlan, PlanNode } from "@voltis/modules/Database/Query/Execution/Types/ExplainPlan";
+
+// Streaming, chunking and pagination — TYPE-ONLY: userland names what
+// `stream()` returns and what a page carries, and annotates the option
+// bags it passes as plain object literals. `Cursor` is branded, so a
+// page's cursor round-trips through userland's own types without a
+// plain string being able to pose as one.
+export type { ResultStream } from "@voltis/modules/Database/Query/Execution/ResultStream";
+export type { StreamOptions } from "@voltis/modules/Database/Query/Builders/Types/StreamOptions";
+export type { ChunkOptions } from "@voltis/modules/Database/Query/Builders/Types/ChunkOptions";
+export type { PaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/PaginateOptions";
+export type { OffsetPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/OffsetPaginateOptions";
+export type { Page } from "@voltis/modules/Database/Query/Builders/Types/Page";
+export type { OffsetPage } from "@voltis/modules/Database/Query/Builders/Types/OffsetPage";
+export type { Cursor } from "@voltis/modules/Database/Query/Execution/Types/Cursor";

@@ -1,6 +1,6 @@
 # Read/write splitting
 
-A connection entry can split into a **read side** and a **write side** — reads fan out to replicas, writes stay on the primary — without a single call site changing. The verbs already declare their nature, the router does the rest, and **sticky read-your-writes** makes the split safe by default: within one request, your own writes are never hidden from you by replication lag.
+A connection entry can split into a **read side** and a **write side** — reads fan out to replicas, writes stay on the primary — without a single call site changing. The verbs declare their nature, the query builder derives it from the statement it compiled, the router does the rest, and **sticky read-your-writes** makes the split safe by default: within one request, your own writes are never hidden from you by replication lag.
 
 An entry with no declared sides runs everything on one pool. The split is opt-in per entry, in config alone.
 
@@ -93,7 +93,12 @@ Every operation resolves to a side by the first rule that applies:
 
 1. **An active transaction claims everything** — inside a `db().transaction(...)` callback, every statement on this connection runs on the transaction's one connection, an **explicit pin included**: a pinned read escaping to a replica mid-transaction would return data that ignores the transaction's own uncommitted writes, so it joins the transaction instead. The override is announced — the first overridden pin in a transaction logs a warning on the `Database` channel (later ones at debug). A genuine mid-transaction replica read stays expressible with a second connection entry pointing at the replica.
 2. **An explicit pin wins** — `db().read.…` and `db().write.…` override everything below. One combination is refused rather than routed: a transaction-opening call on the read-pinned view — `db().read.transaction(...)`, `db().read.beginTransaction()`, or a default (atomic) `db().read.batch(...)` — must declare `readOnly: true`, because a write-mode transaction on the read side is a lie the server would reject one statement at a time.
-3. **Write-natured operations go to the write side** — `insert` / `update` / `delete`, the `…Returning` verbs, `statement()`, `batch()`, `unsafeRaw()`, and **every tagged-template statement** (templates are never parsed to guess intent). A transaction's `BEGIN` routes by its mode — write-natured unless `readOnly: true` — and flags sticky when it lands on the write side, like any write.
+3. **Write-natured operations go to the write side:**
+    - `insert` / `update` / `delete`, the `…Returning` verbs, `statement()`, `batch()` and `unsafeRaw()` — the verbs declare their nature by name.
+    - **Every tagged-template statement** — templates are never parsed to guess intent.
+    - From the query builder, every write statement — `insert` / `update` / `delete` / `merge` / `truncate` over a declared table, their `returning()` forms included ([Writing](./query-builder/writing.md)) — plus **a select whose `with` clause carries a data-modifying query** ([Composing queries](./query-builder/composing-queries.md#data-modifying-ctes)): the write runs wherever the select runs, so it is write-natured like the `…Returning` verbs. A builder's nature is derived from the statement it compiled, never sniffed from its SQL text.
+    - A locking select — `lockForUpdate()` and its siblings — is not a nature: it is refused outside a transaction and inside one runs on the transaction's own connection, so a replica is never asked to grant a row lock ([Locking reads](./query-builder/locking.md)).
+    - A transaction's `BEGIN` routes by its mode — write-natured unless `readOnly: true` — and flags sticky when it lands on the write side, like any write.
 4. **Sticky read-your-writes** — a read-natured operation, inside a request that has already run a **write-natured** operation on this connection (the same write-natured set as above — tagged templates included), goes to the **write** side.
 5. **Otherwise, reads go to the read side.**
 
@@ -115,7 +120,7 @@ const totals = await db().read.select('select day, sum(amount) from orders group
 const fresh = await db().write.selectOne('select * from orders where id = :id', { id });
 ```
 
-The views are memoised (`db().read === db().read`) and share everything with their parent — the same pools, the same sticky state — differing only in the pin. They cost nothing to reach, so pinning per call site is the intended style.
+The views are memoised (`db().read === db().read`) and share everything with their parent — the same pools, the same sticky state — differing only in the pin. They cost nothing to reach, so pinning per call site is the intended style. The query builder's entry points live on the views too — `db().write.from(users)` reads the primary, `db().read.from(users)` a replica — a builder made from a pinned view runs on that side when its terminal executes. A `stream()` resolves its side at its **first pull**, not when the stream is created ([Streaming](./query-builder/streaming.md#nothing-happens-until-the-first-pull)).
 
 On an entry with **no read side**, `db().read` still works and runs on the single pool — a pin states *intent*, and an unsplit entry satisfies it with the one pool it has. Code written with pins is therefore portable between split and unsplit configs.
 
@@ -158,7 +163,7 @@ const catalogue = await db().read.select('select * from products');
 // → the pin overrides sticky: this read tolerates lag by declaration
 ```
 
-Opting out (`sticky: false` on the entry) returns read routing to pure rules 1, 2, and 4 — for workloads where every read tolerates lag and the write pool must stay minimal.
+Opting out (`sticky: false` on the entry) returns read routing to the transaction rule, the pin rule and the read default alone — for workloads where every read tolerates lag and the write pool must stay minimal.
 
 ---
 
@@ -178,3 +183,4 @@ In-process, `db().stats()` reports the two pools separately — `{ write, read }
 - [Pooling](./pooling.md) — each side's pool: sizing, healing, and the drain.
 - [Tagged templates](./tagged-templates.md) — the `sql` tag whose write-routing this page explains.
 - [Running queries](./running-queries.md) — the verbs whose names declare the write-or-read nature the routing rules act on.
+- [Query builder](./query-builder/index.md) — the builders whose nature is derived from the statement they compile, and the locking reads that need a transaction.

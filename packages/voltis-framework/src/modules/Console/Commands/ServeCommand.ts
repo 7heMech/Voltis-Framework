@@ -168,6 +168,12 @@ export class ServeCommand extends Command
                 `connected (${outcome.durationMs}ms)${unencryptedSuffix}`;
         }
 
+        if (outcome.status === "unsupported")
+        {
+            return `${connectionLabel} — ${this.io.sanitise(outcome.serverVersion ?? "unknown")} — unsupported: ` +
+                this.io.sanitise(outcome.failureDetail ?? "no detail available");
+        }
+
         return `${connectionLabel} — unreachable — continuing (bootCheck: warn): ` +
             this.io.sanitise(outcome.failureDetail ?? "no detail available");
     }

@@ -56,7 +56,7 @@ The error type is identical to a content-tampering failure — cryptographically
 
 AAD is for **binding a ciphertext to its surrounding context** so the ciphertext is worthless out of that context. The canonical patterns:
 
-### Encrypted database columns
+### Row-bound values you encrypt yourself
 
 ```typescript
 // Bind the encrypted value to the row it belongs in.
@@ -67,6 +67,8 @@ const decryptedNotes = await Lockbox.decrypt(encryptedNotes, { aad });
 ```
 
 Prevents row-swapping attacks — an attacker who can write to the column on row 5 can't copy row 1's `encryptedNotes` value across to escalate, because the AAD won't match when row 5's decrypt path runs.
+
+This is the hand-rolled pattern, and it is the right one whenever the row binding matters. The query builder's built-in [encrypted columns](../database/query-builder/encrypted-columns.md#column-bound-not-row-bound) (`text().encrypted()`) bind by **purpose to the column** — `database.column:<table>.<column>` — and add no per-row AAD: a token moved to another column will not decrypt, but a token copied between rows of the same column will. Where that distinction matters, encrypt the value yourself with this pattern and store the token in an ordinary `text()` column.
 
 ### Session tokens
 

@@ -8,7 +8,10 @@ import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
  * session contract. Failing loud is the point: silently bending the
  * value into a nearby representable one is exactly the corruption the
  * pinned type map exists to prevent. The query rejects; the
- * connection survives.
+ * connection survives a plain query — inside a stream it does not:
+ * the value fails in the driver's own type parser mid-batch, which
+ * leaves the client unqueryable, so the connection is evicted and
+ * the pool heals.
  *
  * The offending text is echoed (capped) deliberately: it is a
  * server-formatted temporal literal for a temporal OID — a bounded
