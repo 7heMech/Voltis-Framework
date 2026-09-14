@@ -10,21 +10,28 @@ import { LinkedPage } from "@voltis/modules/Pagination/LinkedPage";
 import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
 import { Page } from "@voltis/modules/Pagination/Page";
 import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
+import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
 import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
+import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import type {
     Cursor,
     KeysetPageLinks,
+    KeysetPageRequest,
+    KeysetPageRequestOptions,
     LinkedOffsetPageEnvelope,
     LinkedPageEnvelope,
     OffsetPageEnvelope,
     OffsetPageFields,
     OffsetPageLinks,
     OffsetPageMeta,
+    OffsetPageRequest,
+    OffsetPageRequestOptions,
     PageEnvelope,
     PageFields,
     PageLinkOptions,
     PageMeta,
     PaginationConfigShape,
+    PaginationParameterNames,
     PaginationSettingsFields,
 } from "@voltis/modules/Pagination/main";
 
@@ -43,6 +50,7 @@ describe("voltis/pagination export surface", () => {
             "PaginationConfigInvalidError",
             "PaginationError",
             "PaginationOptionError",
+            "PaginationRequestReader",
             "PaginationSettings",
         ]);
     });
@@ -51,6 +59,7 @@ describe("voltis/pagination export surface", () => {
         expect(paginationBarrel.CursorProtection).toBe(CursorProtection);
         expect(paginationBarrel.PaginationError).toBe(PaginationError);
         expect(paginationBarrel.PaginationSettings).toBe(PaginationSettings);
+        expect(paginationBarrel.PaginationRequestReader).toBe(PaginationRequestReader);
         expect(paginationBarrel.Page).toBe(Page);
         expect(paginationBarrel.OffsetPage).toBe(OffsetPage);
         expect(paginationBarrel.LinkedPage).toBe(LinkedPage);
@@ -68,7 +77,7 @@ describe("voltis/pagination export surface", () => {
         expect(paginationBarrel.CursorProtection).toEqual({ Encrypted: "encrypted", Signed: "signed", Plain: "plain" });
     });
 
-    test("the branded cursor, the page field, envelope, link and link-option types, the config shape and the settings fields are nameable from the barrel — and stay type-only", () => {
+    test("the branded cursor, the page field, envelope, link, link-option and request types, the config shape and the settings fields are nameable from the barrel — and stay type-only", async () => {
         // Compile-time half (held by `bun run typecheck`): the type-only
         // imports above resolve from the barrel, and the annotations
         // match the surfaces they name.
@@ -86,6 +95,12 @@ describe("voltis/pagination export surface", () => {
         const linkedOffsetPageEnvelope: LinkedOffsetPageEnvelope<number> = { ...offsetPageEnvelope, links: offsetLinks };
         const shippedConfig: PaginationConfigShape = { cursor: "encrypted", defaultSize: 20, maxSize: 100 };
         const settingsFields: PaginationSettingsFields = { cursor: CursorProtection.Plain, defaultSize: 1, maxSize: 1 };
+        const parameterNames: PaginationParameterNames = { page: "page", size: "size", after: "after", before: "before" };
+        const keysetOptions: KeysetPageRequestOptions = { size: 5, maxSize: 50, parameters: { after: "cursor" }, links: linkOptions };
+        const offsetOptions: OffsetPageRequestOptions = { size: 5, withTotal: true, parameters: { page: "p" } };
+        const reader = new PaginationRequestReader(new PaginationSettings(settingsFields));
+        const keysetRequest: KeysetPageRequest = await reader.readKeyset(testRequest(new Request("https://voltis.test/users")));
+        const offsetRequest: OffsetPageRequest = await reader.readOffset(testRequest(new Request("https://voltis.test/users")));
 
         expect(carriedCursor).toBeNull();
         expect(pageMeta.count).toBe(1);
@@ -95,6 +110,11 @@ describe("voltis/pagination export surface", () => {
         expect(linkOptions.path).toBe("/v2/users");
         expect(shippedConfig.maxSize).toBe(100);
         expect(new PaginationSettings(settingsFields).defaultSize).toBe(1);
+        expect(parameterNames.after).toBe("after");
+        expect(keysetOptions.parameters?.after).toBe("cursor");
+        expect(offsetOptions.withTotal).toBe(true);
+        expect(keysetRequest.size).toBe(1);
+        expect(offsetRequest.page).toBe(1);
 
         // Runtime half: a type export carries no runtime key.
         for (const typeName of [
@@ -110,6 +130,11 @@ describe("voltis/pagination export surface", () => {
             "KeysetPageLinks",
             "OffsetPageLinks",
             "PageLinkOptions",
+            "PaginationParameterNames",
+            "KeysetPageRequestOptions",
+            "OffsetPageRequestOptions",
+            "KeysetPageRequest",
+            "OffsetPageRequest",
             "PaginationConfigShape",
             "PaginationSettingsFields",
         ])

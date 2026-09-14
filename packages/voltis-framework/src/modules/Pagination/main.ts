@@ -18,6 +18,13 @@ export { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtect
 // a constructor token for framework registration and injection.
 export { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
 
+// The request reader — how a request asks for a page (its page, size,
+// after and before parameters), read against the settings into a
+// request object whose `withLinks(page)` links the page once it is
+// built. The request classes are nameable as types and built only by
+// the reader.
+export { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
+
 // Errors — `PaginationError` is the family base; catching it via a
 // single `{ exceptions: [PaginationError], handler: ... }` mapping
 // covers every pagination mechanism failure.
@@ -29,8 +36,9 @@ export { PaginationOptionError } from "@voltis/modules/Pagination/Errors/Paginat
 // Types — the branded cursor userland carries between pages (a plain
 // string cannot pose as one), the fields a page is built from, the
 // envelopes a page serialises to, the links a linked page carries and
-// the options that shape them, and the shape `config/pagination.ts` is
-// annotated with.
+// the options that shape them, the parameter names and per-call options
+// of a request-driven page and the request objects it is read into, and
+// the shape `config/pagination.ts` is annotated with.
 export type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
 export type { PageFields } from "@voltis/modules/Pagination/Page";
 export type { OffsetPageFields } from "@voltis/modules/Pagination/OffsetPage";
@@ -39,5 +47,10 @@ export type { OffsetPageMeta, OffsetPageEnvelope, LinkedOffsetPageEnvelope } fro
 export type { KeysetPageLinks } from "@voltis/modules/Pagination/Links/Types/KeysetPageLinks";
 export type { OffsetPageLinks } from "@voltis/modules/Pagination/Links/Types/OffsetPageLinks";
 export type { PageLinkOptions } from "@voltis/modules/Pagination/Links/Types/PageLinkOptions";
+export type { PaginationParameterNames } from "@voltis/modules/Pagination/Types/PaginationParameterNames";
+export type { KeysetPageRequestOptions } from "@voltis/modules/Pagination/Request/Types/KeysetPageRequestOptions";
+export type { OffsetPageRequestOptions } from "@voltis/modules/Pagination/Request/Types/OffsetPageRequestOptions";
+export type { KeysetPageRequest } from "@voltis/modules/Pagination/Request/KeysetPageRequest";
+export type { OffsetPageRequest } from "@voltis/modules/Pagination/Request/OffsetPageRequest";
 export type { PaginationConfigShape } from "@voltis/modules/Pagination/Config/PaginationConfig";
 export type { PaginationSettingsFields } from "@voltis/modules/Pagination/PaginationSettings";
