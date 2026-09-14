@@ -22,6 +22,7 @@ import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Con
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { archive } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { withEncryption } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { paginationConfig } from "@voltis/modules/Testing/Internal/Pagination/PaginationFixtureDefaults";
 import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
@@ -593,6 +594,14 @@ describe("DatabaseFrameworkModule integration", () => {
 
             expect(page.hasNext).toBe(true);
             expect(Buffer.from(page.nextCursor as string, "base64url").toString("utf8")).toContain("\"fingerprint\"");
+        });
+
+        test("pagination.defaultSize reaches every connection's request reader — a request naming no size gets the tree's default", async () => {
+            const { container } = registeredScriptedModule(PAGINATING_ENTRY_CONFIG, paginatingDriver(), { ...paginationConfig, cursor: "plain", defaultSize: 7 });
+            const manager = await container.resolve(DatabaseManager);
+            const page = await manager.connection().from(archive).select(archive.id).paginate(testRequest(new Request("https://voltis.test/archive")));
+
+            expect(page.size).toBe(7);
         });
 
         test("the shipped default — encrypted — reaches the codec too: the same page mints a cursor whose payload is not readable", async () => {

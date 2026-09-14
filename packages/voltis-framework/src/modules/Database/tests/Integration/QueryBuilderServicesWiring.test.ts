@@ -14,6 +14,8 @@ import { ensureTestLoggerBootstrapped, flushTestLogger, installCapturingLogger }
 import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import { paginationConfig } from "@voltis/modules/Testing/Internal/Pagination/PaginationFixtureDefaults";
+import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
@@ -167,6 +169,36 @@ describe("what a connection's builder services are wired from", () => {
             const page = await harness.connection.from(archive).select(archive.id).paginate({ size: 1 });
 
             expect(Buffer.from(page.nextCursor as string, "base64url").toString("utf8")).toContain("\"fingerprint\"");
+        });
+    });
+
+    describe("pagination.defaultSize and pagination.maxSize — the sizes the manager's settings carry into every connection's request reader", () => {
+        test("a request naming no size gets the settings' defaultSize — the reader the connection paginates with was built over the manager's settings", async () => {
+            const harness = buildHarness({}, null, makePaginationSettings({ defaultSize: 7, maxSize: 9 }));
+            const page = await harness.connection.from(archive).select(archive.id).paginate(testRequest(new Request("https://voltis.test/archive")));
+
+            expect(page.size).toBe(7);
+            // The over-fetch limit bind is one more than the page size.
+            expect(harness.connections[0]?.executedStatements[0]?.parameters.at(-1)).toBe(8);
+        });
+
+        test("a request naming a size above the settings' maxSize is the 422 that names that ceiling", async () => {
+            const harness = buildHarness({}, null, makePaginationSettings({ defaultSize: 7, maxSize: 9 }));
+
+            let failure: unknown = null;
+
+            try
+            {
+                await harness.connection.from(archive).select(archive.id).paginate(testRequest(new Request("https://voltis.test/archive?size=10")));
+            }
+            catch (thrown)
+            {
+                failure = thrown;
+            }
+
+            expect(failure).toBeInstanceOf(ValidationException);
+            expect((failure as ValidationException).errors["size"]).toContain("Must be between 1 and 9.");
+            expect(harness.executedTexts()).toHaveLength(0);
         });
     });
 

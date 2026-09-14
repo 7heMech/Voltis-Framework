@@ -441,6 +441,30 @@ describe("KeysetPaginator", () => {
             expect(error.message).toContain(`page ${2 ** 40} at size ${2 ** 20} lies past the safe-integer offset ceiling`);
         });
 
+        test("the ceiling judges the window's END, page × size — a safe offset with an unsafe end is refused before any statement", async () => {
+            // `(page - 1) × size` is 2^53 - 2, a safe integer; `page × size`
+            // is 2^53, which is not — and `to` would be that number.
+            const target = walkingArchiveTarget();
+            const builders = buildersOver(target);
+            const error = await captureRejection(() =>
+                builders.from(archive).orderBy(archive.id.asc()).paginateByOffset({ page: 2 ** 52, size: 2 })
+            );
+
+            expect(error).toBeInstanceOf(QueryBuildError);
+            expect(error.message).toContain(`page ${2 ** 52} at size 2 lies past the safe-integer offset ceiling`);
+            expect(target.executedStatements).toHaveLength(0);
+        });
+
+        test("a window that ends exactly at the safe-integer ceiling is legal and runs its one statement", async () => {
+            const target = walkingArchiveTarget();
+            const page = await buildersOver(target).from(archive).orderBy(archive.id.asc())
+                .paginateByOffset({ page: Number.MAX_SAFE_INTEGER, size: 1 });
+
+            expect(page.page).toBe(Number.MAX_SAFE_INTEGER);
+            expect(page.isEmpty()).toBe(true);
+            expect(target.executedStatements).toHaveLength(1);
+        });
+
         test("Regression: it walks a NULLABLE ordering, which the keyset rule would have refused", async () => {
             // The offset page needs a deterministic ordering, never a
             // NULL-free one: it compares no rows to each other, so the

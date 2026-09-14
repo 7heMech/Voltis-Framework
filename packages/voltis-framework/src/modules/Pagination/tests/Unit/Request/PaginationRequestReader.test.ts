@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import { PaginationOptionError } from "@voltis/modules/Pagination/Errors/PaginationOptionError";
+import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
 import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
 import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
 import type { KeysetPageRequestOptions } from "@voltis/modules/Pagination/Request/Types/KeysetPageRequestOptions";
@@ -392,6 +393,39 @@ describe("PaginationRequestReader", () => {
             const failure = await captureValidationError(() => reader.readOffset(requestFor("?size=abc&page=0")));
 
             expect(Object.keys(failure.errors)).toEqual(["size"]);
+        });
+
+        test("{ size: 5, maxSize: 10 } bounds the offset form exactly as the keyset form — 5 by default, ?size=10 accepted, ?size=11 a 422 naming the ceiling", async () => {
+            expect((await reader.readOffset(requestFor(), { size: 5, maxSize: 10 })).size).toBe(5);
+            expect((await reader.readOffset(requestFor("?size=10"), { size: 5, maxSize: 10 })).size).toBe(10);
+
+            const failure = await captureValidationError(() => reader.readOffset(requestFor("?size=11"), { size: 5, maxSize: 10 }));
+
+            expect(failure.errors["size"]).toContain("Must be between 1 and 10.");
+        });
+
+        test("{ size: 200 } on the offset form is refused at the call naming size — the same option contract as the keyset form", async () => {
+            const failure = await captureOptionError(() => reader.readOffset(requestFor(), { size: 200 }));
+
+            expect(failure.optionName).toBe("size");
+            expect(failure.message).toBe("Pagination option 'size' is invalid: must not exceed maxSize — received 200 with maxSize 100.");
+        });
+
+        test("the links option reaches every link of a numbered page — query beneath the page parameter, path with the fragment", async () => {
+            const pageRequest = await reader.readOffset(requestFor("?page=2"), {
+                links: { query: { view: "compact" }, fragment: "results", path: "/v2/users" },
+            });
+            const linked = pageRequest.withLinks(new OffsetPage({ items: [], page: 2, size: 20, hasNext: true, total: 60 }));
+
+            expect(linked.links.first).toBe("https://voltis.test/v2/users?view=compact&page=1#results");
+            expect(linked.links.next).toBe("https://voltis.test/v2/users?view=compact&page=3#results");
+            expect(linked.url(9)).toBe("https://voltis.test/v2/users?view=compact&page=9#results");
+        });
+
+        test("a bad links option on the offset form is refused at the call, before the request is read", async () => {
+            const failure = await captureOptionError(() => reader.readOffset(requestFor("?page=abc"), { links: { path: "//evil.example/x" } }));
+
+            expect(failure.optionName).toBe("links.path");
         });
 
         test("renamed page and size parameters are read by their names", async () => {

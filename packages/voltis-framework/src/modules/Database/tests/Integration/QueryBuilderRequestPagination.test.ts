@@ -281,6 +281,26 @@ describe("paginate(request) and paginateByOffset(request) — the builder's requ
             expect((failure as InvalidCursorException).cause).toBeInstanceOf(CursorDirectionError);
         });
 
+        test("the mirror — a previous cursor sent as ?after= → 400 naming the previous cursor and the after parameter", async () => {
+            // Both labels in the message come from the direction the
+            // codec found in the token; this pins the `mintedAs === "before"`
+            // branch, which the next-as-before case above never renders.
+            const target = walkingArchiveTarget();
+            const builders = buildersOver(target);
+            const first = await builders.from(archive).orderBy(archive.id.asc()).paginate(requestFor("?size=2"));
+            const second = await builders.from(archive).orderBy(archive.id.asc()).paginate(requestFor(`?size=2&after=${first.nextCursor}`));
+
+            const failure = await captureRejection(() =>
+                builders.from(archive).orderBy(archive.id.asc()).paginate(requestFor(`?size=2&after=${second.previousCursor}`))
+            );
+
+            expect(failure).toBeInstanceOf(InvalidCursorException);
+            expect((failure as InvalidCursorException).message).toBe("The cursor in 'after' was issued as a previous cursor: send it as 'before'.");
+            expect((failure as InvalidCursorException).cause).toBeInstanceOf(CursorDirectionError);
+            expect(((failure as InvalidCursorException).cause as CursorDirectionError).givenAs).toBe("after");
+            expect(((failure as InvalidCursorException).cause as CursorDirectionError).mintedAs).toBe("before");
+        });
+
         test("under renamed parameters the direction message names the request's own names", async () => {
             const target = walkingArchiveTarget();
             const builders = buildersOver(target);
