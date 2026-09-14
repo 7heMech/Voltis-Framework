@@ -153,3 +153,34 @@ const hasValidShutdownBudget = ServerStatusFile.isIntegerWithin(
 ```
 
 The litmus: if a value can pass the boundary yet make a consumer hang, escalate, or misrender, the validation is lying about the trust the docblock disclaims. The numeric half of this is the *numeric inputs are validated to their honest domain* rule in the code-quality standards — this entry is its trust-boundary corollary, and adds the structural half: never return the parsed record itself (`as unknown as` passes unvalidated extra keys straight to readers); rebuild the result from the validated fields.
+
+## 9. A docblock states the contract the code keeps — not the one it was meant to keep
+
+A comment that says *always*, *never*, *dropped*, *survives* or *before any socket* is a claim about the code beside it, and it is read as fact by the next maintainer. Write it from the code as it is, and re-read the code before writing it: the miss that keeps recurring is a docblock carrying the design's intent — or an earlier version's behaviour — while the code does something narrower, later, or the opposite.
+
+```typescript
+// ❌ BAD — the comment says the lock is dropped in the inline count; the guard
+// below it never inlines a locking statement, so the lock is KEPT, inside the
+// wrapped derived table
+/**
+ * The count statement: inline when the count is a plain filter over
+ * the sources — projection, ordering, windows and lock dropped …
+ */
+
+// ❌ BAD — the comment says the walk's guards fire at the first pull; they run in
+// the chunker's constructor, at the call, so every case here throws before a pull
+/**
+ * `chunk()` hands back an async generator, so its guards fire at the
+ * FIRST pull rather than at the call.
+ */
+
+// ✅ GOOD — the same fact, read off the code, with its reason
+/**
+ * … and a `count(*)` over the whole statement as a subquery when distinct,
+ * grouping, having, limits or a set operation change what one row is, or
+ * when a lock is declared: the lock is KEPT, inside the wrapped statement,
+ * because Postgres refuses a locking clause beside an aggregate.
+ */
+```
+
+The tell-tale forms: a universal ("every guard has a runtime twin" — one did not), a lifecycle claim ("refused at build time, before any socket" — two sites run after the rows are back), a consequence claim ("the query rejects; the connection survives" — true for a plain query, false inside a stream), and a test comment that explains *why* the assertion holds with a mechanism the code no longer has. When sweeping, treat each such sentence as an assertion to verify against the code, exactly as a reviewer verifies a claim in the docs; where the truth is conditional, write the condition. This is the docblock half of the *state the current contract* rule in the coding-style rules — that rule bans narrating the past; this one bans asserting a present the code does not have.
