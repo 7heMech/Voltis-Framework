@@ -266,6 +266,48 @@ describe("PageLinkBuilder", () => {
             expect(failure.message).toContain("a path carries no query, fragment, backslash, whitespace or control character.");
         });
 
+        test.each([
+            ["a parent segment", "/../admin"],
+            ["a parent segment after a real one", "/v2/../admin"],
+            ["a trailing parent segment", "/v2/.."],
+            ["a current-directory segment", "/./admin"],
+            ["a percent-encoded parent segment", "/%2e%2e/admin"],
+            ["an upper-case percent-encoded parent segment", "/%2E%2E/admin"],
+            ["a half-encoded parent segment", "/.%2e/admin"],
+            ["a percent-encoded current-directory segment", "/%2e/admin"],
+        ])("%s is refused — the URL parser would resolve it, so the path must be written resolved", (_, path) => {
+            const failure = captureOptionError(() => builderFor("https://voltis.test/users", { path }));
+
+            expect(failure.optionName).toBe("links.path");
+            expect(failure.message).toContain("a path carries no '.' or '..' segment; write the resolved path.");
+        });
+
+        test("a dot segment is refused at construction even behind a forwarded base path — the link could otherwise climb out of the mount", () => {
+            // Regression: `Uri.withPath` resolves `/api/../admin` to
+            // `/admin`, which would silently drop the prefix the proxy
+            // mounted the app under.
+            const request = testRequestBehindTrustedProxy(new Request("http://10.0.0.7/users", {
+                headers: { "X-Forwarded-Proto": "https", "X-Forwarded-Host": "api.example.com", "X-Forwarded-Prefix": "/api" },
+            }));
+
+            for (const path of ["/../admin", "/%2e%2e/admin"])
+            {
+                const failure = captureOptionError(() => new PageLinkBuilder(request, PAGE_PARAMETER_NAMES, { path }));
+
+                expect(failure.optionName).toBe("links.path");
+            }
+        });
+
+        test.each([
+            ["a segment that merely starts with a dot", "/.well-known/users"],
+            ["a segment with a dot inside it", "/v2/users.json"],
+            ["a segment ending in a dot", "/v2/users."],
+            ["three dots", "/.../users"],
+        ])("%s is not a dot segment and is accepted", (_, path) => {
+            expect(builderFor("https://voltis.test/users", { path }).url({ page: "2" }))
+                .toBe(`https://voltis.test${path}?page=2`);
+        });
+
         test("an empty path is refused", () => {
             const failure = captureOptionError(() => builderFor("https://voltis.test/users", { path: "" }));
 

@@ -21,10 +21,14 @@ import type { PageLinkOptions } from "@voltis/modules/Pagination/Links/Types/Pag
  *    parameters and may not name one — a caller's extras can never
  *    clobber a page parameter, and no page parameter can be pinned
  *    through an option.
- *  - `links.path` must be a same-origin, path-absolute reference. It is
+ *  - `links.path` must be a same-origin, path-absolute reference with
+ *    no `.` or `..` segment (percent-encoded forms included). It is
  *    judged by `SameOriginPath`, never coerced: a rewritten path would
- *    link somewhere the caller did not name. It replaces the request's
- *    path, with the forwarded base path put back in front of it.
+ *    link somewhere the caller did not name — and the URL parser
+ *    resolves dot segments, so `/../x` behind a forwarded base path
+ *    would climb out of the mount the base path names. It replaces the
+ *    request's path, with the forwarded base path put back in front of
+ *    it.
  *  - `links.fragment` is appended after `#`.
  *
  * With neither `path` nor `fragment` set, the `fullWithQuery` string is
@@ -41,6 +45,10 @@ export class PageLinkBuilder
     // forwarded-prefix resolver refuses, for the same reasons.
     private static readonly PATH_REFUSED_CHARACTERS: RegExp = /[\u0000-\u0020\u007f?#\\]/;
     private static readonly FRAGMENT_REFUSED_CHARACTERS: RegExp = /[\u0000-\u0020\u007f#]/;
+
+    // The URL parser reads `%2e` (either case) as `.` inside a path
+    // segment, so `.%2e` and `%2e%2e` are `..` as much as `..` is.
+    private static readonly PERCENT_ENCODED_DOT: RegExp = /%2e/gi;
 
     private readonly request: HttpRequest;
     private readonly options: PageLinkOptions;
@@ -156,6 +164,23 @@ export class PageLinkBuilder
                 "or control character."
             );
         }
+
+        if (PageLinkBuilder.hasDotSegment(path))
+        {
+            throw new PaginationOptionError(
+                "links.path",
+                `received ${PageFieldGuards.describe(path)} — a path carries no '.' or '..' segment; write the resolved path.`
+            );
+        }
+    }
+
+    private static hasDotSegment(path: string): boolean
+    {
+        return path.split("/").some((segment) => {
+            const decoded = segment.replace(PageLinkBuilder.PERCENT_ENCODED_DOT, ".");
+
+            return decoded === "." || decoded === "..";
+        });
     }
 
     private static validateFragment(fragment: PageLinkOptions["fragment"]): void

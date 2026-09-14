@@ -98,6 +98,8 @@ The `'encrypted'` and `'signed'` protections seal every cursor under the app's `
 
 `maxSize` is a ceiling on one request's work, not a rate limit: choose it for the largest page a legitimate client needs, and let `defaultSize` be what an unadorned request should get.
 
+Every link a page carries is an absolute URL built from the request's host, which is validated only when `http.trustedHosts` is configured — set it before serving paginated responses through a shared cache. See [Links and URLs — How a link is built](./links-and-urls.md#how-a-link-is-built).
+
 ---
 
 ## Related

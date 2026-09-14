@@ -22,7 +22,9 @@ export type PageLinkOptions = {
     /**
      * A same-origin, path-absolute path that replaces the request's own
      * in every link (`/v2/users`); a forwarded base path stays in front
-     * of it. No scheme, authority, query or fragment.
+     * of it. No scheme, authority, query or fragment, and no `.` or `..`
+     * segment — the URL parser would resolve one, and a link is written
+     * as the resolved path it names.
      */
     readonly path?: string;
 };
