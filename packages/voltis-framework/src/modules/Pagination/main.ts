@@ -29,6 +29,7 @@ export { PaginationRequestReader } from "@voltis/modules/Pagination/Request/Pagi
 // single `{ exceptions: [PaginationError], handler: ... }` mapping
 // covers every pagination mechanism failure.
 export { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
+export { PaginationConfigMissingError } from "@voltis/modules/Pagination/Errors/PaginationConfigMissingError";
 export { PaginationConfigInvalidError } from "@voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
 export { PageInvariantError } from "@voltis/modules/Pagination/Errors/PageInvariantError";
 export { PaginationOptionError } from "@voltis/modules/Pagination/Errors/PaginationOptionError";

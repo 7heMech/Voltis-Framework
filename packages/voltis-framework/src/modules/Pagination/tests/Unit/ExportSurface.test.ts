@@ -48,6 +48,7 @@ describe("voltis/pagination export surface", () => {
             "Page",
             "PageInvariantError",
             "PaginationConfigInvalidError",
+            "PaginationConfigMissingError",
             "PaginationError",
             "PaginationOptionError",
             "PaginationRequestReader",
@@ -71,6 +72,7 @@ describe("voltis/pagination export surface", () => {
         expect(new paginationBarrel.PaginationConfigInvalidError("pagination.maxSize", "received 0.")).toBeInstanceOf(PaginationError);
         expect(new paginationBarrel.PaginationConfigInvalidError("pagination.maxSize", "received 0.")).toBeInstanceOf(paginationBarrel.PaginationError);
         expect(new paginationBarrel.PaginationOptionError("page", "received 0.")).toBeInstanceOf(PaginationError);
+        expect(new paginationBarrel.PaginationConfigMissingError("pagination.cursor")).toBeInstanceOf(PaginationError);
     });
 
     test("the as-const vocabulary ships with its exact members", () => {
@@ -143,8 +145,8 @@ describe("voltis/pagination export surface", () => {
         }
     });
 
-    test("internals stay internal — the validator, the field guards and the link builders never leak", () => {
-        for (const internalName of ["PaginationConfigValidator", "PageFieldGuards", "PageLinkBuilder", "KeysetPageUrlBuilder", "OffsetPageUrlBuilder"])
+    test("internals stay internal — the framework module, the validator, the field guards and the link builders never leak", () => {
+        for (const internalName of ["PaginationFrameworkModule", "PaginationConfigValidator", "PageFieldGuards", "PageLinkBuilder", "KeysetPageUrlBuilder", "OffsetPageUrlBuilder"])
         {
             expect(internalName in paginationBarrel).toBe(false);
         }

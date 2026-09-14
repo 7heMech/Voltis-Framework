@@ -18,6 +18,7 @@ Here is what your production server needs:
     main.compiled.js      ← the bundle you run
   config/                 ← deploy EVERY file, exactly as your app ships them
     app.ts
+    console.ts
     cors.ts
     database.ts
     datetime.ts
@@ -25,12 +26,13 @@ Here is what your production server needs:
     hashing.ts
     http.ts
     logging.ts
+    pagination.ts
     validation.ts
   env.schema.ts           ← required
   .env                    ← required (or set the vars via your environment)
 ```
 
-> **Every config file is required — none are optional.** Voltis treats the `config/` directory as part of your application's contract: deploy all of it, and never delete a file because you "aren't using that feature". A missing config file is a deployment error, not a supported lighter-weight mode. The framework enforces this uniformly — a missing `config/app.ts`, `config/cors.ts`, `config/database.ts`, `config/datetime.ts`, `config/encryption.ts`, `config/hashing.ts`, `config/http.ts`, `config/logging.ts`, or `config/validation.ts` **fails the boot** with a clear `*ConfigMissingError` rather than starting half-configured.
+> **Every config file is required — none are optional.** Voltis treats the `config/` directory as part of your application's contract: deploy all of it, and never delete a file because you "aren't using that feature". A missing config file is a deployment error, not a supported lighter-weight mode. The framework enforces this uniformly — a missing `config/app.ts`, `config/console.ts`, `config/cors.ts`, `config/database.ts`, `config/datetime.ts`, `config/encryption.ts`, `config/hashing.ts`, `config/http.ts`, `config/logging.ts`, `config/pagination.ts`, or `config/validation.ts` **fails the boot** with a clear `*ConfigMissingError` rather than starting half-configured.
 
 **`dist/`** is the only thing `voltis build` produces. Everything else stays in your application root, exactly where it is in development.
 
@@ -115,6 +117,7 @@ A missing config file is a **deployment error to fix**, never a supported mode �
 | `config/hashing.ts` | `HashingConfigMissingError` |
 | `config/http.ts` | `HttpConfigMissingError` |
 | `config/logging.ts` | `LoggingConfigMissingError` |
+| `config/pagination.ts` | `PaginationConfigMissingError` |
 | `config/validation.ts` | `ValidationConfigMissingError` |
 
 This is uniform: every required config file — `config/app.ts` included — fails the boot the moment it is missing, and none fall back to a built-in default. An empty or absent `config/` directory does not start a half-configured server; it stops at the first missing file with the matching error above. Ship all of `config/` and treat each file as mandatory.
@@ -124,6 +127,7 @@ The same posture applies at the **value** level where a key is load-bearing:
 - A `config/http.ts` that is present but whose required `maxBodySize` is missing or malformed fails the boot with `InvalidBodySizeLimitError` — the server never starts on a request-body cap you did not choose. See [Request size limits](../core-concepts/http/request-size-limits.md).
 - A `config/app.ts` whose `app.url` is absent, or is a non-empty value that is not a valid absolute `http(s)` URL, fails the boot with `InvalidApplicationUrlError` — so a typo'd base is caught at boot, not on the first redirect or signed-URL request. Set `app.url` to your public URL, or to `""` to explicitly opt out of absolute URL generation (an app that never builds absolute links); building an absolute URL while opted out then fails loud at the call. See [URL generation](../core-concepts/url-generation.md).
 - A `config/http.ts` whose optional `securityHeaders` block carries a malformed value — a misspelled enum token, a non-safe-integer HSTS `maxAgeSeconds`, or a policy string with header-unsafe characters — fails the boot with `InvalidSecurityHeadersConfigError`; the server never starts silently unhardened. See [Security response headers](../core-concepts/http/security-headers.md).
+- A `config/pagination.ts` that is present but whose `cursor` names no cursor protection, whose `defaultSize` or `maxSize` is not a positive whole number, or whose `defaultSize` exceeds `maxSize` fails the boot with `PaginationConfigInvalidError` — every paged request is sized by values you chose, never by a stand-in.
 - A `config/database.ts` that is present but structurally wrong — an unknown driver, a `default` naming no configured connection, a malformed `ssl` block, a pool number outside its honest domain, an `annotations` / `streaming` / `pagination` block carrying a value outside its domain, or a connection URL that cannot resolve — fails the boot with `DatabaseConfigInvalidError` (or the driver's own resolution error). Shape is code and always loud; whether an unreachable database aborts the boot is the separate `database.bootCheck` policy (`"off"` \| `"warn"` \| `"require"`).
 
 ### Clear sign something is wrong

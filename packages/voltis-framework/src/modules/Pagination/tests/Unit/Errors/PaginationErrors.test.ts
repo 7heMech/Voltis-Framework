@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { PageInvariantError } from "@voltis/modules/Pagination/Errors/PageInvariantError";
 import { PaginationConfigInvalidError } from "@voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
+import { PaginationConfigMissingError } from "@voltis/modules/Pagination/Errors/PaginationConfigMissingError";
 import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
 import { PaginationOptionError } from "@voltis/modules/Pagination/Errors/PaginationOptionError";
 
@@ -22,6 +23,12 @@ type ErrorCatalogueEntry = {
 };
 
 const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
+    {
+        className: "PaginationConfigMissingError",
+        errorClass: PaginationConfigMissingError,
+        expectedCode: "pagination-config-missing",
+        construct: (options) => new PaginationConfigMissingError("pagination.cursor", options),
+    },
     {
         className: "PaginationConfigInvalidError",
         errorClass: PaginationConfigInvalidError,
@@ -115,6 +122,21 @@ describe("Pagination module errors", () => {
                 .sort();
 
             expect(classNamesInCatalogue).toEqual(classNamesInDirectory);
+        });
+    });
+
+    describe("PaginationConfigMissingError — a required key absent at boot", () => {
+        test("carries the missing key and points the developer at config/pagination.ts and the template to copy", () => {
+            const error = new PaginationConfigMissingError("pagination.maxSize");
+
+            expect(error.missingKey).toBe("pagination.maxSize");
+            expect(error.message).toBe(
+                "Required Pagination config key 'pagination.maxSize' is not set. " +
+                "The Pagination module needs a 'config/pagination.ts' file in your app, " +
+                "exporting the cursor protection and the page-size default and ceiling. " +
+                "Copy the template at 'packages/create-voltis/template/config/pagination.ts' " +
+                "into your app's 'config/' directory and reboot."
+            );
         });
     });
 

@@ -5,7 +5,8 @@ import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationErr
  * PRESENT but outside its domain — an unknown cursor protection, a
  * page size that is not a positive whole number, a default size above
  * the ceiling. It covers presence with the wrong value only, so it
- * never lies about what actually went wrong.
+ * never lies about what actually went wrong; `PaginationConfigMissingError`
+ * is its sibling for a key that is absent altogether.
  *
  * Refusing the value where the tree is judged — with the offending key
  * path in the message — beats the same mistake surfacing on the first

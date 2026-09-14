@@ -140,7 +140,7 @@ function everyStepCompleted(): ReadonlyArray<readonly [ShutdownStepName, Shutdow
  * Record the order the real framework modules' `shutdown()` hooks run in.
  *
  * Replacing the hooks with a recorder is behaviour-preserving for what this
- * file pins (the ORDER of the pass): seven hooks are documented no-ops, and
+ * file pins (the ORDER of the pass): eight hooks are documented no-ops, and
  * Database's real hook — a pool drain — is a no-op too under this fixture,
  * which declares no database (`default: null`, no connections).
  * Instances (not names) are recorded so the assertions
