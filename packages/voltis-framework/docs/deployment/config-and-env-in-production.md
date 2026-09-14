@@ -216,4 +216,5 @@ A future Voltis release will allow config files to be bundled directly into the 
 - [Cookies](../core-concepts/http/cookies.md) — the secure-by-default cookie subsystem; `secure: "auto"` keys off `APP_ENV=production`.
 - [Security response headers](../core-concepts/http/security-headers.md) — the default hardening headers, their `InvalidSecurityHeadersConfigError` boot validation, and the HSTS-behind-a-proxy deployment walkthrough.
 - [Database — Configuration](../database/configuration.md) — the `DB_*` env vars, the required `config/database.ts` keys, and the boot-time validation behind the checklist's database items.
+- [Pagination — Configuration](../pagination/configuration.md) — the required `config/pagination.ts` keys, their boot validation, and the cursor-protection note behind the checklist's `APP_KEY` item.
 - [Query builder](../database/query-builder/index.md) — the pages behind the checklist's `pagination.cursor`, encrypted-column and `streaming.idleTimeoutMs` items.

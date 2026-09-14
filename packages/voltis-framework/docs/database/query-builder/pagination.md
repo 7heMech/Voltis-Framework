@@ -1,6 +1,8 @@
 # Pagination
 
-`paginate()` walks a select by **keyset**: the query's own ordering becomes the key, every page carries protected cursors to continue from either end, and a page costs one statement wherever it sits in the walk. `paginateByOffset()` is the **numbered-page** form for a UI that needs "page 7 of 40". This page covers both — the `Page` a keyset walk hands back and its invariant, how an ordering becomes a keyset, how cursors are protected and what binds them to a query, the 400 pattern for a cursor a client has broken, and the offset form with its costs.
+`paginate()` walks a select by **keyset**: the query's own ordering becomes the key, every page carries protected cursors to continue from either end, and a page costs one statement wherever it sits in the walk. `paginateByOffset()` is the **numbered-page** form for a UI that needs "page 7 of 40". This page covers both walks — the `Page` a keyset walk hands back and its invariant, how an ordering becomes a keyset, how cursors are protected and what binds them to a query, the two cursor refusals, and the offset form with its costs.
+
+Each terminal has two forms. The **options forms** on this page take a bag — `paginate({ size, after })`, `paginateByOffset({ page, size })` — and resolve to a plain page. The **request forms** — `paginate(context.request, …)`, `paginateByOffset(context.request, …)` — read `?size=`, `?after=` / `?before=` and `?page=` from the request, validate them the framework's way, and resolve to a page that carries the links to its neighbours; their contract is the Pagination module's, on [Paginating requests](../../pagination/paginating-requests.md). What a page *is* — the `Page` and `OffsetPage` classes, the `Cursor` brand and the `CursorProtection` vocabulary — comes from `voltis/pagination`; the walk underneath is the same whichever form asked for it.
 
 The examples assume the `users` and `teams` tables from [Declaring tables](./schema.md#declaring-a-table).
 
@@ -18,20 +20,7 @@ The examples assume the `users` and `teams` tables from [Declaring tables](./sch
 | `cursor?` | `CursorProtection` | How this page's cursors are protected. Omitted ≡ the `pagination.cursor` setting — see [Cursors](#cursors). |
 | `scope?` | `string` | A non-empty binding beyond the query — a tenant id, a user id — see [Cursors](#cursors). |
 
-What comes back:
-
-```typescript
-// The shape, as exported from 'voltis/database'
-type Page<Row> = {
-    readonly items: readonly Row[];
-    readonly hasNext: boolean;
-    readonly hasPrevious: boolean;
-    readonly nextCursor: Cursor | null;
-    readonly previousCursor: Cursor | null;
-};
-```
-
-`Row` is the shape `get()` would return for the same query. The invariant every page honours: **`nextCursor` is non-null exactly when `hasNext` is true, and `previousCursor` is non-null exactly when `hasPrevious` is true** — absence never encodes anything but the end of the walk. The direction you walk is *observed*: the page is fetched one row over `size`. The direction you arrived from is *inferred* from the cursor you presented — a token means the page it was minted on existed — so the first forward page has `hasPrevious: false`.
+What comes back is a `Page<Row>` from `voltis/pagination` — `items`, `size`, `count`, `hasNext`, `hasPrevious`, `nextCursor`, `previousCursor`, plus `isEmpty()`, `through()` and the `{ data, meta }` envelope its `toJSON()` writes; the class is described field by field on [Page objects](../../pagination/page-objects.md#page--one-keyset-page). `Row` is the shape `get()` would return for the same query. The invariant every page honours: **`nextCursor` is non-null exactly when `hasNext` is true, and `previousCursor` is non-null exactly when `hasPrevious` is true** — absence never encodes anything but the end of the walk. The direction you walk is *observed*: the page is fetched one row over `size`. The direction you arrived from is *inferred* from the cursor you presented — a token means the page it was minted on existed — so the first forward page has `hasPrevious: false`.
 
 ```typescript
 // Illustrative — assumes the users and teams tables from Declaring tables
@@ -61,29 +50,24 @@ if (first.nextCursor !== null)
 }
 ```
 
-Over HTTP the cursor arrives as a query-string value. A request string is not a `Cursor` at the type level — the brand exists so a plain string cannot pose as one by accident — so cast the value you carry back in and let the codec verify it at runtime. The conditional spread passes `after` only when the request carried one:
+Over HTTP, hand the terminal the request instead. The request form reads `?size=` and `?after=` / `?before=` itself — a bad size is the ordinary `422`, a cursor the codec refuses is a `400` with the code `invalid_cursor` — and the page it resolves to carries the links to its neighbours, ready to write as it is:
 
 ```typescript
 // Illustrative — assumes the users and teams tables from Declaring tables, and the router resolved in a module's boot()
-import type { Cursor } from 'voltis/database';
 import { db } from 'voltis/database';
 
 router.get('/users', async (context) =>
 {
-    const after = context.request.query.get('after');
     const page = await db().from(users)
         .orderBy(users.createdAt.desc())
-        .paginate({ size: 20, ...(typeof after === 'string' ? { after: after as Cursor } : {}) });
+        .paginate(context.request, { size: 20 });
 
-    return context.response.json({
-        items: page.items,
-        hasNext: page.hasNext,
-        hasPrevious: page.hasPrevious,
-        nextCursor: page.nextCursor,
-        previousCursor: page.previousCursor,
-    });
+    return context.response.json(page);
+    // → { data, meta: { size, count, hasNext, hasPrevious, nextCursor, previousCursor }, links: { next, previous } }
 });
 ```
+
+Everything the request form reads, refuses and writes is on [Paginating requests](../../pagination/paginating-requests.md). A cursor that reaches the options form from a request string is not a `Cursor` at the type level — the brand exists so a plain string cannot pose as one by accident — so cast the value you carry in and let the codec verify it at runtime.
 
 The rules of the walk:
 
@@ -93,7 +77,7 @@ The rules of the walk:
   The query cannot be built: paginate() takes after or before, never both — a page is walked in one direction
   ```
 
-- **A cursor's direction is load-bearing.** A `nextCursor` handed to `before`, or a `previousCursor` handed to `after`, is refused by name once the token has been decoded and matched to the query:
+- **A cursor's direction is load-bearing.** A `nextCursor` handed to `before`, or a `previousCursor` handed to `after`, is refused as `CursorDirectionError` — a `QueryBuildError` carrying `givenAs` and `mintedAs` — once the token has been decoded and matched to the query:
 
   ```
   The query cannot be built: the cursor given to before was minted as a nextCursor — pass it as after
@@ -153,7 +137,7 @@ Everything a keyset ordering must satisfy is shared with `chunk()` and lives on 
 
 ## Cursors
 
-`Cursor` is a **branded string**: minted by `paginate()`, accepted back by it, and impossible to build from a plain string without an explicit cast. Userland only carries it between pages — in a response body, a query string, a client's memory. A cursor is a *position in one query's ordering*, and nothing else can be made of it.
+`Cursor` (from `voltis/pagination`) is a **branded string**: minted by `paginate()`, accepted back by it, and impossible to build from a plain string without an explicit cast. Userland only carries it between pages — in a response body, a query string, a client's memory. A cursor is a *position in one query's ordering*, and nothing else can be made of it.
 
 What a cursor encodes is a payload: the boundary row's ordering values, tagged by kind so they round-trip as the values they were; the direction it was minted for; whether the boundary row itself is included (`true` only on the cursor an empty page hands back); and the **fingerprint** of the query it belongs to. A plain cursor decodes to a payload like:
 
@@ -166,7 +150,7 @@ Read it if you must; never build one.
 
 ### Protection
 
-How that payload is protected on its way through the client is the `CursorProtection` value — the `pagination.cursor` setting in `config/database.ts`, overridable per call with `paginate({ cursor })`:
+How that payload is protected on its way through the client is the `CursorProtection` value (from `voltis/pagination`) — the `cursor` setting in `config/pagination.ts`, overridable per call with `paginate({ cursor })` or `paginate(request, { cursor })`:
 
 | Value | What a client can do with the cursor | Use it when |
 |---|---|---|
@@ -175,21 +159,20 @@ How that payload is protected on its way through the client is the `CursorProtec
 | `'plain'` | Read it and edit it: base64url of the payload, verified only for its shape and its fingerprint. | Inspection and debugging — nothing is verified, so only where the ordering values are the client's to see and to probe. |
 
 ```typescript
-// Illustrative — the pagination block inside config/database.ts
-pagination: {
-    cursor: 'encrypted',            // 'encrypted' | 'signed' | 'plain'
-},
+// Illustrative — the cursor setting inside config/pagination.ts
+cursor: 'encrypted',            // 'encrypted' | 'signed' | 'plain'
 ```
 
 ```typescript
 // Illustrative — assumes the users and teams tables from Declaring tables
-import { CursorProtection, db } from 'voltis/database';
+import { db } from 'voltis/database';
+import { CursorProtection } from 'voltis/pagination';
 
-// Signed cursors for this walk, whatever config/database.ts says.
+// Signed cursors for this walk, whatever config/pagination.ts says.
 const readable = await db().from(users).orderBy(users.id.asc()).paginate({ size: 20, cursor: CursorProtection.Signed });
 ```
 
-The setting is validated at boot — see [Configuration — What gets validated at boot](../configuration.md#what-gets-validated-at-boot) — and the per-call value at the call: `cursor takes one of 'encrypted', 'signed', 'plain' — received sealed`. Whatever the mode, every refusal of a cursor's validity is one `InvalidCursorError` with one message — the mode never leaks through the error. (A valid cursor handed to the wrong option is the one exception, refused by name as above.)
+The setting is validated at boot — see [Pagination — Configuration](../../pagination/configuration.md#what-gets-validated-at-boot) — and the per-call value at the call: `cursor takes one of 'encrypted', 'signed', 'plain' — received sealed`. Whatever the mode, every refusal of a cursor's validity is one `InvalidCursorError` with one message — the mode never leaks through the error. (A valid cursor handed to the wrong option is the one exception, refused by name as above.)
 
 The encrypted and signed modes go through the Encryption module under the framework-minted purpose **`database.pagination-cursor`**, with the query's fingerprint as the AAD — the same `forPurpose()` machinery as every purpose you pick yourself, so the derived key is independent of every other purpose. See [Purposes — Framework-minted purposes](../../encryption/purposes.md#framework-minted-purposes) and [AAD](../../encryption/aad.md); a signed cursor's readable payload is the token's value segment, as [Signing — Reading a signed value on the client](../../encryption/signing.md#reading-a-signed-value-on-the-client) shows.
 
@@ -231,7 +214,7 @@ A token longer than 16 384 characters is refused before any mode looks at it; a 
 
 ## Handling a bad cursor
 
-A cursor `paginate()` refuses is one error, `InvalidCursorError` (code `database-cursor-invalid`), with **one fixed message and no `cause`**, whatever the reason:
+A cursor `paginate()` refuses is one error, `InvalidCursorError` (code `database-cursor-invalid`), with **one fixed message and no `cause`**, whatever the reason — the one other cursor refusal, a genuine cursor sent in the wrong direction, is `CursorDirectionError`, named above and on [Errors — `CursorDirectionError`](../errors.md#cursordirectionerror):
 
 ```
 The pagination cursor is invalid: it could not be decoded, it was issued for a different query or ordering, or it has been tampered with. Request the first page again.
@@ -243,8 +226,9 @@ Consequently:
 
 - **The walk is judged before the token.** A query the keyset cannot walk — a distinct, a nullable ordering, a refused join shape — fails as `QueryBuildError` on its shape, never as `InvalidCursorError`, whatever token was passed. An `InvalidCursorError` therefore always means the *cursor* is the problem.
 - **The client's only move is to request the first page again.** A cursor is a position in one query's ordering; there is nothing to repair.
+- **The request form needs none of what follows.** `paginate(context.request, …)` translates both refusals itself into the client-facing `InvalidCursorException` — a `400` with the code `invalid_cursor`, the refusal as its `cause` — so a route that hands the terminal its request writes no handler. See [Paginating requests — A refused cursor is a `400`](../../pagination/paginating-requests.md#a-refused-cursor-is-a-400).
 
-Map it to a `400` once, app-wide. The request, not the database, is the problem, and the message is fixed and safe to echo:
+For the options form, map it to a `400` once, app-wide. The request, not the database, is the problem, and the message is fixed and safe to echo:
 
 ```typescript
 // shared/Interface/Exceptions/InvalidCursorExceptionHandler.ts
@@ -301,19 +285,7 @@ A handler that already catches the database family can carry the branch instead 
 | `size` | `number` | Rows per page; a positive safe integer. |
 | `withTotal?` | `boolean` | Run the query's own `count()` for `total`. Omitted ≡ `false`, and `total` is `null`. |
 
-What comes back:
-
-```typescript
-// The shape, as exported from 'voltis/database'
-type OffsetPage<Row> = {
-    readonly items: readonly Row[];
-    readonly page: number;
-    readonly size: number;
-    readonly hasNext: boolean;
-    readonly hasPrevious: boolean;
-    readonly total: number | null;
-};
-```
+What comes back is an `OffsetPage<Row>` from `voltis/pagination` — `items`, `page`, `size`, `count`, `hasNext`, `hasPrevious`, `total`, and the facts derived from them: `lastPage`, `from` and `to`; the class is described on [Page objects](../../pagination/page-objects.md#offsetpage--one-numbered-page). Over HTTP, `paginateByOffset(context.request, { size: 20, withTotal: true })` reads `?page=` and `?size=` and links `first` / `previous` / `next` / `last` — see [Paginating requests](../../pagination/paginating-requests.md).
 
 ```typescript
 // Illustrative — assumes the users and teams tables from Declaring tables
@@ -333,7 +305,7 @@ const counted = await db().from(users)
 - **`hasNext` comes from the over-fetch** — the window is `size + 1` rows, and one row past the page means a next page exists. **`hasPrevious` comes from the page number** — `true` exactly when `page > 1`.
 - **`total` is `null` unless asked for.** `withTotal: true` runs the query's own `count()` — the whole set, not the page — as a second statement. Absence is stated, never guessed.
 - **The ordering needs to be deterministic, not `NULL`-free.** An offset window compares no rows, so a nullable ordering walks here where `paginate()` would refuse it, and the join-shape rules of a keyset walk do not apply — a right, full or lateral join pages (a joined query must still `select()` its columns: the nested row shape has no flat row to page). Every table source's primary key is appended as the tie-breaker, outer-joined tables included, so two requests for the same page agree on its rows; a plain `distinct()` takes no tie-breakers — the distinct row is its own identity, and the server refuses an ordering outside its select list. No ordering and no table with a primary key to fall back on is refused: `paginateByOffset() needs an ordering: order the query, or paginate a table source with a primary key`.
-- **The window has a ceiling.** `page` and `size` are each positive safe integers, and the offset they imply — `(page − 1) × size` — must stay one: `page 1099511627776 at size 1048576 lies past the safe-integer offset ceiling`. At runtime a non-boolean `withTotal` is refused rather than read as yes (`withTotal takes a boolean — received yes`), and a query carrying its own `limit()` / `offset()` is refused as it is for `paginate()`: `paginateByOffset() owns the query's limit and offset — remove limit() / offset() from the query`.
+- **The window has a ceiling.** `page` and `size` are each positive safe integers, and the window's end — `page × size`, the position `to` reports — must stay one: `page 1099511627776 at size 1048576 lies past the safe-integer offset ceiling`. At runtime a non-boolean `withTotal` is refused rather than read as yes (`withTotal takes a boolean — received yes`), and a query carrying its own `limit()` / `offset()` is refused as it is for `paginate()`: `paginateByOffset() owns the query's limit and offset — remove limit() / offset() from the query`.
 
 The costs are the ones every offset window has: a deep page makes the server walk and discard every row before it, and rows inserted or removed between two requests shift the window, so a row can appear on two pages or on none.
 
@@ -349,6 +321,7 @@ The costs are the ones every offset window has: a deep page makes the server wal
 | Under concurrent writes | A row inserted or removed behind the cursor neither repeats nor shifts what is still ahead | The window shifts: a row can repeat on the next page or vanish between two |
 | Asks of the ordering | Never-`NULL` keys, no `distinct`, the keyset join shapes | Determinism only — a nullable ordering, a `distinct`, any join shape |
 | Total | Run `count()` on the same builder when you need one | `withTotal: true` |
+| Over HTTP | `paginate(context.request)` — `?size=`, `?after=` / `?before=`, links `next` / `previous` | `paginateByOffset(context.request)` — `?page=`, `?size=`, links `first` / `previous` / `next` / `last`, `url(n)` |
 
 Keyset is the default choice for anything a client scrolls through; reach for offset when the interface itself is numbered pages. One property to keep in mind with either: a row whose ordering values change between two requests can be missed or seen twice — a property of walking a moving table in pages generally, not something the framework pins.
 
@@ -358,7 +331,10 @@ Keyset is the default choice for anything a client scrolls through; reach for of
 
 - [Chunking — What every keyset walk requires](./chunking.md#what-every-keyset-walk-requires) — the ordering rules `paginate()` shares with `chunk()`: never-null keys, join shapes, temporal boundaries.
 - [Reading — Ordering](./reading.md#ordering) — `asc()` / `desc()`, `orderBy` versus `reorder`, and the ordering `paginate()` builds its keyset from.
-- [Configuration](../configuration.md#the-config-file) — the `pagination.cursor` setting beside the other `database.*` blocks.
+- [Paginating requests](../../pagination/paginating-requests.md) — the request forms of both terminals: what they read, the `422` and `400` contracts, and the links they write.
+- [Page objects](../../pagination/page-objects.md) — the `Page` and `OffsetPage` classes both forms resolve to, their derived facts, and `through()`.
+- [The JSON envelope](../../pagination/json-envelope.md) — what `response.json(page)` writes, for the client that consumes it.
+- [Pagination — Configuration](../../pagination/configuration.md) — the `cursor` setting beside `defaultSize` and `maxSize` in `config/pagination.ts`.
 - [Purposes — Framework-minted purposes](../../encryption/purposes.md#framework-minted-purposes) — `database.pagination-cursor`, and why the cursor's key is independent of every purpose you pick.
-- [Errors — `InvalidCursorError`](../errors.md#invalidcursorerror) — the class in the error family, with its code and resolution.
+- [Errors — `InvalidCursorError`](../errors.md#invalidcursorerror) and [`CursorDirectionError`](../errors.md#cursordirectionerror) — the two cursor refusals in the error family, with their codes and resolutions.
 - [Exception handling — Global exception handlers](../../core-concepts/exception-handling.md#global-exception-handlers) — where the `400` mapping above is declared and how dispatch picks it.

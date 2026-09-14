@@ -35,6 +35,7 @@ Framework documentation lives in `packages/voltis-framework/docs/`.
 - `docs/architecture/` — framework architecture, conventions, request lifecycle, dependency injection and framework-module internals
 - `docs/core-concepts/` — core framework features (routing, advanced routing, named routes, url generation, signed urls, redirects, middleware, controllers, requests, facades & helpers, http: request/response/response streaming/server-sent events/request body streaming/input transforms/input expansion/cookies/context/headers/security headers/cors)
 - `docs/database/` — database module (configuration, running direct SQL, the typed query builder with its own `query-builder/` pages — schema, reading, writing, upserts and merge, locking, streaming and pagination, encrypted columns — transactions, batch statements, tagged templates, values and types, connections, read/write splitting, pooling, monitoring, TLS, errors)
+- `docs/pagination/` — pagination module (paginating requests, the JSON envelope, page objects, links and URLs, configuration, errors)
 - `docs/config/` — configuration
 - `docs/logging/` — logging module
 - `docs/validation/` — validation module

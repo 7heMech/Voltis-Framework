@@ -1,0 +1,82 @@
+# Configuration
+
+The Pagination module reads one file — **`config/pagination.ts`** — for three settings: how keyset cursors are protected on their way through the client, the page size a request gets when it names none, and the most a request may ask for. Every value is validated **loudly at boot**: a missing file fails with `PaginationConfigMissingError`, a value outside its domain with `PaginationConfigInvalidError` naming the key — never later as a page size nobody chose.
+
+---
+
+## The config file
+
+A fresh `create-voltis` app ships this `config/pagination.ts` — the annotated form below is the file itself:
+
+```typescript
+// config/pagination.ts
+import type { PaginationConfigShape } from 'voltis/pagination';
+
+export const paginationConfig: PaginationConfigShape = {
+    /**
+     * How paginate() cursors are protected on their way through the client.
+     * 'encrypted' (default) hides and binds the ordering values a cursor
+     * carries; 'signed' keeps them readable but tamper-evident; 'plain' is
+     * inspectable and unverified. paginate({ cursor }) overrides per call.
+     */
+    cursor: 'encrypted',            // 'encrypted' | 'signed' | 'plain'
+
+    // Rows per page when a request names no ?size=. paginate(request, { size }) overrides per call.
+    defaultSize: 20,
+
+    // The most a request may ask for in ?size= — a larger value is refused with a 422.
+    // Must be at least defaultSize. paginate(request, { maxSize }) overrides per call.
+    maxSize: 100,
+};
+```
+
+There are no environment variables behind it: the three values are application decisions, not deployment ones, so the file states them directly.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `cursor` | `'encrypted' \| 'signed' \| 'plain'` | The default `CursorProtection` for every keyset cursor the query builder mints. What each mode lets a client do with a cursor is on [Query builder — Cursors](../database/query-builder/pagination.md#cursors). Overridable per call with `paginate({ cursor })` or `paginate(request, { cursor })`. |
+| `defaultSize` | `number` | Rows per page when a request names no `?size=`. A positive whole number no greater than `maxSize`. The per-call `size` option overrides it. |
+| `maxSize` | `number` | The most a request may ask for in `?size=`, inclusive — a larger value is the ordinary `422`. A positive whole number at least `defaultSize`. The per-call `maxSize` option overrides it. |
+
+The options forms of the terminals take their `size` explicitly and ignore `defaultSize` / `maxSize`; only the request forms and the request reader consult them.
+
+---
+
+## What gets validated at boot
+
+`PaginationFrameworkModule` reads the tree in its `register()` hook — before the Database module's, which reads the same validated tree for the cursor protection its codecs use — and checks:
+
+1. **Every key is present** — `pagination.cursor`, `pagination.defaultSize`, `pagination.maxSize`. The first absent one fails the boot with `PaginationConfigMissingError`, which names the key, the file to add and the template to copy it from.
+2. **`cursor` is one of the three protections.** Anything else — a typo, another casing — fails with `PaginationConfigInvalidError` on `pagination.cursor`.
+3. **`defaultSize` and `maxSize` are positive whole numbers** — `Number.isSafeInteger` and above zero. A fraction, a numeric string, `0`, `Infinity` each fail naming the key.
+4. **`defaultSize` is at most `maxSize`.** A default above the ceiling would be refused on every request that named no size; it fails at boot on `pagination.defaultSize`, naming both numbers.
+
+```
+Pagination config value 'pagination.defaultSize' is invalid: received 50, which exceeds pagination.maxSize (20) — a request naming no size would be refused by the ceiling meant for oversized requests. Fix it in your app's 'config/pagination.ts' and reboot.
+```
+
+The file is required in every environment — deploy it beside the rest of `config/`. See [Config and env in production — Missing config files](../deployment/config-and-env-in-production.md#missing-config-files).
+
+---
+
+## The shipped file
+
+The `create-voltis` template and the example app carry the same `config/pagination.ts`, byte for byte; a new app starts from the template above and changes what it needs. The framework registers no fallback for any of the three keys — a stand-in page size or cursor protection would let an app boot on values nobody chose.
+
+---
+
+## In production
+
+The `'encrypted'` and `'signed'` protections seal every cursor under the app's `APP_KEY`, so a key rotation that drops the previous key invalidates every cursor a client still holds — each is refused as a `400` and the client starts from the first page again. Rotate with the previous key in `APP_PREVIOUS_KEYS`. See [Key rotation — What rotation affects across the framework](../encryption/key-rotation.md#what-rotation-affects-across-the-framework) and the [deployment checklist](../deployment/config-and-env-in-production.md#deployment-checklist).
+
+`maxSize` is a ceiling on one request's work, not a rate limit: choose it for the largest page a legitimate client needs, and let `defaultSize` be what an unadorned request should get.
+
+---
+
+## Related
+
+- [Paginating requests](./paginating-requests.md) — where `defaultSize` and `maxSize` apply, and the per-call options that override them.
+- [Errors](./errors.md) — `PaginationConfigMissingError` and `PaginationConfigInvalidError`, with their codes and messages.
+- [Query builder — Cursors](../database/query-builder/pagination.md#cursors) — what each `cursor` protection means for a client, and the per-call override.
+- [Config and env in production](../deployment/config-and-env-in-production.md) — every config file is required; the fail-loud table and the `APP_KEY` checklist items.
+- [Configuration overview](../config/index.md) — how `config/*.ts` files are loaded and read.

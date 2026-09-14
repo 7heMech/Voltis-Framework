@@ -536,7 +536,7 @@ different query or ordering, or it has been tampered with. Request the first
 page again.
 ```
 
-**Resolution:** treat it as a client-facing 400 and start the walk again — a cursor is a position in one query's ordering, and nothing else can be made of it (the handler below shows the mapping; [Pagination — handling a bad cursor](./query-builder/pagination.md#handling-a-bad-cursor) has the pattern in context). The message is fixed and carries no `cause` on purpose: which cause fired (a failed decryption, a failed signature, a fingerprint mismatch, a malformed payload) is exactly what an attacker probing cursors wants to learn, so the class never distinguishes them.
+**Resolution:** treat it as a client-facing 400 and start the walk again — a cursor is a position in one query's ordering, and nothing else can be made of it (the handler below shows the mapping; [Pagination — handling a bad cursor](./query-builder/pagination.md#handling-a-bad-cursor) has the pattern in context). The message is fixed and carries no `cause` on purpose: which cause fired (a failed decryption, a failed signature, a fingerprint mismatch, a malformed payload) is exactly what an attacker probing cursors wants to learn, so the class never distinguishes them. The request form of `paginate()` — `paginate(context.request, …)` — does the mapping itself: it translates this error into the client-facing `InvalidCursorException` (a `400` with the code `invalid_cursor`) with this error as its `cause`. See [Pagination — Errors](../pagination/errors.md#invalidcursorexception).
 
 ### `CursorDirectionError`
 
@@ -725,6 +725,8 @@ exceptionHandlers = [
 
 Prototype-chain dispatch means the one mapping receives every subclass — current and future — while more specific mappings, if you add them, win automatically.
 
+The `InvalidCursorError` branch serves the options form of `paginate()`. The request form — `paginate(context.request, …)` — translates the refusal itself into the client-facing `InvalidCursorException` (a `400` with the code `invalid_cursor`), which the framework's default handler renders, so a route that hands the terminal its request needs no branch here; see [Pagination — Errors](../pagination/errors.md#invalidcursorexception).
+
 ---
 
 ## Codes at a glance
@@ -779,4 +781,5 @@ The query-failure family's codes are also published as a closed union type, `Dat
 - [Monitoring](./monitoring.md#the-boot-health-check) — the check behind `DatabaseBootCheckFailedError`.
 - [Connections](./connections.md#redaction--targets-never-leak-credentials) — the redacted target form these messages carry.
 - [Query builder](./query-builder/index.md) — the pages behind the builder's own error group, [Streaming](./query-builder/streaming.md) behind `StreamIdleTimeoutError`, and [Pagination](./query-builder/pagination.md) behind `InvalidCursorError` and `CursorDirectionError`.
+- [Pagination — Errors](../pagination/errors.md) — the `PaginationError` family, and `InvalidCursorException`: the client-facing translation of the two cursor refusals above.
 - [Exception handling](../core-concepts/exception-handling.md) — the dispatch system the catch-all example plugs into.

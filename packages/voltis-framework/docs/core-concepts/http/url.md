@@ -223,4 +223,5 @@ const origin = context.request.url.native.origin;
 - [Trusted hosts](./trusted-hosts.md) — the host-allowlist firewall behind the security caveat above, and `request.trustedHost()` for a guaranteed-validated host.
 - [Request](./request.md) — the typed query / body / route-parameter accessors, and `request.query` (the convenience layer over `url.searchParams`).
 - [Response](./response.md) — `response.redirect(...)` and the response builder used alongside the URL helpers above.
+- [Pagination — Links and URLs](../../pagination/links-and-urls.md) — every pagination link starts from `request.url.fullWithQuery()`: the proxy-aware origin and base path, with the page parameters written over the request's own query.
 - [Routing](../routing.md) — the `:param` / `*` / `**` route patterns that `is()` mirrors, and how route parameters are matched before they reach `request.params`.

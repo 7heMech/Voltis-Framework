@@ -163,7 +163,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Overview](./database/index.md) — the SQL foundation: the three access surfaces (`DB`, `db()`, injected `DatabaseConnection`), direct SQL with bound parameters, the typed query builder, and how the module fits together
 - [Configuration](./database/configuration.md) — `config/database.ts` annotated, the `DB_*` env vars, required keys, the explicit no-database state, URL vs discrete targets, and everything validated at boot
 - [Running queries](./database/running-queries.md) — the query verbs on all three surfaces, named and positional parameters, count semantics, `…Returning`, `statement()`, the table-taking overloads that open the query builder, and the `unsafeRaw` last resort
-- [Query builder](./database/query-builder/index.md) — typed statements over `table()` declarations: schema and column types, reading, composing, expressions and operators, writing, upserts and merge, locking, streaming, chunking, pagination, encrypted columns, and inspecting what a builder compiles to — its own set of pages with their own index
+- [Query builder](./database/query-builder/index.md) — typed statements over `table()` declarations: schema and column types, reading, composing, expressions and operators, writing, upserts and merge, locking, streaming, chunking, pagination (the options forms and the request forms), encrypted columns, and inspecting what a builder compiles to — its own set of pages with their own index
 - [Transactions](./database/transactions.md) — the callback API (`db().transaction`), ambient participation, options up to serialisable, savepoints, hooks, automatic deadlock/serialisation retry, and the manual escape hatch with its leak net
 - [Batch statements](./database/batch.md) — `db().batch([...])`: a list of bound single statements as the safe stacked-script replacement, atomic by default, with per-statement results
 - [Values and types](./database/values-and-types.md) — the honest value domain, the pinned Postgres type map (`int8` and `numeric` arrive as strings), typing rows, and the UTF-8 contract
@@ -174,6 +174,18 @@ This documentation covers how to use the framework, understand its architecture,
 - [Monitoring](./database/monitoring.md) — the boot health check and its modes, the serve startup box, the production plaintext warning, slow-query logging, statement annotations, and the `Database` channel
 - [TLS](./database/tls.md) — the `sslmode` ladder from `require` to `verify-full`, certificate material, mutual TLS, URL precedence, and the current Bun-on-Linux verification caveat
 - [Errors](./database/errors.md) — the `DatabaseError` family grouped by lifecycle — boot, connection, query, query-builder, streaming and pagination, transaction — stable codes, literal messages, the catch-all handler pattern, and the redaction guarantees
+
+---
+
+## Pagination
+
+- [Overview](./pagination/index.md) — one envelope and one request contract for every paginated source: the request forms of the query builder's terminals, the page classes, the links, and where the walk itself lives
+- [Paginating requests](./pagination/paginating-requests.md) — `paginate(context.request)` and `paginateByOffset(context.request)`: the parameters read, the per-call options, the `422` and `400` contracts, two paginators on one page, signed listings, and reading a request yourself
+- [The JSON envelope](./pagination/json-envelope.md) — the exact `{ data, meta, links }` wire shape for both forms, what a client may rely on, a Vue 3 composable over it, and the errors a client sees
+- [Page objects](./pagination/page-objects.md) — `Page`, `OffsetPage`, `LinkedPage`, `LinkedOffsetPage`: fields, derived facts, invariants, `through()`, `url(n)` / `urlRange()`, and building a page of your own
+- [Links and URLs](./pagination/links-and-urls.md) — how a link is built from the request, the `links` options and their refusals, and why `app.url` plays no part
+- [Configuration](./pagination/configuration.md) — `config/pagination.ts` annotated: `cursor`, `defaultSize`, `maxSize`, and everything validated at boot
+- [Errors](./pagination/errors.md) — the `PaginationError` family, `InvalidCursorException`, the `422` shape, and the cursor errors that stay in Database
 
 ---
 
