@@ -16,7 +16,7 @@ An insert carries **at most one** `on conflict` clause, added after its rows. Th
 | `onConflictOnConstraint(name)` | `on conflict on constraint "users_email_key"` — for a constraint the columns alone cannot name | the same arms |
 | `onConflictDoNothing()` | `on conflict do nothing` — no target: a conflict with **any** unique or exclusion constraint skips the row | the insert itself, ready for `returning()` or `execute()` |
 
-`onConflict()` takes the target's own columns — a column of another table is refused at the call, exactly as `columns()` refuses it ([Writing — insert](./writing.md#insert)). A `do update` arm always has a target, because the server requires one; the bare form exists for `do nothing` alone. A target the server can infer no arbiter for — no unique index over exactly those columns, no constraint of that name — is the server's error, surfacing as [`QueryExecutionError`](../errors.md#queryexecutionerror).
+`onConflict()` takes the target's own columns — a column of another table is refused at the call, exactly as `columns()` refuses it ([Writing — insert](./writing.md#insert)) — and never an encrypted one: randomised ciphertext never collides on a unique index, so the arm would never fire ([Encrypted columns — Anything that compares rows](./encrypted-columns.md#anything-that-compares-rows--querybuilderror)). A `do update` arm always has a target, because the server requires one; the bare form exists for `do nothing` alone. A target the server can infer no arbiter for — no unique index over exactly those columns, no constraint of that name — is the server's error, surfacing as [`QueryExecutionError`](../errors.md#queryexecutionerror).
 
 ### `doNothing()` and `onConflictDoNothing()`
 

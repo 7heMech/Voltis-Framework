@@ -82,6 +82,9 @@ function ciphertextNegatives(): void
 
     // @ts-expect-error — excluded() of an encrypted column cannot land on a plaintext one.
     builders.insert(users).values({ email: "a" }).onConflict(users.id).doUpdate({ set: { email: excluded(users.journal) } });
+
+    // @ts-expect-error — an encrypted column cannot be an on-conflict target: its ciphertext never collides.
+    builders.insert(users).values({ email: "a" }).onConflict(users.journal);
 }
 
 /** Never called: what an encrypted column IS allowed to do. */

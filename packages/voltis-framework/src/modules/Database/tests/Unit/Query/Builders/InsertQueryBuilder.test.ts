@@ -164,6 +164,21 @@ describe("InsertQueryBuilder", () => {
     });
 
     describe("on conflict", () => {
+        test("Regression: an ENCRYPTED column is refused as an onConflict() target — a unique index over randomised ciphertext never collides, so the arm would never fire", () => {
+            const { builders } = harness();
+            const insert = builders.insert(users).values({ email: "a", journal: "s" } as never);
+
+            expect(captureQueryBuildError(() => insert.onConflict(users.journal as never)).message).toContain(
+                "onConflict() cannot target the encrypted column 'journal' of 'users' — ciphertext is randomised per encryption, " +
+                "so equal plaintexts never collide on a unique index and the arm would never fire; keep a deterministic searchable " +
+                "column beside it, such as a keyed digest of the plaintext, and name that instead"
+            );
+
+            // Judged per column: a plaintext column beside it does not smuggle it through, and alone it is fine.
+            expect(captureQueryBuildError(() => insert.onConflict(users.email, users.journal as never)).message).toContain("cannot target the encrypted column 'journal'");
+            expect(insert.onConflict(users.email).doNothing().toSql().text).toContain("on conflict (\"email\") do nothing");
+        });
+
         test("onConflict() with no column is refused, pointing at the bare form", () => {
             const { builders } = harness();
             const error = captureQueryBuildError(() => builders.insert(teams).values({ name: "a" }).onConflict());

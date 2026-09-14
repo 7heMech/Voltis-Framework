@@ -127,6 +127,50 @@ afterAll(async () => {
 });
 
 describe("encrypted columns at rest", () => {
+    describe("a conflict target", () => {
+        liveTest("Regression: an encrypted column is refused as an onConflict() target — the server proves why: two writes of one plaintext are two tokens, and a unique index over them never collides", async () => {
+            await harness.adminExecuteRaw("create unique index voltis_live_qb_encrypted_members_journal_key on voltis_live_qb_encrypted_members (journal)");
+
+            try
+            {
+                // The premise, on the wire: the same plaintext lands TWICE under a
+                // unique index, because each write sealed a different token.
+                const tokens = await withConnection(async (connection) => {
+                    await connection.insert(members).values({ email: "ada@example.com", journal: "the same secret" }).execute();
+                    await connection.insert(members).values({ email: "ada@example.com", journal: "the same secret" }).execute();
+
+                    return (await harness.adminExecute("select journal from voltis_live_qb_encrypted_members order by id")).rows.map((row) => row["journal"]);
+                });
+
+                expect(tokens).toHaveLength(2);
+                expect(tokens[0]).not.toBe(tokens[1]);
+
+                // So an upsert keyed on the column could never take its arm: the
+                // builder refuses it at the call, before any socket is touched.
+                const refusal = await withConnection(async (connection) => {
+                    try
+                    {
+                        connection.insert(members).values({ email: "ada@example.com", journal: "the same secret" }).onConflict(members.journal as never);
+                    }
+                    catch (thrown)
+                    {
+                        return thrown;
+                    }
+
+                    throw new Error("expected onConflict() to refuse the encrypted column");
+                });
+
+                expect(refusal).toBeInstanceOf(QueryBuildError);
+                expect((refusal as QueryBuildError).message).toContain("onConflict() cannot target the encrypted column 'journal' of 'voltis_live_qb_encrypted_members'");
+                expect((await harness.adminExecute("select count(*) as total from voltis_live_qb_encrypted_members")).rows[0]?.["total"]).toBe("2");
+            }
+            finally
+            {
+                await harness.adminExecuteRaw("drop index if exists voltis_live_qb_encrypted_members_journal_key");
+            }
+        });
+    });
+
     describe("what is stored, and what comes back", () => {
         liveTest("the table holds a TOKEN while the row holds the plaintext", async () => {
             const readBack = await withConnection(async (connection) => {

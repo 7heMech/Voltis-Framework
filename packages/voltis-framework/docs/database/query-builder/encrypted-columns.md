@@ -124,6 +124,8 @@ Equal plaintexts never compare equal at the server, so a de-duplicating or group
 
 `unionAll()` is the one set operation allowed over an encrypted projection — it concatenates without testing equality.
 
+The same rule reaches an upsert's conflict target. **`onConflict(journals.entry)`** is refused at the type level and at the call — `onConflict() cannot target the encrypted column 'entry' of 'journals' — ciphertext is randomised per encryption, so equal plaintexts never collide on a unique index and the arm would never fire; keep a deterministic searchable column beside it, such as a keyed digest of the plaintext, and name that instead` — because a unique index over the token column sees a different token for every write of the same plaintext: the insert lands twice, the `do nothing` or `do update` arm never runs, and the logical uniqueness the index was meant to hold is silently gone. The remedy is a companion column that is deterministic for equal plaintexts — a keyed digest of the email, say — with the unique index on *it*, and `onConflict()` naming it. `onConflictOnConstraint(name)` names a constraint the builder cannot see into, so a constraint over an encrypted column is the same hazard unrefused: keep such constraints on the companion column too.
+
 ### Into a template
 
 A tagged template or `sql` fragment binds as written and never encrypts or decrypts, so the column and its binds cannot cross into one:
