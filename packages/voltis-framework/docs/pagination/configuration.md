@@ -1,6 +1,6 @@
 # Configuration
 
-The Pagination module reads one file — **`config/pagination.ts`** — for three settings: how keyset cursors are protected on their way through the client, the page size a request gets when it names none, and the most a request may ask for. Every value is validated **loudly at boot**: a missing file fails with `PaginationConfigMissingError`, a value outside its domain with `PaginationConfigInvalidError` naming the key — never later as a page size nobody chose.
+The Pagination module reads one file — **`config/pagination.ts`** — for its settings: how keyset cursors are protected on their way through the client, the page size a request gets when it names none, and the most a request may ask for. Every value is validated **loudly at boot**: a missing file fails with `PaginationConfigMissingError`, a value outside its domain with `PaginationConfigInvalidError` naming the key — never later as a page size nobody chose.
 
 ---
 
@@ -30,7 +30,7 @@ export const paginationConfig: PaginationConfigShape = {
 };
 ```
 
-There are no environment variables behind it: the three values are application decisions, not deployment ones, so the file states them directly.
+There are no environment variables behind it: these values are application decisions, not deployment ones, so the file states them directly.
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -47,9 +47,10 @@ The options forms of the terminals take their `size` explicitly and ignore `defa
 `PaginationFrameworkModule` reads the tree in its `register()` hook — before the Database module's, which reads the same validated tree for the cursor protection its codecs use — and checks:
 
 1. **Every key is present** — `pagination.cursor`, `pagination.defaultSize`, `pagination.maxSize`. The first absent one fails the boot with `PaginationConfigMissingError`, which names the key, the file to add and the template to copy it from.
-2. **`cursor` is one of the three protections.** Anything else — a typo, another casing — fails with `PaginationConfigInvalidError` on `pagination.cursor`.
-3. **`defaultSize` and `maxSize` are positive whole numbers** — `Number.isSafeInteger` and above zero. A fraction, a numeric string, `0`, `Infinity` each fail naming the key.
-4. **`defaultSize` is at most `maxSize`.** A default above the ceiling would be refused on every request that named no size; it fails at boot on `pagination.defaultSize`, naming both numbers.
+2. **The `pagination` block is a plain object.** An array, `null` or a scalar in its place fails with `PaginationConfigInvalidError` on `pagination` ("it must be a plain object.").
+3. **`cursor` is one of the protections.** Anything else — a typo, another casing — fails with `PaginationConfigInvalidError` on `pagination.cursor`.
+4. **`defaultSize` and `maxSize` are positive whole numbers** — `Number.isSafeInteger` and above zero. A fraction, a numeric string, `0`, `Infinity` each fail naming the key.
+5. **`defaultSize` is at most `maxSize`.** A default above the ceiling would be refused on every request that named no size; it fails at boot on `pagination.defaultSize`, naming both numbers.
 
 ```
 Pagination config value 'pagination.defaultSize' is invalid: received 50, which exceeds pagination.maxSize (20) — a request naming no size would be refused by the ceiling meant for oversized requests. Fix it in your app's 'config/pagination.ts' and reboot.
@@ -61,7 +62,33 @@ The file is required in every environment — deploy it beside the rest of `conf
 
 ## The shipped file
 
-The `create-voltis` template and the example app carry the same `config/pagination.ts`, byte for byte; a new app starts from the template above and changes what it needs. The framework registers no fallback for any of the three keys — a stand-in page size or cursor protection would let an app boot on values nobody chose.
+The `create-voltis` template and the example app carry the same `config/pagination.ts`, byte for byte; a new app starts from the template above and changes what it needs. The framework registers no fallback for any key — a stand-in page size or cursor protection would let an app boot on values nobody chose.
+
+---
+
+## Reading the settings
+
+The validated values are one injectable service, `PaginationSettings` (exported from `voltis/pagination`), with `cursor`, `defaultSize` and `maxSize` as readonly fields. Constructor-inject it wherever a class needs the app's page-size policy without a request in hand:
+
+```typescript
+// modules/Reports/Application/Services/ReportExporter.ts
+// Illustrative — a service that sizes its own batches by the app's page-size policy
+import { PaginationSettings } from 'voltis/pagination';
+
+export class ReportExporter
+{
+    public constructor(private readonly pagination: PaginationSettings)
+    {
+    }
+
+    public batchSize(): number
+    {
+        return this.pagination.maxSize;
+    }
+}
+```
+
+The request reader (`PaginationRequestReader`, also injectable) is built over the same settings — see [Paginating requests — Reading a request yourself](./paginating-requests.md#reading-a-request-yourself).
 
 ---
 

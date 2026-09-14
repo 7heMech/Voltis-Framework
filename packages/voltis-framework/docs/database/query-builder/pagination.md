@@ -226,7 +226,7 @@ Consequently:
 
 - **The walk is judged before the token.** A query the keyset cannot walk — a distinct, a nullable ordering, a refused join shape — fails as `QueryBuildError` on its shape, never as `InvalidCursorError`, whatever token was passed. An `InvalidCursorError` therefore always means the *cursor* is the problem.
 - **The client's only move is to request the first page again.** A cursor is a position in one query's ordering; there is nothing to repair.
-- **The request form needs none of what follows.** `paginate(context.request, …)` translates both refusals itself into the client-facing `InvalidCursorException` — a `400` with the code `invalid_cursor`, the refusal as its `cause` — so a route that hands the terminal its request writes no handler. See [Paginating requests — A refused cursor is a `400`](../../pagination/paginating-requests.md#a-refused-cursor-is-a-400).
+- **The request form needs none of what follows.** `paginate(context.request, …)` translates both refusals itself into the client-facing `InvalidCursorException` — a `400` with the code `invalid_cursor`, this error as its `cause` (as fixed and detail-free there as it is here) — so a route that hands the terminal its request writes no handler. See [Paginating requests — A refused cursor is a `400`](../../pagination/paginating-requests.md#a-refused-cursor-is-a-400).
 
 For the options form, map it to a `400` once, app-wide. The request, not the database, is the problem, and the message is fixed and safe to echo:
 

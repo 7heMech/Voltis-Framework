@@ -8,9 +8,13 @@ import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
  * to do and nothing about why: which check refused the token (a failed
  * decryption, a failed signature, a fingerprint mismatch, a malformed
  * payload) is exactly what an attacker probing cursors wants to learn,
- * so it stays in the `cause`, for the server's own logs. A custom
- * message may replace the default when the thrower has something safe
- * to say — a cursor sent in the wrong direction, for one.
+ * and no layer records it — the `cause` is the Database module's own
+ * refusal, whose message is equally fixed and which carries no cause
+ * of its own. The default exception handler logs nothing for a 4xx, so
+ * a refused cursor reaches a log only through a handler userland
+ * registers. A custom message may replace the default when the thrower
+ * has something safe to say — a cursor sent in the wrong direction,
+ * for one.
  *
  * It lives in the Pagination module rather than in Http, which knows no
  * pagination concept: this module IS the HTTP-facing pagination layer,

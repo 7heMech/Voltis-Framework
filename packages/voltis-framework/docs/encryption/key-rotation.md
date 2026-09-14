@@ -140,7 +140,7 @@ Recovery paths, in priority order:
 | AAD format | Unchanged — AAD is bound at the per-payload auth tag, not at the key. |
 | Existing payloads' auth tags | Unchanged — old payloads still verify under the old derived keys. |
 | Encrypted database columns (`database.column:…` purposes) | Reads keep working while the producing key is in `APP_PREVIOUS_KEYS`; new writes seal under the new key. A re-encryption sweep — read each row, write it back — moves stored tokens to the current key, and `Lockbox.usesCurrentKey(token)` tells you which rows still need it. See [Encrypted columns — key rotation](../database/query-builder/encrypted-columns.md#key-rotation). |
-| Keyset pagination cursors (`database.pagination-cursor`) | Cursors already issued keep working while the producing key is listed; a rotation that drops the previous key invalidates every cursor a client still holds (`InvalidCursorError` — start from the first page again). See [Pagination — cursors](../database/query-builder/pagination.md#cursors). |
+| Keyset pagination cursors (`database.pagination-cursor`) | Cursors already issued keep working while the producing key is listed; a rotation that drops the previous key invalidates every cursor a client still holds — `InvalidCursorError` from the options form of `paginate()`, a `400` `InvalidCursorException` from its request form — and the client starts from the first page again. See [Pagination — cursors](../database/query-builder/pagination.md#cursors) and [Pagination — In production](../pagination/configuration.md#in-production). |
 
 ---
 

@@ -14,13 +14,13 @@ One exception stands outside the family on purpose: `InvalidCursorException` is 
 |---|---|
 | `code` | `"pagination-config-missing"` |
 | Fields | `missingKey: string` |
-| Fires when | A required `pagination.*` key is absent from the config tree at boot — an absent `config/pagination.ts`, or a key removed from it. Thrown by `PaginationFrameworkModule.register()`, so the boot stops before any module reads the tree. |
+| Fires when | A required `pagination.*` key is absent from the config tree at boot — an absent `config/pagination.ts`, or a key removed from it. Thrown by `PaginationFrameworkModule.register()`, so the boot stops before the Database module reads the `pagination.*` tree for its cursor codecs. |
 
 ```
 Required Pagination config key 'pagination.cursor' is not set. The Pagination module needs a 'config/pagination.ts' file in your app, exporting the cursor protection and the page-size default and ceiling. Copy the template at 'packages/create-voltis/template/config/pagination.ts' into your app's 'config/' directory and reboot.
 ```
 
-**Resolution:** add (or restore) `config/pagination.ts` with all three keys. The framework registers no fallback for them.
+**Resolution:** add (or restore) `config/pagination.ts` with every key. The framework registers no fallback for them.
 
 ### `PaginationConfigInvalidError`
 
@@ -28,7 +28,7 @@ Required Pagination config key 'pagination.cursor' is not set. The Pagination mo
 |---|---|
 | `code` | `"pagination-config-invalid"` |
 | Fields | `configKeyPath: string` |
-| Fires when | A `pagination.*` value is present but outside its domain: a cursor protection that is not one of the three, a size that is not a positive whole number, a `defaultSize` above `maxSize`. |
+| Fires when | A `pagination.*` value is present but outside its domain: a cursor protection outside the vocabulary, a size that is not a positive whole number, a `defaultSize` above `maxSize`. |
 
 ```
 Pagination config value 'pagination.cursor' is invalid: received 'sealed' — use "encrypted", "signed" or "plain". Fix it in your app's 'config/pagination.ts' and reboot.
@@ -42,7 +42,7 @@ Pagination config value 'pagination.cursor' is invalid: received 'sealed' — us
 |---|---|
 | `code` | `"pagination-page-invariant"` |
 | Fields | none — the message names the field |
-| Fires when | A page class's constructor is given fields that cannot form a page: a size that is not a positive whole number, more items than the size allows, a cursor that is not a string, a `total` below zero, a window past the safe-integer ceiling, a `LinkedPage` link that disagrees with its cursor. |
+| Fires when | A page class's constructor is given fields that cannot form a page: a size that is not a positive whole number, more items than the size allows, a cursor that is not a string, a `total` below zero, a window past the safe-integer ceiling, a `LinkedPage` link that disagrees with its cursor, a `LinkedOffsetPage` at the safe-integer ceiling that reports a next page it could not link to. |
 
 ```
 A page cannot be built: links.next takes a URL exactly when nextCursor is present — received null while nextCursor is present
@@ -84,17 +84,17 @@ The pagination cursor is invalid. Request the first page again.
 The cursor in 'before' was issued as a next cursor: send it as 'after'.
 ```
 
-The default message says what to do and nothing about why: which check refused the token is exactly what an attacker probing cursors wants to learn, so it stays in the `cause`, for the server's own logs. The direction message is the one variant, and it is safe — the token was genuine and the parameter names are the request's own.
+The default message says what to do and nothing about why: which check refused the token is exactly what an attacker probing cursors wants to learn, and no layer records it. The `cause` is the Database module's own refusal — `InvalidCursorError`, whose message is equally fixed and which carries no cause of its own — so the cause tells you *that* the codec refused the token, never *which* check did. The direction message is the one variant, and it is safe — the token was genuine and the parameter names are the request's own.
 
-**Resolution:** none needed on the server — the framework's default handler renders it, JSON when the client accepts JSON (`{ "code": "invalid_cursor", "message": "400 The pagination cursor is invalid. Request the first page again." }`) and an HTML error page otherwise. The client's only move is to request the first page again. To render it differently, register a handler for the class:
+**Resolution:** none needed on the server — the framework's default handler renders it, JSON when the client accepts JSON (`{ "code": "invalid_cursor", "message": "400 The pagination cursor is invalid. Request the first page again." }`) and an HTML error page otherwise, and logs nothing: like every other 4xx, a refused cursor is a client mistake, not an incident. The client's only move is to request the first page again. To render it differently, or to note refusals in your own logs, register a handler for the class:
 
 ```typescript
-// shared/Interface/Exceptions/InvalidCursorHandler.ts
+// shared/Interface/Exceptions/InvalidCursorExceptionHandler.ts
 import type { Context, HttpResponse } from 'voltis/http';
 import { ExceptionReport, HttpExceptionHandler } from 'voltis/http';
 import { InvalidCursorException } from 'voltis/pagination';
 
-export class InvalidCursorHandler extends HttpExceptionHandler
+export class InvalidCursorExceptionHandler extends HttpExceptionHandler
 {
     public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
     {
@@ -107,10 +107,10 @@ export class InvalidCursorHandler extends HttpExceptionHandler
         return null;
     }
 
-    public override report(error: unknown, _context: Context): ExceptionReport
+    public override report(_error: unknown, context: Context): ExceptionReport
     {
-        // A stale or edited cursor is a client mistake, not an incident — the cause names the check, for the log only.
-        return ExceptionReport.info('A pagination cursor was refused.', { cause: String((error as Error).cause) });
+        // A stale or edited cursor is a client mistake, not an incident — an info line, no stack.
+        return ExceptionReport.info('A pagination cursor was refused.', { path: context.request.path });
     }
 }
 ```

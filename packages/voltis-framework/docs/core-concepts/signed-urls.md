@@ -142,4 +142,5 @@ The canonical signed string is **host-independent** (route name + path + query, 
 - [Additional Authenticated Data (AAD)](../encryption/aad.md) — how the route name + path + query are context-bound into the signature.
 - [Per-purpose keys](../encryption/purposes.md) — the `forPurpose(...)` key isolation the URL signer uses.
 - [Exception handling](./exception-handling.md) — rendering a custom page for `InvalidSignatureException`.
+- [Pagination — Signed URLs and pagination](../pagination/paginating-requests.md#signed-urls-and-pagination) — `hasValidSignatureWhileIgnoring()` with the page parameters excluded, so a signed listing can be paged.
 - [Middleware](./middleware.md) — attaching `ValidateSignatureMiddleware` and the route-middleware API.

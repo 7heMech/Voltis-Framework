@@ -78,7 +78,7 @@ page.urlRange(3, 7);         // → [{ page: 3, url: "…&page=3" }, …, { page
 
 Neither is clamped to `lastPage` — `url(99)` is a URL whatever the total, and the page number is judged when it is asked for, not when it is linked. `url()` takes a positive whole number and `urlRange()` two of them with `start` at most `end`; anything else is a `PaginationOptionError` naming `page`, `start` or `end`. How the URLs are formed — origin, forwarded prefix, the request's own query — is on [Links and URLs](./links-and-urls.md).
 
-A linked page **retains its request** (through the URL builder it links with) and keeps it out of sight: the builder sits in an ES private field, so `Object.keys(page)`, spread, `JSON.stringify` and any walker that ignores `toJSON()` — `response.xml()` included — see only the page's own fields. Serialise to XML through the envelope: `context.response.xml(page.toJSON())`.
+A `LinkedPage` holds its two links as plain strings and nothing else. A `LinkedOffsetPage` **retains its request** (through the URL builder `url(n)` links with) and keeps it out of sight: the builder sits in an ES private field, so `Object.keys(page)`, spread and any walker that ignores `toJSON()` — `response.xml()` included — see only the page's own fields, and `JSON.stringify` sees the envelope. Serialise to XML through the envelope: `context.response.xml(page.toJSON())`.
 
 ---
 
@@ -148,6 +148,7 @@ A page can be built from values the type system never saw, so each constructor j
 | `total` | `null`, or a non-negative safe integer. |
 | `page × size` (offset) | A safe integer — the window's end, and so `from` and `to`, must be honest numbers. |
 | `links.next` / `links.previous` (`LinkedPage`) | A URL exactly when its cursor is present, `null` exactly when it is not. |
+| `page + 1` (`LinkedOffsetPage`) | A safe integer whenever `hasNext` is true — a page at the safe-integer ceiling that reports a next page cannot link to it honestly, so it is refused. |
 
 ```
 A page cannot be built: a page of size 2 cannot hold 3 items
@@ -202,7 +203,7 @@ class LinkedOffsetPage<Row> extends OffsetPage<Row>
 }
 ```
 
-The field, meta, envelope and link types — `PageFields`, `OffsetPageFields`, `PageMeta`, `OffsetPageMeta`, `PageEnvelope`, `OffsetPageEnvelope`, `LinkedPageEnvelope`, `LinkedOffsetPageEnvelope`, `KeysetPageLinks`, `OffsetPageLinks` — and the `Cursor` brand are all exported from `voltis/pagination`.
+Every type above is exported from `voltis/pagination`: the field, meta, envelope and link types — `PageFields`, `OffsetPageFields`, `PageMeta`, `OffsetPageMeta`, `PageEnvelope`, `OffsetPageEnvelope`, `LinkedPageEnvelope`, `LinkedOffsetPageEnvelope`, `KeysetPageLinks`, `OffsetPageLinks` — and the `Cursor` brand, beside the request-side types `PageLinkOptions`, `PaginationParameterNames`, `KeysetPageRequestOptions`, `OffsetPageRequestOptions`, `KeysetPageRequest`, `OffsetPageRequest`, and the config types `PaginationConfigShape` and `PaginationSettingsFields`. The request classes are type-only exports (`import type`): the reader is the only thing that builds them. The one request-side type that lives elsewhere is `RequestPaginateOptions`, the keyset request form's option bag, exported from `voltis/database` because it adds the walk's own `cursor` and `scope`.
 
 ---
 

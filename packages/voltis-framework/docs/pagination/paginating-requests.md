@@ -41,7 +41,7 @@ The request forms and the options forms are the same terminals: whichever you pa
 
 ## What the request decides
 
-The reader takes four query parameters. Their defaults come from [`config/pagination.ts`](./configuration.md) and the per-call options below.
+These are the query parameters the reader takes. Their defaults come from [`config/pagination.ts`](./configuration.md) and the per-call options below.
 
 | Parameter | Read by | Meaning | When absent |
 |---|---|---|---|
@@ -87,6 +87,8 @@ Every option is the developer's, judged at the call and refused with `Pagination
 
 Refusals worth knowing, each a `PaginationOptionError` at the call:
 
+- **A `withTotal` that is not a boolean** — `'yes'`, `1`, `null` — is refused naming `withTotal` rather than read as truthy.
+- **A `links.query` that is not a plain object**, or a `links` option outside its domain — see [Links and URLs — The `links` options](./links-and-urls.md#the-links-options).
 - **A `size` above `maxSize`** — `{ size: 200 }` under a ceiling of `100` — is refused naming `size`: a default the ceiling would reject on every request is a contradiction, not a setting.
 - **A `maxSize` alone, below the configured default** — `{ maxSize: 10 }` while `defaultSize` is `20` — is refused naming `maxSize`, with the fix in the message: pass a `size` of at most `10` as well. Nothing is clamped silently.
 
@@ -124,7 +126,7 @@ A cursor the walk refuses — one that could not be decoded, was minted for anot
 { "code": "invalid_cursor", "message": "400 The pagination cursor is invalid. Request the first page again." }
 ```
 
-The message says what to do and nothing about why. Which check refused the token stays with the server: the codec's own `InvalidCursorError` travels as the exception's `cause`, for your logs, never for the client. A cursor the codec *accepted* but which was sent in the wrong direction — a `nextCursor` under `?before=` — is the same class with a message that names the request's own parameters, which is safe to say, since the token was genuine:
+The message says what to do and nothing about why, and no layer records which check refused the token: the exception's `cause` is the codec's own `InvalidCursorError`, whose message is equally fixed and which carries no cause of its own. Nothing is logged for it by default — a 4xx is a client mistake — so a refusal reaches your logs only through a handler you register. A cursor the codec *accepted* but which was sent in the wrong direction — a `nextCursor` under `?before=` — is the same class with a message that names the request's own parameters, which is safe to say, since the token was genuine:
 
 ```json
 { "code": "invalid_cursor", "message": "400 The cursor in 'before' was issued as a next cursor: send it as 'after'." }
@@ -134,11 +136,11 @@ Nothing needs wiring: the framework's default handler renders every `HttpExcepti
 
 ### The body is negotiated
 
-Framework-rendered errors are JSON when the client asks for JSON — an `Accept` header ranking `application/json`, or the `XMLHttpRequest` header — and an HTML error page otherwise. A bare `fetch()` sends `Accept: */*` and gets the HTML page; a single-page app sends `Accept: application/json`. See [Content negotiation — `wantsJson()`](../core-concepts/http/content-negotiation.md#wantsjson-the-json-or-html-decision). A page a route writes itself with `response.json(page)` is unaffected.
+Framework-rendered errors are JSON when the client asks for JSON — an `Accept` header ranking `application/json`, or an `X-Requested-With: XMLHttpRequest` header — and an HTML error page otherwise. A bare `fetch()` sends `Accept: */*` and gets the HTML page; a single-page app sends `Accept: application/json`. See [Content negotiation — `wantsJson()`](../core-concepts/http/content-negotiation.md#wantsjson-the-json-or-html-decision). A page a route writes itself with `response.json(page)` is unaffected.
 
 ### What is the caller's, unchanged
 
-Everything else the walk throws passes through as it always has: a shape the keyset cannot walk (`QueryBuildError` — a nullable ordering, a `distinct`), a `cursor` option outside its vocabulary, a driver failure. The order the walk keeps holds here too — the request is judged, then the walk's shape, and only then is a token decoded — so a `400` always means the cursor itself was the problem.
+Everything else the walk throws passes through untouched: a shape the keyset cannot walk (`QueryBuildError` — a nullable ordering, a `distinct`), a `cursor` option outside its vocabulary, a driver failure. The order the walk keeps holds here too — the request is judged, then the walk's shape, and only then is a token decoded — so a `400` always means the cursor itself was the problem.
 
 ---
 
@@ -202,18 +204,24 @@ export class UserController extends Controller
 A signed URL is verified over its whole query, so a client walking pages of a signed listing changes the query the signature covers. Exclude the page parameters from the check with the URL generator's `hasValidSignatureWhileIgnoring()`:
 
 ```typescript
-// Illustrative — assumes a `users` table declared with table(), and a UrlGenerator injected as `urls`
+// Illustrative — assumes a `users` table declared with table()
 import type { Context, HttpResponse } from 'voltis/http';
-import { Controller, UnauthorisedException } from 'voltis/http';
+import { Controller, InvalidSignatureException, UrlGenerator } from 'voltis/http';
 import { db } from 'voltis/database';
 
 export class ExportController extends Controller
 {
+    public constructor(private readonly urls: UrlGenerator)
+    {
+        super();
+    }
+
     public async index(context: Context): Promise<HttpResponse>
     {
         if (this.urls.hasValidSignatureWhileIgnoring(context.request, ['page', 'size']) === false)
         {
-            throw new UnauthorisedException('This export link is not valid.');
+            // The same 403 the `signed` middleware raises for a bad or expired signature.
+            throw new InvalidSignatureException();
         }
 
         const page = await db().from(users).orderBy(users.id.asc()).paginateByOffset(context.request, { size: 100 });
@@ -229,7 +237,7 @@ See [Signed URLs — Verifying manually](../core-concepts/signed-urls.md#verifyi
 
 ## Reading a request yourself
 
-The reader behind both forms is a service of its own, `PaginationRequestReader`, registered on the container and built from the app's `PaginationSettings`. Reach for it when the rows come from somewhere other than the query builder — another data source, an in-memory list, a page you assemble by hand — and you still want the request contract and the links:
+The reader behind both forms is a class of its own, `PaginationRequestReader`, built from the app's `PaginationSettings` and registered on the container (the query builder holds an instance of the same class over the same settings, so the two behave identically). Reach for it when the rows come from somewhere other than the query builder — another data source, an in-memory list, a page you assemble by hand — and you still want the request contract and the links:
 
 ```typescript
 // modules/Reports/Interface/Controllers/ReportController.ts
@@ -262,7 +270,7 @@ export class ReportController extends Controller
 }
 ```
 
-`readKeyset()` and `readOffset()` return a `KeysetPageRequest` / `OffsetPageRequest`: the resolved `size`, `after` and `before` (or `page`, `size` and `withTotal`), the parameter names in force, and `withLinks(page)`, which links a page you built the same way the builder's own pages are linked. The reader throws the same `422`s and refuses the same options as the request forms do. `PaginationRequestReader.isHttpRequest(candidate)` is the structural guard the builder itself uses to tell a request from an options bag.
+`readKeyset()` and `readOffset()` return a `KeysetPageRequest` / `OffsetPageRequest` (both type-only exports from `voltis/pagination`; the reader is the only thing that builds them): the resolved `size`, `after` and `before` (or `page`, `size` and `withTotal`), the parameter names in force, and `withLinks(page)`, which links a page you built the same way the builder's own pages are linked. The reader throws the same `422`s and refuses the same options as the request forms do. `PaginationRequestReader.isHttpRequest(candidate)` is the structural guard the builder itself uses to tell a request from an options bag.
 
 ---
 

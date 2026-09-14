@@ -43,7 +43,7 @@ This page is written for the client that consumes the envelope — a Vue 3 singl
 
 ```json
 {
-    "data": [ { "id": 41, "email": "grace@example.com" }, { "id": 42, "email": "ada@example.com" } ],
+    "data": [ { "id": 41, "email": "grace@example.com" }, { "id": 42, "email": "ada@example.com" }, … ],
     "meta": {
         "page": 3,
         "size": 20,

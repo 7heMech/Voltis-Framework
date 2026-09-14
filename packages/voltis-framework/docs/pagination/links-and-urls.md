@@ -10,7 +10,7 @@ A link starts from `request.url.fullWithQuery()` — the proxy-aware absolute UR
 
 - **The origin is the one the client used.** Behind a trusted proxy the forwarded scheme, host and port form the origin, and a trusted `X-Forwarded-Prefix` is the base path — so a link matches how the client reached the page, not how the app sees itself internally. A forwarded header from an untrusted peer is ignored. See [Trusted proxies — The public base path](../core-concepts/http/trusted-proxies.md#the-public-base-path-x-forwarded-prefix).
 - **The request's query is carried.** `?status=active&size=20` becomes `?status=active&size=20&after=…`: filters survive from page to page, in their order, and a request that named no size yields links that name none — the default applies again.
-- **A page parameter is written once.** An existing `?page=2` is replaced, never duplicated, by the link's `page=3`.
+- **A page parameter is written once, at the end of the query.** An existing `?page=2` is removed and the link's `page=3` appended, never duplicated — so `?page=1&sort=name` becomes `?sort=name&page=2`. The same goes for every `links.query` key: the keys the link writes move to the end, and only the other keys keep their order.
 - **A keyset link drops the cursor of the opposite direction.** The next link writes `after` and removes any `before` the client arrived by, and the previous link the mirror — a page is walked in one direction, so the cursor a client came in on never leaks into the link that leaves.
 - **Values are percent-encoded** as a query string is: a cursor, a filter value with `&` or a space, an emoji — all round-trip.
 
@@ -34,7 +34,7 @@ Both request forms take a `links` option — `PageLinkOptions` — that shapes e
 
 | Option | Type | What it does | Refused when |
 |---|---|---|---|
-| `query` | `Record<string, string>` | Extra query values written into every link — over the request's own value for the same key, beneath the page parameters. | A key names a page parameter (`page`, `size`, `after`, `before`, or their renames); a value is not a string; a key is empty. |
+| `query` | `Record<string, string>` | Extra query values written into every link — over the request's own value for the same key, beneath the page parameters. | It is not a plain object; a key names one of that form's page parameters — `size`, `after`, `before` for `paginate`, `page`, `size` for `paginateByOffset`, or their renames; a value is not a string; a key is empty. |
 | `fragment` | `string` | Appended after `#` — `results` becomes `#results`. | It contains `#`, whitespace or a control character; it is empty. |
 | `path` | `string` | A same-origin path that replaces the request's own in every link; the forwarded base path stays in front of it. | It is not path-absolute — `//evil.example`, `evil.example`, `https://…`, a backslash-led reference; it carries a query, a fragment, a backslash, whitespace or a control character; it is empty. |
 
@@ -48,7 +48,8 @@ const page = await db().from(users)
         size: 20,
         links: { query: { view: 'compact' }, fragment: 'results', path: '/v2/users' },
     });
-// links.next → https://app.example.com/v2/users?view=compact&size=20&after=<cursor>#results
+// links.next → https://app.example.com/v2/users?size=20&view=compact&after=<cursor>#results
+//              (the request's own ?size=20 keeps its place; the keys the link writes are appended after it)
 ```
 
 What the options cannot do, by design: a `links.query` key can never pin a page parameter — the page parameters are written *after* the extras, and naming one is refused outright, so no option silently changes what the next page returns. And a `links.path` is judged, never coerced: the same-origin guard that protects every generated URL (it collapses a protocol-relative `//host` to a same-origin path) is applied as a *test* here, so a path that would have been rewritten is refused instead of linking somewhere the route did not name.
@@ -70,7 +71,7 @@ page.urlRange(2, 6);          // → [{ page: 2, url }, { page: 3, url }, …, {
 - `urlRange(start, end)` is inclusive on both ends, in order, with `start` at most `end`; each entry is `{ page, url }`.
 - Anything else — `0`, a fraction, `NaN`, a string, `start` above `end` — is a `PaginationOptionError` naming `page`, `start` or `end`.
 
-A rendered page control — a window around the current page with "…" elision, `rel` and `aria-current` — is a view-layer concern and is not part of this release; `urlRange()` is the data it will be built from.
+TODO: A rendered page control — a window around the current page with "…" elision, `rel` and `aria-current` — is a view-layer concern and is not yet implemented; `urlRange()` is the data it will be built from.
 
 ---
 

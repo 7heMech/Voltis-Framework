@@ -1,6 +1,6 @@
 # Pagination
 
-Voltis paginates in one shape. Whether a page came from a keyset walk or a numbered window, whether it was asked for by an options bag in a console command or by a request over HTTP, the client sees one envelope — `{ data, meta, links }` — and one request contract: `?page=`, `?size=`, `?after=`, `?before=`. A front end reads `meta` for the facts and follows `links` for the neighbours; it never builds a page URL itself.
+Voltis paginates in one shape. Whether a page came from a keyset walk or a numbered window, the client sees one envelope — `{ data, meta }`, plus `links` when the page was read from a request — and one request contract: `?page=`, `?size=`, `?after=`, `?before=`. A front end reads `meta` for the facts and follows `links` for the neighbours; it never builds a page URL itself.
 
 The query builder does the walking, and everything that touches SQL or a cursor's cryptography stays in the [Database module](../database/query-builder/pagination.md): the keyset walk, the cursor codec, the two terminals. This module owns what a page *is* and how a request asks for one: the page classes and their envelope, the request reader and its settings, and the links a page carries back to the client.
 
@@ -10,7 +10,7 @@ The query builder does the walking, and everything that touches SQL or a cursor'
 
 - **Two forms on the builder.** `paginate({ size })` and `paginateByOffset({ page, size })` take their options and hand back a `Page` or an `OffsetPage`. `paginate(context.request)` and `paginateByOffset(context.request)` read the request instead and hand back a `LinkedPage` or a `LinkedOffsetPage` — the same page plus the links to the pages around it. See [Paginating requests](./paginating-requests.md).
 - **One envelope.** `context.response.json(page)` writes `{ data, meta, links }` with every key always present and every absence `null` — built for a Vue 3 single-page app, or any client, to consume without a schema of its own. See [The JSON envelope](./json-envelope.md).
-- **One request contract**, validated the framework's way: a bad `?size=` or `?page=` is the ordinary `422` with the rule messages, a cursor the codec refuses is a `400` with the code `invalid_cursor`, and none of it needs a handler. See [Paginating requests — Validation](./paginating-requests.md#what-the-request-is-refused-for).
+- **One request contract**, validated the framework's way: a bad `?size=` or `?page=` is the ordinary `422` with the rule messages, a cursor the codec refuses is a `400` with the code `invalid_cursor`, and none of it needs a handler. See [Paginating requests — What the request is refused for](./paginating-requests.md#what-the-request-is-refused-for).
 - **Links that match how the client reached the page** — the request's own origin, forwarded prefix and filters, with the page parameters written over them. `url(n)` and `urlRange()` name any numbered page. See [Links and URLs](./links-and-urls.md).
 - **Page objects that know their facts** — `count`, `isEmpty()`, `lastPage`, `from`, `to` — and map their rows with `through()` while the meta and links stay put. See [Page objects](./page-objects.md).
 - **One required file**, `config/pagination.ts`: the cursor protection and the page-size default and ceiling, validated at boot. See [Configuration](./configuration.md).
@@ -45,7 +45,7 @@ export function registerUserRoutes(router: Router): void
 
 ```json
 {
-    "data": [{ "id": 42, "email": "ada@example.com" }, { "id": 41, "email": "grace@example.com" }],
+    "data": [{ "id": 42, "email": "ada@example.com" }, { "id": 41, "email": "grace@example.com" }, …],
     "meta": {
         "size": 20,
         "count": 20,
@@ -63,7 +63,7 @@ export function registerUserRoutes(router: Router): void
 
 `?size=500` is a `422` naming `size`; a cursor the client edited is a `400` with the code `invalid_cursor`; and `links.next` is `null` on the last page. The numbered form, `paginateByOffset(context.request, { size: 20, withTotal: true })`, answers `?page=3` with `meta.total`, `meta.lastPage`, `meta.from` / `meta.to`, and `links.first` / `previous` / `next` / `last`.
 
-No request in hand — a console command, a job, a service? The options forms work exactly as they always have: `paginate({ size: 20, after })` returns a plain `Page`, and its cursor errors are the Database module's own. See [Query builder — Pagination](../database/query-builder/pagination.md).
+No request in hand — a console command, a job, a service? The options forms take their values directly: `paginate({ size: 20, after })` returns a plain `Page` that serialises to `{ data, meta }`, and its cursor errors are the Database module's own. See [Query builder — Pagination](../database/query-builder/pagination.md).
 
 ---
 
