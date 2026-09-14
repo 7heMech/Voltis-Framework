@@ -9,7 +9,7 @@ export const paginationConfig: PaginationConfigShape = {
      */
     cursor: 'encrypted',            // 'encrypted' | 'signed' | 'plain'
 
-    // Rows per page when a request names no ?size=. paginate(request, { size }) overrides per call.
+    // Rows per page when a request names no ?size=. paginate(request, { defaultSize }) overrides per call.
     defaultSize: 20,
 
     // The most a request may ask for in ?size= — a larger value is refused with a 422.

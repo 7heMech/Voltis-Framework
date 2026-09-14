@@ -291,7 +291,7 @@ function registerQueryBuilderRoutes(router: Router): void
             {
                 try
                 {
-                    await db().from(demoUsers).orderBy(demoUsers.id.asc()).paginate(context.request, { size: 5 });
+                    await db().from(demoUsers).orderBy(demoUsers.id.asc()).paginate(context.request, { defaultSize: 5 });
                 }
                 catch (thrown)
                 {
@@ -437,9 +437,9 @@ function registerQueryBuilderRoutes(router: Router): void
             });
         }).name('database.queryBuilder.stream');
 
-        // Keyset pagination read from the request — a page of two by
-        // default, ?size= up to the app's maxSize, and ?after= / ?before=
-        // to walk: follow `links.next`. The response is the page's own
+        // Keyset pagination read from the request — a page of two unless
+        // ?size= says otherwise (up to the app's maxSize), and ?after= /
+        // ?before= to walk: follow `links.next`. The response is the page's own
         // envelope, { data, meta, links }. A cursor that is not one of
         // ours (or belongs to another query) is the framework's own 400
         // `invalid_cursor` — JSON when the client accepts JSON — with no
@@ -450,7 +450,7 @@ function registerQueryBuilderRoutes(router: Router): void
 
             const page = await db().from(demoUsers)
                 .orderBy(demoUsers.id.asc())
-                .paginate(context.request, { size: 2 });
+                .paginate(context.request, { defaultSize: 2 });
 
             return context.response.json(page);
         }).name('database.queryBuilder.page');
@@ -466,7 +466,7 @@ function registerQueryBuilderRoutes(router: Router): void
 
             const page = await db().from(demoUsers)
                 .orderBy(demoUsers.id.asc())
-                .paginateByOffset(context.request, { size: 2, withTotal: true });
+                .paginateByOffset(context.request, { defaultSize: 2, withTotal: true });
 
             return context.response.json(page.through(DemoUserResource.from));
         }).name('database.queryBuilder.offsetPage');

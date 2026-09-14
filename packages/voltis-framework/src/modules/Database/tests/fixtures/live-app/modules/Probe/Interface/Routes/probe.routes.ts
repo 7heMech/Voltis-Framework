@@ -37,7 +37,7 @@ export function registerProbeRoutes(router: Router): void
     // written here.
     router.get("/database/builder-page", async (context) => {
         const page = await db().from(notes).orderBy(notes.position.asc(), notes.id.asc())
-            .paginate(context.request, { size: 2 });
+            .paginate(context.request, { defaultSize: 2 });
 
         return context.response.json(page);
     }).name("probe.page");
@@ -46,7 +46,7 @@ export function registerProbeRoutes(router: Router): void
     // total counted, and every link written from the request.
     router.get("/database/builder-offset-page", async (context) => {
         const page = await db().from(notes).orderBy(notes.position.asc(), notes.id.asc())
-            .paginateByOffset(context.request, { size: 2, withTotal: true });
+            .paginateByOffset(context.request, { defaultSize: 2, withTotal: true });
 
         return context.response.json(page);
     }).name("probe.offsetPage");

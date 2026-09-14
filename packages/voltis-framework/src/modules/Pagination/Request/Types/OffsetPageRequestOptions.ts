@@ -9,11 +9,12 @@ import type { PaginationParameterNames } from "@voltis/modules/Pagination/Types/
  */
 export type OffsetPageRequestOptions = {
     /**
-     * Rows per page when the request names no size — the `defaultSize`
-     * setting when omitted. A positive whole number no greater than
-     * `maxSize`; a request's own size parameter beats it.
+     * Rows per page when the request names no size — a default the
+     * request's own size parameter beats, never a fixed page size; the
+     * `defaultSize` setting when omitted. A positive whole number no
+     * greater than `maxSize`.
      */
-    readonly size?: number;
+    readonly defaultSize?: number;
 
     /**
      * The most a request may ask for in its size parameter, inclusive —

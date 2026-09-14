@@ -152,16 +152,16 @@ describe("PaginationRequestReader", () => {
         });
     });
 
-    describe("readKeyset — the per-call size and maxSize", () => {
-        test("{ size: 5 } is the default when the request names no size, and ?size=3 beats it", async () => {
-            expect((await reader.readKeyset(requestFor(), { size: 5 })).size).toBe(5);
-            expect((await reader.readKeyset(requestFor("?size=3"), { size: 5 })).size).toBe(3);
+    describe("readKeyset — the per-call defaultSize and maxSize", () => {
+        test("{ defaultSize: 5 } is the size when the request names none, and ?size=3 beats it — a default, never a fixed page size", async () => {
+            expect((await reader.readKeyset(requestFor(), { defaultSize: 5 })).size).toBe(5);
+            expect((await reader.readKeyset(requestFor("?size=3"), { defaultSize: 5 })).size).toBe(3);
         });
 
-        test("{ size: 5, maxSize: 10 }: ?size=10 is read and ?size=11 → 422 Must be between 1 and 10.", async () => {
-            expect((await reader.readKeyset(requestFor("?size=10"), { size: 5, maxSize: 10 })).size).toBe(10);
+        test("{ defaultSize: 5, maxSize: 10 }: ?size=10 is read and ?size=11 → 422 Must be between 1 and 10.", async () => {
+            expect((await reader.readKeyset(requestFor("?size=10"), { defaultSize: 5, maxSize: 10 })).size).toBe(10);
 
-            const failure = await captureValidationError(() => reader.readKeyset(requestFor("?size=11"), { size: 5, maxSize: 10 }));
+            const failure = await captureValidationError(() => reader.readKeyset(requestFor("?size=11"), { defaultSize: 5, maxSize: 10 }));
 
             expect(failure.errors["size"]).toContain("Must be between 1 and 10.");
         });
@@ -171,31 +171,41 @@ describe("PaginationRequestReader", () => {
 
             expect(failure.optionName).toBe("maxSize");
             expect(failure.message).toBe(
-                "Pagination option 'maxSize' is invalid: received 10, which is below the configured default size 20 — pass a size of at most 10 as well."
+                "Pagination option 'maxSize' is invalid: received 10, which is below the configured default size 20 — pass a defaultSize of at most 10 as well."
             );
         });
 
-        test("{ size: 200 } is refused naming size — it exceeds the configured maxSize of 100", async () => {
-            const failure = await captureOptionError(() => reader.readKeyset(requestFor(), { size: 200 }));
+        test("{ defaultSize: 200 } is refused naming defaultSize — it exceeds the configured maxSize of 100", async () => {
+            const failure = await captureOptionError(() => reader.readKeyset(requestFor(), { defaultSize: 200 }));
 
-            expect(failure.optionName).toBe("size");
-            expect(failure.message).toBe("Pagination option 'size' is invalid: must not exceed maxSize — received 200 with maxSize 100.");
+            expect(failure.optionName).toBe("defaultSize");
+            expect(failure.message).toBe("Pagination option 'defaultSize' is invalid: must not exceed maxSize — received 200 with maxSize 100.");
         });
 
-        test("{ size: 50, maxSize: 20 } is refused naming size, quoting both", async () => {
-            const failure = await captureOptionError(() => reader.readKeyset(requestFor(), { size: 50, maxSize: 20 }));
+        test("{ defaultSize: 50, maxSize: 20 } is refused naming defaultSize, quoting both", async () => {
+            const failure = await captureOptionError(() => reader.readKeyset(requestFor(), { defaultSize: 50, maxSize: 20 }));
 
+            expect(failure.optionName).toBe("defaultSize");
             expect(failure.message).toContain("received 50 with maxSize 20.");
         });
 
-        test("{ size: 100 } equal to maxSize is legal", async () => {
-            expect((await reader.readKeyset(requestFor(), { size: 100 })).size).toBe(100);
+        test("{ defaultSize: 100 } equal to maxSize is legal", async () => {
+            expect((await reader.readKeyset(requestFor(), { defaultSize: 100 })).size).toBe(100);
         });
 
-        test.each(NOT_A_SIZE_OPTION)("%s as size is refused naming size", async (_, size) => {
-            const failure = await captureOptionError(() => reader.readKeyset(requestFor(), { size: size as never }));
+        test("a size key on the request form is not an option — it is ignored, and the configured default applies", async () => {
+            // `size` is the options form's fixed page size; on the request
+            // form the per-call value is `defaultSize`, and the type
+            // refuses `size` outright. At runtime an unknown key is
+            // simply not read, so a caller who forces one past the types
+            // gets the setting, never a silently fixed page.
+            expect((await reader.readKeyset(requestFor(), { size: 5 } as never)).size).toBe(20);
+        });
 
-            expect(failure.optionName).toBe("size");
+        test.each(NOT_A_SIZE_OPTION)("%s as defaultSize is refused naming defaultSize", async (_, defaultSize) => {
+            const failure = await captureOptionError(() => reader.readKeyset(requestFor(), { defaultSize: defaultSize as never }));
+
+            expect(failure.optionName).toBe("defaultSize");
             expect(failure.message).toContain("takes a positive whole number — received");
         });
 
@@ -206,10 +216,10 @@ describe("PaginationRequestReader", () => {
             expect(failure.message).toContain("takes a positive whole number — received");
         });
 
-        test("the options are judged before the request — { size: 0 } with ?size=abc is the option refusal, never a 422", async () => {
-            const failure = await captureOptionError(() => reader.readKeyset(requestFor("?size=abc"), { size: 0 }));
+        test("the options are judged before the request — { defaultSize: 0 } with ?size=abc is the option refusal, never a 422", async () => {
+            const failure = await captureOptionError(() => reader.readKeyset(requestFor("?size=abc"), { defaultSize: 0 }));
 
-            expect(failure.optionName).toBe("size");
+            expect(failure.optionName).toBe("defaultSize");
         });
 
         test("the link options are judged before the request — { links: { path: '' } } with ?size=abc is the option refusal", async () => {
@@ -395,20 +405,20 @@ describe("PaginationRequestReader", () => {
             expect(Object.keys(failure.errors)).toEqual(["size"]);
         });
 
-        test("{ size: 5, maxSize: 10 } bounds the offset form exactly as the keyset form — 5 by default, ?size=10 accepted, ?size=11 a 422 naming the ceiling", async () => {
-            expect((await reader.readOffset(requestFor(), { size: 5, maxSize: 10 })).size).toBe(5);
-            expect((await reader.readOffset(requestFor("?size=10"), { size: 5, maxSize: 10 })).size).toBe(10);
+        test("{ defaultSize: 5, maxSize: 10 } bounds the offset form exactly as the keyset form — 5 by default, ?size=10 accepted, ?size=11 a 422 naming the ceiling", async () => {
+            expect((await reader.readOffset(requestFor(), { defaultSize: 5, maxSize: 10 })).size).toBe(5);
+            expect((await reader.readOffset(requestFor("?size=10"), { defaultSize: 5, maxSize: 10 })).size).toBe(10);
 
-            const failure = await captureValidationError(() => reader.readOffset(requestFor("?size=11"), { size: 5, maxSize: 10 }));
+            const failure = await captureValidationError(() => reader.readOffset(requestFor("?size=11"), { defaultSize: 5, maxSize: 10 }));
 
             expect(failure.errors["size"]).toContain("Must be between 1 and 10.");
         });
 
-        test("{ size: 200 } on the offset form is refused at the call naming size — the same option contract as the keyset form", async () => {
-            const failure = await captureOptionError(() => reader.readOffset(requestFor(), { size: 200 }));
+        test("{ defaultSize: 200 } on the offset form is refused at the call naming defaultSize — the same option contract as the keyset form", async () => {
+            const failure = await captureOptionError(() => reader.readOffset(requestFor(), { defaultSize: 200 }));
 
-            expect(failure.optionName).toBe("size");
-            expect(failure.message).toBe("Pagination option 'size' is invalid: must not exceed maxSize — received 200 with maxSize 100.");
+            expect(failure.optionName).toBe("defaultSize");
+            expect(failure.message).toBe("Pagination option 'defaultSize' is invalid: must not exceed maxSize — received 200 with maxSize 100.");
         });
 
         test("the links option reaches every link of a numbered page — query beneath the page parameter, path with the fragment", async () => {
@@ -525,7 +535,7 @@ describe("PaginationRequestReader", () => {
         });
 
         test.each([
-            ["an options bag", { size: 5 }],
+            ["an options bag", { defaultSize: 5 }],
             ["an object whose url and query are strings", { url: "https://voltis.test/users", query: "size=2" }],
             ["null", null],
             ["undefined", undefined],

@@ -3,9 +3,9 @@ import type { KeysetPageRequestOptions } from "@voltis/modules/Pagination/Reques
 
 /**
  * What `paginate(request, …)` takes beside the request: everything the
- * page reader takes (the per-call size and ceiling, the parameter
- * names, the link options), plus the two options that belong to the
- * walk itself — the cursor protection and the scope — which the
+ * page reader takes (the per-call default size and ceiling, the
+ * parameter names, the link options), plus the two options that belong
+ * to the walk itself — the cursor protection and the scope — which the
  * request never decides.
  */
 export type RequestPaginateOptions = KeysetPageRequestOptions & {

@@ -19,7 +19,7 @@ router.get('/users', async (context) =>
     // Keyset: reads ?size=, ?after=, ?before= — resolves to a LinkedPage.
     const page = await db().from(users)
         .orderBy(users.createdAt.desc())
-        .paginate(context.request, { size: 20 });
+        .paginate(context.request, { defaultSize: 20 });
 
     return context.response.json(page);
 });
@@ -29,7 +29,7 @@ router.get('/users/numbered', async (context) =>
     // Numbered: reads ?page=, ?size= — resolves to a LinkedOffsetPage.
     const page = await db().from(users)
         .orderBy(users.email.asc())
-        .paginateByOffset(context.request, { size: 20, withTotal: true });
+        .paginateByOffset(context.request, { defaultSize: 20, withTotal: true });
 
     return context.response.json(page);
 });
@@ -45,7 +45,7 @@ These are the query parameters the reader takes. Their defaults come from [`conf
 
 | Parameter | Read by | Meaning | When absent |
 |---|---|---|---|
-| `size` | both forms | Rows per page — a whole number from `1` to the ceiling, inclusive. | The per-call `size`, else the `defaultSize` setting. |
+| `size` | both forms | Rows per page — a whole number from `1` to the ceiling, inclusive. | The per-call `defaultSize`, else the `defaultSize` setting. |
 | `page` | `paginateByOffset` | The 1-based page number. Its ceiling follows the size, so the window's end — `page × size` — is always a safe integer. | `1` |
 | `after` | `paginate` | A page's `nextCursor`, to walk forward from. | No cursor: the first page. |
 | `before` | `paginate` | A page's `previousCursor`, to walk backward from. At most one of `after` / `before`. | No cursor. |
@@ -68,7 +68,7 @@ Every option is the developer's, judged at the call and refused with `Pagination
 
 | Option | Type | Meaning |
 |---|---|---|
-| `size?` | `number` | Rows per page when the request names no size — the `defaultSize` setting when omitted. A positive whole number no greater than `maxSize`; a request's own `?size=` beats it. |
+| `defaultSize?` | `number` | Rows per page when the request names no size — a default the request's own `?size=` beats, never a fixed page size; the `defaultSize` setting when omitted. A positive whole number no greater than `maxSize`. (The options form's `size` is the page size, full stop; the request form has no `size` option.) |
 | `maxSize?` | `number` | The most a request may ask for in `?size=`, inclusive — the `maxSize` setting when omitted. A larger request is a `422`. |
 | `parameters?` | `{ size?, after?, before? }` | The query parameter names to read, and to write links with — for two paginators on one page. See [Two paginators on one page](#two-paginators-on-one-page). |
 | `links?` | `PageLinkOptions` | Extra query values, a fragment, or a same-origin path for every link. See [Links and URLs](./links-and-urls.md#the-links-options). |
@@ -79,7 +79,7 @@ Every option is the developer's, judged at the call and refused with `Pagination
 
 | Option | Type | Meaning |
 |---|---|---|
-| `size?` | `number` | As above. |
+| `defaultSize?` | `number` | As above. |
 | `maxSize?` | `number` | As above. |
 | `withTotal?` | `boolean` | Run the query's own `count()` for `meta.total` and `meta.lastPage` — a second statement, run only because it was asked for. Omitted ≡ `false`. |
 | `maxLinkWindow?` | `number \| null` | The widest window of page links this page's `urlRange()` builds, inclusive, in pages — the `maxLinkWindow` setting when omitted. A positive whole number, or `null` to lift the ceiling for this page. See [Links and URLs — `url(n)` and `urlRange()`](./links-and-urls.md#urln-and-urlrange). |
@@ -91,8 +91,8 @@ Refusals worth knowing, each a `PaginationOptionError` at the call:
 - **A `withTotal` that is not a boolean** — `'yes'`, `1`, `null` — is refused naming `withTotal` rather than read as truthy.
 - **A `maxLinkWindow` that is neither a positive whole number nor `null`** — `0`, `1.5`, `'10'` — is refused naming `maxLinkWindow`. Only `null` lifts the ceiling; absence keeps the setting.
 - **A `links.query` that is not a plain object**, or a `links` option outside its domain — see [Links and URLs — The `links` options](./links-and-urls.md#the-links-options).
-- **A `size` above `maxSize`** — `{ size: 200 }` under a ceiling of `100` — is refused naming `size`: a default the ceiling would reject on every request is a contradiction, not a setting.
-- **A `maxSize` alone, below the configured default** — `{ maxSize: 10 }` while `defaultSize` is `20` — is refused naming `maxSize`, with the fix in the message: pass a `size` of at most `10` as well. Nothing is clamped silently.
+- **A `defaultSize` above `maxSize`** — `{ defaultSize: 200 }` under a ceiling of `100` — is refused naming `defaultSize`: a default the ceiling would reject on every request is a contradiction, not a setting.
+- **A `maxSize` alone, below the configured default** — `{ maxSize: 10 }` while `defaultSize` is `20` — is refused naming `maxSize`, with the fix in the message: pass a `defaultSize` of at most `10` as well. Nothing is clamped silently.
 
 ---
 
@@ -158,11 +158,11 @@ router.get('/dashboard', async (context) =>
 {
     const members = await db().from(users)
         .orderBy(users.createdAt.desc())
-        .paginate(context.request, { size: 10, parameters: { size: 'memberSize', after: 'membersAfter', before: 'membersBefore' } });
+        .paginate(context.request, { defaultSize: 10, parameters: { size: 'memberSize', after: 'membersAfter', before: 'membersBefore' } });
 
     const groups = await db().from(teams)
         .orderBy(teams.name.asc())
-        .paginateByOffset(context.request, { size: 10, parameters: { page: 'teamPage', size: 'teamSize' } });
+        .paginateByOffset(context.request, { defaultSize: 10, parameters: { page: 'teamPage', size: 'teamSize' } });
 
     return context.response.json({ members, groups });
 });
@@ -190,7 +190,7 @@ export class UserController extends Controller
         const page = await db().from(users)
             .where(users.plan.eq('pro'))
             .orderBy(users.createdAt.desc())
-            .paginate(context.request, { size: 25, maxSize: 100 });
+            .paginate(context.request, { defaultSize: 25, maxSize: 100 });
 
         return context.response.json(page.through(UserResource.from));
     }
@@ -226,7 +226,7 @@ export class ExportController extends Controller
             throw new InvalidSignatureException();
         }
 
-        const page = await db().from(users).orderBy(users.id.asc()).paginateByOffset(context.request, { size: 100 });
+        const page = await db().from(users).orderBy(users.id.asc()).paginateByOffset(context.request, { defaultSize: 100 });
 
         return context.response.json(page);
     }
@@ -257,7 +257,7 @@ export class ReportController extends Controller
 
     public async index(context: Context): Promise<HttpResponse>
     {
-        const pageRequest = await this.reader.readKeyset(context.request, { size: 50 });
+        const pageRequest = await this.reader.readKeyset(context.request, { defaultSize: 50 });
         const rows = await this.reports.pageOf(pageRequest.size, pageRequest.after, pageRequest.before);
 
         const page = new Page({

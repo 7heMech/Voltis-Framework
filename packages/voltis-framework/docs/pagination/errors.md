@@ -55,8 +55,8 @@ A page cannot be built: links.next takes a URL exactly when nextCursor is presen
 | | |
 |---|---|
 | `code` | `"pagination-option-invalid"` |
-| Fields | `optionName: string` — the option as the caller wrote it (`size`, `maxSize`, `withTotal`, `maxLinkWindow`, `parameters.after`, `links.path`, `page`, `start`, `end`) |
-| Fires when | An option given at a call site is outside its domain: a `size` or `maxSize` that is not a positive whole number or a `size` above `maxSize`; a `maxLinkWindow` that is neither a positive whole number nor `null`; a parameter rename that is empty, duplicated or a prototype key; a `links.query` key naming a page parameter; a `links.path` that is not same-origin; a `links.fragment` carrying `#`; a page number handed to `url()` or a range to `urlRange()` outside the whole numbers, or a range wider than `maxLinkWindow` allows (named as `end`). |
+| Fields | `optionName: string` — the option as the caller wrote it (`defaultSize`, `maxSize`, `withTotal`, `maxLinkWindow`, `parameters.after`, `links.path`, `page`, `start`, `end`) |
+| Fires when | An option given at a call site is outside its domain: a `defaultSize` or `maxSize` that is not a positive whole number or a `defaultSize` above `maxSize`; a `maxLinkWindow` that is neither a positive whole number nor `null`; a parameter rename that is empty, duplicated or a prototype key; a `links.query` key naming a page parameter; a `links.path` that is not same-origin; a `links.fragment` carrying `#`; a page number handed to `url()` or a range to `urlRange()` outside the whole numbers, or a range wider than `maxLinkWindow` allows (named as `end`). |
 
 ```
 Pagination option 'links.path' is invalid: received '//evil.example/x' — use a same-origin, path-absolute reference such as '/v2/users' (no scheme or authority).

@@ -73,14 +73,14 @@ async function dispatch(context: Context): Promise<DispatchResult>
     const router = new Router();
 
     router.get("/archive", async (handlerContext) => {
-        const page = await builders.from(archive).orderBy(archive.id.asc()).paginate(handlerContext.request, { size: 2 });
+        const page = await builders.from(archive).orderBy(archive.id.asc()).paginate(handlerContext.request, { defaultSize: 2 });
 
         return handlerContext.response.json(page);
     });
 
     router.get("/archive/numbered", async (handlerContext) => {
         const page = await builders.from(archive).orderBy(archive.id.asc())
-            .paginateByOffset(handlerContext.request, { size: 2, withTotal: true });
+            .paginateByOffset(handlerContext.request, { defaultSize: 2, withTotal: true });
 
         return handlerContext.response.json(page);
     });

@@ -130,8 +130,14 @@ function paginationNegatives(): void
     // @ts-expect-error — the request form takes a request, not a string.
     builders.from(archive).paginate("https://voltis.test/archive?size=2");
 
-    // @ts-expect-error — the per-call size is a number.
-    builders.from(archive).paginate(request, { size: "10" });
+    // @ts-expect-error — the per-call default size is a number.
+    builders.from(archive).paginate(request, { defaultSize: "10" });
+
+    // @ts-expect-error — `size` is the options form's fixed page size; the request form's per-call value is `defaultSize`, which the client's own size parameter beats.
+    builders.from(archive).paginate(request, { size: 10 });
+
+    // @ts-expect-error — the same on the numbered form.
+    builders.from(archive).paginateByOffset(request, { size: 10 });
 
     // @ts-expect-error — a cursor comes from the request's query, never from the options beside it.
     builders.from(archive).paginate(request, { after: "x" as Cursor });
@@ -168,7 +174,7 @@ function paginationPositives(): void
     // The request forms: the reader's options plus, for the keyset walk, the walk's own two.
     builders.from(archive).paginate(request);
     builders.from(archive).paginate(request, {
-        size: 10,
+        defaultSize: 10,
         maxSize: 50,
         parameters: { after: "cursor", before: "backCursor" },
         links: { query: { view: "compact" }, fragment: "results", path: "/v2/archive" },
@@ -176,7 +182,7 @@ function paginationPositives(): void
         scope: "tenant-a",
     });
     builders.from(archive).paginateByOffset(request);
-    builders.from(archive).paginateByOffset(request, { size: 10, maxSize: 50, withTotal: true, parameters: { page: "p" } });
+    builders.from(archive).paginateByOffset(request, { defaultSize: 10, maxSize: 50, withTotal: true, parameters: { page: "p" } });
     builders.from(archive).paginateByOffset(request, { maxLinkWindow: 25 });
 
     // maxLinkWindow takes null for "no ceiling", which is not the same as absent.

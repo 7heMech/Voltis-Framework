@@ -27,12 +27,12 @@ type SizeBounds = {
  *
  * The contract, in the order it is judged:
  *  - The call's options come first and are refused with
- *    `PaginationOptionError`: a `size` or `maxSize` that is not a
- *    positive whole number, a `size` above `maxSize`, a `maxLinkWindow`
- *    that is neither a positive whole number nor `null`, a parameter
- *    rename that is empty, duplicated or a prototype key, a bad link
- *    option. A developer's option is never a client error, so none of
- *    these is a 4xx.
+ *    `PaginationOptionError`: a `defaultSize` or `maxSize` that is not
+ *    a positive whole number, a `defaultSize` above `maxSize`, a
+ *    `maxLinkWindow` that is neither a positive whole number nor
+ *    `null`, a parameter rename that is empty, duplicated or a
+ *    prototype key, a bad link option. A developer's option is never a
+ *    client error, so none of these is a 4xx.
  *  - Empty means absent, uniformly: a parameter the request does not
  *    fill (`request.query.filled` — absent, or present with an empty
  *    value) takes its default — the resolved size, page 1, no cursor —
@@ -137,25 +137,25 @@ export class PaginationRequestReader
         return new OffsetPageRequest({ page, size, withTotal, parameters }, urlBuilder);
     }
 
-    private resolveSizeBounds(options: Pick<KeysetPageRequestOptions, "size" | "maxSize">): SizeBounds
+    private resolveSizeBounds(options: Pick<KeysetPageRequestOptions, "defaultSize" | "maxSize">): SizeBounds
     {
-        const defaultSize = options.size === undefined
+        const defaultSize = options.defaultSize === undefined
             ? this.settings.defaultSize
-            : PaginationRequestReader.requireSizeOption(options.size, "size");
+            : PaginationRequestReader.requireSizeOption(options.defaultSize, "defaultSize");
         const maxSize = options.maxSize === undefined
             ? this.settings.maxSize
             : PaginationRequestReader.requireSizeOption(options.maxSize, "maxSize");
 
         if (defaultSize > maxSize)
         {
-            if (options.size !== undefined)
+            if (options.defaultSize !== undefined)
             {
-                throw new PaginationOptionError("size", `must not exceed maxSize — received ${defaultSize} with maxSize ${maxSize}.`);
+                throw new PaginationOptionError("defaultSize", `must not exceed maxSize — received ${defaultSize} with maxSize ${maxSize}.`);
             }
 
             throw new PaginationOptionError(
                 "maxSize",
-                `received ${maxSize}, which is below the configured default size ${defaultSize} — pass a size of at most ${maxSize} as well.`
+                `received ${maxSize}, which is below the configured default size ${defaultSize} — pass a defaultSize of at most ${maxSize} as well.`
             );
         }
 

@@ -34,7 +34,7 @@ export function registerUserRoutes(router: Router): void
     {
         const page = await db().from(users)
             .orderBy(users.createdAt.desc())
-            .paginate(context.request, { size: 20 });
+            .paginate(context.request, { defaultSize: 20 });
 
         return context.response.json(page);
     });

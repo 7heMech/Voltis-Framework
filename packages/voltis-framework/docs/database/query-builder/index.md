@@ -97,7 +97,7 @@ await db().update(users).set({ plan: 'pro' }).where(users.id.eq(id)).execute();
 
 // Page — a keyset walk with protected cursors
 const page = await db().from(users).orderBy(users.createdAt.desc()).paginate({ size: 20 });
-// … or paginate(context.request, { size: 20 }) at the HTTP boundary — the page comes back with its links
+// … or paginate(context.request, { defaultSize: 20 }) at the HTTP boundary — the page comes back with its links
 // → a Page: items, size, count, hasNext, hasPrevious, nextCursor, previousCursor — serialising to { data, meta }
 
 // Stream — one row at a time over a server-side cursor

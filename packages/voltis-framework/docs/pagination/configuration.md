@@ -21,7 +21,7 @@ export const paginationConfig: PaginationConfigShape = {
      */
     cursor: 'encrypted',            // 'encrypted' | 'signed' | 'plain'
 
-    // Rows per page when a request names no ?size=. paginate(request, { size }) overrides per call.
+    // Rows per page when a request names no ?size=. paginate(request, { defaultSize }) overrides per call.
     defaultSize: 20,
 
     // The most a request may ask for in ?size= — a larger value is refused with a 422.
@@ -40,7 +40,7 @@ There are no environment variables behind it: these values are application decis
 | Key | Type | Meaning |
 |---|---|---|
 | `cursor` | `'encrypted' \| 'signed' \| 'plain'` | The default `CursorProtection` for every keyset cursor the query builder mints. What each mode lets a client do with a cursor is on [Query builder — Cursors](../database/query-builder/pagination.md#cursors). Overridable per call with `paginate({ cursor })` or `paginate(request, { cursor })`. |
-| `defaultSize` | `number` | Rows per page when a request names no `?size=`. A positive whole number no greater than `maxSize`. The per-call `size` option overrides it. |
+| `defaultSize` | `number` | Rows per page when a request names no `?size=`. A positive whole number no greater than `maxSize`. The per-call `defaultSize` option overrides it. |
 | `maxSize` | `number` | The most a request may ask for in `?size=`, inclusive — a larger value is the ordinary `422`. A positive whole number at least `defaultSize`. The per-call `maxSize` option overrides it. |
 | `maxLinkWindow` | `number` | The widest window of page links a `LinkedOffsetPage`'s `urlRange(start, end)` builds in one call, inclusive, in pages — a wider window is refused with `PaginationOptionError` naming `end`, never trimmed. A positive whole number, independent of the sizes. The per-call `maxLinkWindow` option on `paginateByOffset(request, …)` overrides it, and `null` there lifts it for that page. Why it exists is on [Links and URLs — `url(n)` and `urlRange()`](./links-and-urls.md#urln-and-urlrange). |
 

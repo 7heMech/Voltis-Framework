@@ -98,9 +98,9 @@ describe("paginate(request) and paginateByOffset(request) — the builder's requ
             expect(page.hasNext).toBe(false);
         });
 
-        test("{ size: 3 } is the page size when the request names none — limit bind 4", async () => {
+        test("{ defaultSize: 3 } is the page size when the request names none — limit bind 4", async () => {
             const target = walkingArchiveTarget();
-            const page = await buildersOver(target).from(archive).orderBy(archive.id.asc()).paginate(requestFor(), { size: 3 });
+            const page = await buildersOver(target).from(archive).orderBy(archive.id.asc()).paginate(requestFor(), { defaultSize: 3 });
 
             expect(page.size).toBe(3);
             expect(limitBindOf(target)).toBe(4);
@@ -108,9 +108,9 @@ describe("paginate(request) and paginateByOffset(request) — the builder's requ
             expect(page.hasNext).toBe(true);
         });
 
-        test("?size=2 beats { size: 3 }", async () => {
+        test("?size=2 beats { defaultSize: 3 } — the per-call value is a default, never a fixed page size", async () => {
             const target = walkingArchiveTarget();
-            const page = await buildersOver(target).from(archive).orderBy(archive.id.asc()).paginate(requestFor("?size=2"), { size: 3 });
+            const page = await buildersOver(target).from(archive).orderBy(archive.id.asc()).paginate(requestFor("?size=2"), { defaultSize: 3 });
 
             expect(page.size).toBe(2);
             expect(limitBindOf(target)).toBe(3);
@@ -156,10 +156,10 @@ describe("paginate(request) and paginateByOffset(request) — the builder's requ
     });
 
     describe("what is refused before any statement runs", () => {
-        test("{ size: 2, maxSize: 5 } and ?size=6 → 422 keyed on size, with no statement executed", async () => {
+        test("{ defaultSize: 2, maxSize: 5 } and ?size=6 → 422 keyed on size, with no statement executed", async () => {
             const target = walkingArchiveTarget();
             const failure = await captureRejection(() =>
-                buildersOver(target).from(archive).orderBy(archive.id.asc()).paginate(requestFor("?size=6"), { size: 2, maxSize: 5 })
+                buildersOver(target).from(archive).orderBy(archive.id.asc()).paginate(requestFor("?size=6"), { defaultSize: 2, maxSize: 5 })
             );
 
             expect(failure).toBeInstanceOf(ValidationException);
@@ -167,14 +167,14 @@ describe("paginate(request) and paginateByOffset(request) — the builder's requ
             expect(target.executedStatements).toHaveLength(0);
         });
 
-        test("{ size: 200 } is refused at the call as PaginationOptionError — a developer's option, never a 422 — with no statement executed", async () => {
+        test("{ defaultSize: 200 } is refused at the call as PaginationOptionError — a developer's option, never a 422 — with no statement executed", async () => {
             const target = walkingArchiveTarget();
             const failure = await captureRejection(() =>
-                buildersOver(target).from(archive).orderBy(archive.id.asc()).paginate(requestFor(), { size: 200 })
+                buildersOver(target).from(archive).orderBy(archive.id.asc()).paginate(requestFor(), { defaultSize: 200 })
             );
 
             expect(failure).toBeInstanceOf(PaginationOptionError);
-            expect((failure as PaginationOptionError).optionName).toBe("size");
+            expect((failure as PaginationOptionError).optionName).toBe("defaultSize");
             expect(target.executedStatements).toHaveLength(0);
         });
 

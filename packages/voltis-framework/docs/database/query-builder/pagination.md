@@ -60,7 +60,7 @@ router.get('/users', async (context) =>
 {
     const page = await db().from(users)
         .orderBy(users.createdAt.desc())
-        .paginate(context.request, { size: 20 });
+        .paginate(context.request, { defaultSize: 20 });
 
     return context.response.json(page);
     // → { data, meta: { size, count, hasNext, hasPrevious, nextCursor, previousCursor }, links: { next, previous } }
