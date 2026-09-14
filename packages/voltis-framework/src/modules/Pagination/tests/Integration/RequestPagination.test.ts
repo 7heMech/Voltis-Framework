@@ -21,7 +21,7 @@ import { testRequest, testRequestBehindTrustedProxy } from "@voltis/modules/Test
 type Item = { readonly id: number };
 
 const reader = new PaginationRequestReader(
-    new PaginationSettings({ cursor: CursorProtection.Plain, defaultSize: 20, maxSize: 100 })
+    new PaginationSettings({ cursor: CursorProtection.Plain, defaultSize: 20, maxSize: 100, maxLinkWindow: 100 })
 );
 const NEXT = "next-token" as Cursor;
 const PREVIOUS = "previous-token" as Cursor;

@@ -184,7 +184,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [The JSON envelope](./pagination/json-envelope.md) — the exact `{ data, meta, links }` wire shape for both forms, what a client may rely on, a Vue 3 composable over it, and the errors a client sees
 - [Page objects](./pagination/page-objects.md) — `Page`, `OffsetPage`, `LinkedPage`, `LinkedOffsetPage`: fields, derived facts, invariants, `through()`, `url(n)` / `urlRange()`, and building a page of your own
 - [Links and URLs](./pagination/links-and-urls.md) — how a link is built from the request, the `links` options and their refusals, and why `app.url` plays no part
-- [Configuration](./pagination/configuration.md) — `config/pagination.ts` annotated: `cursor`, `defaultSize`, `maxSize`, and everything validated at boot
+- [Configuration](./pagination/configuration.md) — `config/pagination.ts` annotated: `cursor`, `defaultSize`, `maxSize`, `maxLinkWindow`, and everything validated at boot
 - [Errors](./pagination/errors.md) — the `PaginationError` family, `InvalidCursorException`, the `422` shape, and the cursor errors that stay in Database
 
 ---

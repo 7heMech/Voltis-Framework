@@ -397,6 +397,19 @@ describe("paginate(request) and paginateByOffset(request) — the builder's requ
             });
             expect(page.url(9)).toBe(`${REQUEST_ORIGIN}?size=2&page=9`);
         });
+
+        test("the offset form's urlRange() is bounded by the settings' maxLinkWindow, and the call's own maxLinkWindow — a number or null — replaces it", async () => {
+            const builders = buildersOver(walkingArchiveTarget({ total: 6 }), { maxLinkWindow: 2 });
+            const bounded = await builders.from(archive).orderBy(archive.id.asc()).paginateByOffset(requestFor("?size=2"), { withTotal: true });
+            const widened = await builders.from(archive).orderBy(archive.id.asc()).paginateByOffset(requestFor("?size=2"), { maxLinkWindow: 3 });
+            const unbounded = await builders.from(archive).orderBy(archive.id.asc()).paginateByOffset(requestFor("?size=2"), { maxLinkWindow: null });
+
+            expect(bounded.urlRange(1, 2)).toHaveLength(2);
+            expect(() => bounded.urlRange(1, bounded.lastPage as number)).toThrow(PaginationOptionError);
+            expect(() => bounded.urlRange(1, 3)).toThrow("a window from 1 to 3 spans 3 pages, past the 2 that maxLinkWindow allows");
+            expect(widened.urlRange(1, 3)).toHaveLength(3);
+            expect(unbounded.urlRange(1, 500)).toHaveLength(500);
+        });
     });
 
     describe("the envelope a response writes", () => {

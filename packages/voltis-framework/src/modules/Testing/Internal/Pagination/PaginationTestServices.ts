@@ -7,8 +7,8 @@ import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/Pagi
  * The settings a suite hands to a `DatabaseManager` or to a builder's
  * services: `Plain` cursors — the builder suites read the tokens they
  * mint, and a protected token needs an Encryption manager on the
- * container — with the shipped page-size default and ceiling. Override
- * only what a case exercises.
+ * container — with the shipped page-size default and ceiling and the
+ * shipped link-window ceiling. Override only what a case exercises.
  */
 export function makePaginationSettings(overrides: Partial<PaginationSettingsFields> = {}): PaginationSettings
 {
@@ -16,6 +16,7 @@ export function makePaginationSettings(overrides: Partial<PaginationSettingsFiel
         cursor: CursorProtection.Plain,
         defaultSize: 20,
         maxSize: 100,
+        maxLinkWindow: 100,
         ...overrides,
     });
 }

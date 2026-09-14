@@ -604,6 +604,15 @@ describe("DatabaseFrameworkModule integration", () => {
             expect(page.size).toBe(7);
         });
 
+        test("pagination.maxLinkWindow reaches every connection's request reader — a numbered page's urlRange() is bounded by the tree's ceiling", async () => {
+            const { container } = registeredScriptedModule(PAGINATING_ENTRY_CONFIG, paginatingDriver(), { ...paginationConfig, cursor: "plain", maxLinkWindow: 3 });
+            const manager = await container.resolve(DatabaseManager);
+            const page = await manager.connection().from(archive).select(archive.id).paginateByOffset(testRequest(new Request("https://voltis.test/archive")));
+
+            expect(page.urlRange(1, 3)).toHaveLength(3);
+            expect(() => page.urlRange(1, 4)).toThrow("past the 3 that maxLinkWindow allows");
+        });
+
         test("the shipped default — encrypted — reaches the codec too: the same page mints a cursor whose payload is not readable", async () => {
             const { container } = registeredScriptedModule(PAGINATING_ENTRY_CONFIG, paginatingDriver());
             withEncryption(container);

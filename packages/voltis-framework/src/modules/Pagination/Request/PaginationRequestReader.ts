@@ -28,7 +28,8 @@ type SizeBounds = {
  * The contract, in the order it is judged:
  *  - The call's options come first and are refused with
  *    `PaginationOptionError`: a `size` or `maxSize` that is not a
- *    positive whole number, a `size` above `maxSize`, a parameter
+ *    positive whole number, a `size` above `maxSize`, a `maxLinkWindow`
+ *    that is neither a positive whole number nor `null`, a parameter
  *    rename that is empty, duplicated or a prototype key, a bad link
  *    option. A developer's option is never a client error, so none of
  *    these is a 4xx.
@@ -127,7 +128,8 @@ export class PaginationRequestReader
         const parameters = PaginationRequestReader.resolveParameterNames(["page", "size"], options.parameters);
         const sizeBounds = this.resolveSizeBounds(options);
         const withTotal = PaginationRequestReader.resolveWithTotal(options.withTotal);
-        const urlBuilder = new OffsetPageUrlBuilder(request, parameters, options.links);
+        const maxLinkWindow = this.resolveMaxLinkWindow(options.maxLinkWindow);
+        const urlBuilder = new OffsetPageUrlBuilder(request, parameters, maxLinkWindow, options.links);
 
         const size = await PaginationRequestReader.readSize(request, parameters.size, sizeBounds);
         const page = await PaginationRequestReader.readPage(request, parameters.page, size);
@@ -165,6 +167,34 @@ export class PaginationRequestReader
         if (PageFieldGuards.isPositiveSafeInteger(value) === false)
         {
             throw new PaginationOptionError(optionName, `takes a positive whole number — received ${PageFieldGuards.describe(value)}.`);
+        }
+
+        return value;
+    }
+
+    /**
+     * The link-window ceiling this page's `urlRange()` is judged by: the
+     * setting when omitted, the number given, or `null` — the opt-out a
+     * call site writes — for no ceiling. Absence is never read as "off".
+     */
+    private resolveMaxLinkWindow(value: unknown): number | null
+    {
+        if (value === undefined)
+        {
+            return this.settings.maxLinkWindow;
+        }
+
+        if (value === null)
+        {
+            return null;
+        }
+
+        if (PageFieldGuards.isPositiveSafeInteger(value) === false)
+        {
+            throw new PaginationOptionError(
+                "maxLinkWindow",
+                `takes a positive whole number, or null to lift the ceiling — received ${PageFieldGuards.describe(value)}.`
+            );
         }
 
         return value;

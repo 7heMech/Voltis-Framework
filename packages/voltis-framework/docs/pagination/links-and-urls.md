@@ -70,9 +70,22 @@ page.urlRange(2, 6);          // → [{ page: 2, url }, { page: 3, url }, …, {
 
 - `url(page)` takes a positive whole number and is never clamped: `url(99)` is a URL whatever `lastPage` says. The server judges a page number when it is asked for — a page past the end simply comes back empty.
 - `urlRange(start, end)` is inclusive on both ends, in order, with `start` at most `end`; each entry is `{ page, url }`.
+- `urlRange()` builds at most **`maxLinkWindow`** pages — the setting in `config/pagination.ts` (the shipped file says `100`), or the call's own `maxLinkWindow` option. A wider window is a `PaginationOptionError` naming `end`, quoting the window, its width and the ceiling; nothing is trimmed, so a page control never quietly renders fewer pages than it asked for.
 - Anything else — `0`, a fraction, `NaN`, a string, `start` above `end` — is a `PaginationOptionError` naming `page`, `start` or `end`.
 
-TODO: A rendered page control — a window around the current page with "…" elision, `rel` and `aria-current` — is a view-layer concern and is not yet implemented; `urlRange()` is the data it will be built from.
+Why the window is bounded: `lastPage` is not the route's to choose. It grows with the table and shrinks with the `?size=` the client sends, so a route written as `page.urlRange(1, page.lastPage)` builds a URL for every page of the set — a million-row table at `?size=1` is a million absolute URLs per request. The ceiling turns that into a loud refusal at the call. A page control wants a window *around* the current page, not the whole set:
+
+```typescript
+// Illustrative — a window of up to seven pages around the current one, clamped to the set
+const start = Math.max(1, page.page - 3);
+const end = Math.min(page.lastPage ?? page.page, start + 6);
+
+page.urlRange(start, end);   // never wider than 7 pages, however large the table
+```
+
+The width there is the developer's, so a client can only ever narrow it. When a route genuinely wants every page — an export index, a sitemap — say so where it can be seen: `paginateByOffset(context.request, { maxLinkWindow: null })` lifts the ceiling for that page alone, and a number there sets a different ceiling for it. The setting is never `null`: an app-wide opt-out would remove the guard from every route at once.
+
+TODO: A rendered page control — a window around the current page with "…" elision, `rel` and `aria-current` — is a view-layer concern and is not yet implemented; `urlRange()` is the data it will be built from, under the same ceiling.
 
 ---
 
@@ -84,7 +97,8 @@ Links are written with the names a page is read from, so a rename reaches both e
 
 ## Related
 
-- [Paginating requests](./paginating-requests.md) — the request forms that build these links, and the per-call `links` option beside the others.
+- [Paginating requests](./paginating-requests.md) — the request forms that build these links, and the per-call `links` and `maxLinkWindow` options beside the others.
+- [Configuration](./configuration.md) — `maxLinkWindow` in `config/pagination.ts`, and what is validated at boot.
 - [The JSON envelope](./json-envelope.md) — where the links appear on the wire, and what a client may rely on.
 - [Page objects](./page-objects.md) — `LinkedPage` / `LinkedOffsetPage`, and how a linked page keeps its request out of its enumerable surface.
 - [The request URL](../core-concepts/http/url.md) — `request.url`, `fullWithQuery()`, and the proxy-aware origin every link starts from.

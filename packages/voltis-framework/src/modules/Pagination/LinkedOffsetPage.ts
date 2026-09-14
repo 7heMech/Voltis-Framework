@@ -1,6 +1,4 @@
 import { PageInvariantError } from "@voltis/modules/Pagination/Errors/PageInvariantError";
-import { PaginationOptionError } from "@voltis/modules/Pagination/Errors/PaginationOptionError";
-import { PageFieldGuards } from "@voltis/modules/Pagination/Internal/PageFieldGuards";
 import type { OffsetPageUrlBuilder } from "@voltis/modules/Pagination/Links/OffsetPageUrlBuilder";
 import type { OffsetPageLinks } from "@voltis/modules/Pagination/Links/Types/OffsetPageLinks";
 import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
@@ -16,8 +14,9 @@ import type { LinkedOffsetPageEnvelope } from "@voltis/modules/Pagination/Types/
  * The links are derived from the page's own facts by the URL builder it
  * is built with: `first` always exists, `previous` and `next` follow
  * `hasPrevious` / `hasNext`, and `last` is `null` exactly when
- * `lastPage` is. `through()` keeps the builder, so a mapped page links
- * identically.
+ * `lastPage` is. The builder also carries the link-window ceiling
+ * `urlRange()` is judged by. `through()` keeps the builder, so a mapped
+ * page links identically and is bounded identically.
  *
  * The builder is held in an ES private field (`#urlBuilder`) rather
  * than a TypeScript `private` one, deliberately. A TypeScript private
@@ -67,26 +66,16 @@ export class LinkedOffsetPage<Row> extends OffsetPage<Row>
     /**
      * The URLs of every page from `start` to `end` inclusive, in order —
      * a window of page controls. Both are positive whole numbers with
-     * `start` at most `end`; neither is clamped to `lastPage`.
+     * `start` at most `end`; neither is clamped to `lastPage`. The window
+     * is at most `maxLinkWindow` pages wide — the app's setting, or the
+     * call's own `maxLinkWindow` option, `null` lifting it — because
+     * `lastPage` grows with the table and shrinks with the size the
+     * client sends: `urlRange(1, page.lastPage)` is refused past the
+     * ceiling, naming `end`, rather than built a page at a time.
      */
     public urlRange(start: number, end: number): readonly { readonly page: number; readonly url: string }[]
     {
-        LinkedOffsetPage.requirePageNumber(start, "start");
-        LinkedOffsetPage.requirePageNumber(end, "end");
-
-        if (start > end)
-        {
-            throw new PaginationOptionError("start", `must not exceed end — received ${start} with end ${end}.`);
-        }
-
-        const pageUrls: { readonly page: number; readonly url: string }[] = [];
-
-        for (let page = start; page <= end; page++)
-        {
-            pageUrls.push({ page, url: this.url(page) });
-        }
-
-        return pageUrls;
+        return this.#urlBuilder.urlRange(start, end);
     }
 
     public override through<Mapped>(mapper: (item: Row, index: number) => Mapped): LinkedOffsetPage<Mapped>
@@ -100,16 +89,5 @@ export class LinkedOffsetPage<Row> extends OffsetPage<Row>
     public override toJSON(): LinkedOffsetPageEnvelope<Row>
     {
         return { ...super.toJSON(), links: this.links };
-    }
-
-    private static requirePageNumber(value: number, optionName: string): void
-    {
-        if (PageFieldGuards.isPositiveSafeInteger(value) === false)
-        {
-            throw new PaginationOptionError(
-                optionName,
-                `takes a positive whole number — received ${PageFieldGuards.describe(value)}.`
-            );
-        }
     }
 }

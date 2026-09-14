@@ -172,7 +172,15 @@ describe("what a connection's builder services are wired from", () => {
         });
     });
 
-    describe("pagination.defaultSize and pagination.maxSize — the sizes the manager's settings carry into every connection's request reader", () => {
+    describe("pagination.defaultSize, pagination.maxSize and pagination.maxLinkWindow — what the manager's settings carry into every connection's request reader", () => {
+        test("a numbered page's urlRange() is bounded by the settings' maxLinkWindow — the reader the connection paginates with was built over the manager's settings", async () => {
+            const harness = buildHarness({}, null, makePaginationSettings({ maxLinkWindow: 3 }));
+            const page = await harness.connection.from(archive).select(archive.id).paginateByOffset(testRequest(new Request("https://voltis.test/archive")));
+
+            expect(page.urlRange(1, 3)).toHaveLength(3);
+            expect(() => page.urlRange(1, 4)).toThrow("past the 3 that maxLinkWindow allows");
+        });
+
         test("a request naming no size gets the settings' defaultSize — the reader the connection paginates with was built over the manager's settings", async () => {
             const harness = buildHarness({}, null, makePaginationSettings({ defaultSize: 7, maxSize: 9 }));
             const page = await harness.connection.from(archive).select(archive.id).paginate(testRequest(new Request("https://voltis.test/archive")));

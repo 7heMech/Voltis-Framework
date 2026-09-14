@@ -5,6 +5,7 @@ import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtect
 import { PaginationConfigInvalidError } from "@voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
 import { PaginationConfigMissingError } from "@voltis/modules/Pagination/Errors/PaginationConfigMissingError";
 import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
+import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
 import { PaginationFrameworkModule } from "@voltis/modules/Pagination/PaginationFrameworkModule";
 import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
 import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
@@ -49,9 +50,10 @@ describe("PaginationFrameworkModule.register() — the pagination tree is judged
 
     describe("a missing key fails the boot", () => {
         test.each([
-            ["pagination.cursor", { defaultSize: 20, maxSize: 100 }],
-            ["pagination.defaultSize", { cursor: "encrypted", maxSize: 100 }],
-            ["pagination.maxSize", { cursor: "encrypted", defaultSize: 20 }],
+            ["pagination.cursor", { defaultSize: 20, maxSize: 100, maxLinkWindow: 100 }],
+            ["pagination.defaultSize", { cursor: "encrypted", maxSize: 100, maxLinkWindow: 100 }],
+            ["pagination.maxSize", { cursor: "encrypted", defaultSize: 20, maxLinkWindow: 100 }],
+            ["pagination.maxLinkWindow", { cursor: "encrypted", defaultSize: 20, maxSize: 100 }],
         ])("without %s → PaginationConfigMissingError naming it", (missingKey, tree) => {
             installPaginationTree(tree);
 
@@ -90,7 +92,7 @@ describe("PaginationFrameworkModule.register() — the pagination tree is judged
 
     describe("a present value outside its domain fails the boot", () => {
         test("defaultSize above maxSize → PaginationConfigInvalidError on pagination.defaultSize, naming both numbers", () => {
-            installPaginationTree({ cursor: "encrypted", defaultSize: 50, maxSize: 20 });
+            installPaginationTree({ cursor: "encrypted", defaultSize: 50, maxSize: 20, maxLinkWindow: 100 });
 
             const error = captureRegisterError();
 
@@ -100,9 +102,10 @@ describe("PaginationFrameworkModule.register() — the pagination tree is judged
         });
 
         test.each([
-            ["an unknown cursor protection", { cursor: "sealed", defaultSize: 20, maxSize: 100 }, "pagination.cursor"],
-            ["a zero defaultSize", { cursor: "encrypted", defaultSize: 0, maxSize: 100 }, "pagination.defaultSize"],
-            ["a numeric-string maxSize", { cursor: "encrypted", defaultSize: 20, maxSize: "100" }, "pagination.maxSize"],
+            ["an unknown cursor protection", { cursor: "sealed", defaultSize: 20, maxSize: 100, maxLinkWindow: 100 }, "pagination.cursor"],
+            ["a zero defaultSize", { cursor: "encrypted", defaultSize: 0, maxSize: 100, maxLinkWindow: 100 }, "pagination.defaultSize"],
+            ["a numeric-string maxSize", { cursor: "encrypted", defaultSize: 20, maxSize: "100", maxLinkWindow: 100 }, "pagination.maxSize"],
+            ["a fractional maxLinkWindow", { cursor: "encrypted", defaultSize: 20, maxSize: 100, maxLinkWindow: 7.5 }, "pagination.maxLinkWindow"],
         ])("%s → PaginationConfigInvalidError naming the key", (_, tree, configKeyPath) => {
             installPaginationTree(tree);
 
@@ -113,7 +116,7 @@ describe("PaginationFrameworkModule.register() — the pagination tree is judged
         });
 
         test("presence is judged before values — a missing key beside a bad value is reported as missing", () => {
-            installPaginationTree({ cursor: "sealed", defaultSize: 20 });
+            installPaginationTree({ cursor: "sealed", defaultSize: 20, maxLinkWindow: 100 });
 
             const error = captureRegisterError();
 
@@ -124,7 +127,7 @@ describe("PaginationFrameworkModule.register() — the pagination tree is judged
 
     describe("a valid tree registers the settings and the reader", () => {
         test("PaginationSettings is a framework singleton under its type name, carrying the configured values", async () => {
-            installPaginationTree({ cursor: "signed", defaultSize: 10, maxSize: 50 });
+            installPaginationTree({ cursor: "signed", defaultSize: 10, maxSize: 50, maxLinkWindow: 7 });
             const container = createTestServiceContainer();
 
             new PaginationFrameworkModule().register(container);
@@ -135,6 +138,7 @@ describe("PaginationFrameworkModule.register() — the pagination tree is judged
             expect(settings.cursor).toBe(CursorProtection.Signed);
             expect(settings.defaultSize).toBe(10);
             expect(settings.maxSize).toBe(50);
+            expect(settings.maxLinkWindow).toBe(7);
             // The type name is what a userland constructor annotation
             // resolves through — the string must match the class name.
             expect(await container.resolve<PaginationSettings>("PaginationSettings")).toBe(settings);
@@ -142,7 +146,7 @@ describe("PaginationFrameworkModule.register() — the pagination tree is judged
         });
 
         test("PaginationRequestReader is a framework singleton under its type name, built over the registered settings", async () => {
-            installPaginationTree({ cursor: "encrypted", defaultSize: 7, maxSize: 100 });
+            installPaginationTree({ cursor: "encrypted", defaultSize: 7, maxSize: 100, maxLinkWindow: 100 });
             const container = createTestServiceContainer();
 
             new PaginationFrameworkModule().register(container);
@@ -160,8 +164,22 @@ describe("PaginationFrameworkModule.register() — the pagination tree is judged
             expect(pageRequest.size).toBe(7);
         });
 
+        test("the registered reader carries pagination.maxLinkWindow into every numbered page it links — a window one page wider is refused", async () => {
+            installPaginationTree({ cursor: "encrypted", defaultSize: 20, maxSize: 100, maxLinkWindow: 3 });
+            const container = createTestServiceContainer();
+
+            new PaginationFrameworkModule().register(container);
+
+            const requestReader = await container.resolve<PaginationRequestReader>("PaginationRequestReader");
+            const pageRequest = await requestReader.readOffset(testRequest(new Request("https://voltis.test/users")));
+            const page = pageRequest.withLinks(new OffsetPage({ items: [], page: 1, size: 20, hasNext: true, total: 400 }));
+
+            expect(page.urlRange(1, 3)).toHaveLength(3);
+            expect(() => page.urlRange(1, 4)).toThrow("past the 3 that maxLinkWindow allows");
+        });
+
         test.each(Object.values(CursorProtection))("the '%s' cursor protection is accepted", (cursor) => {
-            installPaginationTree({ cursor, defaultSize: 20, maxSize: 100 });
+            installPaginationTree({ cursor, defaultSize: 20, maxSize: 100, maxLinkWindow: 100 });
 
             expect(() => new PaginationFrameworkModule().register(createTestServiceContainer())).not.toThrow();
         });

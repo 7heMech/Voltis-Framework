@@ -48,7 +48,7 @@ function mappedLinkedPage()
 
 function urlBuilder(): OffsetPageUrlBuilder
 {
-    return new OffsetPageUrlBuilder(testRequest(new Request("https://voltis.test/users")), { page: "page", size: "size" });
+    return new OffsetPageUrlBuilder(testRequest(new Request("https://voltis.test/users")), { page: "page", size: "size" }, 100);
 }
 
 function mappedLinkedOffsetPage()

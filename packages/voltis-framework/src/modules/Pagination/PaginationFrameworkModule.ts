@@ -11,14 +11,15 @@ import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 /**
  * Config keys this module requires at boot — the whole of
  * `config/pagination.ts`. Each feeds `PaginationSettings`, so a missing
- * key would otherwise become a page size or a cursor protection nobody
- * chose; the check here makes the absence eager and names the file to
- * restore.
+ * key would otherwise become a page size, a cursor protection or a
+ * link window nobody chose; the check here makes the absence eager and
+ * names the file to restore.
  */
 const REQUIRED_PAGINATION_CONFIG_KEYS: readonly string[] = [
     "pagination.cursor",
     "pagination.defaultSize",
     "pagination.maxSize",
+    "pagination.maxLinkWindow",
 ];
 
 /**

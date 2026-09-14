@@ -2,11 +2,11 @@ import type { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorPr
 
 /**
  * Type definitions for `config/pagination.ts` in userland: the
- * protection keyset cursors are minted with by default, and the
- * page-size default and ceiling for paged requests. Every key is
- * required — a value outside its domain is refused by
- * `PaginationConfigValidator` as `PaginationConfigInvalidError`,
- * naming the key path.
+ * protection keyset cursors are minted with by default, the page-size
+ * default and ceiling for paged requests, and the widest window of
+ * page links one call builds. Every key is required — a value outside
+ * its domain is refused by `PaginationConfigValidator` as
+ * `PaginationConfigInvalidError`, naming the key path.
  */
 export type PaginationConfigShape = {
     /**
@@ -28,4 +28,16 @@ export type PaginationConfigShape = {
      * never clamped. A positive whole number.
      */
     readonly maxSize: number;
+
+    /**
+     * The widest window of page links `urlRange()` builds in one call —
+     * an INCLUSIVE ceiling on the pages from `start` to `end`: a wider
+     * window is refused, never trimmed. A positive whole number. The
+     * `lastPage` a request reaches grows with the table and shrinks with
+     * the size parameter the client sends, so a window spanning every
+     * page is the client's to widen; the ceiling bounds it to what a
+     * page control can show. `paginateByOffset(request, { maxLinkWindow })`
+     * overrides it per call, and `null` there lifts it for that page.
+     */
+    readonly maxLinkWindow: number;
 };

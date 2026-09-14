@@ -15,7 +15,7 @@ import type { PaginationConfigShape } from "@voltis/modules/Pagination/Config/Pa
 /** The shipped defaults — every case varies exactly one thing from here. */
 function configWith(patch: Partial<PaginationConfigShape> = {}): PaginationConfigShape
 {
-    return { cursor: CursorProtection.Encrypted, defaultSize: 20, maxSize: 100, ...patch };
+    return { cursor: CursorProtection.Encrypted, defaultSize: 20, maxSize: 100, maxLinkWindow: 100, ...patch };
 }
 
 function captureInvalidError(paginationConfig: PaginationConfigShape): PaginationConfigInvalidError
@@ -103,6 +103,31 @@ describe("PaginationConfigValidator", () => {
 
         test("1 is a legal ceiling when the default size is 1", () => {
             expect(() => PaginationConfigValidator.validate(configWith({ defaultSize: 1, maxSize: 1 }))).not.toThrow();
+        });
+    });
+
+    describe("pagination.maxLinkWindow", () => {
+        test.each(NOT_A_POSITIVE_SAFE_INTEGER)("%s is refused on pagination.maxLinkWindow, naming the received value", (_, value) => {
+            const failure = captureInvalidError(configWith({ maxLinkWindow: value as never }));
+
+            expect(failure.configKeyPath).toBe("pagination.maxLinkWindow");
+            expect(failure.message).toContain("received");
+            expect(failure.message).toContain("use a positive whole number.");
+        });
+
+        test("1 is a legal link window — a page control of one page", () => {
+            expect(() => PaginationConfigValidator.validate(configWith({ maxLinkWindow: 1 }))).not.toThrow();
+        });
+
+        test("the link window is independent of the sizes — below defaultSize or above maxSize is legal either way", () => {
+            expect(() => PaginationConfigValidator.validate(configWith({ maxLinkWindow: 5 }))).not.toThrow();
+            expect(() => PaginationConfigValidator.validate(configWith({ maxLinkWindow: 10_000 }))).not.toThrow();
+        });
+
+        test("the sizes are judged first — a bad maxLinkWindow beside a default above the ceiling is reported on pagination.defaultSize", () => {
+            const failure = captureInvalidError(configWith({ defaultSize: 50, maxSize: 20, maxLinkWindow: 0 }));
+
+            expect(failure.configKeyPath).toBe("pagination.defaultSize");
         });
     });
 

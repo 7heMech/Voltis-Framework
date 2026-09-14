@@ -47,6 +47,7 @@ describe("shipped pagination config parity", () => {
             expect(shippedConfig).toContain("cursor: 'encrypted',");
             expect(shippedConfig).toContain("defaultSize: 20,");
             expect(shippedConfig).toContain("maxSize: 100,");
+            expect(shippedConfig).toContain("maxLinkWindow: 100,");
         }
     });
 });

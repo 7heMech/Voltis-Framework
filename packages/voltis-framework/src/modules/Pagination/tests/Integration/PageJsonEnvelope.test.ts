@@ -42,7 +42,7 @@ function respondWith(page: unknown): { readonly body: unknown; readonly contentT
 
 function offsetUrlBuilder(): OffsetPageUrlBuilder
 {
-    return new OffsetPageUrlBuilder(testRequest(new Request("https://voltis.test/users?size=2")), { page: "page", size: "size" });
+    return new OffsetPageUrlBuilder(testRequest(new Request("https://voltis.test/users?size=2")), { page: "page", size: "size" }, 100);
 }
 
 describe("the JSON envelope a response writes for a page", () => {

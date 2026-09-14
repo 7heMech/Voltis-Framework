@@ -145,6 +145,12 @@ function paginationNegatives(): void
     // @ts-expect-error — the cursor protection belongs to the keyset walk; the offset form takes none.
     builders.from(archive).paginateByOffset(request, { cursor: CursorProtection.Plain });
 
+    // @ts-expect-error — the link-window ceiling is a number or null, never a numeric string.
+    builders.from(archive).paginateByOffset(request, { maxLinkWindow: "10" });
+
+    // @ts-expect-error — the link-window ceiling belongs to the numbered page's urlRange(); the keyset form has no window.
+    builders.from(archive).paginate(request, { maxLinkWindow: 10 });
+
     // @ts-expect-error — batchSize is a number.
     builders.from(archive).stream({ batchSize: "10" });
 
@@ -171,6 +177,10 @@ function paginationPositives(): void
     });
     builders.from(archive).paginateByOffset(request);
     builders.from(archive).paginateByOffset(request, { size: 10, maxSize: 50, withTotal: true, parameters: { page: "p" } });
+    builders.from(archive).paginateByOffset(request, { maxLinkWindow: 25 });
+
+    // maxLinkWindow takes null for "no ceiling", which is not the same as absent.
+    builders.from(archive).paginateByOffset(request, { maxLinkWindow: null });
 
     // idleTimeoutMs takes null for "off", which is not the same as absent.
     builders.from(archive).stream({ batchSize: 100, idleTimeoutMs: null });

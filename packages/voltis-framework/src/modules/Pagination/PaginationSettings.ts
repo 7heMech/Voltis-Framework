@@ -6,12 +6,14 @@ export type PaginationSettingsFields = {
     readonly cursor: CursorProtection;
     readonly defaultSize: number;
     readonly maxSize: number;
+    readonly maxLinkWindow: number;
 };
 
 /**
  * The `config/pagination.ts` values as one immutable value: the
- * protection keyset cursors are minted with by default, and the
- * page-size default and ceiling for paged requests.
+ * protection keyset cursors are minted with by default, the page-size
+ * default and ceiling for paged requests, and the widest window of
+ * page links `urlRange()` builds in one call.
  *
  * A class rather than a type alias so it can serve as a constructor
  * token — reference-first wiring for framework registration and
@@ -26,12 +28,14 @@ export class PaginationSettings
     public readonly cursor: CursorProtection;
     public readonly defaultSize: number;
     public readonly maxSize: number;
+    public readonly maxLinkWindow: number;
 
     public constructor(fields: PaginationSettingsFields)
     {
         this.cursor = fields.cursor;
         this.defaultSize = fields.defaultSize;
         this.maxSize = fields.maxSize;
+        this.maxLinkWindow = fields.maxLinkWindow;
     }
 
     /** The settings a `pagination.*` tree declares — construct only from a tree `PaginationConfigValidator` accepted. */
@@ -41,6 +45,7 @@ export class PaginationSettings
             cursor: paginationConfig.cursor,
             defaultSize: paginationConfig.defaultSize,
             maxSize: paginationConfig.maxSize,
+            maxLinkWindow: paginationConfig.maxLinkWindow,
         });
     }
 }

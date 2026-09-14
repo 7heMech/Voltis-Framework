@@ -103,11 +103,11 @@ describe("voltis/pagination export surface", () => {
         const linkOptions: PageLinkOptions = { query: { view: "compact" }, fragment: "results", path: "/v2/users" };
         const linkedPageEnvelope: LinkedPageEnvelope<number> = new LinkedPage(pageFields, keysetLinks).toJSON();
         const linkedOffsetPageEnvelope: LinkedOffsetPageEnvelope<number> = { ...offsetPageEnvelope, links: offsetLinks };
-        const shippedConfig: PaginationConfigShape = { cursor: "encrypted", defaultSize: 20, maxSize: 100 };
-        const settingsFields: PaginationSettingsFields = { cursor: CursorProtection.Plain, defaultSize: 1, maxSize: 1 };
+        const shippedConfig: PaginationConfigShape = { cursor: "encrypted", defaultSize: 20, maxSize: 100, maxLinkWindow: 100 };
+        const settingsFields: PaginationSettingsFields = { cursor: CursorProtection.Plain, defaultSize: 1, maxSize: 1, maxLinkWindow: 1 };
         const parameterNames: PaginationParameterNames = { page: "page", size: "size", after: "after", before: "before" };
         const keysetOptions: KeysetPageRequestOptions = { size: 5, maxSize: 50, parameters: { after: "cursor" }, links: linkOptions };
-        const offsetOptions: OffsetPageRequestOptions = { size: 5, withTotal: true, parameters: { page: "p" } };
+        const offsetOptions: OffsetPageRequestOptions = { size: 5, withTotal: true, maxLinkWindow: null, parameters: { page: "p" } };
         const reader = new PaginationRequestReader(new PaginationSettings(settingsFields));
         const keysetRequest: KeysetPageRequest = await reader.readKeyset(testRequest(new Request("https://voltis.test/users")));
         const offsetRequest: OffsetPageRequest = await reader.readOffset(testRequest(new Request("https://voltis.test/users")));
@@ -123,6 +123,7 @@ describe("voltis/pagination export surface", () => {
         expect(parameterNames.after).toBe("after");
         expect(keysetOptions.parameters?.after).toBe("cursor");
         expect(offsetOptions.withTotal).toBe(true);
+        expect(offsetOptions.maxLinkWindow).toBeNull();
         expect(keysetRequest.size).toBe(1);
         expect(offsetRequest.page).toBe(1);
 

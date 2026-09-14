@@ -12,10 +12,11 @@ import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFa
 
 /**
  * The numbered page that carries its links and can name the URL of any
- * page: the links derived from its own facts, `url(n)` / `urlRange()`,
- * what `through()` keeps, the envelope — and the property that the URL
- * builder (and the request behind it) never becomes part of the page's
- * enumerable surface.
+ * page: the links derived from its own facts, `url(n)` / `urlRange()`
+ * and the link-window ceiling the latter is judged by, what `through()`
+ * keeps, the envelope — and the property that the URL builder (and the
+ * request behind it) never becomes part of the page's enumerable
+ * surface.
  */
 
 type Item = { readonly id: number };
@@ -40,15 +41,29 @@ function items(...ids: number[]): readonly Item[]
     return ids.map((id) => ({ id }));
 }
 
-function builderFor(url: string = "https://voltis.test/users?size=2", options: PageLinkOptions = {}): OffsetPageUrlBuilder
+/** A builder over the request at `url`, with a link-window ceiling of 100 unless a case sets its own. */
+function builderFor(
+    url: string = "https://voltis.test/users?size=2",
+    options: PageLinkOptions = {},
+    maxLinkWindow: number | null = 100
+): OffsetPageUrlBuilder
 {
-    return new OffsetPageUrlBuilder(testRequest(new Request(url)), { page: "page", size: "size" }, options);
+    return new OffsetPageUrlBuilder(testRequest(new Request(url)), { page: "page", size: "size" }, maxLinkWindow, options);
 }
 
 /** Page 2 of 3 over six rows at size 2, unless a field is overridden. */
 function linkedPage(overrides: Partial<OffsetPageFields<Item>> = {}): LinkedOffsetPage<Item>
 {
     return new LinkedOffsetPage<Item>({ items: items(3, 4), page: 2, size: 2, hasNext: true, total: 6, ...overrides }, builderFor());
+}
+
+/** Page 1 of 10 000 — a set large enough that a window over it is bounded only by the ceiling. */
+function pageOfLargeSet(maxLinkWindow: number | null): LinkedOffsetPage<Item>
+{
+    return new LinkedOffsetPage<Item>(
+        { items: items(1, 2), page: 1, size: 2, hasNext: true, total: 20_000 },
+        builderFor("https://voltis.test/users?size=2", {}, maxLinkWindow)
+    );
 }
 
 function captureOptionError(build: () => unknown): PaginationOptionError
@@ -157,6 +172,38 @@ describe("LinkedOffsetPage", () => {
 
             expect(failure.optionName).toBe("end");
             expect(failure.message).toContain("takes a positive whole number — received");
+        });
+    });
+
+    describe("urlRange() under the link-window ceiling — lastPage is the client's to grow, so a window over the whole set is bounded", () => {
+        test("urlRange(1, page.lastPage) over a set with more pages than the ceiling is refused naming end, never built page by page", () => {
+            const page = pageOfLargeSet(100);
+
+            expect(page.lastPage).toBe(10_000);
+
+            const failure = captureOptionError(() => page.urlRange(1, page.lastPage as number));
+
+            expect(failure.optionName).toBe("end");
+            expect(failure.message).toContain("a window from 1 to 10000 spans 10000 pages, past the 100 that maxLinkWindow allows");
+        });
+
+        test("a window exactly as wide as the ceiling is built, anywhere in the set", () => {
+            expect(pageOfLargeSet(100).urlRange(9_901, 10_000)).toHaveLength(100);
+        });
+
+        test("a null ceiling — the call's opt-out — builds the window over the whole set", () => {
+            expect(pageOfLargeSet(null).urlRange(1, 10_000)).toHaveLength(10_000);
+        });
+
+        test("through() keeps the builder, so a mapped page is bounded by the same ceiling", () => {
+            const mapped = pageOfLargeSet(3).through((item) => item.id);
+
+            expect(mapped.urlRange(1, 3)).toHaveLength(3);
+            expect(captureOptionError(() => mapped.urlRange(1, 4)).optionName).toBe("end");
+        });
+
+        test("the ceiling lives on the builder, not the page — Object.keys still shows only the page's facts", () => {
+            expect(Object.keys(pageOfLargeSet(3))).toEqual([...PUBLIC_FIELDS]);
         });
     });
 

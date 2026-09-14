@@ -334,7 +334,7 @@ Keyset is the default choice for anything a client scrolls through; reach for of
 - [Paginating requests](../../pagination/paginating-requests.md) — the request forms of both terminals: what they read, the `422` and `400` contracts, and the links they write.
 - [Page objects](../../pagination/page-objects.md) — the `Page` and `OffsetPage` classes both forms resolve to, their derived facts, and `through()`.
 - [The JSON envelope](../../pagination/json-envelope.md) — what `response.json(page)` writes, for the client that consumes it.
-- [Pagination — Configuration](../../pagination/configuration.md) — the `cursor` setting beside `defaultSize` and `maxSize` in `config/pagination.ts`.
+- [Pagination — Configuration](../../pagination/configuration.md) — the `cursor` setting beside `defaultSize`, `maxSize` and `maxLinkWindow` in `config/pagination.ts`.
 - [Purposes — Framework-minted purposes](../../encryption/purposes.md#framework-minted-purposes) — `database.pagination-cursor`, and why the cursor's key is independent of every purpose you pick.
 - [Errors — `InvalidCursorError`](../errors.md#invalidcursorerror) and [`CursorDirectionError`](../errors.md#cursordirectionerror) — the two cursor refusals in the error family, with their codes and resolutions.
 - [Exception handling — Global exception handlers](../../core-concepts/exception-handling.md#global-exception-handlers) — where the `400` mapping above is declared and how dispatch picks it.

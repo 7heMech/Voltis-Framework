@@ -5,11 +5,12 @@ import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtect
  * Canonical `pagination.*` config payload for framework test fixtures.
  *
  * `PaginationFrameworkModule.register()` requires `pagination.cursor`,
- * `pagination.defaultSize` and `pagination.maxSize` to be present in
- * the global config tree — any fixture that drives `Application.boot()`
- * end-to-end must therefore ship a `config/pagination.ts` file. Most
- * fixtures page nothing at all; they just need the keys present so the
- * boot check passes.
+ * `pagination.defaultSize`, `pagination.maxSize` and
+ * `pagination.maxLinkWindow` to be present in the global config tree —
+ * any fixture that drives `Application.boot()` end-to-end must
+ * therefore ship a `config/pagination.ts` file. Most fixtures page
+ * nothing at all; they just need the keys present so the boot check
+ * passes.
  *
  * Re-export this from each fixture's `config/pagination.ts`:
  *
@@ -26,4 +27,5 @@ export const paginationConfig: PaginationConfigShape = {
     cursor: CursorProtection.Encrypted,
     defaultSize: 20,
     maxSize: 100,
+    maxLinkWindow: 100,
 };

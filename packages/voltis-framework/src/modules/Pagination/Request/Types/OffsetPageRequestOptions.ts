@@ -25,6 +25,15 @@ export type OffsetPageRequestOptions = {
     readonly withTotal?: boolean;
 
     /**
+     * The widest window of page links `urlRange()` builds for this page,
+     * inclusive, in pages — the `maxLinkWindow` setting when omitted. A
+     * positive whole number, or `null` to lift the ceiling: an opt-out
+     * written at the call, where a reviewer can see it, never an
+     * app-wide default.
+     */
+    readonly maxLinkWindow?: number | null;
+
+    /**
      * The query parameter names to read, and to write links with — for
      * a page that shares a URL with another paginator. Each name is a
      * non-empty string, distinct from the other, and never

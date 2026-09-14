@@ -9,7 +9,8 @@ import { testRequest, testRequestBehindTrustedProxy } from "@voltis/modules/Test
 
 /**
  * The URL of any page number and the links of a numbered page: what
- * `url(n)` writes and refuses, how a page's own facts decide which of
+ * `url(n)` writes and refuses, what `urlRange()` builds and where the
+ * link-window ceiling stops it, how a page's own facts decide which of
  * first / previous / next / last exist, and how the parameter names and
  * link options reach the link.
  */
@@ -30,9 +31,15 @@ const NOT_A_POSITIVE_SAFE_INTEGER: readonly [label: string, value: unknown][] = 
     ["a numeric string", "3"],
 ];
 
-function builderFor(url: string, parameterNames: OffsetParameterNames = DEFAULT_NAMES, options: PageLinkOptions = {}): OffsetPageUrlBuilder
+/** A builder over the request at `url`, with a link-window ceiling of 100 unless a case sets its own. */
+function builderFor(
+    url: string,
+    parameterNames: OffsetParameterNames = DEFAULT_NAMES,
+    options: PageLinkOptions = {},
+    maxLinkWindow: number | null = 100
+): OffsetPageUrlBuilder
 {
-    return new OffsetPageUrlBuilder(testRequest(new Request(url)), parameterNames, options);
+    return new OffsetPageUrlBuilder(testRequest(new Request(url)), parameterNames, maxLinkWindow, options);
 }
 
 function pageAt(page: number, facts: { readonly hasNext: boolean; readonly total: number | null }): OffsetPage<never>
@@ -80,6 +87,53 @@ describe("OffsetPageUrlBuilder", () => {
 
             expect(failure.optionName).toBe("page");
             expect(failure.message).toContain("Pagination option 'page' is invalid: takes a positive whole number — received");
+        });
+    });
+
+    describe("urlRange(start, end) — a window of page URLs, bounded by the link-window ceiling", () => {
+        test("builds every page from start to end inclusive, in order, over the request's query", () => {
+            expect(builderFor("https://voltis.test/users?size=2").urlRange(2, 4)).toEqual([
+                { page: 2, url: "https://voltis.test/users?size=2&page=2" },
+                { page: 3, url: "https://voltis.test/users?size=2&page=3" },
+                { page: 4, url: "https://voltis.test/users?size=2&page=4" },
+            ]);
+        });
+
+        test("a window exactly as wide as the ceiling is built — the ceiling is inclusive", () => {
+            expect(builderFor("https://voltis.test/users", DEFAULT_NAMES, {}, 3).urlRange(10, 12)).toHaveLength(3);
+        });
+
+        test("a window one page wider than the ceiling is refused naming end, quoting the window, its width and the ceiling", () => {
+            const failure = captureOptionError(() => builderFor("https://voltis.test/users", DEFAULT_NAMES, {}, 3).urlRange(10, 13));
+
+            expect(failure.optionName).toBe("end");
+            expect(failure.message).toBe(
+                "Pagination option 'end' is invalid: a window from 10 to 13 spans 4 pages, past the 3 that maxLinkWindow allows — " +
+                "narrow the window, or pass maxLinkWindow: null at the call to lift the ceiling for this page."
+            );
+        });
+
+        test("a null ceiling lifts the bound — the window is built however wide it is", () => {
+            const pageUrls = builderFor("https://voltis.test/users", DEFAULT_NAMES, {}, null).urlRange(1, 1_000);
+
+            expect(pageUrls).toHaveLength(1_000);
+            expect(pageUrls.at(-1)).toEqual({ page: 1_000, url: "https://voltis.test/users?page=1000" });
+        });
+
+        test("the shape of start and end, and their order, are judged before the ceiling — a window both malformed and too wide names the shape", () => {
+            const builder = builderFor("https://voltis.test/users", DEFAULT_NAMES, {}, 3);
+
+            expect(captureOptionError(() => builder.urlRange(0, 1_000)).optionName).toBe("start");
+            expect(captureOptionError(() => builder.urlRange(1, 1_000.5)).optionName).toBe("end");
+            expect(captureOptionError(() => builder.urlRange(1_000, 1)).message)
+                .toBe("Pagination option 'start' is invalid: must not exceed end — received 1000 with end 1.");
+        });
+
+        test("the ceiling bounds only urlRange() — url(n) and linksFor() are one URL each and never judged by it", () => {
+            const builder = builderFor("https://voltis.test/users", DEFAULT_NAMES, {}, 1);
+
+            expect(builder.url(500)).toBe("https://voltis.test/users?page=500");
+            expect(builder.linksFor(pageAt(250, { hasNext: true, total: 1_000 })).last).toBe("https://voltis.test/users?page=500");
         });
     });
 
@@ -136,7 +190,7 @@ describe("OffsetPageUrlBuilder", () => {
                 headers: { "X-Forwarded-Proto": "https", "X-Forwarded-Host": "api.example.com", "X-Forwarded-Prefix": "/api" },
             }));
 
-            expect(new OffsetPageUrlBuilder(request, DEFAULT_NAMES).url(3)).toBe("https://api.example.com/api/users?page=3");
+            expect(new OffsetPageUrlBuilder(request, DEFAULT_NAMES, 100).url(3)).toBe("https://api.example.com/api/users?page=3");
         });
     });
 

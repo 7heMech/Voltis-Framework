@@ -82,12 +82,14 @@ Every option is the developer's, judged at the call and refused with `Pagination
 | `size?` | `number` | As above. |
 | `maxSize?` | `number` | As above. |
 | `withTotal?` | `boolean` | Run the query's own `count()` for `meta.total` and `meta.lastPage` — a second statement, run only because it was asked for. Omitted ≡ `false`. |
+| `maxLinkWindow?` | `number \| null` | The widest window of page links this page's `urlRange()` builds, inclusive, in pages — the `maxLinkWindow` setting when omitted. A positive whole number, or `null` to lift the ceiling for this page. See [Links and URLs — `url(n)` and `urlRange()`](./links-and-urls.md#urln-and-urlrange). |
 | `parameters?` | `{ page?, size? }` | The query parameter names to read and to link with. |
 | `links?` | `PageLinkOptions` | As above. |
 
 Refusals worth knowing, each a `PaginationOptionError` at the call:
 
 - **A `withTotal` that is not a boolean** — `'yes'`, `1`, `null` — is refused naming `withTotal` rather than read as truthy.
+- **A `maxLinkWindow` that is neither a positive whole number nor `null`** — `0`, `1.5`, `'10'` — is refused naming `maxLinkWindow`. Only `null` lifts the ceiling; absence keeps the setting.
 - **A `links.query` that is not a plain object**, or a `links` option outside its domain — see [Links and URLs — The `links` options](./links-and-urls.md#the-links-options).
 - **A `size` above `maxSize`** — `{ size: 200 }` under a ceiling of `100` — is refused naming `size`: a default the ceiling would reject on every request is a contradiction, not a setting.
 - **A `maxSize` alone, below the configured default** — `{ maxSize: 10 }` while `defaultSize` is `20` — is refused naming `maxSize`, with the fix in the message: pass a `size` of at most `10` as well. Nothing is clamped silently.
@@ -279,7 +281,7 @@ export class ReportController extends Controller
 - [The JSON envelope](./json-envelope.md) — exactly what `response.json(page)` writes for each form, for the client that consumes it.
 - [Links and URLs](./links-and-urls.md) — how the links are built from the request, the `links` options, and `url(n)` / `urlRange()`.
 - [Page objects](./page-objects.md) — the classes the request forms resolve to, their facts, and `through()`.
-- [Configuration](./configuration.md) — `defaultSize`, `maxSize` and `cursor` in `config/pagination.ts`.
+- [Configuration](./configuration.md) — `defaultSize`, `maxSize`, `maxLinkWindow` and `cursor` in `config/pagination.ts`.
 - [Errors](./errors.md) — `InvalidCursorException`, the `422` shape, and the `PaginationOptionError` refusals.
 - [Query builder — Pagination](../database/query-builder/pagination.md) — the walk under both forms, and the options form's own refusals.
 - [Request](../core-concepts/http/request.md) — `request.query`'s accessors, `filled()`, and the typed coercion the reader relies on.

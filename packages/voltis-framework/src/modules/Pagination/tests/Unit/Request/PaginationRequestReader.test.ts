@@ -16,11 +16,11 @@ import { ValidationException } from "@voltis/modules/Validation/Exceptions/Valid
  * and the rule message under `errors[<parameter>]` with `toContain` —
  * rules accumulate, so one value can earn two messages — and every
  * refusal at the call pins `PaginationOptionError` naming the option.
- * The reader is built from settings with a default size of 20 and a
- * ceiling of 100.
+ * The reader is built from settings with a default size of 20, a size
+ * ceiling of 100 and a link-window ceiling of 100.
  */
 
-const SETTINGS = new PaginationSettings({ cursor: CursorProtection.Plain, defaultSize: 20, maxSize: 100 });
+const SETTINGS = new PaginationSettings({ cursor: CursorProtection.Plain, defaultSize: 20, maxSize: 100, maxLinkWindow: 100 });
 const reader = new PaginationRequestReader(SETTINGS);
 
 /** The page ceiling at the default size: floor(MAX_SAFE_INTEGER / 20). */
@@ -441,6 +441,81 @@ describe("PaginationRequestReader", () => {
 
             expect(failure.optionName).toBe("parameters.page");
             expect(failure.message).toContain("received 'size', which is also the size parameter");
+        });
+    });
+
+    describe("readOffset — the per-call maxLinkWindow", () => {
+        /** A page with four hundred pages behind it, so a window is only ever bounded by the ceiling under test. */
+        function linkedPageFrom(pageRequest: Awaited<ReturnType<typeof reader.readOffset>>)
+        {
+            return pageRequest.withLinks(new OffsetPage({ items: [], page: 1, size: 20, hasNext: true, total: 8_000 }));
+        }
+
+        test("omitted → the settings' ceiling: a window of 100 pages is built and one of 101 is refused naming end", async () => {
+            const page = linkedPageFrom(await reader.readOffset(requestFor()));
+
+            expect(page.urlRange(1, 100)).toHaveLength(100);
+
+            const failure = await captureOptionError(async () => page.urlRange(1, 101));
+
+            expect(failure.optionName).toBe("end");
+            expect(failure.message).toBe(
+                "Pagination option 'end' is invalid: a window from 1 to 101 spans 101 pages, past the 100 that maxLinkWindow allows — " +
+                "narrow the window, or pass maxLinkWindow: null at the call to lift the ceiling for this page."
+            );
+        });
+
+        test("{ maxLinkWindow: 3 } bounds this page's windows to three pages — the setting is not consulted", async () => {
+            const page = linkedPageFrom(await reader.readOffset(requestFor(), { maxLinkWindow: 3 }));
+
+            expect(page.urlRange(5, 7).map((pageUrl) => pageUrl.page)).toEqual([5, 6, 7]);
+
+            const failure = await captureOptionError(async () => page.urlRange(5, 8));
+
+            expect(failure.message).toContain("a window from 5 to 8 spans 4 pages, past the 3 that maxLinkWindow allows");
+        });
+
+        test("{ maxLinkWindow: null } lifts the ceiling for this page — a window wider than the setting is built", async () => {
+            const page = linkedPageFrom(await reader.readOffset(requestFor(), { maxLinkWindow: null }));
+
+            expect(page.urlRange(1, 400)).toHaveLength(400);
+        });
+
+        test("a per-call ceiling above the setting is honoured too — the setting is a default, not a floor", async () => {
+            const page = linkedPageFrom(await reader.readOffset(requestFor(), { maxLinkWindow: 250 }));
+
+            expect(page.urlRange(1, 250)).toHaveLength(250);
+        });
+
+        test.each([
+            ["zero", 0],
+            ["a negative number", -1],
+            ["a fraction", 1.5],
+            ["NaN", Number.NaN],
+            ["Infinity", Number.POSITIVE_INFINITY],
+            ["an integer past the safe range", 2 ** 53],
+            ["a numeric string", "10"],
+            ["a boolean", true],
+        ] as const)("{ maxLinkWindow: %s } is refused at the call naming maxLinkWindow — only a positive whole number or null is an answer", async (_, value) => {
+            const failure = await captureOptionError(() => reader.readOffset(requestFor(), { maxLinkWindow: value as never }));
+
+            expect(failure.optionName).toBe("maxLinkWindow");
+            expect(failure.message).toContain("Pagination option 'maxLinkWindow' is invalid: takes a positive whole number, or null to lift the ceiling — received");
+        });
+
+        test("the option is judged before the request is read — a bad maxLinkWindow beside ?page=abc is the option error, not the 422", async () => {
+            const failure = await captureOptionError(() => reader.readOffset(requestFor("?page=abc"), { maxLinkWindow: 0 }));
+
+            expect(failure.optionName).toBe("maxLinkWindow");
+        });
+
+        test("the ceiling never touches url(n) or the four links — a page deep in a large set links as it always did", async () => {
+            const pageRequest = await reader.readOffset(requestFor("?page=300"), { maxLinkWindow: 1 });
+            const page = pageRequest.withLinks(new OffsetPage({ items: [], page: 300, size: 20, hasNext: true, total: 8_000 }));
+
+            expect(page.links.last).toBe("https://voltis.test/users?page=400");
+            expect(page.url(399)).toBe("https://voltis.test/users?page=399");
+            expect(page.urlRange(300, 300)).toHaveLength(1);
         });
     });
 

@@ -5,9 +5,10 @@ import type { PaginationConfigShape } from "@voltis/modules/Pagination/Config/Pa
 /**
  * Validation of a `pagination.*` tree: every value bounded to the
  * domain its consumers can carry, so a bad setting is refused naming
- * its key path rather than surfacing later as a refused request or a
- * page size nobody chose. It judges the values a tree holds; whether
- * a key is present at all is the caller's question.
+ * its key path rather than surfacing later as a refused request, a
+ * page size nobody chose or a link window that refuses every range.
+ * It judges the values a tree holds; whether a key is present at all
+ * is the caller's question.
  */
 export class PaginationConfigValidator
 {
@@ -26,6 +27,8 @@ export class PaginationConfigValidator
                 "a request naming no size would be refused by the ceiling meant for oversized requests."
             );
         }
+
+        PaginationConfigValidator.requirePositiveSafeInteger(paginationConfig.maxLinkWindow, "pagination.maxLinkWindow");
     }
 
     private static validateCursorProtection(value: unknown): void
@@ -42,10 +45,11 @@ export class PaginationConfigValidator
     }
 
     /**
-     * A page size is a count of rows: `Number.isSafeInteger` is the
-     * floor (an integer past 2^53 has already lost precision and would
-     * reach a `limit` bind as exponential notation), and zero or a
-     * negative count is no page at all.
+     * A page size is a count of rows and a link window a count of
+     * pages: `Number.isSafeInteger` is the floor (an integer past 2^53
+     * has already lost precision and would reach a `limit` bind as
+     * exponential notation), and zero or a negative count is no page,
+     * and no window, at all.
      */
     private static requirePositiveSafeInteger(value: unknown, keyPath: string): void
     {
