@@ -627,6 +627,7 @@ It never fires on normal completion. Two SSE companions live alongside it: `requ
 - [Request body streaming](./request-body-streaming.md) — `request.bodyStream()`: chunk-by-chunk reading, the one-shot consumption contract, per-chunk size caps, and disconnect behaviour.
 - [Input expansion](./input-expansion.md) — how bracket-notation keys (`user[name]`, `tags[]`) become nested objects / arrays on `request.body.*` and `request.query.*`, the expanded-vs-raw accessor split, and the `400` a too-complex payload earns.
 - [Input transforms](./input-transforms.md) — why `request.body.*` and `request.json()` return normalised values (trimmed strings, empty-string → null) while `request.formData()` and `request.bytes()` return the raw body.
+- [Paginating requests](../../pagination/paginating-requests.md) — `paginate(context.request)`: the page parameters read from `request.query` with `filled()` and the typed coercion above, the `422` a bad size or page earns, and the links written from `request.url`.
 - [Context](./context.md) — how `request` reaches your handler, plus the per-request state map for sharing data across middleware.
 - [Response streaming](./streaming.md) — `request.signal`'s disconnect sources and fidelity tiers, and the streamed responses it protects.
 - [Server-sent events](./server-sent-events.md) — `request.lastEventId()` and the `EventSource` reconnect flow it powers.

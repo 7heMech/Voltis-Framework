@@ -1,6 +1,7 @@
 import type { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
 import type { CursorCodec } from "@voltis/modules/Database/Query/Execution/CursorCodec";
 import type { DebugSqlRenderer } from "@voltis/modules/Database/Query/Execution/DebugSqlRenderer";
+import type { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
 import type { QueryBuilderSettings } from "@voltis/modules/Database/Query/Execution/Types/QueryBuilderSettings";
 import type { QueryGrammar } from "@voltis/modules/Database/Query/Grammar/QueryGrammar";
 import type { RowAssembler } from "@voltis/modules/Database/Query/Execution/RowAssembler";
@@ -17,6 +18,7 @@ export type QueryBuilderServices = {
     readonly assembler: RowAssembler;
     readonly debugRenderer: DebugSqlRenderer;
     readonly cursorCodec: CursorCodec;
+    readonly paginationRequestReader: PaginationRequestReader;
     readonly annotator: StatementAnnotator;
     readonly columnCipher: ColumnCipher;
     readonly settings: QueryBuilderSettings;

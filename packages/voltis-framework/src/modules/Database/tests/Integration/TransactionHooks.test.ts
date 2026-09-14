@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
@@ -55,7 +56,8 @@ function buildHarness(transactionsConfig?: DatabaseConfigShape["transactions"]):
         },
         container,
         "fallback-app",
-        driver
+        driver,
+        makePaginationSettings()
     );
 
     return { manager, connection: manager.connection(), openedConnections };

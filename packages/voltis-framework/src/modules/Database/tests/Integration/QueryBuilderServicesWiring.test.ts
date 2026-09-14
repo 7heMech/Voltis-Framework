@@ -1,15 +1,21 @@
 import { describe, expect, test } from "bun:test";
 
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
 import { archive, teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped, flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { paginationConfig } from "@voltis/modules/Testing/Internal/Pagination/PaginationFixtureDefaults";
+import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
@@ -38,7 +44,11 @@ type WiringHarness = {
     executedTexts(): readonly string[];
 };
 
-function buildHarness(treePatch: Partial<DatabaseConfigShape> = {}, encryptionManager: EncryptionManager | null = null): WiringHarness
+function buildHarness(
+    treePatch: Partial<DatabaseConfigShape> = {},
+    encryptionManager: EncryptionManager | null = null,
+    paginationSettings: PaginationSettings = makePaginationSettings()
+): WiringHarness
 {
     const connections: FakeDriverConnection[] = [];
 
@@ -82,7 +92,8 @@ function buildHarness(treePatch: Partial<DatabaseConfigShape> = {}, encryptionMa
         },
         container,
         "shop",
-        driver
+        driver,
+        paginationSettings
     );
 
     return {
@@ -143,9 +154,9 @@ describe("what a connection's builder services are wired from", () => {
         });
     });
 
-    describe("database.pagination.cursor", () => {
+    describe("pagination.cursor — the protection the manager's settings carry into every codec", () => {
         test("the shipped default protects a cursor — its payload is not readable", async () => {
-            const harness = buildHarness({}, makeEncryptionManager());
+            const harness = buildHarness({}, makeEncryptionManager(), PaginationSettings.fromConfig(paginationConfig));
             const page = await harness.connection.from(archive).select(archive.id).paginate({ size: 1 });
 
             expect(page.hasNext).toBe(true);
@@ -154,10 +165,48 @@ describe("what a connection's builder services are wired from", () => {
         });
 
         test("configured plain, the same cursor is base64url of its own JSON — the setting reaches the codec", async () => {
-            const harness = buildHarness({ pagination: { cursor: "plain" } });
+            const harness = buildHarness({}, null, makePaginationSettings({ cursor: CursorProtection.Plain }));
             const page = await harness.connection.from(archive).select(archive.id).paginate({ size: 1 });
 
             expect(Buffer.from(page.nextCursor as string, "base64url").toString("utf8")).toContain("\"fingerprint\"");
+        });
+    });
+
+    describe("pagination.defaultSize, pagination.maxSize and pagination.maxLinkWindow — what the manager's settings carry into every connection's request reader", () => {
+        test("a numbered page's urlRange() is bounded by the settings' maxLinkWindow — the reader the connection paginates with was built over the manager's settings", async () => {
+            const harness = buildHarness({}, null, makePaginationSettings({ maxLinkWindow: 3 }));
+            const page = await harness.connection.from(archive).select(archive.id).paginateByOffset(testRequest(new Request("https://voltis.test/archive")));
+
+            expect(page.urlRange(1, 3)).toHaveLength(3);
+            expect(() => page.urlRange(1, 4)).toThrow("past the 3 that maxLinkWindow allows");
+        });
+
+        test("a request naming no size gets the settings' defaultSize — the reader the connection paginates with was built over the manager's settings", async () => {
+            const harness = buildHarness({}, null, makePaginationSettings({ defaultSize: 7, maxSize: 9 }));
+            const page = await harness.connection.from(archive).select(archive.id).paginate(testRequest(new Request("https://voltis.test/archive")));
+
+            expect(page.size).toBe(7);
+            // The over-fetch limit bind is one more than the page size.
+            expect(harness.connections[0]?.executedStatements[0]?.parameters.at(-1)).toBe(8);
+        });
+
+        test("a request naming a size above the settings' maxSize is the 422 that names that ceiling", async () => {
+            const harness = buildHarness({}, null, makePaginationSettings({ defaultSize: 7, maxSize: 9 }));
+
+            let failure: unknown = null;
+
+            try
+            {
+                await harness.connection.from(archive).select(archive.id).paginate(testRequest(new Request("https://voltis.test/archive?size=10")));
+            }
+            catch (thrown)
+            {
+                failure = thrown;
+            }
+
+            expect(failure).toBeInstanceOf(ValidationException);
+            expect((failure as ValidationException).errors["size"]).toContain("Must be between 1 and 9.");
+            expect(harness.executedTexts()).toHaveLength(0);
         });
     });
 

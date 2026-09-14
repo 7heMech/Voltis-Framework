@@ -22,8 +22,10 @@ import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/Databa
  * Three things exist only at this assembly. A statement issued from a
  * named route carries that route's name to the server, which is what
  * makes a slow query in `pg_stat_activity` traceable to the endpoint
- * that issued it. A cursor minted by the app's own codec is read back
- * by it, and a tampered one is a 400 rather than a 500. And a
+ * that issued it. A page read from the request links to its neighbours
+ * with URLs a client can follow, a cursor minted by the app's own codec
+ * is read back by it, and a tampered one is the framework's own 400 —
+ * JSON or HTML as the client asked — rather than a 500. And a
  * STREAMED response pulls its rows after the handler has returned —
  * so a client that disconnects mid-stream leaves an open cursor
  * behind, and only the request-settlement net gets that connection
@@ -136,6 +138,43 @@ afterAll(async () => {
     await harness.stop();
 });
 
+/** The JSON envelope the probe routes write for a keyset page. */
+type NotesPageEnvelope = {
+    readonly data: readonly { readonly body: string }[];
+    readonly meta: Record<string, unknown>;
+    readonly links: { readonly next: string | null; readonly previous: string | null };
+};
+
+/** The JSON envelope the probe routes write for a numbered page. */
+type NotesOffsetPageEnvelope = {
+    readonly data: readonly { readonly body: string }[];
+    readonly meta: Record<string, unknown>;
+    readonly links: { readonly first: string; readonly previous: string | null; readonly next: string | null; readonly last: string | null };
+};
+
+/** The origin a client reaches the booted app at, as the links it writes carry it — `serverUrl` less its trailing slash. */
+function publicOrigin(application: Application): string
+{
+    return application.serverUrl.replace(/\/$/u, "");
+}
+
+async function fetchJson<Body>(url: string): Promise<Body>
+{
+    const response = await fetch(url, { headers: { Accept: "application/json" } });
+
+    if (response.status !== 200)
+    {
+        throw new Error(`expected 200 from ${url}, received ${response.status}: ${await response.text()}`);
+    }
+
+    return await response.json() as Body;
+}
+
+function bodiesOf(envelope: { readonly data: readonly { readonly body: string }[] }): readonly string[]
+{
+    return envelope.data.map((note) => note.body);
+}
+
 /** The table the fixture declares; the rows are this file's own. */
 async function seedNotes(): Promise<void>
 {
@@ -189,45 +228,114 @@ describe("the query builder through a booted application", () => {
         }, 20_000);
     });
 
-    describe("cursors minted and read by the app's own codec", () => {
-        liveTest("a page's cursor walks the next page over HTTP", async () => {
+    describe("pages read from the request, with cursors minted and read by the app's own codec", () => {
+        liveTest("a page's links.next walks the next page over HTTP and its links.previous returns to the first — the envelope is { data, meta, links }", async () => {
             const { application } = await bootComposedApplication(annotatedConfig());
 
             await seedNotes();
             application.run();
 
-            const firstPage = await (await fetch(`${application.serverUrl}/database/builder-page`)).json() as {
-                items: string[];
-                nextCursor: string;
-                hasNext: boolean;
-            };
+            const firstPage = await fetchJson<NotesPageEnvelope>(`${publicOrigin(application)}/database/builder-page`);
 
-            expect(firstPage.items).toEqual(["first", "second"]);
-            expect(firstPage.hasNext).toBe(true);
+            expect(bodiesOf(firstPage)).toEqual(["first", "second"]);
+            expect(firstPage.meta).toEqual({
+                size: 2,
+                count: 2,
+                hasNext: true,
+                hasPrevious: false,
+                nextCursor: expect.any(String),
+                previousCursor: null,
+            });
+            expect(firstPage.links.previous).toBeNull();
+            expect(firstPage.links.next).toStartWith(`${publicOrigin(application)}/database/builder-page?after=`);
 
-            const secondPage = await (await fetch(
-                `${application.serverUrl}/database/builder-page?after=${encodeURIComponent(firstPage.nextCursor)}`
-            )).json() as { items: string[] };
+            const secondPage = await fetchJson<NotesPageEnvelope>(firstPage.links.next as string);
 
-            expect(secondPage.items).toEqual(["third", "fourth"]);
+            expect(bodiesOf(secondPage)).toEqual(["third", "fourth"]);
+            expect(secondPage.meta["hasNext"]).toBe(false);
+            expect(secondPage.links.next).toBeNull();
+
+            const backAgain = await fetchJson<NotesPageEnvelope>(secondPage.links.previous as string);
+
+            expect(bodiesOf(backAgain)).toEqual(["first", "second"]);
         }, 20_000);
 
-        liveTest("a tampered cursor is a 400 carrying the error's own code — never a 500, and never a hint at which check failed", async () => {
+        liveTest("a tampered cursor is the framework's own 400 — JSON when the client accepts JSON, carrying invalid_cursor and a status-prefixed message that names no check", async () => {
             const { application } = await bootComposedApplication(annotatedConfig());
 
             await seedNotes();
             application.run();
 
-            const firstPage = await (await fetch(`${application.serverUrl}/database/builder-page`)).json() as {
-                nextCursor: string;
-            };
-            const tampered = `${firstPage.nextCursor.slice(0, -2)}${firstPage.nextCursor.slice(-2) === "AA" ? "BB" : "AA"}`;
+            const firstPage = await fetchJson<NotesPageEnvelope>(`${publicOrigin(application)}/database/builder-page`);
+            const token = new URL(firstPage.links.next as string).searchParams.get("after") as string;
+            const tampered = `${token.slice(0, -2)}${token.slice(-2) === "AA" ? "BB" : "AA"}`;
             const response = await fetch(
-                `${application.serverUrl}/database/builder-page?after=${encodeURIComponent(tampered)}`
+                `${publicOrigin(application)}/database/builder-page?after=${encodeURIComponent(tampered)}`,
+                { headers: { Accept: "application/json" } }
             );
 
             expect(response.status).toBe(400);
-            expect(await response.json()).toEqual({ code: "database-cursor-invalid" });
+
+            const body = await response.json() as { code: string; message: string };
+
+            expect(body).toEqual({ code: "invalid_cursor", message: "400 The pagination cursor is invalid. Request the first page again." });
+            expect(JSON.stringify(body)).not.toMatch(/decrypt|signature|fingerprint/iu);
+        }, 20_000);
+
+        liveTest("the same tampered request without an Accept for JSON gets the HTML error page — the body's shape is the client's to negotiate", async () => {
+            const { application } = await bootComposedApplication(annotatedConfig());
+
+            await seedNotes();
+            application.run();
+
+            const response = await fetch(`${publicOrigin(application)}/database/builder-page?after=not-a-cursor`);
+
+            expect(response.status).toBe(400);
+            expect(response.headers.get("Content-Type")).toContain("text/html");
+        }, 20_000);
+
+        liveTest("?size=abc is a 422 validation_failed naming size — read and refused before any statement", async () => {
+            const { application } = await bootComposedApplication(annotatedConfig());
+
+            await seedNotes();
+            application.run();
+
+            const response = await fetch(`${publicOrigin(application)}/database/builder-page?size=abc`, { headers: { Accept: "application/json" } });
+
+            expect(response.status).toBe(422);
+
+            const body = await response.json() as { code: string; errors: Record<string, string[]> };
+
+            expect(body.code).toBe("validation_failed");
+            expect(body.errors["size"]).toContain("The size field must be a number.");
+        }, 20_000);
+
+        liveTest("the numbered form: ?page=2 reports the total and the last page, and its links name page 1 as first and page 2 as last", async () => {
+            const { application } = await bootComposedApplication(annotatedConfig());
+
+            await seedNotes();
+            application.run();
+
+            const secondPage = await fetchJson<NotesOffsetPageEnvelope>(`${publicOrigin(application)}/database/builder-offset-page?page=2`);
+
+            expect(bodiesOf(secondPage)).toEqual(["third", "fourth"]);
+            expect(secondPage.meta).toEqual({
+                page: 2,
+                size: 2,
+                count: 2,
+                total: 4,
+                lastPage: 2,
+                from: 3,
+                to: 4,
+                hasNext: false,
+                hasPrevious: true,
+            });
+            expect(secondPage.links).toEqual({
+                first: `${publicOrigin(application)}/database/builder-offset-page?page=1`,
+                previous: `${publicOrigin(application)}/database/builder-offset-page?page=1`,
+                next: null,
+                last: `${publicOrigin(application)}/database/builder-offset-page?page=2`,
+            });
         }, 20_000);
     });
 

@@ -15,6 +15,7 @@ import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProce
 import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
 import { Router } from "@voltis/modules/Http/main";
 import { LoggingConfigMissingError } from "@voltis/modules/Logging/Config/LoggingConfigMissingError";
+import { PaginationConfigMissingError } from "@voltis/modules/Pagination/Errors/PaginationConfigMissingError";
 import { AppConfigMissingError } from "@voltis/modules/System/Config/AppConfigMissingError";
 import { ValidationConfigMissingError } from "@voltis/modules/Validation/Config/ValidationConfigMissingError";
 import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
@@ -527,6 +528,22 @@ describe("Application boot (config, feature)", () => {
             expect(error).toBeInstanceOf(DatabaseConfigMissingError);
             expect((error as DatabaseConfigMissingError).missingKey).toBe("database.default");
             expect((error as Error).message).toContain("config/database.ts");
+        });
+
+        test("missing config/pagination.ts → PaginationConfigMissingError naming the absent pagination.cursor key (no stand-in page size or cursor protection)", async () => {
+            // PaginationFrameworkModule.register() loops REQUIRED_PAGINATION_CONFIG_KEYS
+            // and throws on the first absent key — pagination.cursor. The
+            // page-size default and ceiling are app decisions with no
+            // framework stand-in, so a missing FILE is a deployment error;
+            // the missingKey field pins which validator path fired rather
+            // than merely that boot threw. Booting a real Application proves
+            // the module is wired into FrameworkModules.ts — the module tier
+            // calls register() directly.
+            const error = await captureBootErrorWithoutConfigFile("pagination.ts");
+
+            expect(error).toBeInstanceOf(PaginationConfigMissingError);
+            expect((error as PaginationConfigMissingError).missingKey).toBe("pagination.cursor");
+            expect((error as Error).message).toContain("config/pagination.ts");
         });
 
         test("config/cors.ts stays required even when CORS is configured programmatically via app.cors() — the has(\"cors\") guard runs before the corsConfigured short-circuit", async () => {

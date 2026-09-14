@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
-import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
 import { DatabaseConfigValidator } from "@voltis/modules/Database/Internal/DatabaseConfigValidator";
 import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
@@ -402,32 +401,6 @@ describe("DatabaseConfigValidator", () => {
             const failure = captureInvalidError(configWith({}, { streaming: [] as never }));
 
             expect(failure.configKeyPath).toBe("database.streaming");
-            expect(failure.message).toContain("when present, it must be a plain object.");
-        });
-    });
-
-    describe("database.pagination", () => {
-        test("an absent block, an empty one, and each of the three protections all pass", () => {
-            expect(() => validate(configWith({}))).not.toThrow();
-            expect(() => validate(configWith({}, { pagination: {} }))).not.toThrow();
-
-            for (const protection of Object.values(CursorProtection))
-            {
-                expect(() => validate(configWith({}, { pagination: { cursor: protection } }))).not.toThrow();
-            }
-        });
-
-        test("an unknown protection is refused, naming the three spellings that exist", () => {
-            const failure = captureInvalidError(configWith({}, { pagination: { cursor: "plaintext" as never } }));
-
-            expect(failure.configKeyPath).toBe("database.pagination.cursor");
-            expect(failure.message).toContain("use \"encrypted\", \"signed\" or \"plain\".");
-        });
-
-        test("null in place of the block fails naming the block", () => {
-            const failure = captureInvalidError(configWith({}, { pagination: null as never }));
-
-            expect(failure.configKeyPath).toBe("database.pagination");
             expect(failure.message).toContain("when present, it must be a plain object.");
         });
     });

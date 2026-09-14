@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 
 import { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
 import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
+import { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import { date } from "@voltis/modules/Database/Schema/Helpers/date";
@@ -10,8 +11,9 @@ import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { time } from "@voltis/modules/Database/Schema/Helpers/time";
 import { timestamp } from "@voltis/modules/Database/Schema/Helpers/timestamp";
 import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
+import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
@@ -21,7 +23,7 @@ import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Datab
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import type { Cursor } from "@voltis/modules/Database/Query/Execution/Types/Cursor";
+import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 
 /**
@@ -107,7 +109,8 @@ async function withLiveConnection<ReturnType>(work: (connection: DatabaseConnect
         },
         container,
         "voltis-live-tests",
-        new PostgresDriver()
+        new PostgresDriver(),
+        makePaginationSettings()
     );
 
     try
@@ -352,6 +355,36 @@ describe("the pagination surface at large", () => {
         }, 15_000);
     });
 
+    describe("the page classes over real rows", () => {
+        liveTest("a numbered page's derived facts agree with the query's own count, and toJSON() is the envelope a response writes", async () => {
+            await withProtectedConnection(async (connection) => {
+                const total = await connection.from(members).count();
+                const page = await connection.from(members).orderBy(members.name.asc(), members.id.asc())
+                    .paginateByOffset({ page: 2, size: 2, withTotal: true });
+
+                expect(page.total).toBe(total);
+                expect(page.lastPage).toBe(Math.ceil(total / 2));
+                expect(page.from).toBe(3);
+                expect(page.to).toBe(2 + page.count);
+                expect(page.hasPrevious).toBe(true);
+                expect(page.toJSON()).toEqual({
+                    data: page.items,
+                    meta: {
+                        page: 2,
+                        size: 2,
+                        count: page.count,
+                        total: total,
+                        lastPage: page.lastPage,
+                        from: 3,
+                        to: page.to,
+                        hasNext: page.hasNext,
+                        hasPrevious: true,
+                    },
+                });
+            });
+        }, 15_000);
+    });
+
     describe("the flags and the cursors agree", () => {
         liveTest("a page reached PAST the end comes back empty, carrying an inclusive cursor to the page it came from", async () => {
             // Without the inclusive cursor a consumer that walked one
@@ -401,7 +434,10 @@ describe("the pagination surface at large", () => {
                     })
                 );
 
+                expect(rejection).toBeInstanceOf(CursorDirectionError);
                 expect(rejection).toBeInstanceOf(QueryBuildError);
+                expect((rejection as CursorDirectionError).givenAs).toBe("before");
+                expect((rejection as CursorDirectionError).mintedAs).toBe("after");
                 expect((rejection as Error).message).toContain("minted as a nextCursor");
             });
         }, 15_000);

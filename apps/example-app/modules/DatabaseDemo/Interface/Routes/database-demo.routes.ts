@@ -1,12 +1,14 @@
 import type { Router } from 'voltis/http';
-import type { Cursor } from 'voltis/database';
+import type { Cursor } from 'voltis/pagination';
+import { InvalidCursorException } from 'voltis/pagination';
 import { Clock } from 'voltis/datetime';
-import { HttpGroup, HttpStatus } from 'voltis/http';
+import { HttpGroup } from 'voltis/http';
 import {
     DB, InvalidCursorError, IsolationLevel, QueryExecutionError, count, db, excluded, mergeAction, text, valuesSource,
 } from 'voltis/database';
 import { demoTeams, demoTeamsCreateStatement } from '@modules/DatabaseDemo/Infrastructure/Persistence/Schema/DemoTeamsTable';
 import { demoUsers, demoUsersCreateStatement } from '@modules/DatabaseDemo/Infrastructure/Persistence/Schema/DemoUsersTable';
+import { DemoUserResource } from '@modules/DatabaseDemo/Interface/Resources/DemoUserResource';
 
 /**
  * Routes showcasing the database surface, split by HTTP semantics:
@@ -279,6 +281,30 @@ function registerQueryBuilderRoutes(router: Router): void
                 cursorRejection = thrown instanceof InvalidCursorError ? thrown.code : 'unexpected failure class';
             }
 
+            // The request form on a foreign cursor the probe is asked with
+            // (`?after=`): the reader runs, the codec refuses, and the
+            // refusal is translated to the client-facing class with the
+            // codec's own error as its cause — post-mangle, still with no
+            // socket. Asked without ?after=, the probe reports null here.
+            let requestCursorRejection: { statusCode: number; code: string; cause: string | null } | string | null = null;
+            if (context.request.query.filled('after'))
+            {
+                try
+                {
+                    await db().from(demoUsers).orderBy(demoUsers.id.asc()).paginate(context.request, { defaultSize: 5 });
+                }
+                catch (thrown)
+                {
+                    requestCursorRejection = thrown instanceof InvalidCursorException
+                        ? {
+                            statusCode: thrown.statusCode,
+                            code: thrown.code,
+                            cause: thrown.cause instanceof InvalidCursorError ? thrown.cause.code : null,
+                        }
+                        : 'unexpected failure class';
+                }
+            }
+
             return context.response.json({
                 declarations: {
                     users: { table: demoUsers.$name, columns: demoUsers.$columns.map((column) => column.$column) },
@@ -287,6 +313,7 @@ function registerQueryBuilderRoutes(router: Router): void
                 read: read.toSql(),
                 upsert: upsert.toSql(),
                 cursorRejection: cursorRejection,
+                requestCursorRejection: requestCursorRejection,
             });
         }).name('database.queryBuilder.compile');
 
@@ -410,38 +437,38 @@ function registerQueryBuilderRoutes(router: Router): void
             });
         }).name('database.queryBuilder.stream');
 
-        // Keyset pagination — a page of two, ordered by id; follow
-        // `nextCursor` with ?after=<cursor>. A cursor that is not one of
-        // ours (or belongs to another query) is refused as a 400.
+        // Keyset pagination read from the request — a page of two unless
+        // ?size= says otherwise (up to the app's maxSize), and ?after= /
+        // ?before= to walk: follow `links.next`. The response is the page's own
+        // envelope, { data, meta, links }. A cursor that is not one of
+        // ours (or belongs to another query) is the framework's own 400
+        // `invalid_cursor` — JSON when the client accepts JSON — with no
+        // handler written here.
         group.get('/page', async (context) =>
         {
             await ensureQueryBuilderDemoTables();
 
-            const after = context.request.query.get('after');
+            const page = await db().from(demoUsers)
+                .orderBy(demoUsers.id.asc())
+                .paginate(context.request, { defaultSize: 2 });
 
-            try
-            {
-                const page = await db().from(demoUsers)
-                    .orderBy(demoUsers.id.asc())
-                    .paginate({ size: 2, ...(typeof after === 'string' ? { after: after as Cursor } : {}) });
-
-                return context.response.json({
-                    items: page.items,
-                    hasNext: page.hasNext,
-                    hasPrevious: page.hasPrevious,
-                    nextCursor: page.nextCursor,
-                    previousCursor: page.previousCursor,
-                });
-            }
-            catch (thrown)
-            {
-                if (thrown instanceof InvalidCursorError)
-                {
-                    return context.response.json({ error: thrown.message, code: thrown.code }, HttpStatus.BAD_REQUEST);
-                }
-
-                throw thrown;
-            }
+            return context.response.json(page);
         }).name('database.queryBuilder.page');
+
+        // The numbered form — ?page= and ?size= read from the request,
+        // the total counted for lastPage, and every link (first,
+        // previous, next, last) written from the request. The rows are
+        // shaped by a resource on their way out: through() maps them and
+        // keeps the meta and links exactly as the paginator built them.
+        group.get('/offset-page', async (context) =>
+        {
+            await ensureQueryBuilderDemoTables();
+
+            const page = await db().from(demoUsers)
+                .orderBy(demoUsers.id.asc())
+                .paginateByOffset(context.request, { defaultSize: 2, withTotal: true });
+
+            return context.response.json(page.through(DemoUserResource.from));
+        }).name('database.queryBuilder.offsetPage');
     });
 }

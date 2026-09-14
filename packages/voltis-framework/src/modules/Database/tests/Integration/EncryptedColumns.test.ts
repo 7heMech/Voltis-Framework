@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
@@ -109,7 +110,7 @@ function buildHarness(encryptionManager: EncryptionManager | null): EncryptedHar
         container.registerFrameworkSingleton(EncryptionManager as never, encryptionManager as never, "EncryptionManager");
     }
 
-    const manager = new DatabaseManager(SINGLE_ENTRY_CONFIG, container, "fallback-app", driver);
+    const manager = new DatabaseManager(SINGLE_ENTRY_CONFIG, container, "fallback-app", driver, makePaginationSettings());
 
     return {
         connection: manager.connection(),

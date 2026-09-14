@@ -4,7 +4,11 @@ import { DatabaseValueDomain } from "@voltis/modules/Database/Sql/DatabaseValueD
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { JoinKind } from "@voltis/modules/Database/Query/Ast/JoinKind";
 import { KeysetChunker } from "@voltis/modules/Database/Query/Execution/KeysetChunker";
+import { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
+import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
+import { InvalidCursorException } from "@voltis/modules/Pagination/Exceptions/InvalidCursorException";
 import { KeysetPaginator } from "@voltis/modules/Database/Query/Execution/KeysetPaginator";
+import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
 import { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
 import { LockWait } from "@voltis/modules/Database/Query/Ast/LockWait";
 import { NamedQuery } from "@voltis/modules/Database/Query/Builders/NamedQuery";
@@ -48,16 +52,22 @@ import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Typ
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
 import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
+import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
+import type { KeysetPageRequest } from "@voltis/modules/Pagination/Request/KeysetPageRequest";
+import type { LinkedOffsetPage } from "@voltis/modules/Pagination/LinkedOffsetPage";
+import type { LinkedPage } from "@voltis/modules/Pagination/LinkedPage";
 import type { FlatFamiliesOf, FlatRowOf, ResultOf } from "@voltis/modules/Database/Query/Builders/Types/QueryResult";
 import type { KeysetContext } from "@voltis/modules/Database/Query/Execution/Types/KeysetContext";
 import type { LockOptions } from "@voltis/modules/Database/Query/Builders/Types/LockOptions";
 import type { NamedQueryLike } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryLike";
 import type { NamedQueryTable } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryColumns";
-import type { OffsetPage } from "@voltis/modules/Database/Query/Builders/Types/OffsetPage";
+import type { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
 import type { OffsetPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/OffsetPaginateOptions";
-import type { Page } from "@voltis/modules/Database/Query/Builders/Types/Page";
+import type { OffsetPageRequestOptions } from "@voltis/modules/Pagination/Request/Types/OffsetPageRequestOptions";
+import type { Page } from "@voltis/modules/Pagination/Page";
 import type { PaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/PaginateOptions";
 import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
+import type { RequestPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/RequestPaginateOptions";
 import type { QueryState } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
 import type { SelectStatementNode, SetOperationNode, StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
 import type { SelectShape } from "@voltis/modules/Database/Query/Builders/Types/SelectShape";
@@ -749,16 +759,47 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
      * ordering already ends in it, and the page carries the cursors to
      * walk on from either end. Every ordering expression must be one
      * that can never be NULL, judged against the join shape.
+     *
+     * Two forms. With an options bag the page is what the bag describes
+     * — a `Page`, and a refused cursor is `InvalidCursorError` or
+     * `CursorDirectionError`. With a request, how the client asked is
+     * read first — its size and its `after` or `before` cursor,
+     * against the app's pagination settings — and the result is a
+     * `LinkedPage` whose links continue the walk from that request.
+     * The order is fixed: the request's parameters are judged before
+     * the walk is (a bad number or both cursors is the ordinary 422,
+     * and no statement runs), and the walk's shape is judged before
+     * its token is decoded. A cursor the codec refuses becomes
+     * `InvalidCursorException` — a 400 whose `cause` is the refusal —
+     * and a cursor accepted but sent in the wrong direction becomes
+     * the same class with a message naming the request's own
+     * parameters.
      */
-    public async paginate(
+    public paginate(
         this: ExecutableGuard<State, SelectQueryBuilder<State>>,
         options: PaginateOptions
+    ): Promise<Page<ResultOf<State>>>;
+    public paginate(
+        this: ExecutableGuard<State, SelectQueryBuilder<State>>,
+        request: HttpRequest,
+        options?: RequestPaginateOptions
+    ): Promise<LinkedPage<ResultOf<State>>>;
+    public async paginate(
+        this: ExecutableGuard<State, SelectQueryBuilder<State>>,
+        requestOrOptions: HttpRequest | PaginateOptions,
+        requestOptions: RequestPaginateOptions = {}
     ): Promise<Page<ResultOf<State>>>
     {
         const builder = this as unknown as SelectQueryBuilder<State>;
-        const paginator = new KeysetPaginator(builder.keysetContext("paginate()"), "paginate()");
 
-        return await paginator.paginate(options) as unknown as Page<ResultOf<State>>;
+        if (PaginationRequestReader.isHttpRequest(requestOrOptions) === false)
+        {
+            const paginator = new KeysetPaginator(builder.keysetContext("paginate()"), "paginate()");
+
+            return await paginator.paginate(requestOrOptions) as unknown as Page<ResultOf<State>>;
+        }
+
+        return await builder.paginateForRequest(requestOrOptions, requestOptions) as unknown as LinkedPage<ResultOf<State>>;
     }
 
     /**
@@ -767,16 +808,110 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
      * makes the server walk and discard every row before it, and rows
      * inserted or removed between pages shift the window. `withTotal`
      * adds the query's own `count()`.
+     *
+     * Two forms, as `paginate()` has. With a request, the page number
+     * and size are read against the app's pagination settings — a bad
+     * value is the ordinary 422, before any statement — and the result
+     * is a `LinkedOffsetPage`, linked from that request and able to
+     * name the URL of any page.
      */
-    public async paginateByOffset(
+    public paginateByOffset(
         this: ExecutableGuard<State, SelectQueryBuilder<State>>,
         options: OffsetPaginateOptions
+    ): Promise<OffsetPage<ResultOf<State>>>;
+    public paginateByOffset(
+        this: ExecutableGuard<State, SelectQueryBuilder<State>>,
+        request: HttpRequest,
+        options?: OffsetPageRequestOptions
+    ): Promise<LinkedOffsetPage<ResultOf<State>>>;
+    public async paginateByOffset(
+        this: ExecutableGuard<State, SelectQueryBuilder<State>>,
+        requestOrOptions: HttpRequest | OffsetPaginateOptions,
+        requestOptions: OffsetPageRequestOptions = {}
     ): Promise<OffsetPage<ResultOf<State>>>
     {
         const builder = this as unknown as SelectQueryBuilder<State>;
-        const paginator = new KeysetPaginator(builder.keysetContext("paginateByOffset()"), "paginateByOffset()");
 
-        return await paginator.paginateByOffset(options, () => builder.countRows(null)) as unknown as OffsetPage<ResultOf<State>>;
+        if (PaginationRequestReader.isHttpRequest(requestOrOptions) === false)
+        {
+            const paginator = new KeysetPaginator(builder.keysetContext("paginateByOffset()"), "paginateByOffset()");
+
+            return await paginator.paginateByOffset(requestOrOptions, () => builder.countRows(null)) as unknown as OffsetPage<ResultOf<State>>;
+        }
+
+        return await builder.paginateByOffsetForRequest(requestOrOptions, requestOptions) as unknown as LinkedOffsetPage<ResultOf<State>>;
+    }
+
+    /**
+     * The request form of `paginate()`: the request read into a page
+     * request (its 422s fire here, before the walk exists), the walk
+     * run with the cursor it carried, and the page linked from the
+     * request. The cursor errors the walk throws are translated to the
+     * one client-facing class; everything else — a shape refusal, a
+     * driver failure — is the caller's, unchanged.
+     */
+    private async paginateForRequest(request: HttpRequest, options: RequestPaginateOptions): Promise<LinkedPage<DatabaseRow>>
+    {
+        const pageRequest = await this.dependencies.services.paginationRequestReader.readKeyset(request, options);
+        const paginator = new KeysetPaginator(this.keysetContext("paginate()"), "paginate()");
+        const paginateOptions: PaginateOptions = {
+            size: pageRequest.size,
+            ...(pageRequest.after === null ? {} : { after: pageRequest.after }),
+            ...(pageRequest.before === null ? {} : { before: pageRequest.before }),
+            ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
+            ...(options.scope === undefined ? {} : { scope: options.scope }),
+        };
+
+        try
+        {
+            return pageRequest.withLinks(await paginator.paginate(paginateOptions));
+        }
+        catch (walkFailure)
+        {
+            throw SelectQueryBuilder.translateCursorFailure(walkFailure, pageRequest);
+        }
+    }
+
+    private async paginateByOffsetForRequest(request: HttpRequest, options: OffsetPageRequestOptions): Promise<LinkedOffsetPage<DatabaseRow>>
+    {
+        const pageRequest = await this.dependencies.services.paginationRequestReader.readOffset(request, options);
+        const paginator = new KeysetPaginator(this.keysetContext("paginateByOffset()"), "paginateByOffset()");
+        const page = await paginator.paginateByOffset(
+            { page: pageRequest.page, size: pageRequest.size, withTotal: pageRequest.withTotal },
+            () => this.countRows(null)
+        );
+
+        return pageRequest.withLinks(page);
+    }
+
+    /**
+     * A refused cursor as the client is told about it. The codec's
+     * refusal keeps its fixed, detail-free message and travels only as
+     * the `cause`; a cursor the codec ACCEPTED but which was sent in
+     * the wrong direction is named by the request's own parameter
+     * names, which is safe to say — the token was genuine.
+     */
+    private static translateCursorFailure(walkFailure: unknown, pageRequest: KeysetPageRequest): unknown
+    {
+        if (walkFailure instanceof CursorDirectionError)
+        {
+            const { parameters } = pageRequest;
+            const givenAs = walkFailure.givenAs === "after" ? parameters.after : parameters.before;
+            const sendAs = walkFailure.mintedAs === "after" ? parameters.after : parameters.before;
+            const mintedAs = walkFailure.mintedAs === "after" ? "next" : "previous";
+
+            return new InvalidCursorException(
+                `The cursor in '${givenAs}' was issued as a ${mintedAs} cursor: send it as '${sendAs}'.`,
+                { cause: walkFailure }
+            );
+        }
+
+        if (walkFailure instanceof InvalidCursorError)
+        {
+            return new InvalidCursorException(undefined, { cause: walkFailure });
+        }
+
+        return walkFailure;
     }
 
     public async exists(this: ExecutableGuard<State, SelectQueryBuilder<State>>): Promise<boolean>

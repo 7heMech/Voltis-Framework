@@ -5,6 +5,7 @@ import { DB } from "@voltis/modules/Database/DB";
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import type {
+    DatabaseQueryBuildCode,
     DatabaseTransaction,
     IdentifierFragment,
     ManualDatabaseTransaction,
@@ -29,7 +30,7 @@ describe("voltis/database export surface", () => {
             "ConnectionFailedError",
             "ConnectionLostError",
             "ConnectionSide",
-            "CursorProtection",
+            "CursorDirectionError",
             "DB",
             "DatabaseBootCheckFailedError",
             "DatabaseClosedError",
@@ -181,7 +182,6 @@ describe("voltis/database export surface", () => {
             KeyShare: "key share",
         });
         expect(databaseBarrel.ChunkBoundary).toEqual({ Open: "open", Fixed: "fixed" });
-        expect(databaseBarrel.CursorProtection).toEqual({ Encrypted: "encrypted", Signed: "signed", Plain: "plain" });
         expect(databaseBarrel.ColumnNaming).toEqual({ SnakeCase: "snake-case", AsIs: "as-is" });
     });
 
@@ -210,6 +210,17 @@ describe("voltis/database export surface", () => {
         expect("PendingQuery" in databaseBarrel).toBe(false);
         expect("IdentifierFragment" in databaseBarrel).toBe(false);
         expect("SqlInterpolation" in databaseBarrel).toBe(false);
+    });
+
+    test("the query-build code union is nameable from the barrel — and stays type-only", () => {
+        // Compile-time half (held by `bun run typecheck`): a handler
+        // typed against the family's codes can name the union.
+        const readBuildCode = (code: DatabaseQueryBuildCode): string => code;
+
+        expect(readBuildCode("database-cursor-direction")).toBe("database-cursor-direction");
+
+        // Runtime half: a type export carries no runtime key.
+        expect("DatabaseQueryBuildCode" in databaseBarrel).toBe(false);
     });
 
     test("the transaction handle types are nameable from the barrel — and stay type-only, with no constructor leak", () => {

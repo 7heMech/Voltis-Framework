@@ -237,3 +237,70 @@ export function positionalRow(...cells: readonly unknown[]): DatabaseRow
 {
     return Object.fromEntries(cells.map((cell, position) => [`c${position}`, cell])) as DatabaseRow;
 }
+
+/** The positional output aliases the archive walks below answer with. */
+export const WALKING_ARCHIVE_COLUMNS: readonly string[] = ["c0", "c1", "c2", "c3", "c4", "c5"];
+
+/** The ids the walking archive target holds unless a suite hands it others. */
+export const WALKING_ARCHIVE_IDS: readonly number[] = [1, 2, 3, 4, 5, 6];
+
+/** One `archive` row as the driver reports it — keyed by output position, with the id as the keyset cell. */
+export function archiveRow(id: number): DatabaseRow
+{
+    return { c0: id, c1: `user-${id}`, c2: "free", c3: null, c4: null, c5: id };
+}
+
+/** The ids of the rows a page or a batch carried, in order. */
+export function idsOf(items: readonly DatabaseRow[]): readonly number[]
+{
+    return items.map((row) => (row as { readonly id: number }).id);
+}
+
+/**
+ * A target that answers each page over `archive` from its own binds —
+ * for a keyset walk everything past the boundary, in the direction the
+ * predicate asked for; for an offset walk the window its `limit` and
+ * `offset` binds name — so a walk driven through it terminates the way
+ * a real one does. A `count(` statement, when `total` is given, answers
+ * with it, so an offset page can carry a total.
+ */
+export function walkingArchiveTarget(
+    options: { readonly ids?: readonly number[]; readonly total?: number } = {}
+): RecordingQueryTarget
+{
+    const ids = options.ids ?? WALKING_ARCHIVE_IDS;
+    const target = new RecordingQueryTarget();
+
+    if (options.total !== undefined)
+    {
+        target.scriptResultFor("count(", driverResult([{ count: String(options.total) }], ["count"]));
+    }
+
+    target.scriptResponderFor("from \"archive\"", (statement) => {
+        const numbers = statement.parameters.filter((parameter): parameter is number => typeof parameter === "number");
+
+        if (statement.text.includes("offset $"))
+        {
+            // The grammar binds `limit` then `offset`, as the clauses read.
+            const [limit, offset] = numbers.slice(-2) as [number, number];
+
+            return driverResult(ids.slice(offset, offset + limit).map(archiveRow), WALKING_ARCHIVE_COLUMNS);
+        }
+
+        const limit = numbers.at(-1) ?? ids.length;
+        const boundary = numbers.length > 1 ? numbers[0] : null;
+
+        if (boundary === null)
+        {
+            return driverResult(ids.slice(0, limit).map(archiveRow), WALKING_ARCHIVE_COLUMNS);
+        }
+
+        const matching = statement.text.includes("> $1")
+            ? ids.filter((id) => id > boundary)
+            : ids.filter((id) => id < boundary).reverse();
+
+        return driverResult(matching.slice(0, limit).map(archiveRow), WALKING_ARCHIVE_COLUMNS);
+    });
+
+    return target;
+}

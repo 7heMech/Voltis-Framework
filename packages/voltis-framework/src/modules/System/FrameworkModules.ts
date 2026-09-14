@@ -6,6 +6,7 @@ import { HashingFrameworkModule } from "@voltis/modules/Hashing/HashingFramework
 import { HttpFrameworkModule } from "@voltis/modules/Http/HttpFrameworkModule";
 import type { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import { LoggingFrameworkModule } from "@voltis/modules/Logging/LoggingFrameworkModule";
+import { PaginationFrameworkModule } from "@voltis/modules/Pagination/PaginationFrameworkModule";
 import { ValidationFrameworkModule } from "@voltis/modules/Validation/ValidationFrameworkModule";
 
 /**
@@ -53,6 +54,10 @@ export const frameworkModules: readonly FrameworkModule[] = [
     new HashingFrameworkModule(),
     new EncryptionFrameworkModule(),
     new ConsoleFrameworkModule(),
+    // Database's register() reads the validated `pagination.*` tree —
+    // the array's first genuine register-order dependency (see the
+    // lifecycle note above): Pagination must register first.
+    new PaginationFrameworkModule(),
     new DatabaseFrameworkModule(),
     // TODO: new MailFrameworkModule(),
     // TODO: new QueueFrameworkModule(),

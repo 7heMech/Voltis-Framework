@@ -87,16 +87,6 @@ export const databaseConfig: DatabaseConfigShape = {
         idleTimeoutMs: null,            // e.g. 30_000
     },
 
-    /**
-     * Keyset pagination cursors. 'encrypted' (default) hides and binds the
-     * ordering values a cursor carries; 'signed' keeps them readable but
-     * tamper-evident; 'plain' is inspectable and unverified.
-     * paginate({ cursor }) overrides per call.
-     */
-    pagination: {
-        cursor: 'encrypted',            // 'encrypted' | 'signed' | 'plain'
-    },
-
     connections: {
         primary: {
             driver: 'postgres',

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
@@ -62,7 +63,8 @@ async function withLiveConnection<ReturnType>(
         },
         container,
         "voltis-live-tests",
-        new PostgresDriver()
+        new PostgresDriver(),
+        makePaginationSettings()
     );
 
     try

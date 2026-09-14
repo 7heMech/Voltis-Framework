@@ -78,6 +78,42 @@ A title or rationale comment that names the class an error CURRENTLY resolves to
 
 `Transactions/TransactionSession.ts` serialises every statement on the session's held connection through one promise chain (`enqueue`); `guardStatement` gates each enqueue on the session's state, `settleWith` composes the terminal `COMMIT` / `ROLLBACK` as a queued link, and `TransactionRunner.runSavepointScope` composes `RELEASE` / `ROLLBACK TO` the same way. Anything that HOLDS the session's connection beyond one statement — a server-cursor stream, a future `COPY` or `LISTEN` consumer — must join that queue (its open and every read enqueued, so the one-statement-at-a-time invariant survives) and must be closed BEFORE the control statements, or a consumer awaiting a queued statement deadlocks behind the holder; a close that fails must mark the connection dead, because a possibly-in-transaction connection can never return to the pool. `Internal/DatabaseRequestState.ts` runs its leak nets from ONE disposal listener; the sweeps are fire-and-forget but enqueue on the same session, so the order they are initiated in is their queue order.
 
+## 18. Overloaded builder terminals and the `*.types.test.ts` derivations
+
+`ReturnType<…["paginate"]>` over an overloaded method resolves the LAST call signature, so a shape pin derived that way silently re-targets the moment a terminal gains a second overload. Derive every overloaded terminal's shape from a call expression per overload — a never-called function that calls it — and pin `Awaited<ReturnType<typeof thatFunction>>`. Check `Database/tests/Unit/Query/Types/*.types.test.ts` whenever a terminal grows an overload.
+
+## 19. Error `code` literals and subclassing
+
+A family subclass that pins `code` with `as const` cannot be subclassed with a new code — the subclass's literal is not assignable to the base's. Widen the base to a `Types/<Family>Code.ts` union (the `QueryExecutionError` / `DatabaseQueryFailureCode` shape), narrow in each subclass, export the union type-only from the barrel, update the errors page's code cell, and keep the catalogue's code-uniqueness pin green.
+
+## 20. Error-body content negotiation
+
+`DefaultExceptionHandler` renders `{ code, message, errors? }` as JSON only when `HttpRequest.wantsJson()` — an `Accept` ranking JSON, or the XHR header; a bare `fetch()` sends `*/*` and receives the HTML error page, and the JSON `message` is status-prefixed. Any test, harness or verification step asserting a framework-rendered error body sends `Accept: application/json`; route-rendered JSON is unaffected.
+
+## 21. Framework-wide source scans auto-enrol new modules
+
+`DebugSqlContainment`, `ControlByteContainment` (`.ts`, `.json` and `.md` alike), `PgImportContainment` and `FrameworkChannelCoverage` walk all of `src/modules`, not just Database — a new module is scanned the moment its directory exists. Adversarial strings stay escapes, log calls stay literal `.channel("Name")` on a reserved channel, and pg / debug-render imports stay contained. Surface 16 reads as Database-only; it is not.
+
+## 22. Public entry points enumerated outside code
+
+`.claude/rules/voltis-userland-app-structure.md`'s framework-API table lists every `voltis/*` subpath, and each module pins its own `package.json` `exports` entry with a `ServerPublicApi.test.ts`-style drift guard. A new entry point touches the rules table (the PR template's rules-sync line) and ships its own guard; nothing enumerates the full set, so a missing row is invisible to tests.
+
+## 23. Test-support docblocks that name config blocks
+
+`Testing/Internal/**` helpers (`LiveTestSupport.ts`, `QueryBuilderTestServices.ts`) document which config blocks they merge or override. Moving a block between namespaces stales those docblocks and no test catches it — grep the helpers for the block name in the same change.
+
+## 24. Helper defaults and "shipped default" titles (surface 15 extension)
+
+When a test helper's DEFAULT changes (test settings defaulting to `Plain` while the shipped config is `encrypted`), titles that say "the shipped default …" go false while the assertions stay green. Audit titles for "default" as well as base-class names; a case that proves the shipped value builds it from the fixture defaults, never from the test helper.
+
+## 25. Synchronous `register()` and cross-module settings
+
+`FrameworkModule.register()` is synchronous and `ServiceContainer.resolve` is async, with no sync framework-singleton read — a module that needs another module's validated settings at register time re-reads the config tree (after its own validation, so its error contract is unchanged) and depends on array order in `FrameworkModules.ts`, which an order test must pin. Surface 1 covers the shutdown pins, not register-order dependencies.
+
+## 26. Request-bound helpers on serialisable value objects
+
+A class instance that carries a request-bound helper (a link builder holding the `HttpRequest`) must hold it non-enumerably — an ES `#field` — because `response.xml()`'s builder, inspectors and `toEqual` walk own enumerable properties and ignore `toJSON()`; a TS `private` field is an ordinary enumerable property at runtime and would serialise the whole request.
+
 ---
 
 ## How to extend this map

@@ -192,7 +192,7 @@ Concrete repos always import from `@shared/Infrastructure/Persistence/Repository
 
 | Alias | Maps to | Use for |
 |---|---|---|
-| `voltis/http`, `voltis/system`, `voltis/config`, `voltis/console`, `voltis/job`, `voltis/logging`, `voltis/exceptions`, `voltis/database` | Framework public API (one entry per channel/module) | Importing framework features |
+| `voltis/http`, `voltis/system`, `voltis/config`, `voltis/console`, `voltis/job`, `voltis/logging`, `voltis/exceptions`, `voltis/database`, `voltis/pagination` | Framework public API (one entry per channel/module) | Importing framework features |
 | `@modules/*` | `./modules/*` | Cross-module imports |
 | `@shared/*` | `./shared/*` | Shared domain base classes |
 | `@config/*` | `./config/*` | Config files |

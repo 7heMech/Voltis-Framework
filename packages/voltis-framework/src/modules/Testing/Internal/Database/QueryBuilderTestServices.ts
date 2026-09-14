@@ -1,7 +1,7 @@
 import { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
 import { CursorCodec } from "@voltis/modules/Database/Query/Execution/CursorCodec";
-import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
 import { DebugSqlRenderer } from "@voltis/modules/Database/Query/Execution/DebugSqlRenderer";
+import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
 import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
 import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
@@ -10,7 +10,9 @@ import { RowDecoder } from "@voltis/modules/Database/Query/Execution/RowDecoder"
 import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import type { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
 import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
 import type { QueryBuilderServices } from "@voltis/modules/Database/Query/Execution/Types/QueryBuilderServices";
 import type { QueryTarget } from "@voltis/modules/Database/Query/Execution/QueryTarget";
@@ -21,8 +23,8 @@ export type QueryBuilderTestServiceOverrides = {
     /** The container the cipher and the cursor codec resolve the Encryption module through. */
     readonly container?: ServiceContainer;
 
-    /** The cursor codec's default protection; `Plain` unless a suite is exercising a protected token. */
-    readonly cursorProtection?: CursorProtection;
+    /** The settings the cursor codec and the request reader read — `pagination.*` as the manager reads it; `makePaginationSettings()` (`Plain` cursors) unless a suite is exercising a protected token or the sizes. */
+    readonly paginationSettings?: PaginationSettings;
 
     /** An enabled annotator, for the suites that assert what rides a statement out. */
     readonly annotator?: StatementAnnotator;
@@ -46,12 +48,14 @@ export function buildQueryBuilderServices(overrides: QueryBuilderTestServiceOver
 {
     const container = overrides.container ?? createTestServiceContainer();
     const cipher = new ColumnCipher(container);
+    const paginationSettings = overrides.paginationSettings ?? makePaginationSettings();
 
     return {
         grammar: QueryGrammarResolver.resolve(new PostgresDialect()),
         assembler: new RowAssembler(new RowDecoder(), cipher),
         debugRenderer: new DebugSqlRenderer(),
-        cursorCodec: new CursorCodec(container, overrides.cursorProtection ?? CursorProtection.Plain),
+        cursorCodec: new CursorCodec(container, paginationSettings.cursor),
+        paginationRequestReader: new PaginationRequestReader(paginationSettings),
         annotator: overrides.annotator ?? StatementAnnotator.disabled(),
         columnCipher: cipher,
         settings: {

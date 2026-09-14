@@ -254,4 +254,5 @@ The instance is cached per request, so repeated calls are free. Most handlers ne
 - [XML requests and responses](./xml.md) — `request.xml()` and `response.xml()`, the hardened XML engine behind the `xml` negotiation branch.
 - [Routing — Producible media types](../routing.md#producible-media-types-and-the-406-gate) — `.produces(...)` on routes and groups, and the kernel `406` gate in full.
 - [Exception Handling — Negotiated rendering](../exception-handling.md#negotiated-rendering-json-vs-html) — how error responses pick JSON vs HTML, and the built-in HTML error page.
+- [Pagination — The errors a client sees](../../pagination/json-envelope.md#the-errors-a-client-sees) — the `422` and `400` a paging client receives, and why it sends `Accept: application/json` to get them as JSON.
 - [Request](./request.md) — the rest of the typed request surface that `context.request` exposes.

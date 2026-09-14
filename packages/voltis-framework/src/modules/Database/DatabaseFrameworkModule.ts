@@ -11,11 +11,13 @@ import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/Postgr
 import { setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { TlsVerifyGapDetector } from "@voltis/modules/Database/Internal/TlsVerifyGapDetector";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
+import type { PaginationConfigShape } from "@voltis/modules/Pagination/Config/PaginationConfig";
 import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBudget";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
@@ -47,8 +49,12 @@ const FALLBACK_APPLICATION_NAME = "Voltis Application";
  *                   structure — including a socket-free dry run of
  *                   target resolution per configured side, so a
  *                   malformed URL or out-of-domain number fails at
- *                   boot, never at first query), constructs the
- *                   singleton `DatabaseManager` (no sockets), binds
+ *                   boot, never at first query), reads the
+ *                   `pagination.*` tree the Pagination module
+ *                   validated earlier in the same pass (the cursor
+ *                   protection and the page-size default and
+ *                   ceiling), constructs the singleton
+ *                   `DatabaseManager` (no sockets), binds
  *                   it on the global accessor (so `DB.*` / `db()`
  *                   work from any later hook without a container
  *                   round-trip), and registers the injectable
@@ -97,7 +103,15 @@ export class DatabaseFrameworkModule extends FrameworkModule
         const driver = this.createDriver();
         DatabaseConfigValidator.validate(databaseConfig, driver, fallbackApplicationName);
 
-        const manager = new DatabaseManager(databaseConfig, container, fallbackApplicationName, driver);
+        // The Pagination module validated the `pagination.*` tree earlier
+        // in this same register pass — it precedes this module in
+        // `FrameworkModules.ts` — so the read cannot see an unjudged
+        // value. The manager's settings are value-equal to the container's
+        // `PaginationSettings`: two readers of one tree, and rebinding the
+        // container's changes nothing here.
+        const paginationSettings = PaginationSettings.fromConfig(config.getOrFail<PaginationConfigShape>("pagination"));
+
+        const manager = new DatabaseManager(databaseConfig, container, fallbackApplicationName, driver, paginationSettings);
 
         this.manager = manager;
         this.driver = driver;

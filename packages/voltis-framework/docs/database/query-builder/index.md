@@ -97,7 +97,8 @@ await db().update(users).set({ plan: 'pro' }).where(users.id.eq(id)).execute();
 
 // Page — a keyset walk with protected cursors
 const page = await db().from(users).orderBy(users.createdAt.desc()).paginate({ size: 20 });
-// → { items, hasNext, hasPrevious, nextCursor, previousCursor }
+// … or paginate(context.request, { defaultSize: 20 }) at the HTTP boundary — the page comes back with its links
+// → a Page: items, size, count, hasNext, hasPrevious, nextCursor, previousCursor — serialising to { data, meta }
 
 // Stream — one row at a time over a server-side cursor
 for await (const user of db().from(users).stream())
@@ -166,7 +167,7 @@ The example app's `DatabaseDemo` module (`apps/example-app/modules/DatabaseDemo/
 - [Locking reads](./locking.md) — the four strengths, `LockOptions`, why a lock needs a transaction, terminals under a lock, nested locks, timeouts and what cannot lock.
 - [Streaming](./streaming.md) — `stream()`, what a suspended cursor holds and why the idle watchdog exists, no mid-read cancellation, failures, streams inside a transaction and observability.
 - [Chunking](./chunking.md) — `chunk()` in both forms, what every keyset walk requires, boundaries, walking a custom key, the guarantees and connection use.
-- [Pagination](./pagination.md) — `paginate()` and the `Page` invariant, ordering into a keyset, protected cursors and `scope`, handling a bad cursor, and `paginateByOffset()`.
+- [Pagination](./pagination.md) — `paginate()` and the `Page` invariant, ordering into a keyset, protected cursors and `scope`, handling a bad cursor, and `paginateByOffset()` — and the request forms of both, whose contract is the [Pagination module's](../../pagination/index.md).
 
 **Cross-cutting**
 

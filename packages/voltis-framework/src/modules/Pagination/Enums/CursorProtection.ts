@@ -1,6 +1,6 @@
 /**
  * How a keyset pagination cursor is protected on its way through the
- * client (`database.pagination.cursor`, overridable per call with
+ * client (`pagination.cursor`, overridable per call with
  * `paginate({ cursor })`).
  *
  *   Encrypted — the default: the cursor is unreadable, unforgeable and
@@ -14,7 +14,8 @@
  *   Plain     — inspectable and unverified: the documented opt-out for
  *               cursors a client is meant to read.
  *
- * Every refusal is one `InvalidCursorError`, whatever the mode.
+ * The Database codec applies the mode; every refusal is one
+ * `InvalidCursorError`, whatever the mode.
  */
 export const CursorProtection = {
     Encrypted: "encrypted",

@@ -110,15 +110,16 @@ export class QueryBuilderDemoCommand extends ConsoleCommand
             }
             this.io.info(`stream() pulled ${streamedRowCount} row(s) in batches of 2.`);
 
-            // Keyset pagination: the cursor carries the ordering values,
-            // encrypted by default.
+            // Keyset pagination, the options form — no request in a
+            // console command: the cursor carries the ordering values,
+            // encrypted by default. A page knows its own count and size.
             const firstPage = await db().from(users).orderBy(users.id.asc()).paginate({ size: 3 });
             const secondPage = firstPage.nextCursor === null
                 ? null
                 : await db().from(users).orderBy(users.id.asc()).paginate({ size: 3, after: firstPage.nextCursor });
             this.io.info(
-                `paginate(): page one holds ${firstPage.items.length} row(s), `
-                + `page two ${secondPage === null ? 'does not exist' : `holds ${secondPage.items.length} row(s)`}.`
+                `paginate(): page one holds ${firstPage.count} of a size-${firstPage.size} page, `
+                + `page two ${secondPage === null ? 'does not exist' : (secondPage.isEmpty() ? 'is empty' : `holds ${secondPage.count} row(s)`)}.`
             );
             this.io.newline();
 

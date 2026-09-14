@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
@@ -68,7 +69,8 @@ function buildHarness(scriptConnection?: (fakeConnection: FakeDriverConnection) 
         },
         container,
         "fallback-app",
-        driver
+        driver,
+        makePaginationSettings()
     );
 
     return {

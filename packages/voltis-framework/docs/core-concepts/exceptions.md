@@ -69,7 +69,7 @@ All of these extend `HttpException`, which in turn extends the native `Error` cl
 
 ### Raised by the framework
 
-A second family of `HttpException` subclasses is raised by the framework itself when a request violates a protocol-level contract. They are exported from `voltis/http` like the classes above and dispatch through the same exception pipeline — reference them in handler mappings (`{ exceptions: [PayloadTooLargeException], handler: ... }`) or `instanceof` checks when you want custom reporting or rendering — but you will rarely construct one yourself.
+A second family of `HttpException` subclasses is raised by the framework itself when a request violates a protocol-level contract. They are exported from `voltis/http` like the classes above — except where the table names another module, whose HTTP-facing layer owns the class — and dispatch through the same exception pipeline — reference them in handler mappings (`{ exceptions: [PayloadTooLargeException], handler: ... }`) or `instanceof` checks when you want custom reporting or rendering — but you will rarely construct one yourself.
 
 | Class | Status | Code | Raised when |
 |---|---|---|---|
@@ -81,6 +81,8 @@ A second family of `HttpException` subclasses is raised by the framework itself 
 | `NotAcceptableException` | 406 | `not_acceptable` | Content negotiation fails — the route cannot produce any representation the request's `Accept` header allows. See [Content negotiation](./http/content-negotiation.md). |
 | `UntrustedHostException` | 400 | `untrusted_host` | The request's effective host is not in the configured trusted-hosts allowlist. See [Trusted hosts](./http/trusted-hosts.md). |
 | `ConflictingForwardedHeadersException` | 400 | `conflicting_forwarded_headers` | A request carries both the RFC 7239 `Forwarded` header and legacy `X-Forwarded-*` headers while RFC 7239 mode is enabled. See [Trusted proxies](./http/trusted-proxies.md). |
+| `InvalidSignatureException` | 403 | `invalid_signature` | A request to a signed route carries a missing, invalid or expired signature — raised by the `signed` middleware and by `hasValidSignature()` callers that choose to. See [Signed URLs](./signed-urls.md#protecting-a-route--the-signed-middleware). |
+| `InvalidCursorException` | 400 | `invalid_cursor` | The request form of the query builder's `paginate()` was handed a pagination cursor the walk refused — tampered, minted for another query or `scope`, expired with a rotated key, or sent in the wrong direction. Exported from `voltis/pagination`. See [Pagination — Errors](../pagination/errors.md#invalidcursorexception). |
 
 The framework raises each of these with a specific, actionable message (the offending `Content-Type`, the actual byte count, the rejected host, the malformed parameter's name), so the constructor defaults rarely appear on the wire. The `Code` values are the stable contract — API clients and log pipelines can branch on them without parsing message text.
 

@@ -14,8 +14,9 @@ import { registerDatabaseDemoRoutes } from '@modules/DatabaseDemo/Interface/Rout
  * (`GET /database/query-builder/compile`, socket-free; the read tour
  * on `GET /database/query-builder`; the write tour on
  * `POST /database/query-builder`; `GET /database/query-builder/stream`;
- * `GET /database/query-builder/page`). Console: `bun voltis db:demo`
- * and `bun voltis db:query-demo`.
+ * `GET /database/query-builder/page` and
+ * `GET /database/query-builder/offset-page`, both read from the
+ * request). Console: `bun voltis db:demo` and `bun voltis db:query-demo`.
  *
  * It is Interface-plus-Schema only: it has no domain of its own and
  * exists purely to demonstrate how a real app talks to its database.

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
+import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 
 /**
  * The three cursor protections. Their literals are configuration
- * (`database.pagination.cursor`) and a per-call option, so both the
+ * (`pagination.cursor`) and a per-call option, so both the
  * spellings and the fact that there are exactly three are contract —
  * the validator's refusal names all three back to the operator.
  */

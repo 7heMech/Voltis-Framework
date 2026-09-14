@@ -18,6 +18,7 @@ Here is what your production server needs:
     main.compiled.js      ← the bundle you run
   config/                 ← deploy EVERY file, exactly as your app ships them
     app.ts
+    console.ts
     cors.ts
     database.ts
     datetime.ts
@@ -25,12 +26,13 @@ Here is what your production server needs:
     hashing.ts
     http.ts
     logging.ts
+    pagination.ts
     validation.ts
   env.schema.ts           ← required
   .env                    ← required (or set the vars via your environment)
 ```
 
-> **Every config file is required — none are optional.** Voltis treats the `config/` directory as part of your application's contract: deploy all of it, and never delete a file because you "aren't using that feature". A missing config file is a deployment error, not a supported lighter-weight mode. The framework enforces this uniformly — a missing `config/app.ts`, `config/cors.ts`, `config/database.ts`, `config/datetime.ts`, `config/encryption.ts`, `config/hashing.ts`, `config/http.ts`, `config/logging.ts`, or `config/validation.ts` **fails the boot** with a clear `*ConfigMissingError` rather than starting half-configured.
+> **Every config file is required — none are optional.** Voltis treats the `config/` directory as part of your application's contract: deploy all of it, and never delete a file because you "aren't using that feature". A missing config file is a deployment error, not a supported lighter-weight mode. The framework enforces this uniformly — a missing `config/app.ts`, `config/console.ts`, `config/cors.ts`, `config/database.ts`, `config/datetime.ts`, `config/encryption.ts`, `config/hashing.ts`, `config/http.ts`, `config/logging.ts`, `config/pagination.ts`, or `config/validation.ts` **fails the boot** with a clear `*ConfigMissingError` rather than starting half-configured.
 
 **`dist/`** is the only thing `voltis build` produces. Everything else stays in your application root, exactly where it is in development.
 
@@ -115,6 +117,7 @@ A missing config file is a **deployment error to fix**, never a supported mode �
 | `config/hashing.ts` | `HashingConfigMissingError` |
 | `config/http.ts` | `HttpConfigMissingError` |
 | `config/logging.ts` | `LoggingConfigMissingError` |
+| `config/pagination.ts` | `PaginationConfigMissingError` |
 | `config/validation.ts` | `ValidationConfigMissingError` |
 
 This is uniform: every required config file — `config/app.ts` included — fails the boot the moment it is missing, and none fall back to a built-in default. An empty or absent `config/` directory does not start a half-configured server; it stops at the first missing file with the matching error above. Ship all of `config/` and treat each file as mandatory.
@@ -124,7 +127,8 @@ The same posture applies at the **value** level where a key is load-bearing:
 - A `config/http.ts` that is present but whose required `maxBodySize` is missing or malformed fails the boot with `InvalidBodySizeLimitError` — the server never starts on a request-body cap you did not choose. See [Request size limits](../core-concepts/http/request-size-limits.md).
 - A `config/app.ts` whose `app.url` is absent, or is a non-empty value that is not a valid absolute `http(s)` URL, fails the boot with `InvalidApplicationUrlError` — so a typo'd base is caught at boot, not on the first redirect or signed-URL request. Set `app.url` to your public URL, or to `""` to explicitly opt out of absolute URL generation (an app that never builds absolute links); building an absolute URL while opted out then fails loud at the call. See [URL generation](../core-concepts/url-generation.md).
 - A `config/http.ts` whose optional `securityHeaders` block carries a malformed value — a misspelled enum token, a non-safe-integer HSTS `maxAgeSeconds`, or a policy string with header-unsafe characters — fails the boot with `InvalidSecurityHeadersConfigError`; the server never starts silently unhardened. See [Security response headers](../core-concepts/http/security-headers.md).
-- A `config/database.ts` that is present but structurally wrong — an unknown driver, a `default` naming no configured connection, a malformed `ssl` block, a pool number outside its honest domain, an `annotations` / `streaming` / `pagination` block carrying a value outside its domain, or a connection URL that cannot resolve — fails the boot with `DatabaseConfigInvalidError` (or the driver's own resolution error). Shape is code and always loud; whether an unreachable database aborts the boot is the separate `database.bootCheck` policy (`"off"` \| `"warn"` \| `"require"`).
+- A `config/pagination.ts` that is present but whose `cursor` names no cursor protection, whose `defaultSize`, `maxSize` or `maxLinkWindow` is not a positive whole number, or whose `defaultSize` exceeds `maxSize` fails the boot with `PaginationConfigInvalidError` — every paged request is sized, and every page-link window bounded, by values you chose, never by a stand-in.
+- A `config/database.ts` that is present but structurally wrong — an unknown driver, a `default` naming no configured connection, a malformed `ssl` block, a pool number outside its honest domain, an `annotations` / `streaming` block carrying a value outside its domain, or a connection URL that cannot resolve — fails the boot with `DatabaseConfigInvalidError` (or the driver's own resolution error). Shape is code and always loud; whether an unreachable database aborts the boot is the separate `database.bootCheck` policy (`"off"` \| `"warn"` \| `"require"`).
 
 ### Clear sign something is wrong
 
@@ -143,10 +147,10 @@ Before going live, confirm the following:
 - [ ] All required environment variables are set via your process manager or a `.env` file in the working directory.
 - [ ] **`APP_KEY` is set in the production environment** with a fresh production key, never the same value as dev. Boot fails with `EncryptionKeyMissingError` or `InvalidKeyFormatError` if it's missing or malformed. See [Encryption — Configuration](../encryption/configuration.md).
 - [ ] If rotating `APP_KEY`, the previous value is in `APP_PREVIOUS_KEYS` **before** the new key is rolled out. See [Encryption — Key rotation](../encryption/key-rotation.md).
-- [ ] **Keyset pagination cursors and encrypted columns depend on `APP_KEY` too.** The default `pagination.cursor: 'encrypted'` (and `'signed'`) protects every cursor under the app key, and every `.encrypted()` column is sealed under it — so a rotation without the previous key listed invalidates every cursor a client still holds and fails every encrypted-column read. Rotate with `APP_PREVIOUS_KEYS` in place. See [Pagination — cursors](../database/query-builder/pagination.md#cursors) and [Encrypted columns — key rotation](../database/query-builder/encrypted-columns.md#key-rotation).
+- [ ] **Keyset pagination cursors and encrypted columns depend on `APP_KEY` too.** The default `pagination.cursor: 'encrypted'` in `config/pagination.ts` (and `'signed'`) protects every cursor under the app key, and every `.encrypted()` column is sealed under it — so a rotation without the previous key listed invalidates every cursor a client still holds and fails every encrypted-column read. Rotate with `APP_PREVIOUS_KEYS` in place. See [Pagination — cursors](../database/query-builder/pagination.md#cursors) and [Encrypted columns — key rotation](../database/query-builder/encrypted-columns.md#key-rotation).
 - [ ] **Secrets are not committed to source control.**
 - [ ] If the app runs behind a reverse proxy or load balancer, **`TRUSTED_PROXIES` is set** to the proxy's address(es) — otherwise client IP, scheme, and host reflect the proxy, not the client. See [Trusted proxies](../core-concepts/http/trusted-proxies.md).
-- [ ] If the app builds absolute URLs from the request host (password-reset / confirmation links, redirects), **`TRUSTED_HOSTS` is set** to your public host(s) — the host firewall then rejects a spoofed `Host` with `400`. See [Trusted hosts](../core-concepts/http/trusted-hosts.md).
+- [ ] If the app builds absolute URLs from the request host (password-reset / confirmation links, redirects, and every paginated response's `links`, which are request-host URLs by default), **`TRUSTED_HOSTS` is set** to your public host(s) — the host firewall then rejects a spoofed `Host` with `400`, so a shared cache in front of the app cannot be seeded with links to a host you do not own. See [Trusted hosts](../core-concepts/http/trusted-hosts.md) and [Pagination — Links and URLs](../pagination/links-and-urls.md#how-a-link-is-built).
 - [ ] **`APP_URL` is your real public URL** (e.g. `https://app.example.com`) — [URL generation](../core-concepts/url-generation.md), [signed URLs](../core-concepts/signed-urls.md), and [redirects](../core-concepts/redirects.md) build absolute links against it (request-independent, by design), so a stale value sends every generated link — including signed verification / reset links — to the wrong host. It is validated at boot: a malformed value fails with `InvalidApplicationUrlError` rather than shipping broken links, and `""` is the explicit opt-out for an app that builds no absolute URLs.
 - [ ] **`APP_ENV=production` is set** so cookies are marked `Secure` (HTTPS-only) — the default `secure: "auto"` resolves to off in any non-production environment, so a misset `APP_ENV` silently ships cookies without `Secure`. See [Cookies](../core-concepts/http/cookies.md).
 - [ ] **Database credentials come from the environment** — `DB_URL` (cloud-style, wins whole over the discrete fields) or the discrete `DB_*` vars. The shipped `config/database.ts` carries dev defaults (`localhost` / `voltis_dev`); those must never survive into production. See [Database — Configuration](../database/configuration.md).
@@ -212,4 +216,5 @@ A future Voltis release will allow config files to be bundled directly into the 
 - [Cookies](../core-concepts/http/cookies.md) — the secure-by-default cookie subsystem; `secure: "auto"` keys off `APP_ENV=production`.
 - [Security response headers](../core-concepts/http/security-headers.md) — the default hardening headers, their `InvalidSecurityHeadersConfigError` boot validation, and the HSTS-behind-a-proxy deployment walkthrough.
 - [Database — Configuration](../database/configuration.md) — the `DB_*` env vars, the required `config/database.ts` keys, and the boot-time validation behind the checklist's database items.
+- [Pagination — Configuration](../pagination/configuration.md) — the required `config/pagination.ts` keys, their boot validation, and the cursor-protection note behind the checklist's `APP_KEY` item.
 - [Query builder](../database/query-builder/index.md) — the pages behind the checklist's `pagination.cursor`, encrypted-column and `streaming.idleTimeoutMs` items.

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
@@ -69,7 +70,8 @@ function buildHarness(options: {
         },
         container,
         "fallback-app",
-        driver
+        driver,
+        makePaginationSettings()
     );
 
     return {

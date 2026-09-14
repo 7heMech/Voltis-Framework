@@ -1,7 +1,9 @@
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
+import type { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
@@ -29,8 +31,11 @@ export type LiveManagerOptions = {
     /** Varies the keys, for the rotation cases. */
     readonly encryptionOverrides?: MakeEncryptionManagerOverrides;
 
-    /** Merged over the generated tree — annotations, pagination, logging and the pool's own numbers. */
+    /** Merged over the generated tree — annotations, logging and the pool's own numbers. */
     readonly databaseConfig?: Partial<DatabaseConfigShape>;
+
+    /** The settings the cursor codec and the request reader read; `makePaginationSettings()` (`Plain` cursors) when omitted. */
+    readonly paginationSettings?: PaginationSettings;
 
     /** Merged over the harness's connection entry — pool sizes, timeouts, a read side. */
     readonly connectionOverrides?: Record<string, unknown>;
@@ -77,7 +82,8 @@ export async function withLiveManager<ReturnType>(
         },
         container,
         "voltis-live-tests",
-        new PostgresDriver()
+        new PostgresDriver(),
+        options.paginationSettings ?? makePaginationSettings()
     );
 
     try

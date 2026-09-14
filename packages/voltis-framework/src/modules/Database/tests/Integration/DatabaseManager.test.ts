@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
@@ -103,7 +104,7 @@ function buildManagerHarness(
         "DatabaseRequestState"
     );
 
-    const manager = new DatabaseManager(databaseConfig, container, "fallback-app", driver);
+    const manager = new DatabaseManager(databaseConfig, container, "fallback-app", driver, makePaginationSettings());
 
     return { manager, driver, readConnections, writeConnections };
 }

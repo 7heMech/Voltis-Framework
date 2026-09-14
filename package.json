@@ -21,6 +21,7 @@
         "test:container": "cd packages/voltis-framework && bun test ./src/modules/Container/tests",
         "test:console": "cd packages/voltis-framework && bun test ./src/modules/Console/tests",
         "test:logging": "cd packages/voltis-framework && bun test ./src/modules/Logging/tests",
+        "test:pagination": "cd packages/voltis-framework && bun test ./src/modules/Pagination/tests",
         "test:hashing": "cd packages/voltis-framework && bun test ./src/modules/Hashing/tests",
         "test:hashing:slow": "cd packages/voltis-framework && VOLTIS_TEST_SLOW=true bun test ./src/modules/Hashing/tests",
         "test:database": "cd packages/voltis-framework && bun test ./src/modules/Database/tests",

@@ -240,4 +240,6 @@ import { RouteUrlGenerationError, UnknownRouteNameError } from "voltis/http";
 - [Signed URLs](./signed-urls.md) — `signedRoute` / `temporarySignedRoute` for tamper-proof links, built on the generator above.
 - [Redirects](./redirects.md) — `context.redirect.route(...)` issues a redirect to a named route using this same generator.
 - [The request URL](./http/url.md) — `request.url` (the inbound, proxy-aware URL) behind `request.uri()`.
+- [Pagination — Links and URLs](../pagination/links-and-urls.md) — why pagination links are built from the request rather than from `app.url`.
+- [Pagination — Signed URLs and pagination](../pagination/paginating-requests.md#signed-urls-and-pagination) — `hasValidSignatureWhileIgnoring()` for a signed listing that pages.
 - [Controllers](./controllers.md) — the controller-action references `action(...)` resolves, and how services are injected.

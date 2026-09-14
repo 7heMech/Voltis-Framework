@@ -56,6 +56,7 @@ export { LockNotAvailableError } from "@voltis/modules/Database/Errors/LockNotAv
 export { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
 export { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
 export { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
+export { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
 export { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamIdleTimeoutError";
 export { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
 export { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
@@ -70,7 +71,6 @@ export { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
 export { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
 export { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
 export { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
-export { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
 export { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
 
 // Schema DSL — `table()` / `alias()` and the column builders. Every
@@ -218,6 +218,7 @@ export type { BootCheckReport, BootCheckOutcome, BootCheckStatus } from "@voltis
 export type { BootCheckFailureReason } from "@voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
 export type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/DatabaseShutdownReport";
 export type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/DatabaseQueryFailureCode";
+export type { DatabaseQueryBuildCode } from "@voltis/modules/Database/Types/DatabaseQueryBuildCode";
 
 // Config shape — used for type annotations in `config/database.ts`
 export type {
@@ -232,7 +233,6 @@ export type {
     DatabaseTransactionsConfig,
     DatabaseAnnotationsConfig,
     DatabaseStreamingConfig,
-    DatabasePaginationConfig,
 } from "@voltis/modules/Database/Config/DatabaseConfig";
 
 // The query builder's type-only surface — userland names what
@@ -252,15 +252,13 @@ export type { ExplainOptions } from "@voltis/modules/Database/Query/Execution/Ty
 export type { ExplainPlan, PlanNode } from "@voltis/modules/Database/Query/Execution/Types/ExplainPlan";
 
 // Streaming, chunking and pagination — TYPE-ONLY: userland names what
-// `stream()` returns and what a page carries, and annotates the option
-// bags it passes as plain object literals. `Cursor` is branded, so a
-// page's cursor round-trips through userland's own types without a
-// plain string being able to pose as one.
+// `stream()` returns and annotates the option bags it passes as plain
+// object literals. What a page IS — the `Page` / `OffsetPage` classes,
+// the branded `Cursor` they carry and the `CursorProtection`
+// vocabulary — lives on `voltis/pagination`: one import path.
 export type { ResultStream } from "@voltis/modules/Database/Query/Execution/ResultStream";
 export type { StreamOptions } from "@voltis/modules/Database/Query/Builders/Types/StreamOptions";
 export type { ChunkOptions } from "@voltis/modules/Database/Query/Builders/Types/ChunkOptions";
 export type { PaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/PaginateOptions";
+export type { RequestPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/RequestPaginateOptions";
 export type { OffsetPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/OffsetPaginateOptions";
-export type { Page } from "@voltis/modules/Database/Query/Builders/Types/Page";
-export type { OffsetPage } from "@voltis/modules/Database/Query/Builders/Types/OffsetPage";
-export type { Cursor } from "@voltis/modules/Database/Query/Execution/Types/Cursor";

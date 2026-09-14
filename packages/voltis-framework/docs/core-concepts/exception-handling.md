@@ -1050,6 +1050,7 @@ export const CalendarController = bindController(CalendarControllerDefinition);
 ## Related
 
 - [Exceptions](./exceptions.md) — the full list of throwable exception classes and controller helper methods.
+- [Pagination — Errors](../pagination/errors.md#invalidcursorexception) — `InvalidCursorException`, the one framework-raised `HttpException` that lives outside `voltis/http`, and how the default handler renders it.
 - [Controllers](./controllers.md) — controller actions, DI, and the response contract.
 - [Middleware](./middleware.md) — throwing from middleware.
 - [Kernels — Exception handler resolution](../system/kernels.md#exception-handler-resolution) — where `HttpKernel.exceptionHandlers` sits in the request lifecycle, and the per-layer crash semantics in full.
