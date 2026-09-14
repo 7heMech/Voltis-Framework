@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { PageInvariantError } from "@voltis/modules/Pagination/Errors/PageInvariantError";
 import { PaginationConfigInvalidError } from "@voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
 import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
 
@@ -25,6 +26,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: PaginationConfigInvalidError,
         expectedCode: "pagination-config-invalid",
         construct: (options) => new PaginationConfigInvalidError("pagination.maxSize", "received 0 — use a positive whole number.", options),
+    },
+    {
+        className: "PageInvariantError",
+        errorClass: PageInvariantError,
+        expectedCode: "pagination-page-invariant",
+        construct: (options) => new PageInvariantError("size takes a positive safe integer — received 0", options),
     },
 ];
 
@@ -113,6 +120,13 @@ describe("Pagination module errors", () => {
                 "Pagination config value 'pagination.cursor' is invalid: received 'sealed' — use \"encrypted\", \"signed\" or \"plain\". " +
                 "Fix it in your app's 'config/pagination.ts' and reboot."
             );
+        });
+    });
+
+    describe("PageInvariantError — the problem is carried verbatim under a fixed lead-in", () => {
+        test("names what could not form a page", () => {
+            expect(new PageInvariantError("a page of size 2 cannot hold 3 items").message)
+                .toBe("A page cannot be built: a page of size 2 cannot hold 3 items");
         });
     });
 });

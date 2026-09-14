@@ -5,9 +5,21 @@ import { describe, expect, test } from "bun:test";
 
 import * as paginationBarrel from "@voltis/modules/Pagination/main";
 import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
+import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
+import { Page } from "@voltis/modules/Pagination/Page";
 import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
 import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
-import type { Cursor, PaginationConfigShape, PaginationSettingsFields } from "@voltis/modules/Pagination/main";
+import type {
+    Cursor,
+    OffsetPageEnvelope,
+    OffsetPageFields,
+    OffsetPageMeta,
+    PageEnvelope,
+    PageFields,
+    PageMeta,
+    PaginationConfigShape,
+    PaginationSettingsFields,
+} from "@voltis/modules/Pagination/main";
 
 describe("voltis/pagination export surface", () => {
     test("the runtime surface is EXACTLY the deliberate public API — additions and leaks both fail here", () => {
@@ -16,6 +28,9 @@ describe("voltis/pagination export surface", () => {
         // decision and must be made here deliberately.
         expect(Object.keys(paginationBarrel).sort()).toEqual([
             "CursorProtection",
+            "OffsetPage",
+            "Page",
+            "PageInvariantError",
             "PaginationConfigInvalidError",
             "PaginationError",
             "PaginationSettings",
@@ -26,6 +41,8 @@ describe("voltis/pagination export surface", () => {
         expect(paginationBarrel.CursorProtection).toBe(CursorProtection);
         expect(paginationBarrel.PaginationError).toBe(PaginationError);
         expect(paginationBarrel.PaginationSettings).toBe(PaginationSettings);
+        expect(paginationBarrel.Page).toBe(Page);
+        expect(paginationBarrel.OffsetPage).toBe(OffsetPage);
 
         // A userland `catch (e) { e instanceof PaginationError }` must
         // match errors thrown by framework internals — identity, not
@@ -38,26 +55,48 @@ describe("voltis/pagination export surface", () => {
         expect(paginationBarrel.CursorProtection).toEqual({ Encrypted: "encrypted", Signed: "signed", Plain: "plain" });
     });
 
-    test("the branded cursor, the config shape and the settings fields are nameable from the barrel — and stay type-only", () => {
+    test("the branded cursor, the page field and envelope types, the config shape and the settings fields are nameable from the barrel — and stay type-only", () => {
         // Compile-time half (held by `bun run typecheck`): the type-only
         // imports above resolve from the barrel, and the annotations
         // match the surfaces they name.
         const carriedCursor: Cursor | null = null;
+        const pageFields: PageFields<number> = { items: [1], size: 1, nextCursor: null, previousCursor: null };
+        const offsetPageFields: OffsetPageFields<number> = { items: [1], page: 1, size: 1, hasNext: false, total: null };
+        const pageEnvelope: PageEnvelope<number> = new Page(pageFields).toJSON();
+        const offsetPageEnvelope: OffsetPageEnvelope<number> = new OffsetPage(offsetPageFields).toJSON();
+        const pageMeta: PageMeta = pageEnvelope.meta;
+        const offsetPageMeta: OffsetPageMeta = offsetPageEnvelope.meta;
         const shippedConfig: PaginationConfigShape = { cursor: "encrypted", defaultSize: 20, maxSize: 100 };
         const settingsFields: PaginationSettingsFields = { cursor: CursorProtection.Plain, defaultSize: 1, maxSize: 1 };
 
         expect(carriedCursor).toBeNull();
+        expect(pageMeta.count).toBe(1);
+        expect(offsetPageMeta.lastPage).toBeNull();
         expect(shippedConfig.maxSize).toBe(100);
         expect(new PaginationSettings(settingsFields).defaultSize).toBe(1);
 
         // Runtime half: a type export carries no runtime key.
-        expect("Cursor" in paginationBarrel).toBe(false);
-        expect("PaginationConfigShape" in paginationBarrel).toBe(false);
-        expect("PaginationSettingsFields" in paginationBarrel).toBe(false);
+        for (const typeName of [
+            "Cursor",
+            "PageFields",
+            "OffsetPageFields",
+            "PageMeta",
+            "PageEnvelope",
+            "OffsetPageMeta",
+            "OffsetPageEnvelope",
+            "PaginationConfigShape",
+            "PaginationSettingsFields",
+        ])
+        {
+            expect(typeName in paginationBarrel).toBe(false);
+        }
     });
 
-    test("internals stay internal — the validator never leaks", () => {
-        expect("PaginationConfigValidator" in paginationBarrel).toBe(false);
+    test("internals stay internal — the validator and the field guards never leak", () => {
+        for (const internalName of ["PaginationConfigValidator", "PageFieldGuards"])
+        {
+            expect(internalName in paginationBarrel).toBe(false);
+        }
     });
 
     test("package.json maps './pagination' to the module barrel, so userland 'voltis/pagination' imports resolve", () => {

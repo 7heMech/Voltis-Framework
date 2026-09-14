@@ -1,16 +1,19 @@
 import { describe, expect, test } from "bun:test";
 
 import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
+import { OffsetPage as OffsetPageClass } from "@voltis/modules/Pagination/OffsetPage";
+import { Page as PageClass } from "@voltis/modules/Pagination/Page";
 import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
 import { archive } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
 import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
 
 /**
- * The streaming and pagination surfaces. `Page` is public API a client
- * holds tokens from, so its shape is pinned here: the two flags and
- * the two cursors, with the invariant that a cursor is present exactly
- * when its flag is true.
+ * The streaming and pagination surfaces. A page is public API a client
+ * holds tokens from, so what the terminals resolve to is pinned here:
+ * the Pagination module's `Page` / `OffsetPage` classes over the
+ * query's own row type, with the two flags and the two cursors, and
+ * the invariant that a cursor is present exactly when its flag is true.
  *
  * The teeth are in `bun run typecheck`.
  */
@@ -21,13 +24,34 @@ type Expect<Condition extends true> = Condition;
 
 const builders = new QueryBuilderFactory(buildQueryBuilderDependencies());
 
-declare function pageOf(): ReturnType<ReturnType<typeof builders.from<typeof archive>>["paginate"]>;
-declare function offsetPageOf(): ReturnType<ReturnType<typeof builders.from<typeof archive>>["paginateByOffset"]>;
+// Never called: each shape is derived from a CALL EXPRESSION, never
+// from `ReturnType<…["paginate"]>` over the method itself — a method
+// type resolves to its LAST overload, so a terminal that gains a second
+// signature would silently re-target a pin derived that way.
+function rowsOf()
+{
+    return builders.from(archive).get();
+}
 
+function pageOf()
+{
+    return builders.from(archive).paginate({ size: 1 });
+}
+
+function offsetPageOf()
+{
+    return builders.from(archive).paginateByOffset({ page: 1, size: 1 });
+}
+
+type ArchiveRow = Awaited<ReturnType<typeof rowsOf>>[number];
 type Page = Awaited<ReturnType<typeof pageOf>>;
 type OffsetPage = Awaited<ReturnType<typeof offsetPageOf>>;
 
 type _PageShape = [
+    // The terminal resolves to the Pagination module's class over the
+    // query's own row type — one class, whichever module constructs it.
+    Expect<Equal<Page, PageClass<ArchiveRow>>>,
+
     // Regression: the flags are DIRECTION-INDEPENDENT. A single
     // `hasMore` meant "after" on a forward walk and "before" on a
     // backward one, which no generic pagination component could read.
@@ -38,18 +62,25 @@ type _PageShape = [
     Expect<Equal<Page["nextCursor"], Cursor | null>>,
     Expect<Equal<Page["previousCursor"], Cursor | null>>,
 
-    // The page carries exactly these keys — no `hasMore` survives.
-    Expect<Equal<keyof Page, "items" | "hasNext" | "hasPrevious" | "nextCursor" | "previousCursor">>,
+    // The size that was asked for and the rows that came back.
+    Expect<Equal<Page["size"], number>>,
+    Expect<Equal<Page["count"], number>>,
 ];
 
 type _OffsetPageShape = [
+    Expect<Equal<OffsetPage, OffsetPageClass<ArchiveRow>>>,
     Expect<Equal<OffsetPage["hasNext"], boolean>>,
     Expect<Equal<OffsetPage["hasPrevious"], boolean>>,
     Expect<Equal<OffsetPage["page"], number>>,
     Expect<Equal<OffsetPage["size"], number>>,
+    Expect<Equal<OffsetPage["count"], number>>,
 
-    // `total` is null unless it was asked for — absence is stated.
+    // `total` is null unless it was asked for — absence is stated —
+    // and the facts derived from it are null with it.
     Expect<Equal<OffsetPage["total"], number | null>>,
+    Expect<Equal<OffsetPage["lastPage"], number | null>>,
+    Expect<Equal<OffsetPage["from"], number | null>>,
+    Expect<Equal<OffsetPage["to"], number | null>>,
 ];
 
 /** Never called: declared so the compiler checks each directive is still an error. */
@@ -91,10 +122,11 @@ function paginationPositives(): void
 
 describe("the streaming and pagination shapes", () => {
     test("every compile-time pin above is enforced by the type checker, not by this runtime pass", () => {
-        const pageShape: _PageShape = [true, true, true, true, true];
-        const offsetPageShape: _OffsetPageShape = [true, true, true, true, true];
+        const pageShape: _PageShape = [true, true, true, true, true, true, true];
+        const offsetPageShape: _OffsetPageShape = [true, true, true, true, true, true, true, true, true, true];
 
         expect([pageShape, offsetPageShape].flat()).not.toContain(false);
+        expect(typeof rowsOf).toBe("function");
         expect(typeof paginationNegatives).toBe("function");
         expect(typeof paginationPositives).toBe("function");
     });

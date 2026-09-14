@@ -251,14 +251,12 @@ export type { ExplainOptions } from "@voltis/modules/Database/Query/Execution/Ty
 export type { ExplainPlan, PlanNode } from "@voltis/modules/Database/Query/Execution/Types/ExplainPlan";
 
 // Streaming, chunking and pagination — TYPE-ONLY: userland names what
-// `stream()` returns and what a page carries, and annotates the option
-// bags it passes as plain object literals. The branded `Cursor` those
-// bags carry, and the `CursorProtection` vocabulary, live on
-// `voltis/pagination` — one import path.
+// `stream()` returns and annotates the option bags it passes as plain
+// object literals. What a page IS — the `Page` / `OffsetPage` classes,
+// the branded `Cursor` they carry and the `CursorProtection`
+// vocabulary — lives on `voltis/pagination`: one import path.
 export type { ResultStream } from "@voltis/modules/Database/Query/Execution/ResultStream";
 export type { StreamOptions } from "@voltis/modules/Database/Query/Builders/Types/StreamOptions";
 export type { ChunkOptions } from "@voltis/modules/Database/Query/Builders/Types/ChunkOptions";
 export type { PaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/PaginateOptions";
 export type { OffsetPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/OffsetPaginateOptions";
-export type { Page } from "@voltis/modules/Database/Query/Builders/Types/Page";
-export type { OffsetPage } from "@voltis/modules/Database/Query/Builders/Types/OffsetPage";

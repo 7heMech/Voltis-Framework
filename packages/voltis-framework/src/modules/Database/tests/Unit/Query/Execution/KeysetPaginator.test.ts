@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
+import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
+import { Page } from "@voltis/modules/Pagination/Page";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
 import { RecordingQueryTarget, driverResult } from "@voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
@@ -160,6 +162,34 @@ describe("KeysetPaginator", () => {
             const page = await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 1 });
 
             expect(Object.keys(page.items[0])).toEqual(["id", "email", "plan", "createdAt", "teamId"]);
+        });
+
+        test("the page is an instance of Page — size is the size that was asked for and count the rows on it", async () => {
+            const builders = buildersOver(walkingTarget());
+            const page = await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 });
+
+            expect(page).toBeInstanceOf(Page);
+            expect(page.size).toBe(2);
+            expect(page.count).toBe(2);
+            expect(page.isEmpty()).toBe(false);
+        });
+
+        test("an empty page through a cursor still constructs — the inclusive cursor back satisfies the class invariant and isEmpty() is true", async () => {
+            // The rows beyond the cursor vanished between requests: the
+            // page has nothing in the direction walked and an INCLUSIVE
+            // cursor back, so `previousCursor !== null` and `hasPrevious`
+            // agree by construction even with no rows to stand on.
+            const first = await buildersOver(walkingTarget([1, 2, 3])).from(archive).orderBy(archive.id.asc()).paginate({ size: 2 });
+            const vanished = buildersOver(walkingTarget([1, 2]));
+            const page = await vanished.from(archive).orderBy(archive.id.asc())
+                .paginate({ size: 2, after: requireCursor(first.nextCursor, "a next cursor on the first page") });
+
+            expect(page).toBeInstanceOf(Page);
+            expect(page.isEmpty()).toBe(true);
+            expect(page.count).toBe(0);
+            expect(page.hasNext).toBe(false);
+            expect(page.hasPrevious).toBe(true);
+            expect(page.previousCursor).not.toBeNull();
         });
     });
 
@@ -446,6 +476,30 @@ describe("KeysetPaginator", () => {
             await joined.orderBy(posts.id.asc()).paginateByOffset({ page: 1, size: 2 });
 
             expect(target.executedStatements).toHaveLength(1);
+        });
+
+        test("the offset page is an OffsetPage — page 2 of size 2 with total 6 reports lastPage 3, from 3 and to 4", async () => {
+            // Two statements, in order: the window (limit 3 offset 2 —
+            // three rows back, so the over-fetch answers hasNext) and
+            // the count the total was asked for.
+            const target = new RecordingQueryTarget();
+
+            target.scriptSequence(
+                driverResult([3, 4, 5].map(archiveRow), ARCHIVE_COLUMNS),
+                driverResult([{ count: "6" }], ["count"])
+            );
+
+            const builders = new QueryBuilderFactory(buildQueryBuilderDependencies(target));
+            const page = await builders.from(archive).orderBy(archive.id.asc()).paginateByOffset({ page: 2, size: 2, withTotal: true });
+
+            expect(page).toBeInstanceOf(OffsetPage);
+            expect(idsOf(page.items)).toEqual([3, 4]);
+            expect(page.total).toBe(6);
+            expect(page.lastPage).toBe(3);
+            expect(page.from).toBe(3);
+            expect(page.to).toBe(4);
+            expect(page.hasNext).toBe(true);
+            expect(page.hasPrevious).toBe(true);
         });
     });
 });

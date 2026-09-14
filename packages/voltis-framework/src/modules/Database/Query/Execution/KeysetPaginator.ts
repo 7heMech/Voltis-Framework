@@ -10,18 +10,18 @@ import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/Statem
 import { StatementNature } from "@voltis/modules/Database/Query/Builders/Internal/StatementNature";
 import { TableReference } from "@voltis/modules/Database/Schema/TableReference";
 import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
+import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
+import { Page } from "@voltis/modules/Pagination/Page";
 import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 import type { KeysetContext } from "@voltis/modules/Database/Query/Execution/Types/KeysetContext";
-import type { OffsetPage } from "@voltis/modules/Database/Query/Builders/Types/OffsetPage";
 import type { OffsetPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/OffsetPaginateOptions";
 import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
 import type { CursorBoundary } from "@voltis/modules/Database/Query/Execution/CursorCodec";
 import type { CursorDirection } from "@voltis/modules/Database/Query/Execution/Types/CursorPayload";
 import type { OrderItemNode, ProjectionItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
-import type { Page } from "@voltis/modules/Database/Query/Builders/Types/Page";
 import type { PaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/PaginateOptions";
 import type { SelectStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
 
@@ -122,12 +122,12 @@ export class KeysetPaginator
             // row itself is the first row of that page.
             if (boundary === null)
             {
-                return { items: rows, hasNext: false, hasPrevious: false, nextCursor: null, previousCursor: null };
+                return new Page<DatabaseRow>({ items: rows, size, nextCursor: null, previousCursor: null });
             }
 
             return isBackward
-                ? { items: rows, hasNext: true, hasPrevious: false, nextCursor: await mint(boundary.cells, "after", true), previousCursor: null }
-                : { items: rows, hasNext: false, hasPrevious: true, nextCursor: null, previousCursor: await mint(boundary.cells, "before", true) };
+                ? new Page<DatabaseRow>({ items: rows, size, nextCursor: await mint(boundary.cells, "after", true), previousCursor: null })
+                : new Page<DatabaseRow>({ items: rows, size, nextCursor: null, previousCursor: await mint(boundary.cells, "before", true) });
         }
 
         // The direction walked is observed by the over-fetch; the
@@ -136,13 +136,12 @@ export class KeysetPaginator
         const hasNext = isBackward ? true : fetched.hasRowsBeyond;
         const hasPrevious = isBackward ? fetched.hasRowsBeyond : token !== null;
 
-        return {
+        return new Page<DatabaseRow>({
             items: rows,
-            hasNext,
-            hasPrevious,
+            size,
             nextCursor: hasNext ? await mint(lastCells, "after", false) : null,
             previousCursor: hasPrevious ? await mint(firstCells, "before", false) : null,
-        };
+        });
     }
 
     public async paginateByOffset(options: OffsetPaginateOptions, countRows: () => Promise<number>): Promise<OffsetPage<DatabaseRow>>
@@ -159,7 +158,10 @@ export class KeysetPaginator
 
         const offset = (page - 1) * size;
 
-        if (Number.isSafeInteger(offset) === false)
+        // The window runs to `page * size` — the position `to` reports
+        // for a full page — so the END must be a safe integer, not
+        // just the offset it starts from.
+        if (Number.isSafeInteger(page * size) === false)
         {
             throw new QueryBuildError(`page ${page} at size ${size} lies past the safe-integer offset ceiling`);
         }
@@ -175,7 +177,7 @@ export class KeysetPaginator
         const rows = await this.context.dependencies.services.assembler.assemble(result, compiled.projection);
         const total = withTotal ? await countRows() : null;
 
-        return { items: rows.slice(0, size), page, size, hasNext: rows.length > size, hasPrevious: page > 1, total };
+        return new OffsetPage<DatabaseRow>({ items: rows.slice(0, size), page, size, hasNext: rows.length > size, total });
     }
 
     /** The cursor's boundary, checked against the walk: as many values as the ordering, and minted for the option it was passed through. */

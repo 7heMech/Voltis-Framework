@@ -53,9 +53,9 @@ import type { KeysetContext } from "@voltis/modules/Database/Query/Execution/Typ
 import type { LockOptions } from "@voltis/modules/Database/Query/Builders/Types/LockOptions";
 import type { NamedQueryLike } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryLike";
 import type { NamedQueryTable } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryColumns";
-import type { OffsetPage } from "@voltis/modules/Database/Query/Builders/Types/OffsetPage";
+import type { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
 import type { OffsetPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/OffsetPaginateOptions";
-import type { Page } from "@voltis/modules/Database/Query/Builders/Types/Page";
+import type { Page } from "@voltis/modules/Pagination/Page";
 import type { PaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/PaginateOptions";
 import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
 import type { QueryState } from "@voltis/modules/Database/Query/Builders/Types/QueryState";

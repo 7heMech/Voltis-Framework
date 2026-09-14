@@ -183,10 +183,12 @@ describe("voltis/database export surface", () => {
         expect(databaseBarrel.ColumnNaming).toEqual({ SnakeCase: "snake-case", AsIs: "as-is" });
     });
 
-    test("the cursor protection vocabulary is not exported from voltis/database — one import path, voltis/pagination", () => {
-        // The pagination vocabulary has one home. A second re-export here
-        // would let two apps type the same setting from two paths and
-        // let the two drift.
+    test("the page classes and the cursor vocabulary are not exported from voltis/database — one import path, voltis/pagination", () => {
+        // What a page is has one home. A second re-export here would
+        // let two apps name the same class from two paths and let the
+        // two drift.
+        expect("Page" in databaseBarrel).toBe(false);
+        expect("OffsetPage" in databaseBarrel).toBe(false);
         expect("CursorProtection" in databaseBarrel).toBe(false);
     });
 
