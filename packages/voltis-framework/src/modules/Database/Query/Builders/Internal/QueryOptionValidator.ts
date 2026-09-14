@@ -70,7 +70,7 @@ export class QueryOptionValidator
         return value;
     }
 
-    /** A condition is a boolean, never a truthy value: `when(0, …)` would silently apply, so a non-boolean is refused naming the verb. */
+    /** A condition is a boolean, never a truthy value: under truthiness `when(teamId, …)` with `teamId = 0` would silently skip, so a non-boolean is refused naming the verb and pointing at the presence forms. */
     public static requireBoolean(value: boolean, optionName: string): boolean
     {
         if (typeof value !== "boolean")

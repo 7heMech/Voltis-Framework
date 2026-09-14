@@ -85,11 +85,15 @@ function captureQueryBuildError(work: () => unknown): QueryBuildError
 }
 
 /**
- * `chunk()` hands back an async generator, so its guards fire at the
- * FIRST pull rather than at the call. Each case below therefore starts
- * the walk, and every fixture is shaped to reach its own guard — a key
- * tuple that does not end in the primary key, for instance, is refused
- * by an earlier check than the one under test.
+ * `chunk()` judges its walk at the CALL — the chunker's constructor
+ * resolves the keys, the join shape and the nullability before a
+ * generator or a callback run is handed back — so every refusal here
+ * is thrown by the `chunk()` call inside the thunk, not by a pull.
+ * Each case still starts the walk, so a refusal that could only be
+ * judged at the first fetch would be caught the same way, and every
+ * fixture is shaped to reach its own guard — a key tuple that does
+ * not end in the primary key, for instance, is refused by an earlier
+ * check than the one under test.
  */
 async function captureWalkRefusal(startWalk: () => AsyncIterable<readonly DatabaseRow[]>): Promise<QueryBuildError>
 {

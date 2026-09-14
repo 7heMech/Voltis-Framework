@@ -10,8 +10,10 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
 
 /**
  * The one surface that renders VALUES into SQL text — `toDebugSql()`
- * and `dump()`, for the developer's eyes, never executed and never
- * called by the framework's own logging. Every `$n` the lexer already
+ * and `dumpDebugSql()` (`dump()` writes the placeholder text and a
+ * parameter count, never this rendering), for the developer's eyes,
+ * never executed and never called by the framework's own logging.
+ * Every `$n` the lexer already
  * consumes is replaced by its parameter as a SQL literal: strings
  * quoted with quote doubling, numbers and bigints as digits, booleans
  * and NULL as keywords, the datetime primitives as quoted ISO text at

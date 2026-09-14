@@ -97,7 +97,7 @@ describe("StatementBuilder — explain()", () => {
     test("both analyze options together are refused FIRST, before either is judged against the statement", async () => {
         const { builders } = harness();
         const error = await captureRejection(() =>
-            builders.from(archive).explain({ analyze: true, analyzeAndWrite: true } as never)
+            builders.from(archive).explain({ analyze: true, analyzeAndWrite: true })
         );
 
         expect(error.message).toContain("explain() takes analyze or analyzeAndWrite, never both");
@@ -106,7 +106,7 @@ describe("StatementBuilder — explain()", () => {
 
     test("analyzeAndWrite on a read is refused — a read performs no write to opt into", async () => {
         const { builders } = harness();
-        const error = await captureRejection(() => builders.from(archive).explain({ analyzeAndWrite: true } as never));
+        const error = await captureRejection(() => builders.from(archive).explain({ analyzeAndWrite: true }));
 
         expect(error.message).toContain("explain({ analyzeAndWrite: true }) is a write's option — a read performs no write");
     });
@@ -125,7 +125,7 @@ describe("StatementBuilder — explain()", () => {
     test("analyzeAndWrite on a write runs", async () => {
         const { target, builders } = harness();
 
-        await builders.update(teams).set({ name: "x" }).where(teams.id.eq(1)).explain({ analyzeAndWrite: true } as never);
+        await builders.update(teams).set({ name: "x" }).where(teams.id.eq(1)).explain({ analyzeAndWrite: true });
 
         expect(target.executedStatements).toHaveLength(1);
     });
@@ -144,7 +144,7 @@ describe("StatementBuilder — explain()", () => {
     test("the unrestricted-write guard still runs under analyzeAndWrite", async () => {
         const { builders } = harness();
         const error = await captureRejection(() =>
-            builders.update(teams).set({ name: "x" }).explain({ analyzeAndWrite: true } as never)
+            builders.update(teams).set({ name: "x" }).explain({ analyzeAndWrite: true })
         );
 
         expect(error).toBeInstanceOf(UnrestrictedWriteError);

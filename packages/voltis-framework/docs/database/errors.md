@@ -166,7 +166,7 @@ postgres://app_user:***@db.internal:5432/app_production — connection refused.
 |---|---|
 | `code` | `"database-connection-lost"` |
 | Fields | `targetDescription: string` |
-| Fires when | An **established** connection died — the backend was terminated, the server restarted, the network dropped — including mid-query. |
+| Fires when | An **established** connection is gone from under its user — the backend was terminated, the server restarted, the network dropped, including mid-query — or was closed deliberately while work still held it: a [pool drain](./pooling.md#the-shutdown-drain) force-closing the connection under an open [stream](./query-builder/streaming.md#failures) or transaction rejects the pending read with this rather than leaving it hanging, and a graceful close the peer never completes, a failed session reset or a failed usability probe after a stream read failure are reported the same way. |
 
 ```
 The database connection to postgres://app_user:***@db.internal:5432/app_production
@@ -325,10 +325,11 @@ or give up.
 ```
 The query was expected to produce at least one row but produced none —
 statement: select balance from accounts where id = $1. Use selectOne()
-(Row | null) for reads that may legitimately match nothing.
+(Row | null) on a raw read, or first() on a builder, for reads that may
+legitimately match nothing.
 ```
 
-**Resolution:** the message states it — a read that may match nothing belongs on `selectOne()`; `scalar()` is for values that must exist. The message names `selectOne()` whichever surface threw; from a builder, the absence-typed read is [`first()`](./query-builder/reading.md#terminals).
+**Resolution:** the message states it — a read that may match nothing belongs on the absence-typed read: `selectOne()` for a raw verb, [`first()`](./query-builder/reading.md#terminals) for a builder; `scalar()` and `value()` are for values that must exist.
 
 ### `RecordNotFoundError`
 
@@ -405,7 +406,7 @@ form, or constrain the data or the expression to the representable domain.
 |---|---|
 | `code` | `"database-column-decryption-failed"` |
 | Fields | `column: string` — the cell's output path (`journal`, or `users.journal` in a nested row) |
-| Fires when | A cell of an **encrypted column** could not be decrypted while its row was being assembled: the stored token is malformed or has been tampered with, it was encrypted under a key the application no longer holds, or it belongs to another column's purpose. The read fails as a whole — a silent `null` would hide corruption or a missing key behind an absent value. |
+| Fires when | A cell of an **encrypted column** could not be decrypted while its row was being assembled: the stored token is malformed or has been tampered with, it was encrypted under a key the application no longer holds, or it belongs to another column's purpose — and, for a declaration that disagrees with the table, a cell that is not text at all (nothing this column's cipher ever wrote) or a JSON column whose decrypted plaintext does not parse. The read fails as a whole — a silent `null` would hide corruption or a missing key behind an absent value. |
 
 ```
 The value in encrypted column 'journal' could not be decrypted: the stored

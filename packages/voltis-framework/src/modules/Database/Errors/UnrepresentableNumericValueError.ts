@@ -9,7 +9,10 @@ import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
  * `UnrepresentableTemporalValueError`: failing loud is the point, and
  * silently bending the value into a nearby representable one is
  * exactly the corruption the guarded decodes exist to prevent. The
- * query rejects; the connection survives.
+ * query rejects; the connection survives — the decode runs in the
+ * assembler after the driver has delivered the rows, so inside a
+ * stream the cursor is closed and the connection passes its
+ * usability probe before it goes back to the pool.
  *
  * The offending text is echoed (capped) deliberately: it is a RESULT
  * value formatted by the server for a numeric type — a bounded

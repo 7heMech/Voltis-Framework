@@ -12,7 +12,9 @@ import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expr
  * is rarely whole, and `.asNumber()` is an INTEGER decode that throws
  * on a fraction, so read the string or divide in the application when
  * a JavaScript number is what you want. A derived numeric expression
- * carries no SQL type, so it takes the integer answer.
+ * carries no SQL type, so its result is TYPED as the string case —
+ * the conservative lens; the cell itself arrives as whatever the
+ * server computed (a number for a float-derived expression).
  */
 type AvgResultOf<Argument> = Argument extends { readonly $sqlType: "float4" | "float8" } ? number : string;
 

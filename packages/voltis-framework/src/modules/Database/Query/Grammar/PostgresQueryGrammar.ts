@@ -1792,10 +1792,12 @@ export class PostgresQueryGrammar implements QueryGrammar
 
     /**
      * The count statement: inline when the count is a plain filter over
-     * the sources — projection, ordering, windows and lock dropped —
-     * and a `count(*)` over the whole statement as a subquery when
-     * distinct, grouping, having, limits or a set operation change what
-     * one row is.
+     * the sources — projection, ordering and windows dropped — and a
+     * `count(*)` over the whole statement as a subquery when distinct,
+     * grouping, having, limits or a set operation change what one row
+     * is, or when a lock is declared: the lock is KEPT, inside the
+     * wrapped statement, because Postgres refuses a locking clause
+     * beside an aggregate and the caller asked for the rows to be held.
      */
     private static countStatementFor(statement: SelectStatementNode | SetOperationNode, countArgument: ExpressionNode | null): SelectStatementNode
     {

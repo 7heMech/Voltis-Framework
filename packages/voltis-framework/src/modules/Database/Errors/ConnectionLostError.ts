@@ -1,11 +1,15 @@
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 
 /**
- * An ESTABLISHED connection died mid-use — server-side termination,
- * network drop, backend crash. The driver never reconnects: after
- * this fires, the connection is permanently unusable and healing
- * happens at the pool's next checkout boundary, never silently
- * mid-flight.
+ * An ESTABLISHED connection is gone from under its user — server-side
+ * termination, network drop, backend crash, or a deliberate close the
+ * work did not expect: a pool drain force-closing a connection an
+ * open stream or transaction still held (the pending read rejects
+ * with this rather than hanging), a graceful close the peer never
+ * completed, a failed session reset or usability probe. The driver
+ * never reconnects: after this fires, the connection is permanently
+ * unusable and healing happens at the pool's next checkout boundary,
+ * never silently mid-flight.
  *
  * `targetDescription` is the redacted target form
  * (`postgres://user:***@host:port/db`) — passwords never appear in

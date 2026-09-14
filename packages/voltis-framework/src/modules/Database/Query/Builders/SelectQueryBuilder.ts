@@ -744,10 +744,11 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
 
     /**
      * One keyset page: the query's own ordering is the keyset, the
-     * first source's primary key is appended as the tie-breaker unless
-     * the ordering already ends in it, and the page carries the
-     * cursors to walk on from either end. Every ordering expression
-     * must be one that can never be NULL.
+     * first source's primary key — and, under an inner or cross join,
+     * the joined table's — is appended as the tie-breaker unless the
+     * ordering already ends in it, and the page carries the cursors to
+     * walk on from either end. Every ordering expression must be one
+     * that can never be NULL, judged against the join shape.
      */
     public async paginate(
         this: ExecutableGuard<State, SelectQueryBuilder<State>>,

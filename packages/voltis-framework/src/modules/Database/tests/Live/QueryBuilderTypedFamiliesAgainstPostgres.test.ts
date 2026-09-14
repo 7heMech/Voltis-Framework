@@ -47,6 +47,14 @@ const APPLICATION_NAME = "voltis-live-qb-families";
 
 const planType = enumType("voltis_live_qb_plan", ["free", "pro"]);
 
+// Declared in an order the alphabet would reverse, so an ordering test can tell declaration order from text order.
+const tierType = enumType("voltis_live_qb_tier", ["pro", "free"]);
+
+const tiers = table("voltis_live_qb_tiers", {
+    id: serial().primary(),
+    tier: tierType,
+});
+
 const documents = table("voltis_live_qb_families", {
     id: serial().primary(),
     plan: planType.default("free"),
@@ -82,6 +90,12 @@ beforeAll(async () => {
     await harness.adminExecuteRaw("create extension if not exists vector");
     await harness.adminExecuteRaw(`
         create type voltis_live_qb_plan as enum ('free', 'pro');
+        create type voltis_live_qb_tier as enum ('pro', 'free');
+        create table voltis_live_qb_tiers (
+            id serial primary key,
+            tier voltis_live_qb_tier not null
+        );
+        insert into voltis_live_qb_tiers (tier) values ('free'), ('pro'), ('free');
         create table voltis_live_qb_families (
             id serial primary key,
             plan voltis_live_qb_plan not null default 'free',
@@ -122,7 +136,9 @@ afterAll(async () => {
     {
         await harness.adminExecuteRaw(`
             drop table if exists voltis_live_qb_families;
+            drop table if exists voltis_live_qb_tiers;
             drop type if exists voltis_live_qb_plan;
+            drop type if exists voltis_live_qb_tier;
         `);
     }
 
@@ -266,13 +282,16 @@ describe("typed column families against Postgres", () => {
         });
 
         liveTest("ordering follows the type's DECLARATION order, not the alphabet", async () => {
-            // 'free' is declared first, so it sorts first even though
-            // 'pro' would precede it as text… and it does not.
-            const plans = await withConnection(
-                async (connection) => await connection.from(documents).select(documents.plan).orderBy(documents.plan.asc()).get()
-            );
+            // The tier type declares 'pro' before 'free' — the reverse of
+            // their text order — so the two orders give different answers
+            // here, where the plan type ('free', 'pro') could not tell them apart.
+            const { declared, asText } = await withConnection(async (connection) => ({
+                declared: await connection.from(tiers).select(tiers.tier).orderBy(tiers.tier.asc()).get(),
+                asText: await connection.select<{ tier: string }>("select tier::text as tier from voltis_live_qb_tiers order by tier::text asc"),
+            }));
 
-            expect(plans.map((row) => (row as { plan: string }).plan)).toEqual(["free", "pro"]);
+            expect(declared.map((row) => (row as { tier: string }).tier)).toEqual(["pro", "free", "free"]);
+            expect(asText.map((row) => row.tier)).toEqual(["free", "free", "pro"]);
         });
 
         liveTest("a label the type does not declare is refused by the SERVER as invalid input", async () => {

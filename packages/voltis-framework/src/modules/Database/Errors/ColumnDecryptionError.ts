@@ -4,9 +4,12 @@ import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
  * A cell of an encrypted column could not be decrypted while a row was
  * being assembled: the stored token is malformed or tampered with, it
  * was encrypted under a key this application no longer holds, or it
- * belongs to another column's purpose. The read fails as a whole — a
- * silent `null` would hide corruption or a missing key behind an
- * absent value. Names the column path, never the cell.
+ * belongs to another column's purpose; two edge cases land here too
+ * — a cell that is not text at all (never written through the
+ * column's cipher; no `cause`), and a JSON column whose plaintext
+ * does not parse (the parse failure as `cause`). The read fails as a
+ * whole — a silent `null` would hide corruption or a missing key
+ * behind an absent value. Names the column path, never the cell.
  */
 export class ColumnDecryptionError extends DatabaseError
 {

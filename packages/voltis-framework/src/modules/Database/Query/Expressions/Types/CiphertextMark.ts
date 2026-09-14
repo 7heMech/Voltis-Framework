@@ -15,7 +15,7 @@ export type CiphertextMark = {
     readonly $ciphertext: true;
 };
 
-/** What a comparand, an `in()` list and every other ciphertext-refusing position intersect. */
+/** What every ciphertext-refusing expression position intersects: a comparand, a single-column subquery (`in(single(…))`), a write value. An `in()` LIST holds values, never expressions, so it needs no mark. */
 export type NoCiphertext = {
     readonly $ciphertext?: never;
 };

@@ -160,10 +160,13 @@ export class DatabaseConnection
 
     /**
      * The query builder's read entry: a typed, immutable select over a
-     * table reference, an aliased table or a named query. Reads route
-     * read; a locking select routes write and is refused outside a
-     * transaction. Inside a `transaction()` callback the terminal joins
-     * the transaction ambiently, exactly like the raw verbs.
+     * table reference, an aliased table, a named query or a typed values
+     * list. A select routes read unless its `with` clause carries a
+     * data-modifying query; a row lock is not a routing nature — the
+     * connection running a locking select refuses it outside a
+     * transaction, and inside one the select runs on the transaction's
+     * session. Inside a `transaction()` callback the terminal joins the
+     * transaction ambiently, exactly like the raw verbs.
      */
     public from<Source extends SourceLike>(source: Source): SelectQueryBuilder<FromState<Source>>
     {

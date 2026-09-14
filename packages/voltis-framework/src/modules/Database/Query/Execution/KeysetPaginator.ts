@@ -42,7 +42,9 @@ type KeysetWalk = {
  * Keyset pagination over one select: the query's own `orderBy` IS the
  * keyset, the tie-breakers that make a row unique are appended unless
  * the ordering already ends in them — the base table's primary key,
- * then the primary key of every inner-joined table — every ordering
+ * then the primary key of every inner- or cross-joined table (a left
+ * join must pin the joined key in its `on`; right, full and lateral
+ * joins are refused — `KeysetJoinShape`) — every ordering
  * value rides a HIDDEN projection entry so the boundary row can be
  * read even when its column was never selected, and the page's cursors
  * are minted through the codec. A cursor is decoded BEFORE anything is
