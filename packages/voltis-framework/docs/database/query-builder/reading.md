@@ -107,7 +107,7 @@ Two items landing on one output key are refused when the query is built — `sel
 The query cannot be built: the select list lands two items on the output key 'id' — alias one of them
 ```
 
-An explicit projection with no items (`select()` with nothing listed, or a column set that excludes every column) is refused when the statement compiles — `a select needs at least one item`. The output keys themselves are covered on [Expressions — Output keys](./expressions.md#output-keys); the rule that matters here is that `__proto__` is never a key: `.as('__proto__')` is refused as the query is built (`an output alias cannot be '__proto__' — assigned on a row object it sets the prototype, not a property`), and a **source alias** named `__proto__` in a nested projection is refused later, as rows are assembled after the statement has run (`the projection lands a cell on '__proto__.id' — '__proto__' sets a row's prototype rather than a property; name it differently`, naming the first cell it met). Name sources and keys as ordinary identifiers and neither refusal is ever seen.
+An explicit projection with no items (`select()` with nothing listed, or a column set that excludes every column) is refused when the statement compiles — `a select needs at least one item`. The output keys themselves are covered on [Expressions — Output keys](./expressions.md#output-keys); the rule that matters here is that `__proto__` is never a key: `.as('__proto__')` is refused as the query is built (`an output alias cannot be '__proto__' — assigned on a row object it sets the prototype, not a property`), and a **source alias** named `__proto__` — a table name or `alias()`, a named query's `.as()`, a values list's alias or one of its columns — is refused at the call the same way (`a table alias cannot be '__proto__' — as a row key it would set the prototype, not a property`; a `table()` or column property named so is a `SchemaDefinitionError` at declaration). The row assembler keeps a backstop for any path that reaches it regardless. Name sources and keys as ordinary identifiers and none of these refusals is ever seen.
 
 ---
 
@@ -292,6 +292,7 @@ const sample = await db().from(users).inRandomOrder().limit(5).get();
   ```
 
 - `inRandomOrder()` orders by `random()`.
+- `orderBy()` and `reorder()` take ordering expressions only — a bare column or a value in that position does not type-check, and a JavaScript caller is refused at the call naming what arrived: `orderBy() takes ordering expressions — received the column 'users.id' with no direction; call .asc() or .desc() on it`.
 - `latest()`, `oldest()` and `inRandomOrder()` each **replace** the ordering, as `reorder()` does — call them first when a further tie-breaker should follow.
 - An ordering by a derived expression emits the expression itself (`order by coalesce(…) asc`), never an output alias, so a computed sort needs no `.as()`.
 - An encrypted column cannot be ordered — ciphertext sorts nothing — see [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why). On a compound of set operations, ordering, `limit` and `offset` are the only clauses that apply, and the ordering names the left side's columns — see [Set operations](./composing-queries.md#set-operations).

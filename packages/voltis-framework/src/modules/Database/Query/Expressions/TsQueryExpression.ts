@@ -25,14 +25,20 @@ export class TsQueryExpression<Refs extends string> extends Expression<string, R
     /** Parses search text with the given parser; the configuration binds as `regconfig` (`null` → the server's default). */
     public static parse(parser: TsQueryParser, configuration: string | null, text: string): TsQueryExpression<never>
     {
-        if (configuration !== null && (configuration.length === 0 || configuration.includes("\0")))
-        {
-            throw new QueryBuildError("a text search configuration name must be non-empty");
-        }
+        TsQueryExpression.requireConfigurationName(configuration);
 
         return new TsQueryExpression(
             { kind: "tsquery", parser, configuration, text: { kind: "bind", value: text, castTo: null } },
             []
         );
+    }
+
+    /** A configuration that binds as `regconfig` anywhere — a parsed query or `ts_headline`'s own argument — is checked here, so an empty or NUL-bearing name never reaches the wire. */
+    public static requireConfigurationName(configuration: string | null): void
+    {
+        if (configuration !== null && (configuration.length === 0 || configuration.includes("\0")))
+        {
+            throw new QueryBuildError("a text search configuration name must be non-empty");
+        }
     }
 }

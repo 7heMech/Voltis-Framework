@@ -91,6 +91,11 @@ describe("NamedQuery", () => {
             .toContain("a query name must be a non-empty name without NUL characters");
     });
 
+    test("Regression: a '__proto__' query name is refused at the call — a named query's alias is a nested row's key", () => {
+        expect(captureQueryBuildError(() => builders.from(archive).select(archive.email).as("__proto__")).message)
+            .toContain("a query name cannot be '__proto__' — as a row key it would set the prototype, not a property");
+    });
+
     test("a named query leaves no free alias — its own sources are resolved inside it", () => {
         expect(builders.from(archive).select(archive.email).as("recent").$freeAliases).toEqual([]);
     });

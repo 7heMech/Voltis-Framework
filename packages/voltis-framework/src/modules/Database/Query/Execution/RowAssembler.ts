@@ -61,7 +61,7 @@ export class RowAssembler
     /** One projected cell without building a row — decoded, and decrypted when its entry says so; what `value()` reads. */
     public async assembleCell(value: DatabaseValue, entry: ProjectionEntry): Promise<DatabaseValue>
     {
-        const decoded = this.decoder.decodeCell(value, entry.decode);
+        const decoded = this.decoder.decodeCell(value, entry.decode, entry.dimensions ?? null);
 
         return entry.encryption === undefined
             ? decoded
@@ -84,7 +84,11 @@ export class RowAssembler
 
         for (const entry of visibleEntries)
         {
-            RowAssembler.setAtPath(outputRow, entry.path, this.decoder.decodeCell(RowAssembler.cellOf(driverRow, entry.alias), entry.decode));
+            RowAssembler.setAtPath(
+                outputRow,
+                entry.path,
+                this.decoder.decodeCell(RowAssembler.cellOf(driverRow, entry.alias), entry.decode, entry.dimensions ?? null)
+            );
         }
 
         if (projection.isNested)
@@ -193,9 +197,9 @@ export class RowAssembler
      * a path, and no segment is `__proto__` — assigned on a plain
      * object that key sets the prototype instead of a property, so a
      * cell would vanish or a nested object would become the row's
-     * prototype. The alias refuses it at the call site; this is the
-     * backstop for every other way a key reaches a path (a declared
-     * column property, a source alias).
+     * prototype. Every call site refuses it — an output alias, a table
+     * name or alias, a query name, a values source and its columns, a
+     * declared column property — so this is the backstop, not the guard.
      */
     private static requireDistinctPaths(entries: readonly ProjectionEntry[]): void
     {

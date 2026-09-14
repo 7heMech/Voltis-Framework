@@ -75,7 +75,7 @@ const composed = await db().from(articles)
     .get();
 ```
 
-A parsed query carries its own configuration and parser into the statement — the column's declaration does not decide. Malformed text under `tsQuery()` fails at execution with `QueryExecutionError` (`sqlState` `42601`), and a configuration the server does not know fails the same way (`sqlState` `42704`) — both are the server's refusals. An empty or NUL-bearing configuration name never reaches it: the builder refuses it at the call with `QueryBuildError`:
+A parsed query carries its own configuration and parser into the statement — the column's declaration does not decide. Malformed text under `tsQuery()` fails at execution with `QueryExecutionError` (`sqlState` `42601`), and a configuration the server does not know fails the same way (`sqlState` `42704`) — both are the server's refusals. An empty or NUL-bearing configuration name never reaches it: the builder refuses it at the call with `QueryBuildError` — the query parsers and `tsHeadline()`'s own configuration argument alike:
 
 ```
 The query cannot be built: a text search configuration name must be non-empty
@@ -124,11 +124,11 @@ The ranking helpers turn a match into a score or a snippet. Each accepts the que
 
 `tsHeadline()` takes the **document** — a text expression such as `articles.body`, never the vector — and an optional configuration that leads the call as a `regconfig` bind; omitted, the server's default applies to both the headline and a string query.
 
-The rank helpers take a full-text *expression* first: what `toTsVector()` returns — `tsRank(articles.body.toTsVector('english'), 'running shoes')` parses the string under `'english'` because the expression carries it. A declared `tsvector` column reference is not accepted in that position at the type level; to rank a stored column, pass it through `cast(column, tsvector())` — and because a cast carries no configuration, give it an explicitly configured query rather than a bare string, which would parse under the session's default:
+The rank helpers take a full-text *expression* first — a declared `tsvector` column, or what `toTsVector()` returns — and a string query parses under the configuration that expression carries: `tsRank(articles.search, 'running shoes')` parses under `'english'` because `articles.search` was declared with it, `tsRank(articles.body.toTsVector('english'), …)` likewise, and a column declared as a bare `tsvector()` leaves the string to the session's default, exactly as `matches()` does. A parsed query from the helpers above is taken as it is. `cast(expression, tsvector().configuration('english'))` carries its configuration the same way, so a cast expression ranks like a declared column:
 
 ```typescript
 // Illustrative — assumes the articles table declared above
-import { cast, db, tsHeadline, tsRankCd, tsvector, webSearchTsQuery } from 'voltis/database';
+import { db, tsHeadline, tsRankCd, webSearchTsQuery } from 'voltis/database';
 
 const query = webSearchTsQuery('english', 'running shoes');
 
@@ -136,22 +136,22 @@ const ranked = await db().from(articles)
     .select(
         articles.id,
         articles.title,
-        tsRankCd(cast(articles.search, tsvector()), query).as('rank'),
+        tsRankCd(articles.search, query).as('rank'),
         tsHeadline(articles.body, query, 'english').as('snippet'),
     )
     .where(articles.search.matches(query))
-    .orderBy(tsRankCd(cast(articles.search, tsvector()), query).desc())
+    .orderBy(tsRankCd(articles.search, query).desc())
     .limit(20)
     .get();
 ```
 
 ```
 select "articles"."id" as "c0", "articles"."title" as "c1",
-       ts_rank_cd("articles"."search"::tsvector, websearch_to_tsquery($1::regconfig, $2)) as "c2",
+       ts_rank_cd("articles"."search", websearch_to_tsquery($1::regconfig, $2)) as "c2",
        ts_headline($3::regconfig, "articles"."body", websearch_to_tsquery($4::regconfig, $5)) as "c3"
 from "articles"
 where "articles"."search" @@ websearch_to_tsquery($6::regconfig, $7)
-order by ts_rank_cd("articles"."search"::tsvector, websearch_to_tsquery($8::regconfig, $9)) desc
+order by ts_rank_cd("articles"."search", websearch_to_tsquery($8::regconfig, $9)) desc
 limit $10
 ```
 
@@ -173,7 +173,7 @@ The query cannot be built: a vector comparand must hold finite numbers only
 The query cannot be built: a vector comparand must have 3 dimensions to match the column — received 2
 ```
 
-Reading back, a cell arrives as the server's text form and is parsed to `readonly number[]`; a SQL `NULL` reads as `null` under a `nullable()` declaration. A cell that is not a well-formed vector text — not `[…]`, an empty or non-finite component, or a cell of another type whose value is neither text of that form nor an array of finite numbers — fails the read loud with `UnrepresentableNumericValueError` (its `declaredDecode` is `vector`) rather than bending the value; see [Errors](../errors.md#unrepresentablenumericvalueerror).
+Reading back, a cell arrives as the server's text form and is parsed to `readonly number[]`; a SQL `NULL` reads as `null` under a `nullable()` declaration. A cell that is not a well-formed vector text — not `[…]`, an empty or non-finite component, or a cell of another type whose value is neither text of that form nor an array of finite numbers — fails the read loud with `UnrepresentableNumericValueError` rather than bending the value, and so does a cell of another width than the declaration's: a `vector(3)` column whose stored value has four components is a declaration that disagrees with the table, and the read fails naming the declared width (`declaredDecode` is `vector(3)`; `vector` for a derived expression with no declared count). See [Errors](../errors.md#unrepresentablenumericvalueerror).
 
 ```typescript
 // Illustrative — assumes the articles table declared above

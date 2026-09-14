@@ -1,5 +1,6 @@
 import { AliasedExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { VectorExpression } from "@voltis/modules/Database/Query/Expressions/VectorExpression";
 import type { AnyExpression } from "@voltis/modules/Database/Query/Expressions/FamilyExpressionFactory";
 import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
 import type { ProjectionItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
@@ -80,6 +81,9 @@ export class SelectionResolver
             decode: item.expression.decode,
             hidden: item.hidden,
             ...(item.expression.encryption === null ? {} : { encryption: item.expression.encryption }),
+            ...(item.expression instanceof VectorExpression && item.expression.declaredDimensions !== null
+                ? { dimensions: item.expression.declaredDimensions }
+                : {}),
         };
     }
 

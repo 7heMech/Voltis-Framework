@@ -10,6 +10,7 @@ import { ProjectionShape } from "@voltis/modules/Database/Query/Execution/Types/
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { RowAssembler } from "@voltis/modules/Database/Query/Execution/RowAssembler";
 import { RowDecoder } from "@voltis/modules/Database/Query/Execution/RowDecoder";
+import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { withEncryption } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
 import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
@@ -112,6 +113,21 @@ describe("RowAssembler", () => {
             const projection = flatProjection([entry({ alias: "c0", path: ["total"], decode: DeclaredDecode.Number })]);
 
             expect(await plainAssembler().assemble(resultOf([{ c0: "7" }]), projection)).toEqual([{ total: 7 }]);
+        });
+
+        test("Regression: a vector entry's declared dimension count reaches the decoder — a cell of another width fails the row instead of landing under a lying type", async () => {
+            const projection = flatProjection([entry({ alias: "c0", path: ["embedding"], decode: DeclaredDecode.Vector, dimensions: 3 })]);
+
+            expect(await plainAssembler().assemble(resultOf([{ c0: "[1,2,3]" }]), projection)).toEqual([{ embedding: [1, 2, 3] }]);
+
+            const rejection = await captureRejection(() => plainAssembler().assemble(resultOf([{ c0: "[1,2]" }]), projection));
+
+            expect(rejection).toBeInstanceOf(UnrepresentableNumericValueError);
+            expect(rejection.message).toContain("declared 'vector(3)' decode");
+
+            const single = await captureRejection(() => plainAssembler().assembleCell("[1,2,3,4]", projection.entries[0]));
+
+            expect(single).toBeInstanceOf(UnrepresentableNumericValueError);
         });
 
         test("hidden entries are stripped — a keyset ordering value never reaches the caller's row", async () => {

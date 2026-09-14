@@ -125,9 +125,15 @@ describe("ColumnDefinition", () => {
     });
 
     describe("primary() and references()", () => {
-        test("primary() implies not-null regardless of the order it is chained in", () => {
+        test("primary() implies not-null, and overrides a nullable() chained before it", () => {
             expect(integer().primary().isNullable).toBe(false);
             expect(integer().nullable().primary().isNullable).toBe(false);
+        });
+
+        test("Regression: nullable() chained AFTER primary() is refused at declaration — it used to re-widen the key to nullable", () => {
+            expect(() => (integer().primary() as unknown as { nullable(): unknown }).nullable()).toThrow(SchemaDefinitionError);
+            expect(() => (serial().primary() as unknown as { nullable(): unknown }).nullable())
+                .toThrow("a primary key column cannot be nullable — primary() implies not-null, so drop the nullable() modifier");
         });
 
         test("references() stores the thunk UNCALLED, so mutually referencing tables declare cleanly", () => {

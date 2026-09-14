@@ -98,8 +98,8 @@ Declare the key either on one column or through the `primaryKey` setting — nev
 import { integer, serial, table, text } from 'voltis/database';
 
 // One column: .primary() records the key and sets it not-null, whatever
-// came before it in the chain — chain .nullable() before .primary(), never
-// after, because a later .nullable() re-widens the cell.
+// came before it in the chain; a .nullable() after it is refused at
+// declaration, because a primary key is never null.
 export const notes = table('notes', {
     id: serial().primary(),
     body: text(),
@@ -312,8 +312,11 @@ The error carries `tableName` and `columnName`. A check inside a column builder 
 |---|---|
 | An empty table name, or one containing NUL | `a table name must be a non-empty identifier without NUL characters` |
 | An empty `schema` setting, or one containing NUL | `a schema name must be a non-empty identifier without NUL characters` |
+| A table declaring no columns — `table('x', {})` | `a table needs at least one column — a select over it would have nothing to project` |
 | An empty property name, or one containing NUL | `a column property must be a non-empty name without NUL characters` |
+| A table named `__proto__` | `a table name cannot be '__proto__' — as a row key it would set the prototype, not a property` |
 | A property starting with `$` | `a column property may not start with '$' — the prefix is reserved for the table's metadata` |
+| A column property named `__proto__` (as a computed key) | `a column property cannot be '__proto__' — as a row key it would set the prototype, not a property` |
 | A resolved column name that is empty or contains NUL (an override such as `text('')`) | `a column name must be a non-empty identifier without NUL characters` |
 | Two properties mapping to one column name | `properties 'userId' and 'user_id' both map to the column 'user_id'` |
 | The key declared both ways | `declare the primary key once — either .primary() on a column or the primaryKey option, not both` |
@@ -332,6 +335,7 @@ Each of these is explained on the page that owns the builder; the messages are c
 | A repeated enum value | `enum values must be distinct` | [Column types](./columns.md#enums) |
 | An enum type name that is not an identifier | `the enum type name 'my plan' must be an identifier, optionally schema-qualified as 'schema.name'` | [Column types](./columns.md#enums) |
 | An enum `.default(value)` outside its values | `the default 'gold' is not one of the enum 'plan' values` | [Column types](./columns.md#enums) |
+| `.nullable()` after `.primary()` | `a primary key column cannot be nullable — primary() implies not-null, so drop the nullable() modifier` | [Primary keys](#primary-keys) |
 | `oneOf([])` | `oneOf() needs at least one value` | [Column types](./columns.md#text) |
 | `oneOf([...])` with a repeated value | `oneOf() values must be distinct` | [Column types](./columns.md#text) |
 | `oneOf([...])` combined with `.encrypted()` | `oneOf() and encrypted() cannot combine — a check constraint over ciphertext checks nothing` | [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why) |
@@ -354,7 +358,7 @@ The reference entry for the class, with its `code`, is on [Errors](../errors.md#
 
 - **No DDL is emitted.** `table()` describes a table that must already exist; nothing here creates, alters or indexes it.
 - **The declaration is trusted, never verified.** Nothing compares it with the database's catalogue — not at boot, not at query time. A type that needs an extension (`vector`, `citext`) needs that extension installed.
-- **One client-side safeguard exists.** A bound vector is checked against the declared dimension count before it reaches the wire, as a `QueryBuildError` — `a vector comparand must have 3 dimensions to match the column — received 2`. No other bound value is checked against its declaration.
+- **One client-side safeguard exists, in both directions.** A bound vector is checked against the declared dimension count before it reaches the wire, as a `QueryBuildError` — `a vector comparand must have 3 dimensions to match the column — received 2` — and a vector cell read back is checked against it too, failing the read with `UnrepresentableNumericValueError` when the stored width disagrees. No other value is checked against its declaration in either direction.
 - **A mismatch surfaces later, or not at all.** A table or column the database does not have is the server's error at run time ([`QueryExecutionError`](../errors.md#queryexecutionerror)). A column declared under the wrong type is not detected: the cell arrives as whatever the driver parsed it as, under a row type that says otherwise. Only the declared decodes — `asNumber()`, `asBigInt()` and a vector's parse — fail loud, with `UnrepresentableNumericValueError`, when the text they receive is not what they expect; and an `.encrypted()` declaration over a column whose cells are not tokens of its purpose fails the read with `ColumnDecryptionError`.
 
 ---

@@ -60,6 +60,13 @@ describe("ValuesSource", () => {
             expect(error.message).toContain("a values source alias must be a non-empty name without NUL characters");
         });
 
+        test("Regression: a '__proto__' alias, and a '__proto__' column, are refused at the call — both are row keys", () => {
+            expect(captureQueryBuildError(() => valuesSource("__proto__", { sku: text() }, [{ sku: "a-1" }])).message)
+                .toContain("a values source alias cannot be '__proto__' — as a row key it would set the prototype, not a property");
+            expect(captureQueryBuildError(() => valuesSource("incoming", { ["__proto__"]: text() } as never, [{}] as never)).message)
+                .toContain("a values source column cannot be '__proto__' — as a row key it would set the prototype, not a property");
+        });
+
         test("a source declaring no column is refused, naming the alias", () => {
             const error = captureQueryBuildError(() => valuesSource("incoming", {}, [{}]));
 

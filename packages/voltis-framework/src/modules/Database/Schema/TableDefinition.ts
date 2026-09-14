@@ -26,6 +26,12 @@ export class TableDefinition
     {
         TableDefinition.requireName(name, "table name", name);
 
+        // The table name is its default source alias, and a source alias is a nested row's key.
+        if (name === "__proto__")
+        {
+            throw new SchemaDefinitionError(`a table name cannot be '__proto__' — ${"as a row key it would set the prototype, not a property"}`, { tableName: name, columnName: null });
+        }
+
         if (options.schema !== undefined)
         {
             TableDefinition.requireName(options.schema, "schema name", name);
@@ -35,6 +41,15 @@ export class TableDefinition
         this.schema = options.schema ?? null;
         this.columnNaming = options.columnNaming ?? ColumnNaming.SnakeCase;
         this.columns = this.resolveColumns(definitions);
+
+        if (this.columns.length === 0)
+        {
+            throw new SchemaDefinitionError(
+                "a table needs at least one column — a select over it would have nothing to project",
+                { tableName: this.name, columnName: null }
+            );
+        }
+
         this.columnsByProperty = new Map(this.columns.map((column) => [column.propertyName, column]));
         this.primaryKey = this.resolvePrimaryKey(options.primaryKey);
     }
@@ -88,6 +103,14 @@ export class TableDefinition
             {
                 throw new SchemaDefinitionError(
                     "a column property may not start with '$' — the prefix is reserved for the table's metadata",
+                    { tableName: this.name, columnName: propertyName }
+                );
+            }
+
+            if (propertyName === "__proto__")
+            {
+                throw new SchemaDefinitionError(
+                    `a column property cannot be '__proto__' — ${"as a row key it would set the prototype, not a property"}`,
                     { tableName: this.name, columnName: propertyName }
                 );
             }

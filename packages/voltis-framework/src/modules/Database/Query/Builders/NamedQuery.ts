@@ -55,6 +55,11 @@ export class NamedQuery<Alias extends string, Row extends object, Families exten
             throw new QueryBuildError("a query name must be a non-empty name without NUL characters");
         }
 
+        if (alias === "__proto__")
+        {
+            throw new QueryBuildError("a query name cannot be '__proto__' — as a row key it would set the prototype, not a property");
+        }
+
         for (const column of columns)
         {
             if (column.$column.startsWith("$"))

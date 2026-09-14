@@ -97,12 +97,33 @@ describe("the full-text expressions", () => {
 
     describe("ranking and highlighting", () => {
         test("tsRank() and tsRankCd() take the vector first and the query second", () => {
-            expect(tsRank(users.search as never, tsQuery("english", "cat") as never).node).toMatchObject({
+            expect(tsRank(users.search, tsQuery("english", "cat")).node).toMatchObject({
                 kind: "function",
                 name: "ts_rank",
                 arguments: [{ kind: "column", column: "search" }, { kind: "tsquery" }],
             });
-            expect(tsRankCd(users.search as never, tsQuery("english", "cat") as never).node).toMatchObject({ name: "ts_rank_cd" });
+            expect(tsRankCd(users.search, tsQuery("english", "cat")).node).toMatchObject({ name: "ts_rank_cd" });
+        });
+
+        test("Regression: a declared tsvector column ranks directly, and a search string parses under the column's DECLARED configuration", () => {
+            // The column lens carries `configuration`, so no cast() detour is needed to rank a stored vector.
+            expect(tsRank(users.search, "cats").node).toMatchObject({
+                name: "ts_rank",
+                arguments: [
+                    { kind: "column", column: "search" },
+                    { kind: "tsquery", parser: "websearch_to_tsquery", configuration: "english" },
+                ],
+            });
+            expect(tsRankCd(users.search, "cats").node).toMatchObject({
+                arguments: [{ kind: "column" }, { kind: "tsquery", configuration: "english" }],
+            });
+        });
+
+        test("a tsvector column declared without a configuration ranks a search string under the session default — the same rule matches() follows", () => {
+            expect(bareDocuments.body.configuration).toBeNull();
+            expect(tsRank(bareDocuments.body, "cats").node).toMatchObject({
+                arguments: [{ kind: "column", column: "body" }, { kind: "tsquery", configuration: null }],
+            });
         });
 
         test("tsHeadline() takes the DOCUMENT first — it highlights text, not a vector", () => {
@@ -110,6 +131,16 @@ describe("the full-text expressions", () => {
                 name: "ts_headline",
                 arguments: [{ kind: "column", column: "email" }, { kind: "tsquery" }],
             });
+        });
+
+        test("Regression: tsHeadline() refuses an empty or NUL-bearing configuration even beside an already-parsed query — the parser's own check was the only one", () => {
+            const parsed = tsQuery("english", "cat");
+
+            expect(captureQueryBuildError(() => tsHeadline(users.email, parsed, "")).message)
+                .toContain("a text search configuration name must be non-empty");
+            expect(captureQueryBuildError(() => tsHeadline(users.email, parsed, "eng\x00lish")).message)
+                .toContain("a text search configuration name must be non-empty");
+            expect("eng\x00lish".charCodeAt(3)).toBe(0);
         });
 
         test("tsHeadline() with a configuration leads with it as a regconfig bind, and parses a plain string query as web search", () => {

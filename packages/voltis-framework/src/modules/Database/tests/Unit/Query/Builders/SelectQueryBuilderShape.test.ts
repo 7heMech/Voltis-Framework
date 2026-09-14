@@ -37,6 +37,8 @@ type CompoundSelect = {
     select(item: unknown): unknown;
     innerJoin(source: unknown, on: unknown): unknown;
     lockForUpdate(): unknown;
+    value(expression: unknown): Promise<unknown>;
+    pluck(expression: unknown): Promise<unknown>;
 };
 
 function captureQueryBuildError(work: () => unknown): QueryBuildError
@@ -192,6 +194,19 @@ describe("SelectQueryBuilder — shape", () => {
 
             expect((appended.node as { readonly orderBy: readonly unknown[] }).orderBy).toHaveLength(2);
             expect((replaced.node as { readonly orderBy: readonly unknown[] }).orderBy).toHaveLength(1);
+        });
+
+        test.each([
+            ["a bare column", (): unknown => builders.from(archive).orderBy(archive.id as never),
+                "orderBy() takes ordering expressions — received the column 'archive.id' with no direction; call .asc() or .desc() on it"],
+            ["a derived expression", (): unknown => builders.from(archive).orderBy(archive.id.plus(1) as never),
+                "orderBy() takes ordering expressions — received an expression with no direction; call .asc() or .desc() on it"],
+            ["a value", (): unknown => builders.from(archive).orderBy("id" as never),
+                "orderBy() takes ordering expressions — received a string; order by a column or expression with .asc() or .desc() called on it"],
+            ["a bare column through reorder()", (): unknown => builders.from(archive).orderBy(archive.id.asc()).reorder(archive.email as never),
+                "reorder() takes ordering expressions — received the column 'archive.email' with no direction; call .asc() or .desc() on it"],
+        ])("Regression: %s given to the ordering verbs by a JavaScript caller is refused at the call as QueryBuildError naming what arrived, never as a TypeError from the grammar", (_label, work, message) => {
+            expect(captureQueryBuildError(work).message).toBe(`The query cannot be built: ${message}`);
         });
 
         test("latest() and oldest() infer the createdAt column and order by it", () => {
@@ -370,6 +385,17 @@ describe("SelectQueryBuilder — shape", () => {
     });
 
     describe("a set operation takes only ordering, limit and offset", () => {
+        test.each([
+            ["value()", (compound: CompoundSelect): Promise<unknown> => compound.value(archive.id)],
+            ["pluck()", (compound: CompoundSelect): Promise<unknown> => compound.pluck(archive.id)],
+        ])("Regression: %s on a compound is refused naming ITSELF — pluck() used to be refused under value()'s name", async (verb, apply) => {
+            const compound = builders.from(archive).select(archive.id).union(builders.from(teams).select(teams.id)) as never as CompoundSelect;
+
+            await expect(apply(compound)).rejects.toThrow(
+                `${verb} applies to a select — a set operation takes only ordering, limit and offset; apply it to a side before combining`
+            );
+        });
+
         test.each([
             ["where()", (compound: CompoundSelect): unknown => compound.where(archive.id.eq(1))],
             ["groupBy()", (compound: CompoundSelect): unknown => compound.groupBy(archive.id)],

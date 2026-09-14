@@ -19,7 +19,8 @@ export class RowDecoder
 
     private static readonly VECTOR_TEXT_PATTERN = /^\[(.*)\]$/;
 
-    public decodeCell(value: DatabaseValue, decode: DeclaredDecode): DatabaseValue
+    /** `dimensions` is a vector column's declared component count; a cell of another width is a wrong declaration and fails loud. */
+    public decodeCell(value: DatabaseValue, decode: DeclaredDecode, dimensions: number | null = null): DatabaseValue
     {
         if (value === null)
         {
@@ -35,7 +36,7 @@ export class RowDecoder
             case DeclaredDecode.BigInt:
                 return this.decodeBigInt(value);
             case DeclaredDecode.Vector:
-                return this.decodeVector(value);
+                return this.decodeVector(value, dimensions);
             default:
                 return RowDecoder.unknownDecode(decode);
         }
@@ -102,36 +103,44 @@ export class RowDecoder
         throw new UnrepresentableNumericValueError("bigint", RowDecoder.describe(value));
     }
 
-    /** pgvector's text form `[1,2,3]` — every component a finite number; an already-decoded array passes through. */
-    public decodeVector(value: DatabaseValue): readonly number[]
+    /**
+     * pgvector's text form `[1,2,3]` — every component a finite number;
+     * an already-decoded array passes through. With a declared
+     * `dimensions`, a cell of another width is refused: the declaration
+     * promised `vector(n)`, and a wider or narrower cell means the
+     * declaration and the column disagree.
+     */
+    public decodeVector(value: DatabaseValue, dimensions: number | null = null): readonly number[]
     {
+        const declared = dimensions === null ? "vector" : `vector(${dimensions})`;
+
         if (Array.isArray(value))
         {
             if (value.every((component) => typeof component === "number" && Number.isFinite(component)))
             {
-                return value as readonly number[];
+                return RowDecoder.requireDimensions(value as readonly number[], dimensions, declared, RowDecoder.describe(value));
             }
 
-            throw new UnrepresentableNumericValueError("vector", RowDecoder.describe(value));
+            throw new UnrepresentableNumericValueError(declared, RowDecoder.describe(value));
         }
 
         if (typeof value !== "string")
         {
-            throw new UnrepresentableNumericValueError("vector", RowDecoder.describe(value));
+            throw new UnrepresentableNumericValueError(declared, RowDecoder.describe(value));
         }
 
         const match = RowDecoder.VECTOR_TEXT_PATTERN.exec(value.trim());
 
         if (match === null)
         {
-            throw new UnrepresentableNumericValueError("vector", value);
+            throw new UnrepresentableNumericValueError(declared, value);
         }
 
         const body = match[1].trim();
 
         if (body.length === 0)
         {
-            return [];
+            return RowDecoder.requireDimensions([], dimensions, declared, value);
         }
 
         const componentTexts = body.split(",").map((component) => component.trim());
@@ -139,7 +148,22 @@ export class RowDecoder
 
         if (componentTexts.some((component) => component.length === 0) || components.some((component) => Number.isFinite(component) === false))
         {
-            throw new UnrepresentableNumericValueError("vector", value);
+            throw new UnrepresentableNumericValueError(declared, value);
+        }
+
+        return RowDecoder.requireDimensions(components, dimensions, declared, value);
+    }
+
+    private static requireDimensions(
+        components: readonly number[],
+        dimensions: number | null,
+        declared: string,
+        rawValueText: string
+    ): readonly number[]
+    {
+        if (dimensions !== null && components.length !== dimensions)
+        {
+            throw new UnrepresentableNumericValueError(declared, rawValueText);
         }
 
         return components;

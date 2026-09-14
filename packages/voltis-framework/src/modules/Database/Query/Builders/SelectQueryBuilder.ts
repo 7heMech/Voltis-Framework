@@ -1,5 +1,6 @@
-import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { Expression, OrderExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DatabaseValueDomain } from "@voltis/modules/Database/Sql/DatabaseValueDomain";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { JoinKind } from "@voltis/modules/Database/Query/Ast/JoinKind";
 import { KeysetChunker } from "@voltis/modules/Database/Query/Execution/KeysetChunker";
@@ -54,7 +55,6 @@ import type { NamedQueryLike } from "@voltis/modules/Database/Query/Builders/Typ
 import type { NamedQueryTable } from "@voltis/modules/Database/Query/Builders/Types/NamedQueryColumns";
 import type { OffsetPage } from "@voltis/modules/Database/Query/Builders/Types/OffsetPage";
 import type { OffsetPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/OffsetPaginateOptions";
-import type { OrderExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import type { Page } from "@voltis/modules/Database/Query/Builders/Types/Page";
 import type { PaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/PaginateOptions";
 import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
@@ -85,9 +85,11 @@ import type { SourceNode, WithNode } from "@voltis/modules/Database/Query/Ast/So
  *
  * Inside a guarded method `this` is typed by the guard, so the body
  * reads the builder through one narrowing cast — the guard did its
- * work at the call site. The runtime backs every guard with its own
- * refusal (`QueryBuildError`, or the grammar's scope check) for
- * JavaScript callers.
+ * work at the call site. The runtime backs the guards with their own
+ * refusals (`QueryBuildError`, or the grammar's scope check) for
+ * JavaScript callers, with one exception: the set operations'
+ * compatible-rows guard is type-level only — a mismatched pair is
+ * refused by the server, not before it.
  *
  * Routing nature is declared from the node: a select reads, unless
  * its `with` clause carries a data-modifying query — that write runs
@@ -360,13 +362,13 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
 
     public orderBy<Refs extends string>(...orders: readonly OrderExpression<Refs>[]): SelectQueryBuilder<AfterWhere<State, Refs>>
     {
-        return this.orderWith<AfterWhere<State, Refs>>(orders, false);
+        return this.orderWith<AfterWhere<State, Refs>>("orderBy", orders, false);
     }
 
     /** Replaces the ordering. */
     public reorder<Refs extends string>(...orders: readonly OrderExpression<Refs>[]): SelectQueryBuilder<AfterWhere<State, Refs>>
     {
-        return this.orderWith<AfterWhere<State, Refs>>(orders, true);
+        return this.orderWith<AfterWhere<State, Refs>>("reorder", orders, true);
     }
 
     /** Newest first by the given column — or, with none given, by the first source's declared `createdAt` property. */
@@ -374,7 +376,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     {
         const ordered = column === undefined ? this.inferredCreatedAt("latest()") : column;
 
-        return this.orderWith<AfterWhere<State, Refs>>([ordered.desc()], true);
+        return this.orderWith<AfterWhere<State, Refs>>("latest", [ordered.desc()], true);
     }
 
     /** Oldest first — the mirror of `latest()`. */
@@ -382,12 +384,12 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     {
         const ordered = column === undefined ? this.inferredCreatedAt("oldest()") : column;
 
-        return this.orderWith<AfterWhere<State, Refs>>([ordered.asc()], true);
+        return this.orderWith<AfterWhere<State, Refs>>("oldest", [ordered.asc()], true);
     }
 
     public inRandomOrder(): SelectQueryBuilder<State>
     {
-        return this.orderWith<State>([random().asc()], true);
+        return this.orderWith<State>("inRandomOrder", [random().asc()], true);
     }
 
     public limit(count: number): SelectQueryBuilder<State>
@@ -639,7 +641,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     {
         const builder = (this as unknown as SelectQueryBuilder<State>).limit(1);
         const item = SelectionResolver.itemFor(expression, "value");
-        const compiled = builder.dependencies.services.grammar.compile(builder.projectedAs([item]));
+        const compiled = builder.dependencies.services.grammar.compile(builder.projectedAs("value()", [item]));
         const result = await builder.run(compiled);
         const cell = SingleValueExtractor.extract(result, compiled.statement.text);
         const [entry] = compiled.projection.visibleEntries();
@@ -655,7 +657,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     {
         const builder = this as unknown as SelectQueryBuilder<State>;
         const item = SelectionResolver.itemFor(expression, "value");
-        const rows = await builder.fetchRows(builder.projectedAs([item]));
+        const rows = await builder.fetchRows(builder.projectedAs("pluck()", [item]));
 
         return rows.map((row) => row[item.key]) as unknown as readonly Type[];
     }
@@ -890,8 +892,18 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         });
     }
 
-    private orderWith<Next extends QueryState>(orders: readonly OrderExpression<string>[], replace: boolean): SelectQueryBuilder<Next>
+    private orderWith<Next extends QueryState>(verb: string, orders: readonly OrderExpression<string>[], replace: boolean): SelectQueryBuilder<Next>
     {
+        // The runtime twin of the parameter type, for JavaScript callers and casts: a bare column or value here
+        // would otherwise surface as a TypeError from the grammar — the one failure that is not a DatabaseError.
+        for (const order of orders)
+        {
+            if (order instanceof OrderExpression === false)
+            {
+                throw new QueryBuildError(`${verb}() takes ordering expressions — received ${SelectQueryBuilder.describeNonOrder(order)}`);
+            }
+        }
+
         const orderNodes = orders.map((order) => order.node);
 
         return this.deriveBuilder<Next>({
@@ -966,9 +978,9 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         return only.$columns.map((column) => ({ key: column.$column, expression: column, hidden: false }));
     }
 
-    private projectedAs(items: readonly SelectedItem[]): SelectStatementNode
+    private projectedAs(verb: string, items: readonly SelectedItem[]): SelectStatementNode
     {
-        return { ...this.requireSelectNode("value()"), projection: items.map((item) => SelectionResolver.projectionItemOf(item)) };
+        return { ...this.requireSelectNode(verb), projection: items.map((item) => SelectionResolver.projectionItemOf(item)) };
     }
 
     // ------------------------------------------------------------------
@@ -977,6 +989,21 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     // equal at the server — a distinct, a group or a set operation that
     // compares rows is valid SQL with a silently wrong answer.
     // ------------------------------------------------------------------
+
+    /** What an ordering verb was handed instead of an ordering: the common slip is a column or expression with no direction. */
+    private static describeNonOrder(received: unknown): string
+    {
+        if (received instanceof Expression)
+        {
+            const subject = "$column" in received && typeof received.$column === "string" && "$table" in received && typeof received.$table === "string"
+                ? `the column '${received.$table}.${received.$column}'`
+                : "an expression";
+
+            return `${subject} with no direction; call .asc() or .desc() on it`;
+        }
+
+        return `${DatabaseValueDomain.describe(received)}; order by a column or expression with .asc() or .desc() called on it`;
+    }
 
     private static requireUnencryptedExpressions(verb: string, expressions: readonly AnyExpression[], consequence: string): void
     {

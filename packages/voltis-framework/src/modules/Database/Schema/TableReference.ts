@@ -1,6 +1,7 @@
 import { ColumnReferenceFactory } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnReferenceFactory";
 import { ColumnSet } from "@voltis/modules/Database/Schema/ColumnSet";
 import { EncryptedColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EncryptedColumnDefinition";
+import { VectorColumnDefinition } from "@voltis/modules/Database/Schema/Columns/VectorColumnDefinition";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
 import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
@@ -57,6 +58,12 @@ export class TableReference<Alias extends string, Definitions extends ColumnDefi
         if (alias.length === 0 || alias.includes("\0"))
         {
             throw new QueryBuildError("a table alias must be a non-empty name without NUL characters");
+        }
+
+        // A source alias is a nested row's key; refused here, at the call, rather than by the assembler's backstop after the statement ran.
+        if (alias === "__proto__")
+        {
+            throw new QueryBuildError("a table alias cannot be '__proto__' — as a row key it would set the prototype, not a property");
         }
 
         this.$definition = definition;
@@ -140,6 +147,7 @@ export class TableReference<Alias extends string, Definitions extends ColumnDefi
                 ...(column.definition instanceof EncryptedColumnDefinition
                     ? { encryption: column.definition.encryptionFor({ schemaName: this.$definition.schema, tableName: this.$name }, column.columnName) }
                     : {}),
+                ...(column.definition instanceof VectorColumnDefinition ? { dimensions: column.definition.dimensions } : {}),
             })),
             primaryKey: this.$definition.primaryKey,
         };

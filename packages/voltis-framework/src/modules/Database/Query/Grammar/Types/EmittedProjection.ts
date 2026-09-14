@@ -21,6 +21,9 @@ export type EmittedItem = {
 
     /** Set for an encrypted column's cell: what it decrypts under after assembly. */
     readonly encryption?: ColumnEncryption;
+
+    /** Set for a vector column: the declared component count its projected cells are checked against on read. */
+    readonly dimensions?: number;
 };
 
 /** What emitting a statement yields beside its text: the items of its select list (or returning clause) and, for a nested shape, its sources. */

@@ -24,6 +24,9 @@ export type ProjectionItemNode = {
 
     /** Set when the item projects an encrypted column: what its cells decrypt under. */
     readonly encryption?: ColumnEncryption;
+
+    /** Set for a vector column: the declared component count its projected cells are checked against on read. */
+    readonly dimensions?: number;
 };
 
 export type OrderItemNode = {

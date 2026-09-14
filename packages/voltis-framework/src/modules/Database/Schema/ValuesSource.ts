@@ -5,6 +5,7 @@ import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError
 import { QueryGrammarResolver } from "@voltis/modules/Database/Query/Grammar/QueryGrammarResolver";
 import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
 import { SqlTypeNodeFactory } from "@voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
+import { VectorColumnDefinition } from "@voltis/modules/Database/Schema/Columns/VectorColumnDefinition";
 import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
 import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
 import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
@@ -49,6 +50,11 @@ export class ValuesSource<Alias extends string, Definitions extends ColumnDefini
             throw new QueryBuildError("a values source alias must be a non-empty name without NUL characters");
         }
 
+        if (alias === "__proto__")
+        {
+            throw new QueryBuildError("a values source alias cannot be '__proto__' — as a row key it would set the prototype, not a property");
+        }
+
         const propertyNames = Object.keys(definitions);
 
         if (propertyNames.length === 0)
@@ -71,6 +77,11 @@ export class ValuesSource<Alias extends string, Definitions extends ColumnDefini
                 throw new QueryBuildError(
                     `a values source column needs a non-empty name without a '$' prefix or NUL characters — received '${propertyName}'`
                 );
+            }
+
+            if (propertyName === "__proto__")
+            {
+                throw new QueryBuildError("a values source column cannot be '__proto__' — as a row key it would set the prototype, not a property");
             }
 
             const definition = definitions[propertyName];
@@ -99,6 +110,7 @@ export class ValuesSource<Alias extends string, Definitions extends ColumnDefini
                 type: SqlTypeNodeFactory.forDefinition(definition),
                 family: definition.family,
                 decode: definition.declaredDecode,
+                ...(definition instanceof VectorColumnDefinition ? { dimensions: definition.dimensions } : {}),
             });
             Object.defineProperty(
                 this, 

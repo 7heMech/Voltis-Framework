@@ -138,7 +138,7 @@ These shapes are refused when the method is called, before anything compiles:
 
 ## Window functions
 
-`.over(window)` turns an aggregate into a window function — the aggregate's own name, computed per row over its window — and completes the window-only helpers below, which exist only in the `.over(...)` form. A windowed count takes a column — `count(payments.id).over(...)`; the bare `count()` form has no working window form today, because it compiles to `count() over (…)`, which the server refuses. The argument is a **window specification** or the **name** of a window the query declares; a specification is a plain object whose parts are all optional, and `over({})` is the empty `over ()`:
+`.over(window)` turns an aggregate into a window function — the aggregate's own name, computed per row over its window — and completes the window-only helpers below, which exist only in the `.over(...)` form. A bare `count().over(...)` compiles to `count(*) over (…)` — the row count of each window, and with `over({})` the total row count beside every row, the usual shape for a total next to a page. The argument is a **window specification** or the **name** of a window the query declares; a specification is a plain object whose parts are all optional, and `over({})` is the empty `over ()`:
 
 | Part | Holds | Compiles to |
 |---|---|---|
@@ -161,7 +161,7 @@ Every window result keeps its helper's name as its output key (`rowNumber`, `lag
 
 ```typescript
 // Illustrative — assumes the users and teams tables from Declaring tables
-import { db, lag, rank, rowNumber, sum } from 'voltis/database';
+import { count, db, lag, rank, rowNumber, sum } from 'voltis/database';
 
 const ranked = await db().from(payments)
     .select(
@@ -171,6 +171,7 @@ const ranked = await db().from(payments)
         rank().over({ orderBy: [payments.items.desc()] }).as('sizeRank'),
         lag(payments.amountCents).over({ partitionBy: [payments.userId], orderBy: [payments.id.asc()] }).as('previousCents'),
         sum(payments.items).over({ partitionBy: [payments.userId] }).asNumber().as('userItems'),
+        count().over({}).as('total'),
     )
     .orderBy(payments.userId.asc(), payments.id.asc())
     .get();
@@ -179,6 +180,7 @@ const ranked = await db().from(payments)
 //       nthPayment: number; sizeRank: number;
 //       previousCents: string | null;   // the int8 column's own type, null on a user's first payment
 //       userItems: number | null;       // the windowed sum, decoded
+//       total: number;                  // count(*) over () — every row carries the row count
 //   }[]
 ```
 

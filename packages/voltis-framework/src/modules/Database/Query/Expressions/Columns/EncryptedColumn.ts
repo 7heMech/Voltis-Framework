@@ -30,9 +30,12 @@ import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
  * Assignment is the one direction a plain value is welcome: it binds
  * carrying the column's cipher facts, and the execution boundary
  * replaces it with a token before the driver sees it. The only
- * expression an assignment accepts is `excluded()` of the same column
- * — a token the statement itself bound — because any other expression
- * would store whatever the database computed, in the clear.
+ * expression an assignment accepts is `excluded()` of a column sealed
+ * under the same purpose — in practice the column itself — because
+ * that is a token the statement itself bound, and any other
+ * expression would store whatever the database computed, in the
+ * clear. The check is purpose equality, not column identity: a
+ * sibling pinned to the same explicit purpose shares its key domain.
  */
 export class EncryptedColumn<Alias extends string, Name extends string, State extends ColumnState, SqlType extends string>
     extends Expression<CellType<State>, Alias>

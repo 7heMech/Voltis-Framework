@@ -16,6 +16,8 @@ export function tsHeadline<Refs extends string, OtherRefs extends string = never
 ): TextExpression<string | null, Refs | OtherRefs, false, "tsHeadline">
 {
     FamilyExpressionFactory.requireUnencrypted("tsHeadline()", [document]);
+    // Checked here as well as inside parse(): a parsed query skips the parser, and the configuration still binds as regconfig.
+    TsQueryExpression.requireConfigurationName(configuration);
 
     const queryExpression = query instanceof TsQueryExpression
         ? query

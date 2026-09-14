@@ -11,6 +11,8 @@ import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError
 import { SqlTypeNodeFactory } from "@voltis/modules/Database/Query/Expressions/Internal/SqlTypeNodeFactory";
 import { TemporalColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
 import { TemporalExpression } from "@voltis/modules/Database/Query/Expressions/TemporalExpression";
+import { TsVectorColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TsVectorColumnDefinition";
+import { TsVectorExpression } from "@voltis/modules/Database/Query/Expressions/TsVectorExpression";
 import { VectorColumnDefinition } from "@voltis/modules/Database/Schema/Columns/VectorColumnDefinition";
 import { VectorExpression } from "@voltis/modules/Database/Query/Expressions/VectorExpression";
 import type { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDefinition";
@@ -62,6 +64,13 @@ export function cast<Target extends ColumnDefinition<ColumnState, ColumnFamily, 
     if (target instanceof VectorColumnDefinition)
     {
         return LensCast.narrow(new VectorExpression(parts, target.dimensions));
+    }
+
+    // The declared text search configuration travels with the cast, so
+    // a search-text query parses under it exactly as on a declared column.
+    if (target instanceof TsVectorColumnDefinition)
+    {
+        return LensCast.narrow(new TsVectorExpression(parts, target.textSearchConfiguration));
     }
 
     // A cast to json() narrows exactly as a json column does: the

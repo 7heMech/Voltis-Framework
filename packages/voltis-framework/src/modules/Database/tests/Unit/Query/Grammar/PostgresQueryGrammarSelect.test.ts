@@ -110,6 +110,17 @@ describe("PostgresQueryGrammar — select", () => {
             expect(email?.encryption ?? null).toBeNull();
         });
 
+        test("Regression: a vector column's entry carries its declared dimension count, expanded and selected alike — the decoder checks a cell's width against it", () => {
+            const expanded = compiledFrom(selectFrom(users).node);
+            const selected = compiledFrom(selectFrom(users).select(users.embedding, users.email).node);
+            const [embedding] = selected.projection.entries;
+
+            expect(expanded.projection.entries.find((entry) => entry.path[0] === "embedding")?.dimensions).toBe(3);
+            expect(embedding?.path).toEqual(["embedding"]);
+            expect(embedding?.dimensions).toBe(3);
+            expect(selected.projection.entries.find((entry) => entry.path[0] === "email")?.dimensions ?? null).toBeNull();
+        });
+
         test("an explicit select() projects exactly what was listed, keyed by output key", () => {
             const compiled = compiledFrom(selectFrom(archive).select(archive.email, count().as("n")).node);
 

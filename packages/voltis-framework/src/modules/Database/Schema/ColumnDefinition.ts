@@ -51,9 +51,23 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
         this.declaredDecode = patch.declaredDecode ?? DeclaredDecode.None;
     }
 
-    /** The cell type gains `| null`; the insert shape makes the key optional. */
-    public nullable(): ColumnDefinition<Override<State, { nullable: true }>, Family, SqlType>
+    /**
+     * The cell type gains `| null`; the insert shape makes the key
+     * optional. Refused after `primary()` — a primary key is never null,
+     * so the result type is `never` and the call throws at declaration.
+     */
+    public nullable(): State["primary"] extends true
+        ? never
+        : ColumnDefinition<Override<State, { nullable: true }>, Family, SqlType>
     {
+        if (this.isPrimary)
+        {
+            throw new SchemaDefinitionError(
+                "a primary key column cannot be nullable — primary() implies not-null, so drop the nullable() modifier",
+                { tableName: null, columnName: null }
+            );
+        }
+
         return this.retype(this.cloneWith({ isNullable: true }));
     }
 

@@ -123,7 +123,7 @@ const compiled = db().from(users).where(users.plan.eq('pro')).toSql();
 
 ## Requirements and what it is not
 
-- **The declaration is trusted, never verified.** Nothing compares a `table()` declaration with the database's catalogue — a wrong declaration surfaces as a server error, a failed decode, or not at all. The one client-side check is a vector's dimension count.
+- **The declaration is trusted, never verified.** Nothing compares a `table()` declaration with the database's catalogue — a wrong declaration surfaces as a server error, a failed decode, or not at all. The one client-side check is a vector's dimension count — on the way out and on the way back in.
 - **Extensions must exist.** `vector(n)` needs pgvector and `citext()` needs `citext` installed in the database; the builder emits no `create extension`.
 - **Encrypted columns and protected cursors use the app's `APP_KEY`** through the Encryption module — a rotation without the previous key listed breaks both ([Encrypted columns](./encrypted-columns.md#key-rotation), [Pagination](./pagination.md#cursors)).
 - **It is not an ORM, a migration tool or a schema introspector.** A `table()` declaration describes a table that must already exist; the ORM, migrations, introspection and other dialects are later phases that build on these pages.

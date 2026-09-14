@@ -267,6 +267,15 @@ describe("PostgresQueryGrammar — expressions", () => {
             expect(emitted(rowNumber().over({ partitionBy: [users.plan], orderBy: [users.id.asc()] })).text)
                 .toBe("row_number() over (partition by \"users\".\"plan\" order by \"users\".\"id\" asc)");
         });
+
+        test("Regression: a bare count() windowed emits the star form — count() over (…) is a call the server refuses", () => {
+            expect(emitted(count().over({})).text).toBe("count(*) over ()");
+            expect(emitted(count().over({ partitionBy: [users.plan] })).text).toBe("count(*) over (partition by \"users\".\"plan\")");
+        });
+
+        test("a windowed count over a column keeps its argument", () => {
+            expect(emitted(count(users.email).over({})).text).toBe("count(\"users\".\"email\") over ()");
+        });
     });
 
     describe("arrays and patterns", () => {

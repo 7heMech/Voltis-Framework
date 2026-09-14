@@ -33,9 +33,10 @@ export class TruncateStatement extends StatementBuilder
         await this.dependencies.target.execute(this.compile().statement, this.nature);
     }
 
+    /** Refused as a rejection, so a caller's `await` / `.catch()` sees it like every other `explain()` failure. */
     public override explain(): Promise<ExplainPlan>
     {
-        throw new QueryBuildError("a truncate cannot be explained — Postgres plans no TRUNCATE");
+        return Promise.reject(new QueryBuildError("a truncate cannot be explained — Postgres plans no TRUNCATE"));
     }
 
     protected override compile(): CompiledQuery

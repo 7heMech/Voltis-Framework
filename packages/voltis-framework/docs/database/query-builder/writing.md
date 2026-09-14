@@ -321,7 +321,7 @@ await db().truncate(users, options).execute();
 ```
 
 - **`execute()` resolves to `void`, not a count** — the server reports no row count for a truncate.
-- **`explain()` is refused** with `QueryBuildError`: `a truncate cannot be explained — Postgres plans no TRUNCATE`. `toSql()`, `toDebugSql()`, `dump()` and `dumpDebugSql()` work as on any statement.
+- **`explain()` is refused** with `QueryBuildError` — a rejected promise, as every `explain()` failure is: `a truncate cannot be explained — Postgres plans no TRUNCATE`. `toSql()`, `toDebugSql()`, `dump()` and `dumpDebugSql()` work as on any statement.
 - **There is no `where` and no guard.** The verb states the intent; there is nothing to forget.
 - **It is write-natured**, routing and flagging sticky like every write below.
 

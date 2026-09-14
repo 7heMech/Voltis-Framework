@@ -14,6 +14,9 @@ export type TableSourceColumnNode = {
 
     /** Set for an encrypted column: what its projected cells decrypt under. */
     readonly encryption?: ColumnEncryption;
+
+    /** Set for a vector column: the declared component count its projected cells are checked against on read. */
+    readonly dimensions?: number;
 };
 
 /**
@@ -49,6 +52,9 @@ export type ValuesSourceColumnNode = {
     readonly type: SqlTypeNode;
     readonly family: ColumnFamily;
     readonly decode: DeclaredDecode;
+
+    /** Set for a vector column: the declared component count its projected cells are checked against on read. */
+    readonly dimensions?: number;
 };
 
 /** A typed `VALUES` list — every cell cast so the server can type it under binds. */

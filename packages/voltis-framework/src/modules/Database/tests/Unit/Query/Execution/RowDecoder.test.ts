@@ -175,6 +175,31 @@ describe("RowDecoder", () => {
         test("a non-string, non-array value is refused by kind", () => {
             expect(captureUnrepresentable(() => decoder.decodeVector(5)).declaredDecode).toBe("vector");
         });
+
+        describe("against a declared dimension count", () => {
+            test("a cell of the declared width decodes, in text and array form alike", () => {
+                expect(decoder.decodeVector("[1,2,3]", 3)).toEqual([1, 2, 3]);
+                expect(decoder.decodeVector([1, 2, 3], 3)).toEqual([1, 2, 3]);
+                expect(decoder.decodeCell("[1,2,3]", DeclaredDecode.Vector, 3)).toEqual([1, 2, 3]);
+            });
+
+            test.each([
+                ["a narrower text cell", "[1,2]"],
+                ["a wider text cell", "[1,2,3,4]"],
+                ["the empty vector", "[]"],
+                ["a narrower array", [1, 2]],
+            ])("Regression: %s is refused under vector(3), naming the declared width — the count used to go unchecked on read", (_label, value) => {
+                const error = captureUnrepresentable(() => decoder.decodeVector(value as DatabaseValue, 3));
+
+                expect(error.declaredDecode).toBe("vector(3)");
+                expect(error.message).toContain("declared 'vector(3)' decode");
+            });
+
+            test("with no declared count (a derived vector) any width passes, as before", () => {
+                expect(decoder.decodeVector("[1,2,3,4]", null)).toEqual([1, 2, 3, 4]);
+                expect(decoder.decodeVector("[1,2,3,4]")).toEqual([1, 2, 3, 4]);
+            });
+        });
     });
 
     describe("the echo is capped", () => {

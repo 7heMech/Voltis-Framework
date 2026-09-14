@@ -359,11 +359,27 @@ describe("TruncateStatement", () => {
             .toBe("truncate table \"teams\" restart identity cascade");
     });
 
-    test("it cannot be explained — Postgres plans no truncate", () => {
+    test("Regression: it cannot be explained — Postgres plans no truncate — and the refusal is a REJECTION a .catch() sees, not a synchronous throw from a Promise-returning method", async () => {
         const { builders } = harness();
+        let synchronousThrow: unknown = null;
+        let pending: Promise<unknown> | null = null;
 
-        expect(captureQueryBuildError(() => (builders.truncate(teams) as never as { explain(): unknown }).explain()).message)
-            .toContain("a truncate cannot be explained");
+        try
+        {
+            pending = builders.truncate(teams).explain();
+        }
+        catch (thrown)
+        {
+            synchronousThrow = thrown;
+        }
+
+        expect(synchronousThrow).toBeNull();
+        expect(pending).toBeInstanceOf(Promise);
+
+        const rejection = await captureRejection(() => pending as Promise<unknown>);
+
+        expect(rejection).toBeInstanceOf(QueryBuildError);
+        expect(rejection.message).toContain("a truncate cannot be explained — Postgres plans no TRUNCATE");
     });
 
     test("it declares the write side", async () => {

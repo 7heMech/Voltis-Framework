@@ -877,6 +877,7 @@ export class PostgresQueryGrammar implements QueryGrammar
                     decode: column.decode,
                     hidden: false,
                     ...(column.encryption === undefined ? {} : { encryption: column.encryption }),
+                    ...(column.dimensions === undefined ? {} : { dimensions: column.dimensions }),
                 });
             }
 
@@ -1413,7 +1414,17 @@ export class PostgresQueryGrammar implements QueryGrammar
         }
 
         emission.write(`${node.name}(`);
-        this.emitSeparated(node.arguments, ", ", (argument) => this.emitExpression(argument, emission), emission);
+
+        if (node.arguments.length === 0 && node.name === AggregateName.Count)
+        {
+            // The star form, as the aggregate emits it — `count()` is not a call the server accepts.
+            emission.write("*");
+        }
+        else
+        {
+            this.emitSeparated(node.arguments, ", ", (argument) => this.emitExpression(argument, emission), emission);
+        }
+
         emission.write(")");
         this.emitFilter(node.filter, emission);
         emission.write(" over ");
@@ -1749,6 +1760,7 @@ export class PostgresQueryGrammar implements QueryGrammar
                 decode: item.decode,
                 hidden: item.hidden,
                 ...(item.encryption === undefined ? {} : { encryption: item.encryption }),
+                ...(item.dimensions === undefined ? {} : { dimensions: item.dimensions }),
             })),
             emitted.sources
         );
@@ -1769,6 +1781,7 @@ export class PostgresQueryGrammar implements QueryGrammar
             decode: item.decode,
             hidden: item.hidden,
             ...(item.encryption === undefined ? {} : { encryption: item.encryption }),
+            ...(item.dimensions === undefined ? {} : { dimensions: item.dimensions }),
         };
     }
 
@@ -1938,6 +1951,7 @@ export class PostgresQueryGrammar implements QueryGrammar
                     family: column.family,
                     decode: column.decode,
                     ...(column.encryption === undefined ? {} : { encryption: column.encryption }),
+                    ...(column.dimensions === undefined ? {} : { dimensions: column.dimensions }),
                 }));
             case "subquery_source": {
                 // A source naming a declared CTE exposes the DECLARATION's
@@ -1953,6 +1967,7 @@ export class PostgresQueryGrammar implements QueryGrammar
                     sqlName: column.name,
                     family: column.family,
                     decode: column.decode,
+                    ...(column.dimensions === undefined ? {} : { dimensions: column.dimensions }),
                 }));
             default:
                 return PostgresQueryGrammar.unknownMember(source, "source");
@@ -1993,6 +2008,7 @@ export class PostgresQueryGrammar implements QueryGrammar
                     family: item.family,
                     decode: item.decode,
                     ...(item.encryption === undefined ? {} : { encryption: item.encryption }),
+                    ...(item.dimensions === undefined ? {} : { dimensions: item.dimensions }),
                 }));
         }
 
@@ -2006,6 +2022,7 @@ export class PostgresQueryGrammar implements QueryGrammar
                     family: item.family,
                     decode: item.decode,
                     ...(item.encryption === undefined ? {} : { encryption: item.encryption }),
+                    ...(item.dimensions === undefined ? {} : { dimensions: item.dimensions }),
                 }));
         }
 

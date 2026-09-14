@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { archive, keyed, memberships, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
+import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
 import type { Instant } from "@voltis/modules/DateTime/Instant";
 import type { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import type { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
@@ -106,6 +108,18 @@ type _UpdateOptionality = [
     Expect<Equal<undefined extends ArchiveUpdate["plan"] ? true : false, true>>,
 ];
 
+// --- a primary key cannot be re-widened to nullable ---
+
+type PrimaryKeyColumn = ReturnType<ReturnType<typeof serial>["primary"]>;
+
+type _PrimaryKeyStaysNotNull = [
+    // nullable() after primary() has nothing to chain on: its result type is never, and the call throws at declaration.
+    Expect<Equal<ReturnType<PrimaryKeyColumn["nullable"]>, never>>,
+
+    // Without primary(), nullable() still hands back a declaration.
+    Expect<Equal<[ReturnType<ReturnType<typeof integer>["nullable"]>] extends [never] ? true : false, false>>,
+];
+
 // --- undefined is never a VALUE, only an absence ---
 
 type _UndefinedIsNotAValue = [
@@ -149,11 +163,12 @@ describe("the schema lenses", () => {
         const uuidKeyOptionality: _UuidKeyOptionality = [true, true];
         const compositeKeyInsert: _CompositeKeyInsert = [true, true];
         const updateOptionality: _UpdateOptionality = [true, true];
+        const primaryKeyStaysNotNull: _PrimaryKeyStaysNotNull = [true, true];
         const undefinedIsNotAValue: _UndefinedIsNotAValue = [true, true];
 
         expect([
             rowShape, rowTypeMap, insertOptionality, uuidKeyOptionality,
-            compositeKeyInsert, updateOptionality, undefinedIsNotAValue,
+            compositeKeyInsert, updateOptionality, primaryKeyStaysNotNull, undefinedIsNotAValue,
         ].flat()).not.toContain(false);
         expect(typeof insertNegatives).toBe("function");
     });

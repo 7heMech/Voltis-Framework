@@ -23,6 +23,8 @@ import { vector } from "@voltis/modules/Database/Schema/Helpers/vector";
 import { EnumExpression } from "@voltis/modules/Database/Query/Expressions/EnumExpression";
 import { TemporalExpression } from "@voltis/modules/Database/Query/Expressions/TemporalExpression";
 import { VectorExpression } from "@voltis/modules/Database/Query/Expressions/VectorExpression";
+import { tsvector } from "@voltis/modules/Database/Schema/Helpers/tsvector";
+import { TsVectorExpression } from "@voltis/modules/Database/Query/Expressions/TsVectorExpression";
 
 /**
  * The n-ary helpers are the composition points an encrypted column
@@ -183,6 +185,15 @@ describe("the n-ary expression helpers", () => {
             const casted = cast(users.tags, vector(3)) as unknown as VectorExpression<readonly number[], never>;
 
             expect(casted.declaredDimensions).toBe(3);
+        });
+
+        test("Regression: a cast to a configured tsvector declaration carries the configuration, so a search string parses under it and not the session default", () => {
+            const casted = cast(users.email, tsvector().configuration("simple"));
+
+            expect(casted).toBeInstanceOf(TsVectorExpression);
+            expect(casted.configuration).toBe("simple");
+            expect(casted.matches("cats").node).toMatchObject({ right: { kind: "tsquery", configuration: "simple" } });
+            expect(cast(users.email, tsvector()).configuration).toBeNull();
         });
 
         test("casting an ENCRYPTED column is refused — the cast would work on the token", () => {

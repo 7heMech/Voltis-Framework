@@ -157,6 +157,28 @@ describe("TableDefinition", () => {
 
             expect(error.message).toContain("a schema name must be a non-empty identifier without NUL characters");
         });
+
+        test("Regression: a '__proto__' table name is refused at declaration — the name is the default source alias, a nested row's key", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("__proto__", { a: text() }));
+
+            expect(error.message).toContain("a table name cannot be '__proto__' — as a row key it would set the prototype, not a property");
+            expect(error.tableName).toBe("__proto__");
+        });
+
+        test("Regression: a '__proto__' column property (a computed key — a literal one never becomes an own property) is refused at declaration", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { ["__proto__"]: text() } as never));
+
+            expect(error.message).toContain("a column property cannot be '__proto__' — as a row key it would set the prototype, not a property");
+            expect(error.columnName).toBe("__proto__");
+        });
+
+        test("Regression: a table declaring no columns is refused at declaration — it used to reach the first compile before failing", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("empty", {}));
+
+            expect(error.message).toContain("a table needs at least one column — a select over it would have nothing to project");
+            expect(error.tableName).toBe("empty");
+            expect(error.columnName).toBeNull();
+        });
     });
 
     describe("column property and column name refusals", () => {

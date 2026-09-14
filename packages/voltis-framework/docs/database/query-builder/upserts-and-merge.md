@@ -72,7 +72,7 @@ where "users"."plan" = $4::"plan"
 - **A `where` that does not hold leaves the row as it is** — neither counted nor returned. `excluded()` is a comparand too: `where: users.createdAt.lt(excluded(users.createdAt))`, with `createdAt` among the supplied values, updates only when the proposal is newer.
 - **`excluded(column)` is typed by the column it names**, so it lands only on a column of that type. It is meaningful only inside a `do update` arm — its `set` or its `where`. Anywhere else, a select's `where()` or a merge arm included, it is refused when the statement compiles: `excluded() is only meaningful inside an on conflict … do update arm`.
 - **`set` follows the update rules** — at least one column, `undefined` never a value, an expression that may be null only on a nullable column — as on [Writing — update](./writing.md#update).
-- **An encrypted column accepts a plain value or `excluded()` of the same column, nothing else** — the token the statement bound is copied, and no plaintext of the arm's own is written. See [Encrypted columns — What you can do](./encrypted-columns.md#what-you-can-do).
+- **An encrypted column accepts a plain value or `excluded()` of the same column, nothing else** (strictly, of any column sealed under the same purpose — in practice the column itself) — the token the statement bound is copied, and no plaintext of the arm's own is written. See [Encrypted columns — What you can do](./encrypted-columns.md#what-you-can-do).
 
 ### `doUpdateFromExcluded(...columns?)`
 

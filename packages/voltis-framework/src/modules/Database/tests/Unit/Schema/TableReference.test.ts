@@ -133,6 +133,11 @@ describe("TableReference", () => {
             expect(error.message).toContain("a table alias must be a non-empty name without NUL characters");
             expect("u\x00v".charCodeAt(1)).toBe(0);
         });
+
+        test("Regression: a '__proto__' alias is refused at the call — it used to reach row assembly, after the statement had run", () => {
+            expect(captureQueryBuildError(() => alias(users, "__proto__")).message)
+                .toContain("a table alias cannot be '__proto__' — as a row key it would set the prototype, not a property");
+        });
     });
 
     describe("$except()", () => {
