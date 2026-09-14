@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { PageInvariantError } from "@voltis/modules/Pagination/Errors/PageInvariantError";
 import { PaginationConfigInvalidError } from "@voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
 import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
+import { PaginationOptionError } from "@voltis/modules/Pagination/Errors/PaginationOptionError";
 
 /**
  * One row per concrete error class: how to construct a representative
@@ -32,6 +33,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: PageInvariantError,
         expectedCode: "pagination-page-invariant",
         construct: (options) => new PageInvariantError("size takes a positive safe integer — received 0", options),
+    },
+    {
+        className: "PaginationOptionError",
+        errorClass: PaginationOptionError,
+        expectedCode: "pagination-option-invalid",
+        construct: (options) => new PaginationOptionError("links.path", "received '//evil.example/x' — use a same-origin, path-absolute reference such as '/v2/users'.", options),
     },
 ];
 
@@ -127,6 +134,17 @@ describe("Pagination module errors", () => {
         test("names what could not form a page", () => {
             expect(new PageInvariantError("a page of size 2 cannot hold 3 items").message)
                 .toBe("A page cannot be built: a page of size 2 cannot hold 3 items");
+        });
+    });
+
+    describe("PaginationOptionError — a call-site option outside its domain", () => {
+        test("carries the option name as the caller wrote it and names it in the message", () => {
+            const error = new PaginationOptionError("links.fragment", "received '#results' — a fragment carries no '#', whitespace or control character.");
+
+            expect(error.optionName).toBe("links.fragment");
+            expect(error.message).toBe(
+                "Pagination option 'links.fragment' is invalid: received '#results' — a fragment carries no '#', whitespace or control character."
+            );
         });
     });
 });

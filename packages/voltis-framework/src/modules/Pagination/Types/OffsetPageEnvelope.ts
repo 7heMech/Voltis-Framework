@@ -1,3 +1,5 @@
+import type { OffsetPageLinks } from "@voltis/modules/Pagination/Links/Types/OffsetPageLinks";
+
 /** The facts about a numbered page that travel beside its rows. */
 export type OffsetPageMeta = {
     readonly page: number;
@@ -20,4 +22,16 @@ export type OffsetPageMeta = {
 export type OffsetPageEnvelope<Row> = {
     readonly data: readonly Row[];
     readonly meta: OffsetPageMeta;
+};
+
+/**
+ * What `LinkedOffsetPage.toJSON()` hands to `JSON.stringify` — the
+ * numbered envelope plus the navigation links. `links.first` is always
+ * a URL; `previous`, `next` and `last` are `null` where there is no such
+ * page or no total, never missing keys.
+ */
+export type LinkedOffsetPageEnvelope<Row> = {
+    readonly data: readonly Row[];
+    readonly meta: OffsetPageMeta;
+    readonly links: OffsetPageLinks;
 };

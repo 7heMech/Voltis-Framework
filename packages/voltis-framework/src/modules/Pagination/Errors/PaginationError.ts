@@ -8,9 +8,9 @@
  * `PaginationError` extends `Error` directly (not `DomainException` or
  * `AppException`) because every error in this family is a library /
  * mechanism failure — a config value outside its domain, a page built
- * from fields that cannot form one — not a business or application
- * coordination concern. See `voltis-result-usage.md` Hard rule 1 for
- * the three-way taxonomy.
+ * from fields that cannot form one, an option at a call site outside
+ * its domain — not a business or application coordination concern.
+ * See `voltis-result-usage.md` Hard rule 1 for the three-way taxonomy.
  *
  * The class is `abstract` and declares an `abstract readonly code:
  * string` so every subclass *must* commit to a stable machine-readable

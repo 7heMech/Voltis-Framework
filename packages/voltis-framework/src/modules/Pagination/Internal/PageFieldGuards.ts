@@ -1,11 +1,14 @@
 import { PageInvariantError } from "@voltis/modules/Pagination/Errors/PageInvariantError";
+import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
 
 /**
  * The runtime twins of the page classes' field types. A page can be
  * built by userland from values the type system never saw — a JSON
  * body, a hand-rolled paginator — so each constructor judges its
  * fields to their honest domain and refuses with `PageInvariantError`
- * naming the field. One owner for the checks both classes share.
+ * naming the field. One owner for the checks the classes share; the
+ * predicate and the describer are public so an option judged elsewhere
+ * — with a different error — refuses in the same words.
  */
 export class PageFieldGuards
 {
@@ -24,10 +27,15 @@ export class PageFieldGuards
      */
     public static requirePositiveSafeInteger(value: unknown, fieldName: string): void
     {
-        if (typeof value !== "number" || Number.isSafeInteger(value) === false || value <= 0)
+        if (PageFieldGuards.isPositiveSafeInteger(value) === false)
         {
             throw new PageInvariantError(`${fieldName} takes a positive safe integer — received ${PageFieldGuards.describe(value)}`);
         }
+    }
+
+    public static isPositiveSafeInteger(value: unknown): value is number
+    {
+        return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
     }
 
     /** `null` is a stated absence — no count was asked for — never a stand-in for zero. */
@@ -72,7 +80,37 @@ export class PageFieldGuards
         }
     }
 
-    private static describe(value: unknown): string
+    public static requireLinks(links: unknown): void
+    {
+        if (typeof links !== "object" || links === null || Array.isArray(links))
+        {
+            throw new PageInvariantError(`links takes an object with next and previous — received ${PageFieldGuards.describe(links)}`);
+        }
+    }
+
+    /**
+     * A keyset link exists exactly when the cursor it continues from
+     * does: a URL beside a cursor, `null` beside `null`. Anything else
+     * would send a client past the end of the walk, or strand it short.
+     */
+    public static requireLinkForCursor(link: unknown, cursor: Cursor | null, linkName: string, cursorName: string): void
+    {
+        if (link !== null && (typeof link !== "string" || link.length === 0))
+        {
+            throw new PageInvariantError(`${linkName} takes a URL or null — received ${PageFieldGuards.describe(link)}`);
+        }
+
+        if ((link !== null) !== (cursor !== null))
+        {
+            throw new PageInvariantError(
+                `${linkName} takes a URL exactly when ${cursorName} is present — received ${PageFieldGuards.describe(link)} ` +
+                `while ${cursorName} is ${cursor === null ? "null" : "present"}`
+            );
+        }
+    }
+
+    /** A value as an error message names it: strings quoted, everything else by kind or by value. */
+    public static describe(value: unknown): string
     {
         if (typeof value === "string")
         {
