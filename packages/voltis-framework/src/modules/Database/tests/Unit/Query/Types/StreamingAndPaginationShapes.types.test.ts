@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
+import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
 import { archive } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
-import type { Cursor } from "@voltis/modules/Database/Query/Execution/Types/Cursor";
+import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
 
 /**
  * The streaming and pagination surfaces. `Page` is public API a client

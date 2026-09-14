@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
-import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
+import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
 import { DatabaseConfigValidator } from "@voltis/modules/Database/Internal/DatabaseConfigValidator";
 import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";

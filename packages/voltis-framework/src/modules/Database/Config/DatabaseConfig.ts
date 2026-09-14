@@ -1,7 +1,7 @@
 import type { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
 import type { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
 import type { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
-import type { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
+import type { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import type { SslMode } from "@voltis/modules/Database/Types/SslMode";
 
 /**

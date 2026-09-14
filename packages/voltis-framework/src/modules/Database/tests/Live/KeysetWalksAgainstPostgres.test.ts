@@ -10,7 +10,7 @@ import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { time } from "@voltis/modules/Database/Schema/Helpers/time";
 import { timestamp } from "@voltis/modules/Database/Schema/Helpers/timestamp";
 import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
-import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
+import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
@@ -21,7 +21,7 @@ import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Datab
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
-import type { Cursor } from "@voltis/modules/Database/Query/Execution/Types/Cursor";
+import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 
 /**

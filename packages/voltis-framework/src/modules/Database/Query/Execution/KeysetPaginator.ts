@@ -9,7 +9,7 @@ import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection"
 import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
 import { StatementNature } from "@voltis/modules/Database/Query/Builders/Internal/StatementNature";
 import { TableReference } from "@voltis/modules/Database/Schema/TableReference";
-import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
+import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import type { ColumnExpression } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnExpression";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
@@ -17,7 +17,7 @@ import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/Expressi
 import type { KeysetContext } from "@voltis/modules/Database/Query/Execution/Types/KeysetContext";
 import type { OffsetPage } from "@voltis/modules/Database/Query/Builders/Types/OffsetPage";
 import type { OffsetPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/OffsetPaginateOptions";
-import type { Cursor } from "@voltis/modules/Database/Query/Execution/Types/Cursor";
+import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
 import type { CursorBoundary } from "@voltis/modules/Database/Query/Execution/CursorCodec";
 import type { CursorDirection } from "@voltis/modules/Database/Query/Execution/Types/CursorPayload";
 import type { OrderItemNode, ProjectionItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";

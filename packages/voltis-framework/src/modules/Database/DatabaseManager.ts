@@ -4,7 +4,7 @@ import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
 import { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
 import { CursorCodec } from "@voltis/modules/Database/Query/Execution/CursorCodec";
-import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
+import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
 import { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";

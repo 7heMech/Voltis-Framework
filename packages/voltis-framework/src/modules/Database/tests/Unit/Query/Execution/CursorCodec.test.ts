@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { CursorCodec } from "@voltis/modules/Database/Query/Execution/CursorCodec";
-import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
+import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
 import { LocalDate } from "@voltis/modules/DateTime/LocalDate";

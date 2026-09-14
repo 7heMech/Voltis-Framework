@@ -14,7 +14,8 @@
  *   Plain     — inspectable and unverified: the documented opt-out for
  *               cursors a client is meant to read.
  *
- * Every refusal is one `InvalidCursorError`, whatever the mode.
+ * The Database codec applies the mode; every refusal is one
+ * `InvalidCursorError`, whatever the mode.
  */
 export const CursorProtection = {
     Encrypted: "encrypted",

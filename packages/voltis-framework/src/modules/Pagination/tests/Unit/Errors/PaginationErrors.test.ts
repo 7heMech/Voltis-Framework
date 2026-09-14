@@ -1,0 +1,118 @@
+import { describe, expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import { PaginationConfigInvalidError } from "@voltis/modules/Pagination/Errors/PaginationConfigInvalidError";
+import { PaginationError } from "@voltis/modules/Pagination/Errors/PaginationError";
+
+/**
+ * One row per concrete error class: how to construct a representative
+ * instance, and the stable code it advertises. The family-wide
+ * invariants below run over every row, and the completeness scan at
+ * the end proves the table and the `Errors/` directory are the same
+ * set — so a new class cannot land without joining the contract.
+ */
+type ErrorCatalogueEntry = {
+    readonly className: string;
+    readonly errorClass: { readonly displayName: string };
+    readonly expectedCode: string;
+    readonly construct: (options?: { cause?: unknown }) => PaginationError;
+};
+
+const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
+    {
+        className: "PaginationConfigInvalidError",
+        errorClass: PaginationConfigInvalidError,
+        expectedCode: "pagination-config-invalid",
+        construct: (options) => new PaginationConfigInvalidError("pagination.maxSize", "received 0 — use a positive whole number.", options),
+    },
+];
+
+const catalogueRows = ERROR_CATALOGUE.map(
+    (entry) => [entry.className, entry] as const
+);
+
+describe("Pagination module errors", () => {
+    describe("the family base — PaginationError", () => {
+        test.each(catalogueRows)("%s is instanceof PaginationError, enabling one catch-all handler mapping", (_, entry) => {
+            // Userland binds `{ exceptions: [PaginationError], handler: … }`
+            // once; prototype-chain dispatch reaches every subclass only
+            // if every subclass actually extends the family base.
+            expect(entry.construct()).toBeInstanceOf(PaginationError);
+        });
+
+        test.each(catalogueRows)("%s is instanceof Error — a real JS Error subtype, not a value-object impostor", (_, entry) => {
+            expect(entry.construct()).toBeInstanceOf(Error);
+        });
+
+        test("the base itself carries the minification-safe displayName", () => {
+            expect(PaginationError.displayName).toBe("PaginationError");
+        });
+    });
+
+    describe("displayName + name minification-safety contract", () => {
+        // The exception reporter reads `name` to label log records and
+        // `displayName` survives identifier-mangling production
+        // bundles — both must match the class name exactly.
+        test.each(catalogueRows)("%s carries the contract pair", (_, entry) => {
+            expect(entry.errorClass.displayName).toBe(entry.className);
+            expect(entry.construct().name).toBe(entry.className);
+        });
+    });
+
+    describe("machine-readable codes are stable identifiers", () => {
+        test.each(catalogueRows)("%s advertises its exact kebab-case code", (_, entry) => {
+            expect(entry.construct().code).toBe(entry.expectedCode);
+        });
+
+        test("codes are unique across the family — logs and alert rules can match on them unambiguously", () => {
+            const codes = ERROR_CATALOGUE.map((entry) => entry.expectedCode);
+
+            expect(new Set(codes).size).toBe(codes.length);
+        });
+    });
+
+    describe("cause chaining for diagnostic traces", () => {
+        test.each(catalogueRows)("%s preserves a cause through its options", (_, entry) => {
+            const cause = new Error("the originating failure");
+
+            expect(entry.construct({ cause }).cause).toBe(cause);
+        });
+    });
+
+    describe("catalogue completeness", () => {
+        test("the table covers every concrete error class in the Errors/ directory — proven by scanning the real source tree, both directions", () => {
+            // A literal count can only watch the table's own length — it
+            // cannot see a new Errors/ file landing without a catalogue
+            // row, nor tell a removed row from a removed class. Scanning
+            // the directory turns the promise into the assertion: the
+            // catalogue and the tree must be the SAME set, so drift in
+            // either direction fails naming the class.
+            const errorsDirectoryPath = fileURLToPath(new URL("../../../Errors", import.meta.url));
+
+            const classNamesInDirectory = readdirSync(errorsDirectoryPath)
+                .filter((fileName) => fileName.endsWith(".ts"))
+                .map((fileName) => fileName.slice(0, -".ts".length))
+                .filter((className) => className !== "PaginationError")
+                .sort();
+
+            const classNamesInCatalogue = ERROR_CATALOGUE
+                .map((catalogueEntry) => catalogueEntry.className)
+                .sort();
+
+            expect(classNamesInCatalogue).toEqual(classNamesInDirectory);
+        });
+    });
+
+    describe("PaginationConfigInvalidError — a present value outside its domain", () => {
+        test("carries the offending key path and points the developer at config/pagination.ts", () => {
+            const error = new PaginationConfigInvalidError("pagination.cursor", "received 'sealed' — use \"encrypted\", \"signed\" or \"plain\".");
+
+            expect(error.configKeyPath).toBe("pagination.cursor");
+            expect(error.message).toBe(
+                "Pagination config value 'pagination.cursor' is invalid: received 'sealed' — use \"encrypted\", \"signed\" or \"plain\". " +
+                "Fix it in your app's 'config/pagination.ts' and reboot."
+            );
+        });
+    });
+});

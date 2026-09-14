@@ -1,5 +1,5 @@
-import type { Cursor } from "@voltis/modules/Database/Query/Execution/Types/Cursor";
-import type { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
+import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
+import type { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 
 /** What `paginate()` takes: the page size and at most one cursor to walk from. */
 export type PaginateOptions = {

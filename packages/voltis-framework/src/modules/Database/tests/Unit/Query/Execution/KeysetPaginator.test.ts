@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { CursorProtection } from "@voltis/modules/Database/Types/CursorProtection";
+import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
@@ -8,7 +8,7 @@ import { RecordingQueryTarget, driverResult } from "@voltis/modules/Testing/Inte
 import { archive, posts, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { buildQueryBuilderDependencies, withEncryption } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import type { Cursor } from "@voltis/modules/Database/Query/Execution/Types/Cursor";
+import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 
 /**

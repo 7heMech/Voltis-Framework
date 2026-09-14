@@ -1,4 +1,4 @@
-import type { Cursor } from "@voltis/modules/Database/Query/Execution/Types/Cursor";
+import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
 
 /**
  * One keyset page. `hasNext` / `hasPrevious` say whether rows exist

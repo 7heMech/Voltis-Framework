@@ -1,5 +1,5 @@
 import type { Router } from 'voltis/http';
-import type { Cursor } from 'voltis/database';
+import type { Cursor } from 'voltis/pagination';
 import { Clock } from 'voltis/datetime';
 import { HttpGroup, HttpStatus } from 'voltis/http';
 import {

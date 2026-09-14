@@ -29,7 +29,6 @@ describe("voltis/database export surface", () => {
             "ConnectionFailedError",
             "ConnectionLostError",
             "ConnectionSide",
-            "CursorProtection",
             "DB",
             "DatabaseBootCheckFailedError",
             "DatabaseClosedError",
@@ -181,8 +180,14 @@ describe("voltis/database export surface", () => {
             KeyShare: "key share",
         });
         expect(databaseBarrel.ChunkBoundary).toEqual({ Open: "open", Fixed: "fixed" });
-        expect(databaseBarrel.CursorProtection).toEqual({ Encrypted: "encrypted", Signed: "signed", Plain: "plain" });
         expect(databaseBarrel.ColumnNaming).toEqual({ SnakeCase: "snake-case", AsIs: "as-is" });
+    });
+
+    test("the cursor protection vocabulary is not exported from voltis/database — one import path, voltis/pagination", () => {
+        // The pagination vocabulary has one home. A second re-export here
+        // would let two apps type the same setting from two paths and
+        // let the two drift.
+        expect("CursorProtection" in databaseBarrel).toBe(false);
     });
 
     test("the tagged-template types are nameable from the barrel — and stay type-only, with no constructor leak", () => {
