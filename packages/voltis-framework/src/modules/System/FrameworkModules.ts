@@ -54,6 +54,9 @@ export const frameworkModules: readonly FrameworkModule[] = [
     new HashingFrameworkModule(),
     new EncryptionFrameworkModule(),
     new ConsoleFrameworkModule(),
+    // Database's register() reads the validated `pagination.*` tree —
+    // the array's first genuine register-order dependency (see the
+    // lifecycle note above): Pagination must register first.
     new PaginationFrameworkModule(),
     new DatabaseFrameworkModule(),
     // TODO: new MailFrameworkModule(),

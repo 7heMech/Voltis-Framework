@@ -1,6 +1,6 @@
 /**
  * How a keyset pagination cursor is protected on its way through the
- * client (`database.pagination.cursor`, overridable per call with
+ * client (`pagination.cursor`, overridable per call with
  * `paginate({ cursor })`).
  *
  *   Encrypted — the default: the cursor is unreadable, unforgeable and

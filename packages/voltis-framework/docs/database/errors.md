@@ -457,7 +457,7 @@ declared twice.
 
 | | |
 |---|---|
-| `code` | `"database-query-build-invalid"` |
+| `code` | `"database-query-build-invalid"` — declared as the family's `DatabaseQueryBuildCode` union, which also admits `CursorDirectionError`'s own literal |
 | Fields | none — the message carries the problem |
 | Fires when | A builder was asked for something it cannot compile, or that would silently mislead. At the call: an option outside its honest domain (a negative `limit`, a non-integer page size, `noWait` beside `skipLocked`), a `null` comparand or a `null` inside an `in()` list, an empty combinator, an `undefined` value, `when()` given a non-boolean, `orderBy()` or `reorder()` given something that is not an ordering expression, `__proto__` as an output key or as a source's alias, `excluded()` or `mergeAction()` outside the clause that gives them meaning, a `jsonb` operator on a `json` column, a lock on a query that is then streamed, and every operation an [encrypted column](./query-builder/encrypted-columns.md#what-is-refused-and-why) refuses (a comparison by value or an ordering — on the column, on `excluded()` of it or on a `single()` selecting it — an expression over it, an aggregate, a window, a grouping, an `onConflict()` target). When the statement compiles — from a terminal, `toSql()` or a splice alike: `distinctOn()` not leading the ordering, an `update` with no `set()`, an insert with no rows, a `columns(...).from(select)` whose select does not produce the listed columns in order. When a walk is planned: a keyset ordered by an expression that can be `NULL` (row comparison against `NULL` loses rows silently), `chunk()` or `paginate()` over a source with no primary key, a join shape the walk cannot carry, `distinct` under `paginate()`. And `explain({ analyze: true })` on a write, or `explain()` on `truncate`. |
 
@@ -537,6 +537,20 @@ page again.
 ```
 
 **Resolution:** treat it as a client-facing 400 and start the walk again — a cursor is a position in one query's ordering, and nothing else can be made of it (the handler below shows the mapping; [Pagination — handling a bad cursor](./query-builder/pagination.md#handling-a-bad-cursor) has the pattern in context). The message is fixed and carries no `cause` on purpose: which cause fired (a failed decryption, a failed signature, a fingerprint mismatch, a malformed payload) is exactly what an attacker probing cursors wants to learn, so the class never distinguishes them.
+
+### `CursorDirectionError`
+
+| | |
+|---|---|
+| `code` | `"database-cursor-direction"` |
+| Fields | `givenAs`, `mintedAs` — each `"after"` or `"before"` |
+| Fires when | A cursor the codec accepted was handed to the wrong side of the walk: a page's `nextCursor` passed as `before`, or its `previousCursor` as `after`. A cursor's direction is part of its payload — the boundary predicate is built for the direction the token was minted in — so the walk refuses rather than silently walking the other way. |
+
+```
+The query cannot be built: the cursor given to before was minted as a nextCursor — pass it as after
+```
+
+**Resolution:** a call-site bug: pass a page's `nextCursor` as `after` and its `previousCursor` as `before`. It subclasses `QueryBuildError`, so a handler for that class catches it too, and the two fields let a handler name the parameters involved without parsing the message. Only a cursor the codec accepted can reach it — a tampered or foreign cursor is `InvalidCursorError`.
 
 ---
 
@@ -746,6 +760,7 @@ Prototype-chain dispatch means the one mapping receives every subclass — curre
 | `LockOutsideTransactionError` | `database-lock-outside-transaction` |
 | `StreamIdleTimeoutError` | `database-stream-idle-timeout` |
 | `InvalidCursorError` | `database-cursor-invalid` |
+| `CursorDirectionError` | `database-cursor-direction` |
 | `TransactionAbortedError` | `database-transaction-aborted` |
 | `TransactionSettledError` | `database-transaction-settled` |
 | `TransactionStreamOpenError` | `database-transaction-stream-open` |
@@ -763,5 +778,5 @@ The query-failure family's codes are also published as a closed union type, `Dat
 - [Pooling](./pooling.md) — the acquire flow behind `ConnectionAcquireTimeoutError`, and the drain behind `PoolClosedError`.
 - [Monitoring](./monitoring.md#the-boot-health-check) — the check behind `DatabaseBootCheckFailedError`.
 - [Connections](./connections.md#redaction--targets-never-leak-credentials) — the redacted target form these messages carry.
-- [Query builder](./query-builder/index.md) — the pages behind the builder's own error group, [Streaming](./query-builder/streaming.md) behind `StreamIdleTimeoutError`, and [Pagination](./query-builder/pagination.md) behind `InvalidCursorError`.
+- [Query builder](./query-builder/index.md) — the pages behind the builder's own error group, [Streaming](./query-builder/streaming.md) behind `StreamIdleTimeoutError`, and [Pagination](./query-builder/pagination.md) behind `InvalidCursorError` and `CursorDirectionError`.
 - [Exception handling](../core-concepts/exception-handling.md) — the dispatch system the catch-all example plugs into.

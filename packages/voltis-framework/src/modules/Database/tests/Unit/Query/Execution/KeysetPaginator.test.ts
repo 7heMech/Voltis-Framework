@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
 import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
 import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
@@ -10,6 +11,7 @@ import { RecordingQueryTarget, driverResult } from "@voltis/modules/Testing/Inte
 import { archive, posts, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { buildQueryBuilderDependencies, withEncryption } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import type { Cursor } from "@voltis/modules/Pagination/Types/Cursor";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 
@@ -62,7 +64,10 @@ function walkingTarget(ids: readonly number[] = ALL_IDS): RecordingQueryTarget
 function buildersOver(target: RecordingQueryTarget, protection: CursorProtection = CursorProtection.Plain): QueryBuilderFactory
 {
     return new QueryBuilderFactory(
-        buildQueryBuilderDependencies(target, { container: withEncryption(createTestServiceContainer()), cursorProtection: protection })
+        buildQueryBuilderDependencies(target, {
+            container: withEncryption(createTestServiceContainer()),
+            paginationSettings: makePaginationSettings({ cursor: protection }),
+        })
     );
 }
 
@@ -280,7 +285,7 @@ describe("KeysetPaginator", () => {
             expect(unscoped).toBeInstanceOf(InvalidCursorError);
         });
 
-        test("Regression: a nextCursor passed as `before` is refused BY NAME — the direction is load-bearing", async () => {
+        test("Regression: a nextCursor passed as `before` is refused as CursorDirectionError — the direction is load-bearing, and both directions are carried", async () => {
             const builders = buildersOver(walkingTarget());
             const forward = requireCursor(
                 (await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 })).nextCursor,
@@ -291,8 +296,34 @@ describe("KeysetPaginator", () => {
                 builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2, before: forward })
             );
 
+            // The subclass, not merely the family: a `QueryBuildError`
+            // assertion alone would stay green with a false class.
+            expect(error).toBeInstanceOf(CursorDirectionError);
+            expect(error).toBeInstanceOf(QueryBuildError);
+            expect((error as CursorDirectionError).givenAs).toBe("before");
+            expect((error as CursorDirectionError).mintedAs).toBe("after");
             expect(error.message).toContain("was minted as a nextCursor");
             expect(error.message).toContain("pass it as after");
+        });
+
+        test("the mirror: a previousCursor passed as `after` is refused naming the previous cursor", async () => {
+            const builders = buildersOver(walkingTarget());
+            const first = await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 });
+            const second = await builders.from(archive).orderBy(archive.id.asc()).paginate({
+                size: 2,
+                after: requireCursor(first.nextCursor, "a next cursor"),
+            });
+            const backward = requireCursor(second.previousCursor, "a previous cursor");
+
+            const error = await captureRejection(() =>
+                builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2, after: backward })
+            );
+
+            expect(error).toBeInstanceOf(CursorDirectionError);
+            expect((error as CursorDirectionError).givenAs).toBe("after");
+            expect((error as CursorDirectionError).mintedAs).toBe("before");
+            expect(error.message).toContain("was minted as a previousCursor");
+            expect(error.message).toContain("pass it as before");
         });
 
         test("an invalid cursor is refused BEFORE any statement executes", async () => {

@@ -1,7 +1,6 @@
 import type { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
 import type { SessionResetMode } from "@voltis/modules/Database/Types/SessionResetMode";
 import type { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
-import type { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import type { SslMode } from "@voltis/modules/Database/Types/SslMode";
 
 /**
@@ -69,9 +68,6 @@ export type DatabaseConfigShape = {
 
     /** Streaming settings. Omitted → the idle watchdog is off. */
     readonly streaming?: DatabaseStreamingConfig;
-
-    /** Keyset pagination settings. Omitted → cursors are encrypted. */
-    readonly pagination?: DatabasePaginationConfig;
 };
 
 /**
@@ -338,13 +334,4 @@ export type DatabaseStreamingConfig = {
      * ceiling (`2_147_483_647`) — a longer delay would fire at once.
      */
     readonly idleTimeoutMs?: number | null;
-};
-
-/**
- * Keyset pagination — how `paginate()` cursors are protected. Every
- * per-call `paginate({ cursor })` value overrides its setting here.
- */
-export type DatabasePaginationConfig = {
-    /** See `CursorProtection`. Omitted ≡ `"encrypted"`. */
-    readonly cursor?: CursorProtection;
 };

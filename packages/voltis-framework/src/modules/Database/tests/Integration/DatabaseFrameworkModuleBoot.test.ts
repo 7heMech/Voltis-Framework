@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingError";
 import { DB } from "@voltis/modules/Database/DB";
 import { DatabaseBootCheckFailedError } from "@voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
@@ -19,6 +20,10 @@ import {
 } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { archive } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { withEncryption } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
+import { paginationConfig } from "@voltis/modules/Testing/Internal/Pagination/PaginationFixtureDefaults";
+import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
@@ -113,10 +118,51 @@ function driverReportingVersion(versionNum: string): FakeDriver
     });
 }
 
-function installDatabaseConfig(databaseConfig: DatabaseConfigShape): void
+/**
+ * A repository carrying the `pagination.*` tree `register()` reads —
+ * the fixture defaults unless a case varies them — beside the database
+ * tree when a case gives one.
+ */
+function installConfigTrees(databaseTreeValue?: unknown, paginationTreeValue: unknown = paginationConfig): ConfigRepository
 {
     const repository = installTestConfigRepository();
-    repository.set("database", databaseConfig);
+    repository.set("pagination", paginationTreeValue);
+
+    if (databaseTreeValue !== undefined)
+    {
+        repository.set("database", databaseTreeValue);
+    }
+
+    return repository;
+}
+
+function installDatabaseConfig(databaseConfig: DatabaseConfigShape, paginationTreeValue: unknown = paginationConfig): void
+{
+    installConfigTrees(databaseConfig, paginationTreeValue);
+}
+
+/** A connection entry that answers a one-row keyset page — `c1` is the hidden keyset cell a page's own projection adds. */
+const PAGINATING_ENTRY_CONFIG: DatabaseConfigShape = {
+    default: "primary",
+    bootCheck: "off",
+    connections: {
+        primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
+    },
+};
+
+function paginatingDriver(): FakeDriver
+{
+    return new FakeDriver({
+        configureNewConnection: (fakeConnection) =>
+        {
+            fakeConnection.scriptDefaultResult({ rows: [], affectedCount: 0, columnNames: [] });
+            fakeConnection.scriptResultFor("\"archive\".\"id\" as \"c0\"", {
+                rows: [{ c0: 1, c1: 1 }, { c0: 2, c1: 2 }],
+                affectedCount: 2,
+                columnNames: ["c0", "c1"],
+            });
+        },
+    });
 }
 
 function registeredModule(databaseConfig: DatabaseConfigShape): {
@@ -133,12 +179,16 @@ function registeredModule(databaseConfig: DatabaseConfigShape): {
     return { module, container };
 }
 
-function registeredScriptedModule(databaseConfig: DatabaseConfigShape, driver: DatabaseDriver): {
+function registeredScriptedModule(
+    databaseConfig: DatabaseConfigShape,
+    driver: DatabaseDriver,
+    paginationTreeValue: unknown = paginationConfig
+): {
     module: DatabaseFrameworkModule;
     container: ServiceContainer;
 }
 {
-    installDatabaseConfig(databaseConfig);
+    installDatabaseConfig(databaseConfig, paginationTreeValue);
 
     const module = new ScriptedDriverDatabaseFrameworkModule(driver);
     const container = createTestServiceContainer();
@@ -164,12 +214,7 @@ async function captureBootError(module: DatabaseFrameworkModule, container: Serv
 
 function captureRegisterError(databaseTreeValue?: unknown): unknown
 {
-    const repository = installTestConfigRepository();
-
-    if (databaseTreeValue !== undefined)
-    {
-        repository.set("database", databaseTreeValue);
-    }
+    installConfigTrees(databaseTreeValue);
 
     try
     {
@@ -409,8 +454,7 @@ describe("DatabaseFrameworkModule integration", () => {
             shutdownTimeoutMs?: number
         ): { module: DatabaseFrameworkModule; container: ServiceContainer }
         {
-            const repository = installTestConfigRepository();
-            repository.set("database", databaseConfig);
+            const repository = installConfigTrees(databaseConfig);
 
             if (shutdownTimeoutMs !== undefined)
             {
@@ -505,8 +549,7 @@ describe("DatabaseFrameworkModule integration", () => {
             // of the fallback — and `grace >= undefined` is false, so
             // the check silently no-opped for exactly the config shape
             // a stray `timeoutMs: env("...")` produces.
-            const repository = installTestConfigRepository();
-            repository.set("database", { ...NO_DATABASE_CONFIG, shutdownDrainGraceMs: 40_000 });
+            const repository = installConfigTrees({ ...NO_DATABASE_CONFIG, shutdownDrainGraceMs: 40_000 });
             repository.set("app", { shutdown: { timeoutMs: undefined } });
 
             const module = new DatabaseFrameworkModule();
@@ -514,6 +557,52 @@ describe("DatabaseFrameworkModule integration", () => {
             module.register(container);
 
             await expect(module.boot(container)).rejects.toBeInstanceOf(DatabaseConfigInvalidError);
+        });
+    });
+
+    describe("register() — the pagination tree", () => {
+        test("a valid database tree with no pagination tree fails loud with ConfigKeyMissingError naming pagination — the read never sees an unjudged tree, because the Pagination module registers first", () => {
+            const repository = installTestConfigRepository();
+            repository.set("database", NO_DATABASE_CONFIG);
+
+            let capturedError: unknown = null;
+
+            try
+            {
+                new DatabaseFrameworkModule().register(createTestServiceContainer());
+            }
+            catch (thrown)
+            {
+                capturedError = thrown;
+            }
+
+            expect(capturedError).toBeInstanceOf(ConfigKeyMissingError);
+            expect((capturedError as Error).message).toContain("pagination");
+        });
+
+        test("the database tree is judged before the pagination tree is read — a missing database key is still DatabaseConfigMissingError with no pagination tree present", () => {
+            installTestConfigRepository();
+
+            expect(() => new DatabaseFrameworkModule().register(createTestServiceContainer())).toThrow(DatabaseConfigMissingError);
+        });
+
+        test("pagination.cursor reaches every connection's cursor codec — plain in the tree mints a cursor that is base64url of its own JSON", async () => {
+            const { container } = registeredScriptedModule(PAGINATING_ENTRY_CONFIG, paginatingDriver(), { ...paginationConfig, cursor: "plain" });
+            const manager = await container.resolve(DatabaseManager);
+            const page = await manager.connection().from(archive).select(archive.id).paginate({ size: 1 });
+
+            expect(page.hasNext).toBe(true);
+            expect(Buffer.from(page.nextCursor as string, "base64url").toString("utf8")).toContain("\"fingerprint\"");
+        });
+
+        test("the shipped default — encrypted — reaches the codec too: the same page mints a cursor whose payload is not readable", async () => {
+            const { container } = registeredScriptedModule(PAGINATING_ENTRY_CONFIG, paginatingDriver());
+            withEncryption(container);
+            const manager = await container.resolve(DatabaseManager);
+            const page = await manager.connection().from(archive).select(archive.id).paginate({ size: 1 });
+
+            expect(page.hasNext).toBe(true);
+            expect(Buffer.from(page.nextCursor as string, "base64url").toString("utf8")).not.toContain("fingerprint");
         });
     });
 

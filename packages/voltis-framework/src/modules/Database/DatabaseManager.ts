@@ -4,7 +4,6 @@ import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
 import { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
 import { CursorCodec } from "@voltis/modules/Database/Query/Execution/CursorCodec";
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
 import { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
@@ -21,9 +20,11 @@ import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompile
 import { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
 import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
 import type { BootCheckReport } from "@voltis/modules/Database/Types/BootCheckReport";
 import type { DatabaseConfigShape, DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/DatabaseShutdownReport";
+import type { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
 import type { QueryBuilderServices } from "@voltis/modules/Database/Query/Execution/Types/QueryBuilderServices";
 import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
@@ -79,12 +80,20 @@ export class DatabaseManager
     private latestShutdownReport: DatabaseShutdownReport | null = null;
     private hasBeenShutDown = false;
 
+    // One reader for every connection: it reads a request against the
+    // settings, never against a connection.
+    private readonly paginationRequestReader: PaginationRequestReader;
+
     public constructor(
         private readonly databaseConfig: DatabaseConfigShape,
         private readonly container: ServiceContainer,
         private readonly fallbackApplicationName: string,
-        private readonly driver: DatabaseDriver
-    ) {}
+        private readonly driver: DatabaseDriver,
+        private readonly paginationSettings: PaginationSettings
+    )
+    {
+        this.paginationRequestReader = new PaginationRequestReader(paginationSettings);
+    }
 
     /** The default connection, or a named one. */
     public connection(connectionName?: string): DatabaseConnection
@@ -291,7 +300,8 @@ export class DatabaseManager
             grammar: new PostgresQueryGrammar(dialect, splicer),
             assembler: new RowAssembler(new RowDecoder(), columnCipher),
             debugRenderer: new DebugSqlRenderer(),
-            cursorCodec: new CursorCodec(this.container, this.databaseConfig.pagination?.cursor ?? CursorProtection.Encrypted),
+            cursorCodec: new CursorCodec(this.container, this.paginationSettings.cursor),
+            paginationRequestReader: this.paginationRequestReader,
             // The same name the connection's `application_name` carries,
             // so the annotation and `pg_stat_activity` agree on who the
             // app is.

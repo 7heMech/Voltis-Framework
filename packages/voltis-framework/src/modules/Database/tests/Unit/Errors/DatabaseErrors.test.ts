@@ -9,6 +9,7 @@ import { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/C
 import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
 import { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
 import { DatabaseBootCheckFailedError } from "@voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
@@ -28,6 +29,7 @@ import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecut
 import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
 import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
+import type { DatabaseQueryBuildCode } from "@voltis/modules/Database/Types/DatabaseQueryBuildCode";
 import type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/DatabaseQueryFailureCode";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
 import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
@@ -103,6 +105,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: ConnectionLostError,
         expectedCode: "database-connection-lost",
         construct: (options) => new ConnectionLostError(REDACTED_TARGET, "terminated", options),
+    },
+    {
+        className: "CursorDirectionError",
+        errorClass: CursorDirectionError,
+        expectedCode: "database-cursor-direction",
+        construct: (options) => new CursorDirectionError("before", "after", options),
     },
     {
         className: "DatabaseBootCheckFailedError",
@@ -369,7 +377,7 @@ describe("Database module errors", () => {
             expect(new Set(codes).size).toBe(codes.length);
         });
 
-        test("the query-failure codes keep compile-time narrowing — each subclass declares its own literal and the base the closed union", () => {
+        test("the query-failure and query-build codes keep compile-time narrowing — each subclass declares its own literal and each base its closed union", () => {
             // The annotations ARE the pin, held by `bun run typecheck`:
             // widening any of these declarations back to `string` makes
             // the assignments below illegal. Callers typed against the
@@ -382,10 +390,14 @@ describe("Database module errors", () => {
                 new SerializationFailureError("could not serialize access", queryStatementDetails).code;
             const familyCode: DatabaseQueryFailureCode =
                 new QueryExecutionError("query failed", queryStatementDetails).code;
+            const buildFamilyCode: DatabaseQueryBuildCode = new QueryBuildError("values() was given no rows").code;
+            const directionCode: "database-cursor-direction" = new CursorDirectionError("before", "after").code;
 
             expect(deadlockCode).toBe("database-deadlock-detected");
             expect(serializationCode).toBe("database-serialization-failure");
             expect(familyCode).toBe("database-query-failed");
+            expect(buildFamilyCode).toBe("database-query-build-invalid");
+            expect(directionCode).toBe("database-cursor-direction");
         });
     });
 
@@ -790,6 +802,24 @@ describe("Database module errors", () => {
             expect(error.message).toContain("the transaction had already COMMITTED");
             expect(error.message).toContain("(position 2)");
             expect(error.message).toContain('"log" mode reports hook failures');
+        });
+    });
+    describe("CursorDirectionError — a cursor handed to the wrong side of the walk", () => {
+        test("is a QueryBuildError carrying both directions as fields, and names them under the family lead-in", () => {
+            const error = new CursorDirectionError("before", "after");
+
+            expect(error).toBeInstanceOf(QueryBuildError);
+            expect(error.givenAs).toBe("before");
+            expect(error.mintedAs).toBe("after");
+            expect(error.message).toBe("The query cannot be built: the cursor given to before was minted as a nextCursor — pass it as after");
+        });
+
+        test("the mirror — a previousCursor given as after — names the previous cursor", () => {
+            const error = new CursorDirectionError("after", "before");
+
+            expect(error.givenAs).toBe("after");
+            expect(error.mintedAs).toBe("before");
+            expect(error.message).toBe("The query cannot be built: the cursor given to after was minted as a previousCursor — pass it as before");
         });
     });
 });

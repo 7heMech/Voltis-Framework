@@ -56,6 +56,7 @@ export { LockNotAvailableError } from "@voltis/modules/Database/Errors/LockNotAv
 export { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
 export { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
 export { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
+export { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
 export { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamIdleTimeoutError";
 export { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
 export { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
@@ -217,6 +218,7 @@ export type { BootCheckReport, BootCheckOutcome, BootCheckStatus } from "@voltis
 export type { BootCheckFailureReason } from "@voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
 export type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/DatabaseShutdownReport";
 export type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/DatabaseQueryFailureCode";
+export type { DatabaseQueryBuildCode } from "@voltis/modules/Database/Types/DatabaseQueryBuildCode";
 
 // Config shape — used for type annotations in `config/database.ts`
 export type {
@@ -231,7 +233,6 @@ export type {
     DatabaseTransactionsConfig,
     DatabaseAnnotationsConfig,
     DatabaseStreamingConfig,
-    DatabasePaginationConfig,
 } from "@voltis/modules/Database/Config/DatabaseConfig";
 
 // The query builder's type-only surface — userland names what

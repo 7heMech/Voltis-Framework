@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { DB } from "@voltis/modules/Database/DB";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
 import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
@@ -26,7 +27,8 @@ function boundManager(): DatabaseManager
         SINGLE_ENTRY_CONFIG,
         createTestServiceContainer(),
         "fallback-app",
-        new FakeDriver()
+        new FakeDriver(),
+        makePaginationSettings()
     );
 
     setGlobalDatabaseManager(manager);

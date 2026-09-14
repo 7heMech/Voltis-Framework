@@ -12,7 +12,7 @@ export type PaginateOptions = {
     /** Walk backward from this cursor — a page's `previousCursor`. */
     readonly before?: Cursor;
 
-    /** How the page's cursors are protected. Omitted ≡ `database.pagination.cursor`. */
+    /** How the page's cursors are protected. Omitted ≡ `pagination.cursor`. */
     readonly cursor?: CursorProtection;
 
     /**

@@ -1,7 +1,6 @@
 import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
 import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
-import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
 import { TimerDelayCeiling } from "@voltis/modules/Database/Internal/TimerDelayCeiling";
 import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
@@ -42,7 +41,6 @@ export class DatabaseConfigValidator
         DatabaseConfigValidator.validateTransactions(databaseConfig);
         DatabaseConfigValidator.validateAnnotations(databaseConfig);
         DatabaseConfigValidator.validateStreaming(databaseConfig);
-        DatabaseConfigValidator.validatePagination(databaseConfig);
 
         for (const connectionName of configuredConnectionNames)
         {
@@ -262,29 +260,6 @@ export class DatabaseConfigValidator
                     `delay ceiling is ${TimerDelayCeiling.MAXIMUM_DELAY_MS}; a longer delay would fire at once.`
                 );
             }
-        }
-    }
-
-    private static validatePagination(databaseConfig: DatabaseConfigShape): void
-    {
-        const paginationConfig = databaseConfig.pagination;
-
-        if (paginationConfig === undefined)
-        {
-            return;
-        }
-
-        DatabaseConfigValidator.requirePlainObjectBlock(paginationConfig, "database.pagination");
-
-        if (
-            paginationConfig.cursor !== undefined
-            && Object.values(CursorProtection).includes(paginationConfig.cursor) === false
-        )
-        {
-            throw new DatabaseConfigInvalidError(
-                "database.pagination.cursor",
-                `received '${String(paginationConfig.cursor)}' — use "encrypted", "signed" or "plain".`
-            );
         }
     }
 

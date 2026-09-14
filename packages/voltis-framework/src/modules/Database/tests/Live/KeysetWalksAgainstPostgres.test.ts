@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 
 import { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
 import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
+import { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import { date } from "@voltis/modules/Database/Schema/Helpers/date";
@@ -12,6 +13,7 @@ import { timestamp } from "@voltis/modules/Database/Schema/Helpers/timestamp";
 import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
@@ -107,7 +109,8 @@ async function withLiveConnection<ReturnType>(work: (connection: DatabaseConnect
         },
         container,
         "voltis-live-tests",
-        new PostgresDriver()
+        new PostgresDriver(),
+        makePaginationSettings()
     );
 
     try
@@ -401,7 +404,10 @@ describe("the pagination surface at large", () => {
                     })
                 );
 
+                expect(rejection).toBeInstanceOf(CursorDirectionError);
                 expect(rejection).toBeInstanceOf(QueryBuildError);
+                expect((rejection as CursorDirectionError).givenAs).toBe("before");
+                expect((rejection as CursorDirectionError).mintedAs).toBe("after");
                 expect((rejection as Error).message).toContain("minted as a nextCursor");
             });
         }, 15_000);

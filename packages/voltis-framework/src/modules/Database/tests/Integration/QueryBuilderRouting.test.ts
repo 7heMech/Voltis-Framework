@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { DB } from "@voltis/modules/Database/DB";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
 import { LockOutsideTransactionError } from "@voltis/modules/Database/Errors/LockOutsideTransactionError";
@@ -90,7 +91,7 @@ function buildHarness(databaseConfig: DatabaseConfigShape = SPLIT_ENTRY_CONFIG):
         "DatabaseRequestState"
     );
 
-    const manager = new DatabaseManager(databaseConfig, container, "fallback-app", driver);
+    const manager = new DatabaseManager(databaseConfig, container, "fallback-app", driver, makePaginationSettings());
 
     return {
         connection: manager.connection(),

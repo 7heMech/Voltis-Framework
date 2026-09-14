@@ -4,7 +4,7 @@ import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtect
 
 /**
  * The three cursor protections. Their literals are configuration
- * (`database.pagination.cursor`) and a per-call option, so both the
+ * (`pagination.cursor`) and a per-call option, so both the
  * spellings and the fact that there are exactly three are contract —
  * the validator's refusal names all three back to the operator.
  */

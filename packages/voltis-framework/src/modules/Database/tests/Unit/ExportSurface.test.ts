@@ -5,6 +5,7 @@ import { DB } from "@voltis/modules/Database/DB";
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import type {
+    DatabaseQueryBuildCode,
     DatabaseTransaction,
     IdentifierFragment,
     ManualDatabaseTransaction,
@@ -29,6 +30,7 @@ describe("voltis/database export surface", () => {
             "ConnectionFailedError",
             "ConnectionLostError",
             "ConnectionSide",
+            "CursorDirectionError",
             "DB",
             "DatabaseBootCheckFailedError",
             "DatabaseClosedError",
@@ -183,15 +185,6 @@ describe("voltis/database export surface", () => {
         expect(databaseBarrel.ColumnNaming).toEqual({ SnakeCase: "snake-case", AsIs: "as-is" });
     });
 
-    test("the page classes and the cursor vocabulary are not exported from voltis/database — one import path, voltis/pagination", () => {
-        // What a page is has one home. A second re-export here would
-        // let two apps name the same class from two paths and let the
-        // two drift.
-        expect("Page" in databaseBarrel).toBe(false);
-        expect("OffsetPage" in databaseBarrel).toBe(false);
-        expect("CursorProtection" in databaseBarrel).toBe(false);
-    });
-
     test("the tagged-template types are nameable from the barrel — and stay type-only, with no constructor leak", () => {
         // Compile-time half (held by `bun run typecheck`): the type-only
         // imports above resolve from the barrel, and the annotations
@@ -217,6 +210,17 @@ describe("voltis/database export surface", () => {
         expect("PendingQuery" in databaseBarrel).toBe(false);
         expect("IdentifierFragment" in databaseBarrel).toBe(false);
         expect("SqlInterpolation" in databaseBarrel).toBe(false);
+    });
+
+    test("the query-build code union is nameable from the barrel — and stays type-only", () => {
+        // Compile-time half (held by `bun run typecheck`): a handler
+        // typed against the family's codes can name the union.
+        const readBuildCode = (code: DatabaseQueryBuildCode): string => code;
+
+        expect(readBuildCode("database-cursor-direction")).toBe("database-cursor-direction");
+
+        // Runtime half: a type export carries no runtime key.
+        expect("DatabaseQueryBuildCode" in databaseBarrel).toBe(false);
     });
 
     test("the transaction handle types are nameable from the barrel — and stay type-only, with no constructor leak", () => {

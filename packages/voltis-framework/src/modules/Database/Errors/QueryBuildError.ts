@@ -1,4 +1,5 @@
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import type { DatabaseQueryBuildCode } from "@voltis/modules/Database/Types/DatabaseQueryBuildCode";
 
 /**
  * A builder was asked for something it cannot compile, or that would
@@ -20,7 +21,11 @@ export class QueryBuildError extends DatabaseError
 {
     public static override readonly displayName: string = "QueryBuildError";
 
-    public override readonly code = "database-query-build-invalid" as const;
+    // The family union rather than this class's own literal: a
+    // `CursorDirectionError` IS a `QueryBuildError` and carries its
+    // own code, so the base must admit it — while callers typed
+    // against the codes keep `===` and `switch` narrowing.
+    public override readonly code: DatabaseQueryBuildCode = "database-query-build-invalid";
 
     public constructor(problem: string, options?: { cause?: unknown })
     {

@@ -2,6 +2,7 @@ import { KeysetFingerprint } from "@voltis/modules/Database/Query/Execution/Inte
 import { KeysetJoinShape } from "@voltis/modules/Database/Query/Execution/Internal/KeysetJoinShape";
 import { KeysetPredicate } from "@voltis/modules/Database/Query/Execution/Internal/KeysetPredicate";
 import { KeysetProjection } from "@voltis/modules/Database/Query/Execution/Internal/KeysetProjection";
+import { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
 import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryOptionValidator } from "@voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
@@ -203,10 +204,7 @@ export class KeysetPaginator
 
         if (boundary.direction !== direction)
         {
-            throw new QueryBuildError(
-                `the cursor given to ${direction} was minted as a ${boundary.direction === "after" ? "nextCursor" : "previousCursor"} — ` +
-                `pass it as ${boundary.direction}`
-            );
+            throw new CursorDirectionError(direction, boundary.direction);
         }
 
         return boundary;
