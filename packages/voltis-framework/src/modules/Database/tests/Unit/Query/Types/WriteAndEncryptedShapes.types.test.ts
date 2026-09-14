@@ -85,6 +85,15 @@ function ciphertextNegatives(): void
 
     // @ts-expect-error — an encrypted column cannot be an on-conflict target: its ciphertext never collides.
     builders.insert(users).values({ email: "a" }).onConflict(users.journal);
+
+    // @ts-expect-error — excluded() of an encrypted column carries the value, so it cannot be compared either.
+    excluded(users.journal).eq("secret");
+
+    // @ts-expect-error — nor ordered.
+    excluded(users.journal).asc();
+
+    // @ts-expect-error — a single() selecting an encrypted column cannot be compared on its own side.
+    builders.from(users).select(users.journal).single().eq("secret");
 }
 
 /** Never called: what an encrypted column IS allowed to do. */

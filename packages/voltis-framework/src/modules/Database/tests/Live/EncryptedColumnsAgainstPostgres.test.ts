@@ -4,6 +4,7 @@ import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDec
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
@@ -127,6 +128,44 @@ afterAll(async () => {
 });
 
 describe("encrypted columns at rest", () => {
+    describe("excluded() of the column in an arm", () => {
+        liveTest("Regression: an arm's where may test excluded() of an encrypted column for null, and the token still lands — but comparing it by value is refused at the call, so no plaintext comparand ever reaches the wire", async () => {
+            const { first, second, refusal } = await withConnection(async (connection) => {
+                const upsert = (journal: string): Promise<number> => connection.insert(members)
+                    .values({ id: 1, email: "ada@example.com", journal })
+                    .onConflict(members.id)
+                    .doUpdate({ set: { journal: excluded(members.journal) }, where: excluded(members.journal).isNotNull() })
+                    .execute();
+
+                await upsert("first entry");
+                const first = await storedValue("journal");
+                await upsert("second entry");
+                const second = await storedValue("journal");
+
+                let refusal: unknown = null;
+
+                try
+                {
+                    (excluded(members.journal) as never as { ne(value: string): unknown }).ne("second entry");
+                }
+                catch (thrown)
+                {
+                    refusal = thrown;
+                }
+
+                return { first, second, refusal };
+            });
+
+            // The arm ran on the wire: one row, re-sealed as a new token.
+            expect((await harness.adminExecute("select count(*) as total from voltis_live_qb_encrypted_members")).rows[0]?.["total"]).toBe("1");
+            expect(first).not.toBe(second);
+            expect(await withConnection(async (connection) => await connection.from(members).value(members.journal))).toBe("second entry");
+
+            expect(refusal).toBeInstanceOf(QueryBuildError);
+            expect((refusal as QueryBuildError).message).toContain("excluded() of the encrypted column 'journal' cannot be compared by value");
+        });
+    });
+
     describe("a conflict target", () => {
         liveTest("Regression: an encrypted column is refused as an onConflict() target — the server proves why: two writes of one plaintext are two tokens, and a unique index over them never collides", async () => {
             await harness.adminExecuteRaw("create unique index voltis_live_qb_encrypted_members_journal_key on voltis_live_qb_encrypted_members (journal)");

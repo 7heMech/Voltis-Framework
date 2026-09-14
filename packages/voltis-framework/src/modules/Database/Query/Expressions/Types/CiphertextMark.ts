@@ -15,6 +15,24 @@ export type CiphertextMark = {
     readonly $ciphertext: true;
 };
 
+/**
+ * The members ciphertext types away on an expression that carries an
+ * encrypted value without being the column — `excluded()` of it, a
+ * `single()` selecting it. Intersected with `never`, a call is a type
+ * error, exactly as the column's own overrides are; the runtime funnel
+ * refuses the same calls for JavaScript callers.
+ */
+export type CiphertextRefusedMembers = {
+    readonly eq: never;
+    readonly ne: never;
+    readonly in: never;
+    readonly notIn: never;
+    readonly isDistinctFrom: never;
+    readonly isNotDistinctFrom: never;
+    readonly asc: never;
+    readonly desc: never;
+};
+
 /** What every ciphertext-refusing expression position intersects: a comparand, a single-column subquery (`in(single(…))`), a write value. An `in()` LIST holds values, never expressions, so it needs no mark. */
 export type NoCiphertext = {
     readonly $ciphertext?: never;

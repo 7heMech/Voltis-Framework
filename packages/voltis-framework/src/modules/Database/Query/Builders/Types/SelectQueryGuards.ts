@@ -1,4 +1,4 @@
-import type { CiphertextMark } from "@voltis/modules/Database/Query/Expressions/Types/CiphertextMark";
+import type { CiphertextMark, CiphertextRefusedMembers } from "@voltis/modules/Database/Query/Expressions/Types/CiphertextMark";
 import type { DuplicateExpandedKeys, ExpandTables, SelectKey } from "@voltis/modules/Database/Query/Builders/Types/SelectionOf";
 import type { FlatFamiliesOf, FlatRowOf } from "@voltis/modules/Database/Query/Builders/Types/QueryResult";
 import type { QueryState } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
@@ -54,7 +54,7 @@ export type SingleCellOf<State extends QueryState> = FlatRowOf<State>[keyof Flat
 export type SingleFamilyOf<State extends QueryState> = FlatFamiliesOf<State>[keyof FlatFamiliesOf<State>];
 
 /** `single()`'s mark when its one column is encrypted: the subquery is then refused wherever ciphertext is — a comparison, an `in()` list. */
-export type SingleCiphertextMarkOf<State extends QueryState> = SingleFamilyOf<State> extends "encrypted" ? CiphertextMark : unknown;
+export type SingleCiphertextMarkOf<State extends QueryState> = SingleFamilyOf<State> extends "encrypted" ? CiphertextMark & CiphertextRefusedMembers : unknown;
 
 /** A write's `returning` handing back one value per row needs exactly one returned key. */
 export type SingleKeyGuard<Row extends object, Self> = IsSingleMember<keyof Row> extends true ? Self : never;

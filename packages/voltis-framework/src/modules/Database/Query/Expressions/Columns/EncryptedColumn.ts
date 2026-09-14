@@ -102,13 +102,13 @@ export class EncryptedColumn<Alias extends string, Name extends string, State ex
     /** Refused: ciphertext has no meaningful order — order by another column. */
     public override asc(): never
     {
-        throw this.refusal("cannot order rows — ciphertext has no meaningful order; order by another column");
+        throw Expression.encryptedOrderingRefusal(this);
     }
 
     /** Refused: ciphertext has no meaningful order — order by another column. */
     public override desc(): never
     {
-        throw this.refusal("cannot order rows — ciphertext has no meaningful order; order by another column");
+        throw Expression.encryptedOrderingRefusal(this);
     }
 
     /**
@@ -193,11 +193,7 @@ export class EncryptedColumn<Alias extends string, Name extends string, State ex
 
     private comparisonRefusal(): QueryBuildError
     {
-        return this.refusal(
-            "cannot be compared by value — the database holds only ciphertext, so the comparison would match nothing and the " +
-            "plaintext would cross the wire in the clear; read the rows and compare in the application, or keep a searchable " +
-            "column beside it"
-        );
+        return Expression.encryptedComparisonRefusal(this);
     }
 
     private refusal(what: string): QueryBuildError

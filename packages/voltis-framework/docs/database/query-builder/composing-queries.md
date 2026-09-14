@@ -116,7 +116,7 @@ const empty = await db().from(teams).where(notExists(db().from(users).where(user
 The query cannot be built: single() needs exactly one selected column — the query selects 2
 ```
 
-A single-column query whose one column is encrypted is refused wherever ciphertext is — a comparison, an `in()` list — because its rows are tokens no plaintext would ever match; see [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why). The helpers `exists()` / `notExists()` are distinct from the terminals of the same name: `db().from(users).exists()` **runs** a query and answers a boolean ([Reading — Terminals](./reading.md#terminals)); `exists(subquery)` is an expression inside a larger query.
+A single-column query whose one column is encrypted is refused wherever ciphertext is — a comparison, an `in()` list — and cannot itself be compared or ordered (`single().eq(…)` and `single().asc()` are refused exactly as the column's own members are), because its rows are tokens no plaintext would ever match; see [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why). The helpers `exists()` / `notExists()` are distinct from the terminals of the same name: `db().from(users).exists()` **runs** a query and answers a boolean ([Reading — Terminals](./reading.md#terminals)); `exists(subquery)` is an expression inside a larger query.
 
 ### Correlation
 

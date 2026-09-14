@@ -155,11 +155,15 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
 
     public asc(): OrderExpression<Refs>
     {
+        this.requireOrderable();
+
         return new OrderExpression(this.orderItem(SortDirection.Ascending), this.referencedAliases);
     }
 
     public desc(): OrderExpression<Refs>
     {
+        this.requireOrderable();
+
         return new OrderExpression(this.orderItem(SortDirection.Descending), this.referencedAliases);
     }
 
@@ -273,6 +277,8 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
         value: Comparand<Type, OtherRefs> | null
     ): BooleanExpression<Refs | OtherRefs>
     {
+        this.requireComparable();
+
         const isNullSafe = operator === BinaryOperator.IsDistinctFrom || operator === BinaryOperator.IsNotDistinctFrom;
         const right = isNullSafe && value === null ? this.bindComparand(null) : this.comparandNode(value);
 
@@ -357,7 +363,7 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
         return merged;
     }
 
-    /** An encrypted expression for a refusal message: the column by name when it is a column reference, a derived value otherwise. */
+    /** An encrypted expression for a refusal message: the column by name when it is a column reference, the carrier by kind otherwise. */
     public static describeEncrypted(expression: Expression<unknown, string, boolean>): string
     {
         if ("$column" in expression && typeof expression.$column === "string" && "$table" in expression && typeof expression.$table === "string")
@@ -365,7 +371,62 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
             return `the encrypted column '${expression.$column}' of '${expression.$table}'`;
         }
 
+        if (expression.node.kind === "excluded")
+        {
+            return `excluded() of the encrypted column '${expression.node.column}'`;
+        }
+
+        if (expression.node.kind === "subquery")
+        {
+            return "a single-column query selecting an encrypted column";
+        }
+
         return "an encrypted column's value";
+    }
+
+    /**
+     * The comparison half of the encrypted refusal, shared by every
+     * carrier of an encrypted value — the column's own overrides and
+     * the base funnel alike — so `excluded()` of the column and a
+     * `single()` selecting it refuse in the same words as the column.
+     */
+    protected static encryptedComparisonRefusal(expression: Expression<unknown, string, boolean>): QueryBuildError
+    {
+        return new QueryBuildError(
+            `${Expression.describeEncrypted(expression)} cannot be compared by value — the database holds only ciphertext, so the ` +
+            "comparison would match nothing and the plaintext would cross the wire in the clear; read the rows and compare in the " +
+            "application, or keep a searchable column beside it"
+        );
+    }
+
+    /** The ordering half, shared the same way. */
+    protected static encryptedOrderingRefusal(expression: Expression<unknown, string, boolean>): QueryBuildError
+    {
+        return new QueryBuildError(`${Expression.describeEncrypted(expression)} cannot order rows — ciphertext has no meaningful order; order by another column`);
+    }
+
+    /**
+     * The LEFT-HAND half of the encrypted refusal, for a value that
+     * carries the encrypted family without being the column — `excluded()`
+     * of it, a `single()` selecting it: the column overrides its own
+     * members, but a carrier inherits the base ones, and a comparison
+     * through them would bind the plaintext comparand in the clear
+     * beside a token it can never equal.
+     */
+    private requireComparable(): void
+    {
+        if (this.family === ColumnFamily.Encrypted)
+        {
+            throw Expression.encryptedComparisonRefusal(this);
+        }
+    }
+
+    private requireOrderable(): void
+    {
+        if (this.family === ColumnFamily.Encrypted)
+        {
+            throw Expression.encryptedOrderingRefusal(this);
+        }
     }
 
     /**
@@ -444,6 +505,8 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
         negated: boolean
     ): BooleanExpression<Refs | OtherRefs>
     {
+        this.requireComparable();
+
         if (Array.isArray(values))
         {
             // `x <> all(array[1, null])` is NULL for every row — the

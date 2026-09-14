@@ -3,8 +3,10 @@ import { describe, expect, test } from "bun:test";
 import { EncryptedColumn } from "@voltis/modules/Database/Query/Expressions/Columns/EncryptedColumn";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
+import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
+import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
 import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
 import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
@@ -135,6 +137,52 @@ describe("EncryptedColumn", () => {
             const error = captureQueryBuildError(work);
 
             expect(error.message).toContain("takes a plain value, encrypted before it is bound, or excluded() of the same column");
+        });
+    });
+
+    describe("the refusals travel with the value — excluded() of the column and a single() selecting it", () => {
+        const carried = excluded(users.journal) as never as Record<string, (...parameters: never[]) => unknown>;
+
+        test.each([
+            ["eq", (): unknown => carried["eq"]?.("secret" as never)],
+            ["ne", (): unknown => carried["ne"]?.("secret" as never)],
+            ["in", (): unknown => carried["in"]?.(["secret"] as never)],
+            ["notIn", (): unknown => carried["notIn"]?.(["secret"] as never)],
+            ["isDistinctFrom", (): unknown => carried["isDistinctFrom"]?.("secret" as never)],
+            ["isNotDistinctFrom", (): unknown => carried["isNotDistinctFrom"]?.("secret" as never)],
+        ])("Regression: %s() on excluded() of an encrypted column is refused in the column's own words — it used to bind the plaintext comparand in the clear beside a token it could never equal", (_member, work) => {
+            expect(captureQueryBuildError(work).message).toContain(
+                "excluded() of the encrypted column 'journal' cannot be compared by value — the database holds only ciphertext, so the " +
+                "comparison would match nothing and the plaintext would cross the wire in the clear"
+            );
+        });
+
+        test.each([
+            ["asc", (): unknown => carried["asc"]?.()],
+            ["desc", (): unknown => carried["desc"]?.()],
+        ])("%s() on excluded() of an encrypted column is refused as an ordering over ciphertext", (_member, work) => {
+            expect(captureQueryBuildError(work).message).toContain("excluded() of the encrypted column 'journal' cannot order rows");
+        });
+
+        test("Regression: a single() selecting an encrypted column refuses its own comparison and ordering members, not only its use as a comparand", () => {
+            const builders = new QueryBuilderFactory(buildQueryBuilderDependencies());
+            const selected = builders.from(users).select(users.journal).single() as never as Record<string, (...parameters: never[]) => unknown>;
+
+            expect(captureQueryBuildError(() => selected["eq"]?.("secret" as never)).message)
+                .toContain("a single-column query selecting an encrypted column cannot be compared by value");
+            expect(captureQueryBuildError(() => selected["asc"]?.()).message)
+                .toContain("a single-column query selecting an encrypted column cannot order rows");
+        });
+
+        test("the null tests and as() stay — a token's presence says nothing about its plaintext, and a name is not a comparison", () => {
+            expect(excluded(users.journal).isNull().node).toMatchObject({ kind: "unary", operator: "is null" });
+            expect(excluded(users.journal).isNotNull().node).toMatchObject({ kind: "unary", operator: "is not null" });
+            expect(excluded(users.journal).as("proposed").$as).toBe("proposed");
+        });
+
+        test("excluded() of a PLAINTEXT column keeps every comparison — the refusal follows the family, not the helper", () => {
+            expect(excluded(users.email).eq("ada@example.com").node).toMatchObject({ kind: "binary", operator: "=" });
+            expect(excluded(users.email).asc().node).toMatchObject({ kind: "order_item", direction: "asc" });
         });
     });
 
