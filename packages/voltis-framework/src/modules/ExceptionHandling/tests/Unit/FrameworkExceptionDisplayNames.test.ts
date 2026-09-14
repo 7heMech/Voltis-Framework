@@ -14,6 +14,7 @@ import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundExcep
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
+import { InvalidCursorException } from "@voltis/modules/Pagination/Exceptions/InvalidCursorException";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 
 /**
@@ -49,8 +50,7 @@ describe("Framework exception classes — minification-safe displayName contract
         // Validation — channel-agnostic concrete
         ["ValidationException", ValidationException],
 
-        // Http — base + 10 typed subclasses (every file in
-        // `Http/Exceptions/*.ts`).
+        // Http — the base and the `HttpException` subclasses in the map.
         ["HttpException", HttpException],
         ["BadRequestException", BadRequestException],
         ["UnauthorisedException", UnauthorisedException],
@@ -62,6 +62,9 @@ describe("Framework exception classes — minification-safe displayName contract
         ["TooManyRequestsException", TooManyRequestsException],
         ["InternalServerErrorException", InternalServerErrorException],
         ["ServiceUnavailableException", ServiceUnavailableException],
+
+        // Pagination — HttpException subclass
+        ["InvalidCursorException", InvalidCursorException],
     ];
 
     for (const [expectedName, ExceptionClass] of expectedDisplayNames)

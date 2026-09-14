@@ -355,6 +355,36 @@ describe("the pagination surface at large", () => {
         }, 15_000);
     });
 
+    describe("the page classes over real rows", () => {
+        liveTest("a numbered page's derived facts agree with the query's own count, and toJSON() is the envelope a response writes", async () => {
+            await withProtectedConnection(async (connection) => {
+                const total = await connection.from(members).count();
+                const page = await connection.from(members).orderBy(members.name.asc(), members.id.asc())
+                    .paginateByOffset({ page: 2, size: 2, withTotal: true });
+
+                expect(page.total).toBe(total);
+                expect(page.lastPage).toBe(Math.ceil(total / 2));
+                expect(page.from).toBe(3);
+                expect(page.to).toBe(2 + page.count);
+                expect(page.hasPrevious).toBe(true);
+                expect(page.toJSON()).toEqual({
+                    data: page.items,
+                    meta: {
+                        page: 2,
+                        size: 2,
+                        count: page.count,
+                        total: total,
+                        lastPage: page.lastPage,
+                        from: 3,
+                        to: page.to,
+                        hasNext: page.hasNext,
+                        hasPrevious: true,
+                    },
+                });
+            });
+        }, 15_000);
+    });
+
     describe("the flags and the cursors agree", () => {
         liveTest("a page reached PAST the end comes back empty, carrying an inclusive cursor to the page it came from", async () => {
             // Without the inclusive cursor a consumer that walked one

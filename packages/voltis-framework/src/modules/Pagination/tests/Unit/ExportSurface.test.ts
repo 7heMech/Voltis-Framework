@@ -5,6 +5,8 @@ import { describe, expect, test } from "bun:test";
 
 import * as paginationBarrel from "@voltis/modules/Pagination/main";
 import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
+import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
+import { InvalidCursorException } from "@voltis/modules/Pagination/Exceptions/InvalidCursorException";
 import { LinkedOffsetPage } from "@voltis/modules/Pagination/LinkedOffsetPage";
 import { LinkedPage } from "@voltis/modules/Pagination/LinkedPage";
 import { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
@@ -42,6 +44,7 @@ describe("voltis/pagination export surface", () => {
         // decision and must be made here deliberately.
         expect(Object.keys(paginationBarrel).sort()).toEqual([
             "CursorProtection",
+            "InvalidCursorException",
             "LinkedOffsetPage",
             "LinkedPage",
             "OffsetPage",
@@ -65,6 +68,11 @@ describe("voltis/pagination export surface", () => {
         expect(paginationBarrel.OffsetPage).toBe(OffsetPage);
         expect(paginationBarrel.LinkedPage).toBe(LinkedPage);
         expect(paginationBarrel.LinkedOffsetPage).toBe(LinkedOffsetPage);
+        expect(paginationBarrel.InvalidCursorException).toBe(InvalidCursorException);
+        // The one HTTP-status carrier on the barrel: an HttpException,
+        // not a member of the PaginationError family.
+        expect(new paginationBarrel.InvalidCursorException()).toBeInstanceOf(HttpException);
+        expect(new paginationBarrel.InvalidCursorException()).not.toBeInstanceOf(PaginationError);
 
         // A userland `catch (e) { e instanceof PaginationError }` must
         // match errors thrown by framework internals — identity, not

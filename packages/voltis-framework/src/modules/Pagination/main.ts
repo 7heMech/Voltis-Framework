@@ -25,6 +25,11 @@ export { PaginationSettings } from "@voltis/modules/Pagination/PaginationSetting
 // the reader.
 export { PaginationRequestReader } from "@voltis/modules/Pagination/Request/PaginationRequestReader";
 
+// The HTTP translation of a refused cursor — a 400 with the code
+// `invalid_cursor`, rendered by the default exception handler; userland
+// maps it to something else by registering a handler for it.
+export { InvalidCursorException } from "@voltis/modules/Pagination/Exceptions/InvalidCursorException";
+
 // Errors — `PaginationError` is the family base; catching it via a
 // single `{ exceptions: [PaginationError], handler: ... }` mapping
 // covers every pagination mechanism failure.

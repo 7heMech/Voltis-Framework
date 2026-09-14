@@ -260,4 +260,5 @@ export type { ResultStream } from "@voltis/modules/Database/Query/Execution/Resu
 export type { StreamOptions } from "@voltis/modules/Database/Query/Builders/Types/StreamOptions";
 export type { ChunkOptions } from "@voltis/modules/Database/Query/Builders/Types/ChunkOptions";
 export type { PaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/PaginateOptions";
+export type { RequestPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/RequestPaginateOptions";
 export type { OffsetPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/OffsetPaginateOptions";

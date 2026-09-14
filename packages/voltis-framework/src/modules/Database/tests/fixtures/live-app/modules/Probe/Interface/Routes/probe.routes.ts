@@ -2,7 +2,6 @@ import { app } from "@voltis/modules/System/main";
 import { db } from "@voltis/modules/Database/main";
 import type { Router } from "@voltis/modules/Http/main";
 import { DatabaseProbeCommand } from "../Commands/DatabaseProbeCommand";
-import { InvalidCursorError } from "@voltis/modules/Database/main";
 import { notes } from "../Schema/notes";
 
 // One route, crossing the two channels: the handler queries the live
@@ -31,35 +30,26 @@ export function registerProbeRoutes(router: Router): void
         return context.response.json({ total: total });
     }).name("probe.builder");
 
-    // Keyset pagination over HTTP: the cursor a client receives is
-    // minted by the booted app's own codec, and the one it sends back
-    // is read by it — so a tampered cursor is a 400, never a 500.
+    // Keyset pagination over HTTP, read from the request: the cursor a
+    // client receives is minted by the booted app's own codec, and the
+    // one it sends back (`?after=`) is read by it — so a tampered
+    // cursor is the framework's own 400, never a 500, with no handler
+    // written here.
     router.get("/database/builder-page", async (context) => {
-        const after = context.request.query.get("after");
+        const page = await db().from(notes).orderBy(notes.position.asc(), notes.id.asc())
+            .paginate(context.request, { size: 2 });
 
-        try
-        {
-            const page = await db().from(notes).orderBy(notes.position.asc(), notes.id.asc()).paginate({
-                size: 2,
-                ...(typeof after === "string" ? { after: after as never } : {}),
-            });
-
-            return context.response.json({
-                items: page.items.map((item) => item.body),
-                nextCursor: page.nextCursor,
-                hasNext: page.hasNext,
-            });
-        }
-        catch (pageFailure)
-        {
-            if (pageFailure instanceof InvalidCursorError)
-            {
-                return context.response.json({ code: pageFailure.code }, 400);
-            }
-
-            throw pageFailure;
-        }
+        return context.response.json(page);
     }).name("probe.page");
+
+    // The numbered form over HTTP: `?page=` read from the request, the
+    // total counted, and every link written from the request.
+    router.get("/database/builder-offset-page", async (context) => {
+        const page = await db().from(notes).orderBy(notes.position.asc(), notes.id.asc())
+            .paginateByOffset(context.request, { size: 2, withTotal: true });
+
+        return context.response.json(page);
+    }).name("probe.offsetPage");
 
     // A streamed response whose producer pulls a builder STREAM: the
     // pulls happen after the handler has returned, inside the

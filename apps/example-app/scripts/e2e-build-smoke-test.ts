@@ -1049,7 +1049,7 @@ async function runDatabaseWiringCheck(port: number): Promise<boolean>
 
 async function runQueryBuilderCompileCheck(port: number): Promise<boolean>
 {
-    log("Step 3g — query builder compile (schema DSL, grammar and cursor decode, post-mangle, socket-free)");
+    log("Step 3g — query builder compile (schema DSL, grammar, cursor decode and the request form's 400, post-mangle, socket-free)");
 
     type CompiledForm = { text?: unknown; parameters?: unknown };
     type CompileBody = {
@@ -1057,9 +1057,14 @@ async function runQueryBuilderCompileCheck(port: number): Promise<boolean>
         read?: CompiledForm;
         upsert?: CompiledForm;
         cursorRejection?: unknown;
+        requestCursorRejection?: unknown;
     };
 
-    const { status, body } = await httpRequest(port, "GET", "/database/query-builder/compile");
+    // `?after=` makes the probe also run the request form on the same
+    // foreign cursor, so the reader, the exception class, its status
+    // and code literals and the cause chain are all exercised in the
+    // bundle.
+    const { status, body } = await httpRequest(port, "GET", "/database/query-builder/compile?after=not-a-cursor");
 
     if (status !== 200)
     {
@@ -1123,7 +1128,21 @@ async function runQueryBuilderCompileCheck(port: number): Promise<boolean>
         return false;
     }
 
-    log("  PASS — declarations, grammar output, bind count and cursor decode all resolved post-mangle");
+    // The request form translated the same refusal to the client-facing
+    // class: a 400 with its own code, and the codec's error as its cause
+    // — the class, its literals and the cause chain all survived mangling.
+    const expectedRequestRejection = { statusCode: 400, code: "invalid_cursor", cause: "database-cursor-invalid" };
+
+    if (JSON.stringify(compile.requestCursorRejection) !== JSON.stringify(expectedRequestRejection))
+    {
+        console.error(
+            `  FAIL [query builder compile]: expected the request form to reject with ` +
+            `${JSON.stringify(expectedRequestRejection)}, got ${JSON.stringify(compile.requestCursorRejection)}. Body: ${JSON.stringify(body)}`
+        );
+        return false;
+    }
+
+    log("  PASS — declarations, grammar output, bind count, cursor decode and the request form's 400 all resolved post-mangle");
 
     return true;
 }
