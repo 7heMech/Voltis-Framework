@@ -22,14 +22,14 @@ type UserSettings = {
 export const planType = enumType('plan', ['free', 'pro']);
 
 export const teams = table('teams', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     name: text(),
     parentId: integer().nullable(),
     createdAt: timestamptz().default(now()),
 });
 
 export const users = table('users', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     email: text(),
     name: text().nullable(),
     plan: planType.default('free'),
@@ -78,7 +78,7 @@ The rule is `ColumnNaming.SnakeCase` unless the `columnNaming` setting says othe
 import { ColumnNaming, serial, table, text, timestamptz } from 'voltis/database';
 
 export const audit = table('audit', {
-    auditId: serial().primary(),                // column "auditId"
+    auditId: serial().primaryKey(),             // column "auditId"
     actorName: text(),                          // column "actorName"
     happenedAt: timestamptz('happened_at'),     // column "happened_at" — the override wins
 }, { columnNaming: ColumnNaming.AsIs });
@@ -97,11 +97,11 @@ Declare the key either on one column or through the `primaryKey` setting — nev
 ```typescript
 import { integer, serial, table, text } from 'voltis/database';
 
-// One column: .primary() records the key and sets it not-null, whatever
+// One column: .primaryKey() records the key and sets it not-null, whatever
 // came before it in the chain; a .nullable() after it is refused at
 // declaration, because a primary key is never null.
 export const notes = table('notes', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     body: text(),
 });
 
@@ -114,7 +114,7 @@ export const memberships = table('memberships', {
 }, { primaryKey: ['userId', 'teamId'] });
 ```
 
-Several columns flagged `.primary()` also form a composite key, in declaration order. A table declaring neither form has an empty `$primaryKey` — the builder never guesses one.
+Several columns flagged `.primaryKey()` also form a composite key, in declaration order. A table declaring neither form has an empty `$primaryKey` — the builder never guesses one.
 
 The key matters beyond identity: every keyset walk is keyed by it. `chunk()` needs a declared table with a primary key as the query's first source, and `paginate()` appends the primary key to your ordering as the tie-breaker that makes every row unique — a table without one must be ordered explicitly before it can be paged. See [Chunking](./chunking.md#what-every-keyset-walk-requires) and [Pagination](./pagination.md#ordering-into-a-keyset).
 
@@ -319,10 +319,10 @@ The error carries `tableName` and `columnName`. A check inside a column builder 
 | A column property named `__proto__` (as a computed key) | `a column property cannot be '__proto__' — as a row key it would set the prototype, not a property` |
 | A resolved column name that is empty or contains NUL (an override such as `text('')`) | `a column name must be a non-empty identifier without NUL characters` |
 | Two properties mapping to one column name | `properties 'userId' and 'user_id' both map to the column 'user_id'` |
-| The key declared both ways | `declare the primary key once — either .primary() on a column or the primaryKey option, not both` |
-| `primaryKey: []` | `the primaryKey option needs at least one column` |
-| A `primaryKey` entry that is not a declared column | `the primaryKey option names 'nope', which is not a declared column` |
-| A `primaryKey` entry listed twice | `the primaryKey option names a column twice` |
+| The key declared both ways | `declare the primary key once — either .primaryKey() on a column or the primaryKey setting, not both` |
+| `primaryKey: []` | `the primaryKey setting needs at least one column` |
+| A `primaryKey` entry that is not a declared column | `the primaryKey setting names 'nope', which is not a declared column` |
+| A `primaryKey` entry listed twice | `the primaryKey setting names a column twice` |
 
 ### Checks inside the column builders
 
@@ -335,7 +335,7 @@ Each of these is explained on the page that owns the builder; the messages are c
 | A repeated enum value | `enum values must be distinct` | [Column types](./columns.md#enums) |
 | An enum type name that is not an identifier | `the enum type name 'my plan' must be an identifier, optionally schema-qualified as 'schema.name'` | [Column types](./columns.md#enums) |
 | An enum `.default(value)` outside its values | `the default 'gold' is not one of the enum 'plan' values` | [Column types](./columns.md#enums) |
-| `.nullable()` after `.primary()` | `a primary key column cannot be nullable — primary() implies not-null, so drop the nullable() modifier` | [Primary keys](#primary-keys) |
+| `.nullable()` after `.primaryKey()` | `a primary key column cannot be nullable — primaryKey() implies not-null, so drop the nullable() modifier` | [Primary keys](#primary-keys) |
 | `oneOf([])` | `oneOf() needs at least one value` | [Column types](./columns.md#text) |
 | `oneOf([...])` with a repeated value | `oneOf() values must be distinct` | [Column types](./columns.md#text) |
 | `oneOf([...])` combined with `.encrypted()` | `oneOf() and encrypted() cannot combine — a check constraint over ciphertext checks nothing` | [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why) |
@@ -344,7 +344,7 @@ Each of these is explained on the page that owns the builder; the messages are c
 | `.array()` over an element kind the driver cannot read back | `an array of 'plan' would not read back as the type it declares — the driver parses the built-in array types only. Declare the element as one of those (an enum's values as text().oneOf([...]), citext as text()) or hold the collection in a jsonb column.` | [Column types](./columns.md#arrays) |
 | `.array()` over an element carrying `asNumber()` / `asBigInt()` | `an array element cannot carry the 'number' decode — a declared decode converts ONE cell, not each element, so the elements would arrive undecoded under a type that says otherwise. Drop the decode and convert the elements where you read them.` | [Column types](./columns.md#arrays) |
 | An encrypted column with a `default()` | `an encrypted column cannot carry a default — the database would store that plaintext in the clear for every row that omits the column` | [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why) |
-| An encrypted column with `.primary()` | `an encrypted column cannot carry a primary key — ciphertext is random per write and identifies nothing` | [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why) |
+| An encrypted column with `.primaryKey()` | `an encrypted column cannot carry a primary key — ciphertext is random per write and identifies nothing` | [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why) |
 | An encrypted column with `.references(...)` | `an encrypted column cannot carry a reference — ciphertext is random per write and matches nothing` | [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why) |
 | `.encrypted({ purpose: '' })`, or a purpose containing NUL | `encrypted({ purpose }) needs a non-empty purpose without NUL characters` | [Encrypted columns](./encrypted-columns.md#declaring) |
 

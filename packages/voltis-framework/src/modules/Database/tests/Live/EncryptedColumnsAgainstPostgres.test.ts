@@ -42,7 +42,7 @@ const PREVIOUS_KEY = `base64:${Buffer.alloc(32, 0x11).toString("base64")}`;
 const CURRENT_KEY = `base64:${Buffer.alloc(32, 0x22).toString("base64")}`;
 
 const members = table("voltis_live_qb_encrypted_members", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     email: text(),
     journal: text().encrypted().nullable(),
     profile: jsonb<{ bio: string }>().encrypted({ purpose: "users.profile" }).nullable(),
@@ -52,7 +52,7 @@ const members = table("voltis_live_qb_encrypted_members", {
 const tenantMembers = table(
     "voltis_live_qb_encrypted_members",
     {
-        id: serial().primary(),
+        id: serial().primaryKey(),
         journal: text().encrypted().nullable(),
     },
     { schema: "voltis_live_tenant" }

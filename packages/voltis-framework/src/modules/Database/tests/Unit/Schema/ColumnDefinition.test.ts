@@ -63,7 +63,7 @@ describe("ColumnDefinition", () => {
         test.each([
             ["nullable", (definition: AnyColumnDefinition): AnyColumnDefinition => definition.nullable()],
             ["default", (definition: AnyColumnDefinition): AnyColumnDefinition => definition.default("x" as never)],
-            ["primary", (definition: AnyColumnDefinition): AnyColumnDefinition => definition.primary()],
+            ["primaryKey", (definition: AnyColumnDefinition): AnyColumnDefinition => definition.primaryKey()],
             ["references", (definition: AnyColumnDefinition): AnyColumnDefinition => definition.references(() => teams.id)],
         ])("%s() returns a NEW declaration", (_modifierName, applyModifier) => {
             const base = text();
@@ -86,7 +86,7 @@ describe("ColumnDefinition", () => {
 
             base.nullable();
             base.default("nobody@example.com");
-            base.primary();
+            base.primaryKey();
             base.references(() => teams.id);
 
             expect(base.isNullable).toBe(false);
@@ -98,7 +98,7 @@ describe("ColumnDefinition", () => {
         test("a clone carries the column-name override forward through every modifier", () => {
             expect(text("legacy").nullable().columnName).toBe("legacy");
             expect(text("legacy").default("x").columnName).toBe("legacy");
-            expect(text("legacy").primary().columnName).toBe("legacy");
+            expect(text("legacy").primaryKey().columnName).toBe("legacy");
             expect(text("legacy").references(() => teams.id).columnName).toBe("legacy");
         });
 
@@ -124,16 +124,16 @@ describe("ColumnDefinition", () => {
         });
     });
 
-    describe("primary() and references()", () => {
-        test("primary() implies not-null, and overrides a nullable() chained before it", () => {
-            expect(integer().primary().isNullable).toBe(false);
-            expect(integer().nullable().primary().isNullable).toBe(false);
+    describe("primaryKey() and references()", () => {
+        test("primaryKey() implies not-null, and overrides a nullable() chained before it", () => {
+            expect(integer().primaryKey().isNullable).toBe(false);
+            expect(integer().nullable().primaryKey().isNullable).toBe(false);
         });
 
-        test("Regression: nullable() chained AFTER primary() is refused at declaration — it used to re-widen the key to nullable", () => {
-            expect(() => (integer().primary() as unknown as { nullable(): unknown }).nullable()).toThrow(SchemaDefinitionError);
-            expect(() => (serial().primary() as unknown as { nullable(): unknown }).nullable())
-                .toThrow("a primary key column cannot be nullable — primary() implies not-null, so drop the nullable() modifier");
+        test("Regression: nullable() chained AFTER primaryKey() is refused at declaration — it used to re-widen the key to nullable", () => {
+            expect(() => (integer().primaryKey() as unknown as { nullable(): unknown }).nullable()).toThrow(SchemaDefinitionError);
+            expect(() => (serial().primaryKey() as unknown as { nullable(): unknown }).nullable())
+                .toThrow("a primary key column cannot be nullable — primaryKey() implies not-null, so drop the nullable() modifier");
         });
 
         test("references() stores the thunk UNCALLED, so mutually referencing tables declare cleanly", () => {

@@ -48,7 +48,7 @@ How the rows become one statement:
 import { integer, now, table, text, timestamptz } from 'voltis/database';
 
 export const archivedUsers = table('archived_users', {
-    id: integer().primary(),
+    id: integer().primaryKey(),
     email: text(),
     archivedAt: timestamptz().default(now()),
 });
@@ -121,7 +121,7 @@ Shorthand for `set column = column + amount` over a **numeric column of the targ
 import { integer, table } from 'voltis/database';
 
 export const teamSeats = table('team_seats', {
-    teamId: integer().primary(),
+    teamId: integer().primaryKey(),
     used: integer().default(0),
     capacity: integer(),
 });
@@ -363,7 +363,7 @@ A column declared `.encrypted()` takes a **plain value** in `values()` and `set(
 import { integer, serial, table, text } from 'voltis/database';
 
 export const journals = table('journals', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     userId: integer(),
     entry: text().encrypted(),
 });

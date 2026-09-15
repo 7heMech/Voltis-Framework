@@ -10,7 +10,7 @@ import { serial, table, text } from 'voltis/database';
 export function declareDemoTeams<Name extends string>(tableName: Name)
 {
     return table(tableName, {
-        id: serial().primary(),
+        id: serial().primaryKey(),
         name: text(),
     });
 }

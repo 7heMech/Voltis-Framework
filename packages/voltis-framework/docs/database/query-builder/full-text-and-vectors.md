@@ -9,7 +9,7 @@ The examples on this page use one small table declared here in full:
 import { serial, table, text, tsvector, vector } from 'voltis/database';
 
 export const articles = table('articles', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     title: text(),
     body: text(),
     search: tsvector().configuration('english').nullable(),

@@ -38,13 +38,13 @@ import { vector } from "@voltis/modules/Database/Schema/Helpers/vector";
 export const planType = enumType("plan", ["free", "pro"]);
 
 export const teams = table("teams", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     name: text(),
     journal: text().encrypted().nullable(),
 });
 
 export const users = table("users", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     email: text(),
     name: text().nullable(),
     plan: planType.default("free"),
@@ -71,7 +71,7 @@ export const users = table("users", {
 
 /** A join partner whose rows fan out per user — what a keyset walk over a join has to keep unique. */
 export const posts = table("posts", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     userId: integer("user_id"),
     title: text(),
     publishedAt: timestamptz("published_at").nullable(),
@@ -79,7 +79,7 @@ export const posts = table("posts", {
 
 /** `users` without the encrypted columns: the same shapes, none of the refusals. */
 export const archive = table("archive", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     email: text(),
     plan: planType.default("free"),
     createdAt: timestamptz(),
@@ -90,7 +90,7 @@ export const archive = table("archive", {
 export const audit = table(
     "audit",
     {
-        auditId: serial().primary(),
+        auditId: serial().primaryKey(),
         actorName: text(),
         happenedAt: timestamptz("happened_at"),
     },
@@ -116,7 +116,7 @@ export const notes = table("notes", {
 
 /** A uuid key the database mints, so the key is optional on insert. */
 export const keyed = table("keyed", {
-    id: uuid().primary().default(uuidv7()),
+    id: uuid().primaryKey().default(uuidv7()),
     label: text(),
 });
 
@@ -124,7 +124,7 @@ export const keyed = table("keyed", {
 export const tenantUsers = table(
     "users",
     {
-        id: serial().primary(),
+        id: serial().primaryKey(),
         journal: text().encrypted().nullable(),
     },
     { schema: "tenant_a" }

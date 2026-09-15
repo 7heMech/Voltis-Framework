@@ -154,14 +154,14 @@ export class TableDefinition
         if (flaggedColumns.length > 0)
         {
             throw new SchemaDefinitionError(
-                "declare the primary key once — either .primary() on a column or the primaryKey option, not both",
+                "declare the primary key once — either .primaryKey() on a column or the primaryKey setting, not both",
                 { tableName: this.name, columnName: null }
             );
         }
 
         if (declaredKey.length === 0)
         {
-            throw new SchemaDefinitionError("the primaryKey option needs at least one column", { tableName: this.name, columnName: null });
+            throw new SchemaDefinitionError("the primaryKey setting needs at least one column", { tableName: this.name, columnName: null });
         }
 
         for (const propertyName of declaredKey)
@@ -169,7 +169,7 @@ export class TableDefinition
             if (this.columnsByProperty.has(propertyName) === false)
             {
                 throw new SchemaDefinitionError(
-                    `the primaryKey option names '${propertyName}', which is not a declared column`,
+                    `the primaryKey setting names '${propertyName}', which is not a declared column`,
                     { tableName: this.name, columnName: propertyName }
                 );
             }
@@ -177,7 +177,7 @@ export class TableDefinition
 
         if (new Set(declaredKey).size !== declaredKey.length)
         {
-            throw new SchemaDefinitionError("the primaryKey option names a column twice", { tableName: this.name, columnName: null });
+            throw new SchemaDefinitionError("the primaryKey setting names a column twice", { tableName: this.name, columnName: null });
         }
 
         return declaredKey;

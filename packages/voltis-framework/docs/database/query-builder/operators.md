@@ -26,7 +26,7 @@ The examples below use the `users` table from [Declaring tables](./schema.md#dec
 import { boolean, bytea, date, integer, numeric, serial, table, text, time, timestamp, uuid } from 'voltis/database';
 
 export const invoices = table('invoices', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     reference: text(),
     externalId: uuid(),
     quantity: integer(),

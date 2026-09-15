@@ -237,25 +237,25 @@ describe("TableDefinition", () => {
     });
 
     describe("the primary key", () => {
-        test(".primary() on one column resolves to that property", () => {
-            expect(declareTable("t", { id: serial().primary(), name: text() }).primaryKey).toEqual(["id"]);
+        test(".primaryKey() on one column resolves to that property", () => {
+            expect(declareTable("t", { id: serial().primaryKey(), name: text() }).primaryKey).toEqual(["id"]);
         });
 
-        test(".primary() implies not-null whichever order the modifiers are chained in", () => {
-            const afterNullable = declareTable("t", { id: integer().nullable().primary() });
-            const beforeNullable = declareTable("t", { id: integer().primary() });
+        test(".primaryKey() implies not-null whichever order the modifiers are chained in", () => {
+            const afterNullable = declareTable("t", { id: integer().nullable().primaryKey() });
+            const beforeNullable = declareTable("t", { id: integer().primaryKey() });
 
             expect(afterNullable.column("id").definition.isNullable).toBe(false);
             expect(beforeNullable.column("id").definition.isNullable).toBe(false);
         });
 
         test("several flagged columns resolve to a composite key in declaration order", () => {
-            const definition = declareTable("t", { b: integer().primary(), a: integer().primary() });
+            const definition = declareTable("t", { b: integer().primaryKey(), a: integer().primaryKey() });
 
             expect(definition.primaryKey).toEqual(["b", "a"]);
         });
 
-        test("the primaryKey option declares a composite key in the order given", () => {
+        test("the primaryKey setting declares a composite key in the order given", () => {
             expect(declareTable("t", { a: integer(), b: integer() }, { primaryKey: ["b", "a"] }).primaryKey).toEqual(["b", "a"]);
         });
 
@@ -264,29 +264,29 @@ describe("TableDefinition", () => {
         });
 
         test("declaring the key BOTH ways is refused — the two would silently disagree", () => {
-            const error = captureSchemaDefinitionError(() => declareTable("t", { a: serial().primary() }, { primaryKey: ["a"] }));
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: serial().primaryKey() }, { primaryKey: ["a"] }));
 
-            expect(error.message).toContain("declare the primary key once — either .primary() on a column or the primaryKey option, not both");
+            expect(error.message).toContain("declare the primary key once — either .primaryKey() on a column or the primaryKey setting, not both");
             expect(error.columnName).toBeNull();
         });
 
-        test("an empty primaryKey option is refused by its own guard, not read as 'no key'", () => {
+        test("an empty primaryKey setting is refused by its own guard, not read as 'no key'", () => {
             const error = captureSchemaDefinitionError(() => declareTable("t", { a: integer() }, { primaryKey: [] }));
 
-            expect(error.message).toContain("the primaryKey option needs at least one column");
+            expect(error.message).toContain("the primaryKey setting needs at least one column");
         });
 
-        test("a primaryKey option naming an undeclared property is refused, naming it", () => {
+        test("a primaryKey setting naming an undeclared property is refused, naming it", () => {
             const error = captureSchemaDefinitionError(() => declareTable("t", { a: integer() }, { primaryKey: ["b"] }));
 
-            expect(error.message).toContain("the primaryKey option names 'b', which is not a declared column");
+            expect(error.message).toContain("the primaryKey setting names 'b', which is not a declared column");
             expect(error.columnName).toBe("b");
         });
 
-        test("a primaryKey option naming the same property twice is refused by the duplicate guard", () => {
+        test("a primaryKey setting naming the same property twice is refused by the duplicate guard", () => {
             const error = captureSchemaDefinitionError(() => declareTable("t", { a: integer(), b: integer() }, { primaryKey: ["a", "a"] }));
 
-            expect(error.message).toContain("the primaryKey option names a column twice");
+            expect(error.message).toContain("the primaryKey setting names a column twice");
         });
     });
 

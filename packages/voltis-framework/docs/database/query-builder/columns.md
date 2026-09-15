@@ -48,7 +48,7 @@ type Dimensions = {
 };
 
 export const products = table('products', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     publicId: uuid().default(uuidv7()),
     sku: text(),
     status: text().oneOf(['draft', 'live', 'retired']),
@@ -77,14 +77,14 @@ Every family carries the same shared modifiers. Each returns the declaration wit
 
 - **`nullable()`** — the cell type gains `| null`, and the column's key becomes optional in the insert shape. Available on every family, an encrypted column included.
 - **`default(value)`** — a value of the cell type, or a server-side expression such as `now()`, `currentDate()`, `uuidv7()` or `genRandomUuid()` ([Server-side values](./expressions.md#server-side-values)). The default is **recorded, never applied client-side**: an insert that omits the column leaves it to the database, which fills the value under its own definition of the column — the only honest behaviour. The insert key becomes optional. A `null` default is outside the value type — declare the column `nullable()` and omit it instead.
-- **`primary()`** — records the column as the primary key and sets it not-null, whatever came before it in the chain. A composite key is the `primaryKey` option of `table()`; the two forms exclude each other — see [Primary keys](./schema.md#primary-keys).
+- **`primaryKey()`** — records the column as the primary key and sets it not-null, whatever came before it in the chain. A composite key is the `primaryKey` setting of `table()`; the two forms exclude each other — see [Primary keys](./schema.md#primary-keys).
 - **`references(() => other.column)`** — records a foreign-key target as a thunk, so two tables that reference each other declare cleanly in either order. The thunk is stored uncalled and the reference is **recorded only**: no join is inferred from it and no constraint is emitted.
 
 ```typescript
 // Illustrative — assumes the users and teams tables from Declaring tables
 import { integer, now, serial, timestamptz } from 'voltis/database';
 
-serial().primary();                            // number; optional in an insert (the sequence fills it)
+serial().primaryKey();                         // number; optional in an insert (the sequence fills it)
 integer().nullable().references(() => teams.id); // number | null; recorded, nothing enforced
 timestamptz().default(now());                  // Instant; the database stamps the row
 ```
@@ -114,7 +114,7 @@ integer().array().nullable();                 // ✓ the array first, its nullab
 import { integer, serial, table, text } from 'voltis/database';
 
 export const posts = table('posts', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     tags: text().array(),                       // text[] — readonly string[]
     scores: integer().array().nullable(),       // int4[] — readonly number[] | null
     oldIds: integer('legacy_ids').array(),      // the column is legacy_ids, not old_ids
@@ -151,7 +151,7 @@ When a `number` is what you want from an `int8` column, say so on the declaratio
 import { bigint, bigserial, numeric, table } from 'voltis/database';
 
 export const accounts = table('accounts', {
-    id: bigserial().primary(),          // string — an int8 key, exact at any magnitude
+    id: bigserial().primaryKey(),       // string — an int8 key, exact at any magnitude
     balance: bigint(),                  // string — undecoded
     viewCount: bigint().asNumber(),     // number — guarded: refused past the safe range
     serialNumber: bigint().asBigInt(),  // bigint — exact
@@ -188,7 +188,7 @@ The text family is `text()`, `varchar()`, `citext()` and `uuid()` — every one 
 import { serial, table, text } from 'voltis/database';
 
 export const articles = table('articles', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     slug: text(),
     status: text().oneOf(['draft', 'published']),
 });
@@ -276,7 +276,7 @@ The primitives are the framework's own ([The type model](../../datetime/type-mod
 import { date, now, serial, table, time, timestamp, timestamptz } from 'voltis/database';
 
 export const events = table('events', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     startsAt: timestamptz(),                // Instant
     wallClockStart: timestamp(),            // LocalDateTime
     day: date(),                            // LocalDate
@@ -325,7 +325,7 @@ jsonb();                            // unknown
 import { serial, table, text, vector } from 'voltis/database';
 
 export const embeddings = table('embeddings', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     label: text(),
     embedding: vector(3),               // readonly number[] — three components
     draft: vector(1536).nullable(),     // readonly number[] | null
@@ -351,7 +351,7 @@ The declared count is then checked against every value bound for the column befo
 import { serial, table, text, tsvector } from 'voltis/database';
 
 export const documents = table('documents', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     body: text(),
     search: tsvector().configuration('english').nullable(),
 });

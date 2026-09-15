@@ -40,7 +40,7 @@ type WebhookPayload = {
 };
 
 export const webhookEvents = table('webhook_events', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     source: text(),
     payload: json<WebhookPayload>(),   // kept as the exact text received
     tags: jsonb<string[]>(),           // an array-shaped document

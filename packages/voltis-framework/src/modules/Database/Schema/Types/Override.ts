@@ -2,7 +2,7 @@ import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnSt
 
 /**
  * Rewrites the fields of a `ColumnState` that a patch names and keeps
- * the rest — how `.nullable()`, `.default()`, `.primary()` and the
+ * the rest — how `.nullable()`, `.default()`, `.primaryKey()` and the
  * declared decodes narrow a declaration one modifier at a time.
  */
 export type Override<State extends ColumnState, Patch extends Partial<ColumnState>> = {

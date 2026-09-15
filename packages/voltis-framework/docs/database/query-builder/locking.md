@@ -188,7 +188,7 @@ The one exception is a lock nested inside a **write**. An `update`, `delete`, `i
 import { now, serial, table, text, timestamptz } from 'voltis/database';
 
 export const jobs = table('jobs', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     status: text().oneOf(['queued', 'running', 'done']),
     payload: text(),
     createdAt: timestamptz().default(now()),

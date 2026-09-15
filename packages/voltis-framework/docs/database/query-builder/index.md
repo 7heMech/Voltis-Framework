@@ -49,14 +49,14 @@ type UserSettings = {
 export const planType = enumType('plan', ['free', 'pro']);
 
 export const teams = table('teams', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     name: text(),
     parentId: integer().nullable(),
     createdAt: timestamptz().default(now()),
 });
 
 export const users = table('users', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     email: text(),
     name: text().nullable(),
     plan: planType.default('free'),

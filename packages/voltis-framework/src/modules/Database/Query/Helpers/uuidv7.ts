@@ -10,7 +10,7 @@ import { TextExpression } from "@voltis/modules/Database/Query/Expressions/TextE
  * keeps the index local and keeps the keyset walkers' promises — a
  * fixed-boundary `chunk()` never visits a row inserted during the walk
  * only when new keys sort after the boundary, which a random uuid cannot
- * guarantee. `uuid().primary().default(uuidv7())` makes the key optional
+ * guarantee. `uuid().primaryKey().default(uuidv7())` makes the key optional
  * in an insert; the physical column carries the same default.
  */
 export function uuidv7(): TextExpression<string, never, true, "uuidv7">

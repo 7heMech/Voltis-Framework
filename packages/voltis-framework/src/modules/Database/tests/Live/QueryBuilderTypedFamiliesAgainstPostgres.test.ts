@@ -51,12 +51,12 @@ const planType = enumType("voltis_live_qb_plan", ["free", "pro"]);
 const tierType = enumType("voltis_live_qb_tier", ["pro", "free"]);
 
 const tiers = table("voltis_live_qb_tiers", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     tier: tierType,
 });
 
 const documents = table("voltis_live_qb_families", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     plan: planType.default("free"),
     meta: jsonb<{ age: number; label: string }>(),
     doc: json<{ note: string; items: string[] }>().nullable(),

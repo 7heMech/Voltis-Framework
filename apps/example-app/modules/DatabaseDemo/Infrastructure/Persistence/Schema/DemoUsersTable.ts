@@ -10,7 +10,7 @@ import { integer, now, serial, table, text, timestamptz } from 'voltis/database'
 export function declareDemoUsers<Name extends string>(tableName: Name)
 {
     return table(tableName, {
-        id: serial().primary(),
+        id: serial().primaryKey(),
         email: text(),
         plan: text().oneOf(['free', 'pro']).default('free'),
         teamId: integer('team_id').nullable(),

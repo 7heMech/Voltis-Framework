@@ -9,7 +9,7 @@ The examples assume the `users` and `teams` tables from [Declaring tables](./sch
 import { bigint, doublePrecision, integer, serial, table, timestamptz } from 'voltis/database';
 
 export const payments = table('payments', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     userId: integer(),
     amountCents: bigint(),             // int8 — arrives as a string
     items: integer(),                  // int4 — arrives as a number

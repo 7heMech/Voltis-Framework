@@ -250,7 +250,7 @@ describe("TableReference", () => {
         });
 
         test("a schema-qualified table writes both parts, each escaped", () => {
-            const qualified = table("users", { id: serial().primary() }, { schema: "app" });
+            const qualified = table("users", { id: serial().primaryKey() }, { schema: "app" });
 
             expect(spliceOf(qualified).text).toBe("\"app\".\"users\"");
         });

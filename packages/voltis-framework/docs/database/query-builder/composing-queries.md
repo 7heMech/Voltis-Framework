@@ -314,7 +314,7 @@ The chain's write arms — `insert(target)`, `update(target)`, `delete(target)` 
 import { integer, now, table, text, timestamptz } from 'voltis/database';
 
 export const archivedUsers = table('archived_users', {
-    id: integer().primary(),
+    id: integer().primaryKey(),
     email: text(),
     archivedAt: timestamptz().default(now()),
 });

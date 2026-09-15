@@ -39,13 +39,13 @@ const harness = new LiveDatabaseHarness();
 const APPLICATION_NAME = "voltis-live-qb-annotations";
 
 const rows = table("voltis_live_qb_annotation_rows", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     value: integer(),
 });
 
 /** Declared, never created — the statement whose failure must still carry its comment. */
 const absent = table("voltis_live_qb_annotation_absent", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
 });
 
 async function withAnnotatedConnection<ReturnType>(

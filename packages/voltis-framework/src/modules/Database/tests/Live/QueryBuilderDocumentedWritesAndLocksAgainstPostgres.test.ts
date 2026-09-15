@@ -44,25 +44,25 @@ const RIVAL_APPLICATION_NAME = "voltis-live-qb-documented-writes-rival";
 
 /** Unique over (email, team_id) — the two-column arbiter the inference cases need. */
 const accounts = table("voltis_live_qb_docs_accounts", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     email: text(),
     teamId: integer("team_id").default(0),
     score: integer().default(0),
 });
 
 const incoming = table("voltis_live_qb_docs_incoming", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     email: text(),
     score: integer(),
 });
 
 const events = table("voltis_live_qb_docs_events", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     value: integer(),
 });
 
 const audit = table("voltis_live_qb_docs_audit", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     note: text(),
 });
 
@@ -415,8 +415,8 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
 
     describe("schema.md — a declaration that disagrees with the table", () => {
         liveTest("a table or a column the database does not have is the SERVER's error at run time — 42P01 and 42703", async () => {
-            const missingTable = table("voltis_live_qb_docs_absent", { id: serial().primary() });
-            const missingColumn = table("voltis_live_qb_docs_events", { id: serial().primary(), nope: integer() });
+            const missingTable = table("voltis_live_qb_docs_absent", { id: serial().primaryKey() });
+            const missingColumn = table("voltis_live_qb_docs_events", { id: serial().primaryKey(), nope: integer() });
 
             const { tableRejection, columnRejection } = await withConnection(async (connection) => ({
                 tableRejection: await captureRejection(() => connection.from(missingTable).get()),
@@ -428,7 +428,7 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
         });
 
         liveTest("a column declared under the WRONG type is not detected — the cell arrives as whatever the driver parsed, under a row type that says otherwise", async () => {
-            const mistyped = table("voltis_live_qb_docs_events", { id: serial().primary(), value: text() });
+            const mistyped = table("voltis_live_qb_docs_events", { id: serial().primaryKey(), value: text() });
 
             const row = await withConnection(async (connection) => await connection.from(mistyped).select(mistyped.value).where(mistyped.id.eq(1)).first());
 
@@ -441,8 +441,8 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
         liveTest("only a declared decode fails loud: asNumber() over text that is not an integer, and encrypted() over cells that are not its tokens", async () => {
             await harness.adminExecuteRaw("insert into voltis_live_qb_docs_audit (note) values ('not a number, not a token')");
 
-            const decoded = table("voltis_live_qb_docs_audit", { id: serial().primary(), note: bigint().asNumber() });
-            const sealed = table("voltis_live_qb_docs_audit", { id: serial().primary(), note: text().encrypted() });
+            const decoded = table("voltis_live_qb_docs_audit", { id: serial().primaryKey(), note: bigint().asNumber() });
+            const sealed = table("voltis_live_qb_docs_audit", { id: serial().primaryKey(), note: text().encrypted() });
 
             const decodeRejection = await withConnection(async (connection) => await captureRejection(() => connection.from(decoded).select(decoded.note).first()));
             const decryptRejection = await withConnection(

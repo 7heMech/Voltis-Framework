@@ -110,13 +110,13 @@ type _UpdateOptionality = [
 
 // --- a primary key cannot be re-widened to nullable ---
 
-type PrimaryKeyColumn = ReturnType<ReturnType<typeof serial>["primary"]>;
+type PrimaryKeyColumn = ReturnType<ReturnType<typeof serial>["primaryKey"]>;
 
 type _PrimaryKeyStaysNotNull = [
-    // nullable() after primary() has nothing to chain on: its result type is never, and the call throws at declaration.
+    // nullable() after primaryKey() has nothing to chain on: its result type is never, and the call throws at declaration.
     Expect<Equal<ReturnType<PrimaryKeyColumn["nullable"]>, never>>,
 
-    // Without primary(), nullable() still hands back a declaration.
+    // Without primaryKey(), nullable() still hands back a declaration.
     Expect<Equal<[ReturnType<ReturnType<typeof integer>["nullable"]>] extends [never] ? true : false, false>>,
 ];
 

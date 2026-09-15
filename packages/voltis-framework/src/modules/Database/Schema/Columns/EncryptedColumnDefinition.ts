@@ -104,7 +104,7 @@ export class EncryptedColumnDefinition<State extends ColumnState> extends Column
         throw EncryptedColumnDefinition.refusal("a default — the database would store that plaintext in the clear for every row that omits the column");
     }
 
-    public override primary(): never
+    public override primaryKey(): never
     {
         throw EncryptedColumnDefinition.refusal("a primary key — ciphertext is random per write and identifies nothing");
     }

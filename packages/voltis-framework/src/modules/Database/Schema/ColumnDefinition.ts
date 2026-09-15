@@ -53,7 +53,7 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
 
     /**
      * The cell type gains `| null`; the insert shape makes the key
-     * optional. Refused after `primary()` — a primary key is never null,
+     * optional. Refused after `primaryKey()` — a primary key is never null,
      * so the result type is `never` and the call throws at declaration.
      */
     public nullable(): State["primary"] extends true
@@ -63,7 +63,7 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
         if (this.isPrimary)
         {
             throw new SchemaDefinitionError(
-                "a primary key column cannot be nullable — primary() implies not-null, so drop the nullable() modifier",
+                "a primary key column cannot be nullable — primaryKey() implies not-null, so drop the nullable() modifier",
                 { tableName: null, columnName: null }
             );
         }
@@ -92,7 +92,7 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
     }
 
     /** Records the primary key and implies not-null. */
-    public primary(): ColumnDefinition<Override<State, { primary: true; nullable: false }>, Family, SqlType>
+    public primaryKey(): ColumnDefinition<Override<State, { primary: true; nullable: false }>, Family, SqlType>
     {
         return this.retype(this.cloneWith({ isPrimary: true, isNullable: false }));
     }

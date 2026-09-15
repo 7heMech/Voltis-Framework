@@ -13,6 +13,6 @@ export type TableOptions<Definitions extends ColumnDefinitions> = {
     /** Omitted ≡ `ColumnNaming.SnakeCase`. */
     readonly columnNaming?: ColumnNaming;
 
-    /** A composite primary key; `.primary()` on one column is the shorthand. */
+    /** A composite primary key; `.primaryKey()` on one column is the shorthand. */
     readonly primaryKey?: readonly (keyof Definitions & string)[];
 };

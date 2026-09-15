@@ -392,14 +392,14 @@ Five helpers produce a value on the server. Each is never-null, lands under its 
 
 `uuidv7()` is a PostgreSQL 18 function — and PostgreSQL 18 is the floor the module boots against, so it is available on every supported server. It is the recommended generator for a uuid primary key: keys sort in insertion order, which keeps the index local and keeps the keyset walkers' promises — a fixed-boundary `chunk()` never visits a row inserted during the walk only when new keys sort after the boundary, which a random uuid cannot guarantee. Either uuid is text without the pattern operators — compare it with `eq()` or `in()`.
 
-A declaration default — `uuid().primary().default(uuidv7())`, `timestamptz().default(now())` — makes the column optional in an insert; the builder emits no DDL, so the database column must carry the same default — it is what fills the value when an insert omits the column ([Shared modifiers](./columns.md#shared-modifiers)).
+A declaration default — `uuid().primaryKey().default(uuidv7())`, `timestamptz().default(now())` — makes the column optional in an insert; the builder emits no DDL, so the database column must carry the same default — it is what fills the value when an insert omits the column ([Shared modifiers](./columns.md#shared-modifiers)).
 
 ```typescript
 // modules/Documents/Infrastructure/Persistence/Schema/DocumentsTable.ts
 import { now, table, text, timestamptz, uuid, uuidv7 } from 'voltis/database';
 
 export const documents = table('documents', {
-    id: uuid().primary().default(uuidv7()),
+    id: uuid().primaryKey().default(uuidv7()),
     title: text(),
     createdAt: timestamptz().default(now()),
 });

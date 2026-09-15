@@ -50,12 +50,12 @@ const APPLICATION_NAME = "voltis-live-qb-reads";
 const BOUND_SENTINEL = "ada.sentinel@example.com";
 
 const teams = table("voltis_live_qb_reads_teams", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     name: text(),
 });
 
 const members = table("voltis_live_qb_reads_members", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     email: text(),
     teamId: integer("team_id").nullable(),
     score: integer(),
@@ -64,7 +64,7 @@ const members = table("voltis_live_qb_reads_members", {
 
 /** A tree for the recursive walk: root → branch → leaf, plus a second branch under the root. */
 const nodes = table("voltis_live_qb_reads_nodes", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     parentId: integer("parent_id").nullable(),
     name: text(),
 });

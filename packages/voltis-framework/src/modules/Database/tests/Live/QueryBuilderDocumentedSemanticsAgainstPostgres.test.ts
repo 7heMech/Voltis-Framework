@@ -48,7 +48,7 @@ const APPLICATION_NAME = "voltis-live-qb-documented-semantics";
 type Document = { readonly a: { readonly b?: number; readonly c?: number }; readonly items: readonly string[] };
 
 const scores = table("voltis_live_qb_docs_scores", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     label: text(),
     score: integer().nullable(),
     other: integer().nullable(),

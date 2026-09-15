@@ -7,7 +7,7 @@ import { table, timestamp, uuid, varchar } from 'voltis/database';
  * database-backed repository would query against.
  */
 export const calendarEvents = table('calendar_events', {
-    id: uuid().primary(),
+    id: uuid().primaryKey(),
     title: varchar(),
     date: timestamp(),
     createdAt: timestamp('created_at'),

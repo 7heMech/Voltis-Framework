@@ -140,7 +140,7 @@ describe("the schema declaration helpers", () => {
 
     describe("the source helpers", () => {
         test("table() returns a table reference over a definition built from exactly the given declarations", () => {
-            const declared = table("widgets", { id: serial().primary(), label: text() });
+            const declared = table("widgets", { id: serial().primaryKey(), label: text() });
 
             expect(declared).toBeInstanceOf(TableReference);
             expect(declared.$name).toBe("widgets");

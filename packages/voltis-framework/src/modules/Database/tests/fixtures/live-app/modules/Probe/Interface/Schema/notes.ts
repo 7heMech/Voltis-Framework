@@ -4,7 +4,7 @@ import { integer, serial, table, text } from "@voltis/modules/Database/main";
 // share. The dispatching test owns creating and seeding it — a fixture
 // declares shape, never rows.
 export const notes = table("voltis_live_qb_app_notes", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     body: text(),
     position: integer(),
 });

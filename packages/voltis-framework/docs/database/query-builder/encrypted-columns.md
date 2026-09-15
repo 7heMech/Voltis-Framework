@@ -18,7 +18,7 @@ type Mood = {
 };
 
 export const journals = table('journals', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     userId: integer(),
     entry: text().encrypted(),
     mood: jsonb<Mood>().encrypted({ purpose: 'journals.mood' }).nullable(),
@@ -224,7 +224,7 @@ The default purpose is built from the names — `database.column:<schema>.<table
 import { integer, serial, table, text } from 'voltis/database';
 
 export const journals = table('journals', {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     userId: integer(),
     body: text().encrypted({ purpose: 'database.column:journals.entry' }),
 });

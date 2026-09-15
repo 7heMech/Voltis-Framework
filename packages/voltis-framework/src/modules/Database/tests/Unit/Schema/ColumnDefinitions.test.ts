@@ -285,7 +285,7 @@ describe("the column declaration classes", () => {
 
         test.each([
             ["a default", "a default — the database would store that plaintext in the clear", (): unknown => text().encrypted().default("x" as never)],
-            ["a primary key", "a primary key — ciphertext is random per write and identifies nothing", (): unknown => text().encrypted().primary()],
+            ["a primary key", "a primary key — ciphertext is random per write and identifies nothing", (): unknown => text().encrypted().primaryKey()],
             ["a reference", "a reference — ciphertext is random per write and matches nothing", (): unknown => text().encrypted().references(() => teams.id)],
         ])("%s declared AFTER encrypted() is refused", (_label, phrase, work) => {
             expect(captureSchemaDefinitionError(work).message).toContain(`an encrypted column cannot carry ${phrase}`);
