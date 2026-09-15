@@ -114,6 +114,26 @@ When a test helper's DEFAULT changes (test settings defaulting to `Plain` while 
 
 A class instance that carries a request-bound helper (a link builder holding the `HttpRequest`) must hold it non-enumerably — an ES `#field` — because `response.xml()`'s builder, inspectors and `toEqual` walk own enumerable properties and ignore `toJSON()`; a TS `private` field is an ordinary enumerable property at runtime and would serialise the whole request.
 
+## 27. Helper files are named for their export, and the completeness pin carries floors
+
+`Database/tests/Unit/HelperExportCompleteness.test.ts` requires every file under `Database/Schema/Helpers` and `Database/Query/Helpers` to be exported from `main.ts` as `export { <fileName> } from ".../<fileName>"`, both directions, exactly once — so a helper named `index()` must live in `index.ts`, and `MINIMUM_HELPER_COUNTS` is a floor that stops being one unless it is raised as helpers land. Check: the file name equals the export, the barrel line is verbatim, the floor is raised. Why it bites: the pin is a scan, so a new helper trips it without naming any test, and a stale floor passes silently.
+
+## 28. Bootless commands that import userland source
+
+No bootless command imports userland code today: the manifest reads command files through the AST without executing them, so a userland file that needs a booted app can never break `bun voltis`. A bootless command that does `import()` userland files (`schema:validate` is the first) runs with no config tree, no `.env` and no bound facades, so any imported file that calls `config()`, `db()` or a facade at module scope throws. Check: report that as "this file needs a booted app", distinct from a broken declaration. Why it bites: the raw error blames the file's declarations for a bootless-tier limitation.
+
+## 29. The column phantom state and the modifiers that construct rather than clone
+
+`ColumnState` has three literal constructors (`Database/Schema/Types/Fresh.ts`, `Database/Schema/Types/Override.ts`, and `StateOfCell` in `Database/Query/Builders/Types/NamedQueryColumns.ts`) and five shape consumers (`InsertOf`, `UpdateOf`, the insert and update shapes in `WriteValues`, and the required-keys derivation); a new phantom field lands in all of them or the shapes drift silently. Runtime facts travel through `ColumnDefinitionPatch`, `currentPatch()` and every `cloneWith()`, but `array()`, `oneOf()` and `encrypted()` construct fresh definitions and carry only what they are told. Check: every literal constructor, every consumer, every constructing modifier. Why it bites: a dropped fact or a missing field fails no test and no type check.
+
+## 30. Console reaches into Database through module-root classes only
+
+`Console/Commands/ServeCommand.ts` imports `DatabaseManager`; nothing in Console imports any module's `Internal/`, and `Database/Internal/` holds connection, config and routing wiring with no filesystem I/O. Check: a console feature that needs discovery or loading keeps that code in a Console support folder (`Console/Manifest/`, `Console/SchemaValidation/`) and imports only pure Database classes. Why it bites: the module-pattern rule discourages deep imports into another module's internals, and `Database/Schema/` is contractually pure, so I/O has nowhere honest to land inside Database.
+
+## 31. The e2e build harness probes the example-app's demo table declarations
+
+`apps/example-app/scripts/e2e-build-smoke-test.ts` boots the minified example-app and asserts the query-builder demo's compiled declarations, statement text and bind counts against `demoUsers` / `demoTeams`. Check: any edit to an example-app schema declaration or demo route runs `bun run test:e2e:build`, never just `bun voltis build --minify`. Why it bites: a declaration change can pass every unit tier and still change the compiled text the harness pins.
+
 ---
 
 ## How to extend this map
