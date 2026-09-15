@@ -8,6 +8,7 @@ import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnSt
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { Override } from "@voltis/modules/Database/Schema/Types/Override";
 import type { ReferencesThunk } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { WithState } from "@voltis/modules/Database/Schema/Types/WithState";
 
 /**
  * A column declaration — immutable: every modifier clones through the
@@ -18,9 +19,11 @@ import type { ReferencesThunk } from "@voltis/modules/Database/Schema/Types/Refe
  * ONE place (`retype`).
  *
  * The family-specific modifiers (`oneOf`, `asNumber`, `enumType`'s
- * default check) sit on the family classes, so they come FIRST in a
- * chain: `text().oneOf([...]).nullable()`. The common modifiers return
- * the base type, so a family modifier placed after one is a type error.
+ * default check) sit on the family classes; the shared modifiers
+ * return the receiver's own class over the new state (`WithState`),
+ * so family and shared modifiers chain in either order —
+ * `text().oneOf([...]).nullable()` and `text().nullable().oneOf([...])`
+ * are the same declaration.
  */
 export abstract class ColumnDefinition<State extends ColumnState, Family extends ColumnFamily, SqlType extends string>
 {
@@ -58,7 +61,7 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
      */
     public nullable(): State["primary"] extends true
         ? never
-        : ColumnDefinition<Override<State, { nullable: true }>, Family, SqlType>
+        : WithState<this, Override<State, { nullable: true }>>
     {
         if (this.isPrimary)
         {
@@ -79,7 +82,7 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
      */
     public default(
         value: State["type"] | Expression<State["type"], never, boolean>
-    ): ColumnDefinition<Override<State, { hasDefault: true }>, Family, SqlType>
+    ): WithState<this, Override<State, { hasDefault: true }>>
     {
         // The phantom cell type is a member of the value domain by
         // construction — the same widening the expression layer's bind
@@ -92,7 +95,7 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
     }
 
     /** Records the primary key and implies not-null. */
-    public primaryKey(): ColumnDefinition<Override<State, { primary: true; nullable: false }>, Family, SqlType>
+    public primaryKey(): WithState<this, Override<State, { primary: true; nullable: false }>>
     {
         return this.retype(this.cloneWith({ isPrimary: true, isNullable: false }));
     }
