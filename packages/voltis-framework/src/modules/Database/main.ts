@@ -72,6 +72,8 @@ export { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/After
 export { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
 export { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
 export { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
+export { ForeignKeyAction } from "@voltis/modules/Database/Types/ForeignKeyAction";
+export { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
 
 // Schema DSL — `table()` / `alias()` and the column builders. Every
 // declaration check runs at module load, never at first query; the
@@ -173,6 +175,7 @@ export type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
 export type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 export type { InferUpdate } from "@voltis/modules/Database/Schema/Types/InferUpdate";
 export type { EncryptedColumnOptions } from "@voltis/modules/Database/Schema/Types/EncryptedColumnOptions";
+export type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/ReferenceOptions";
 
 // Transaction options — TYPE-ONLY: userland annotates and passes
 // plain object literals; the runner validates them at the call site.

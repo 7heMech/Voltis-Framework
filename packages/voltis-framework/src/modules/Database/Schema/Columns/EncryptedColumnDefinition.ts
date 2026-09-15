@@ -6,6 +6,7 @@ import type { ColumnEncryption, EncryptedPlaintextKind } from "@voltis/modules/D
 import type { ColumnOwner } from "@voltis/modules/Database/Schema/Types/ColumnOwner";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
 import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/ReferenceOptions";
 import type { ReferencesThunk } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /** What distinguishes one encrypted declaration from another. */
@@ -27,9 +28,11 @@ export type EncryptedColumnFacts = {
  * it is stored: that is the manual path, `Lockbox` in hand.
  *
  * Refused, at declaration: a default (a plaintext the database would
- * store in the clear), a primary key or a reference (ciphertext is
- * random per write, so it identifies nothing), and a `oneOf()`
- * refinement (a check constraint over ciphertext checks nothing).
+ * store in the clear); a primary key, a reference, a unique constraint
+ * or an index (ciphertext is random per write, so it identifies,
+ * matches and indexes nothing); and a `oneOf()` refinement or a
+ * collation (a check or an ordering over ciphertext checks and orders
+ * nothing).
  */
 export class EncryptedColumnDefinition<State extends ColumnState> extends ColumnDefinition<State, "encrypted", "text">
 {
@@ -60,9 +63,19 @@ export class EncryptedColumnDefinition<State extends ColumnState> extends Column
             throw EncryptedColumnDefinition.refusal("a primary key — ciphertext is random per write and identifies nothing");
         }
 
-        if (this.referencedColumn !== null)
+        if (this.reference !== null)
         {
             throw EncryptedColumnDefinition.refusal("a reference — ciphertext is random per write and matches nothing");
+        }
+
+        if (this.isUnique)
+        {
+            throw EncryptedColumnDefinition.refusal("a unique constraint — ciphertext is random per write, so equal plaintexts never collide and the constraint constrains nothing");
+        }
+
+        if (this.isIndexed)
+        {
+            throw EncryptedColumnDefinition.refusal("an index — ciphertext is random per write, so an index over it serves no lookup");
         }
 
         this.plaintextKind = facts.plaintextKind;
@@ -109,9 +122,19 @@ export class EncryptedColumnDefinition<State extends ColumnState> extends Column
         throw EncryptedColumnDefinition.refusal("a primary key — ciphertext is random per write and identifies nothing");
     }
 
-    public override references(_target: ReferencesThunk): never
+    public override references(_target: ReferencesThunk, _options?: ReferenceOptions): never
     {
         throw EncryptedColumnDefinition.refusal("a reference — ciphertext is random per write and matches nothing");
+    }
+
+    public override unique(): never
+    {
+        throw EncryptedColumnDefinition.refusal("a unique constraint — ciphertext is random per write, so equal plaintexts never collide and the constraint constrains nothing");
+    }
+
+    public override index(): never
+    {
+        throw EncryptedColumnDefinition.refusal("an index — ciphertext is random per write, so an index over it serves no lookup");
     }
 
     protected override cloneWith(patch: ColumnDefinitionPatch): EncryptedColumnDefinition<State>

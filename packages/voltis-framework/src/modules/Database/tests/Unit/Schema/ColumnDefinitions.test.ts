@@ -294,7 +294,7 @@ describe("the column declaration classes", () => {
         test.each([
             ["a default", "a default — the database would store that plaintext in the clear", (): unknown => new EncryptedColumnDefinition({ plaintextKind: EncryptedPlaintextKind.Text, purpose: null }, { defaultValue: { kind: "value", value: "x" } })],
             ["a primary key", "a primary key — ciphertext is random per write and identifies nothing", (): unknown => new EncryptedColumnDefinition({ plaintextKind: EncryptedPlaintextKind.Text, purpose: null }, { isPrimary: true })],
-            ["a reference", "a reference — ciphertext is random per write and matches nothing", (): unknown => new EncryptedColumnDefinition({ plaintextKind: EncryptedPlaintextKind.Text, purpose: null }, { referencedColumn: () => teams.id })],
+            ["a reference", "a reference — ciphertext is random per write and matches nothing", (): unknown => new EncryptedColumnDefinition({ plaintextKind: EncryptedPlaintextKind.Text, purpose: null }, { reference: { target: () => teams.id, onDelete: null, onUpdate: null, deferrable: null } })],
         ])("%s already recorded on the patch is refused by the CONSTRUCTOR — no chain order can smuggle it past", (_label, phrase, work) => {
             expect(captureSchemaDefinitionError(work).message).toContain(`an encrypted column cannot carry ${phrase}`);
         });

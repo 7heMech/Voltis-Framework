@@ -92,7 +92,7 @@ describe("ColumnDefinition", () => {
             expect(base.isNullable).toBe(false);
             expect(base.defaultValue).toBeNull();
             expect(base.isPrimary).toBe(false);
-            expect(base.referencedColumn).toBeNull();
+            expect(base.reference).toBeNull();
         });
 
         test("a clone carries the column-name override forward through every modifier", () => {
@@ -146,7 +146,7 @@ describe("ColumnDefinition", () => {
 
             const declaration = integer().references(target);
 
-            expect(declaration.referencedColumn).toBe(target);
+            expect(declaration.reference?.target).toBe(target);
             expect(thunkCalls).toBe(0);
         });
     });

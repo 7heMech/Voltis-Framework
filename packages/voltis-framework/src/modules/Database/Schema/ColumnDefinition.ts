@@ -1,12 +1,16 @@
+import { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { ForeignKeyAction } from "@voltis/modules/Database/Types/ForeignKeyAction";
 import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
 import type { ColumnDefault } from "@voltis/modules/Database/Schema/Types/ColumnDefault";
 import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
 import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { ColumnReferenceFacts } from "@voltis/modules/Database/Schema/Types/ColumnReferenceFacts";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { Override } from "@voltis/modules/Database/Schema/Types/Override";
+import type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/ReferenceOptions";
 import type { ReferencesThunk } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 import type { WithState } from "@voltis/modules/Database/Schema/Types/WithState";
 
@@ -23,10 +27,15 @@ import type { WithState } from "@voltis/modules/Database/Schema/Types/WithState"
  * return the receiver's own class over the new state (`WithState`),
  * so family and shared modifiers chain in either order —
  * `text().oneOf([...]).nullable()` and `text().nullable().oneOf([...])`
- * are the same declaration.
+ * are the same declaration. The fact modifiers (`references`,
+ * `unique`, `index`, `comment`) rewrite no phantom and return the
+ * receiver's own type.
  */
 export abstract class ColumnDefinition<State extends ColumnState, Family extends ColumnFamily, SqlType extends string>
 {
+    private static readonly FOREIGN_KEY_ACTIONS: ReadonlySet<string> = new Set(Object.values(ForeignKeyAction));
+    private static readonly CONSTRAINT_DEFERRABILITIES: ReadonlySet<string> = new Set(Object.values(ConstraintDeferrability));
+
     public declare readonly $state: State;
     public declare readonly $family: Family;
     public declare readonly $sqlType: SqlType;
@@ -39,7 +48,18 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
     public readonly isNullable: boolean;
     public readonly defaultValue: ColumnDefault | null;
     public readonly isPrimary: boolean;
-    public readonly referencedColumn: ReferencesThunk | null;
+
+    /** The `.references(...)` facts; `null` when the column references nothing. */
+    public readonly reference: ColumnReferenceFacts | null;
+
+    /** A unique constraint over this one column, declared through `.unique()`. */
+    public readonly isUnique: boolean;
+
+    /** A btree index over this one column, declared through `.index()`. */
+    public readonly isIndexed: boolean;
+
+    /** The column comment, or `null` when none is declared. */
+    public readonly commentText: string | null;
     public readonly declaredDecode: DeclaredDecode;
 
     protected constructor(family: Family, sqlType: SqlType, patch: ColumnDefinitionPatch)
@@ -50,7 +70,10 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
         this.isNullable = patch.isNullable ?? false;
         this.defaultValue = patch.defaultValue ?? null;
         this.isPrimary = patch.isPrimary ?? false;
-        this.referencedColumn = patch.referencedColumn ?? null;
+        this.reference = patch.reference ?? null;
+        this.isUnique = patch.isUnique ?? false;
+        this.isIndexed = patch.isIndexed ?? false;
+        this.commentText = patch.commentText ?? null;
         this.declaredDecode = patch.declaredDecode ?? DeclaredDecode.None;
     }
 
@@ -100,10 +123,39 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
         return this.retype(this.cloneWith({ isPrimary: true, isNullable: false }));
     }
 
-    /** Recorded only in this phase — a thunk, so mutually referencing tables declare cleanly. */
-    public references(target: ReferencesThunk): ColumnDefinition<State, Family, SqlType>
+    /**
+     * Records a foreign key to another table's column, with its
+     * referential actions and deferrability. The target is a thunk,
+     * stored uncalled, so two tables that reference each other declare
+     * cleanly in either order. Recorded only: no join is inferred from
+     * it and nothing is checked against the database.
+     */
+    public references(target: ReferencesThunk, options: ReferenceOptions = {}): this
     {
-        return this.cloneWith({ referencedColumn: target });
+        return this.retype(this.cloneWith({ reference: ColumnDefinition.resolveReference(target, options) }));
+    }
+
+    /** Records a unique constraint over this one column; recorded only, nothing is created. */
+    public unique(): this
+    {
+        return this.retype(this.cloneWith({ isUnique: true }));
+    }
+
+    /** Records a btree index over this one column; recorded only, nothing is created. */
+    public index(): this
+    {
+        return this.retype(this.cloneWith({ isIndexed: true }));
+    }
+
+    /** Records the column's comment; recorded only, nothing is emitted. */
+    public comment(text: string): this
+    {
+        if (text.length === 0 || text.includes("\0"))
+        {
+            throw new SchemaDefinitionError("comment() takes a non-empty comment without NUL characters", { tableName: null, columnName: null });
+        }
+
+        return this.retype(this.cloneWith({ commentText: text }));
     }
 
     protected abstract cloneWith(patch: ColumnDefinitionPatch): ColumnDefinition<State, Family, SqlType>;
@@ -115,7 +167,10 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
             isNullable: this.isNullable,
             defaultValue: this.defaultValue,
             isPrimary: this.isPrimary,
-            referencedColumn: this.referencedColumn,
+            reference: this.reference,
+            isUnique: this.isUnique,
+            isIndexed: this.isIndexed,
+            commentText: this.commentText,
             declaredDecode: this.declaredDecode,
         };
     }
@@ -136,12 +191,62 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
 
     /**
      * The ONE phantom re-typing site: a modifier's clone carries the
-     * same runtime fields, and only the declaration's phantom state (or
-     * its class, for a family modifier) changes — so the cast is of a
-     * phantom, never of a value.
+     * same runtime fields, and only the declaration's phantom state or
+     * its declared class changes — a state modifier rewrites the state
+     * over the receiver's family class, a family modifier lifts the
+     * class, a fact modifier keeps the receiver's own type — so the
+     * cast is of a phantom, never of a value.
      */
     protected retype<Retyped>(definition: ColumnDefinition<ColumnState, ColumnFamily, string>): Retyped
     {
         return definition as unknown as Retyped;
+    }
+
+    private static resolveReference(target: ReferencesThunk, options: ReferenceOptions): ColumnReferenceFacts
+    {
+        return {
+            target,
+            onDelete: ColumnDefinition.requireForeignKeyAction(options.onDelete),
+            onUpdate: ColumnDefinition.requireForeignKeyAction(options.onUpdate),
+            deferrable: ColumnDefinition.requireConstraintDeferrability(options.deferrable),
+        };
+    }
+
+    /** An omitted action records `null` — the server's `NO ACTION`; a value forced past the types is refused. */
+    private static requireForeignKeyAction(action: ForeignKeyAction | undefined): ForeignKeyAction | null
+    {
+        if (action === undefined)
+        {
+            return null;
+        }
+
+        if (ColumnDefinition.FOREIGN_KEY_ACTIONS.has(action) === false)
+        {
+            throw new SchemaDefinitionError(
+                `references() takes onDelete and onUpdate of 'cascade', 'restrict', 'set null', 'set default' or 'no action' — received '${String(action)}'`,
+                { tableName: null, columnName: null }
+            );
+        }
+
+        return action;
+    }
+
+    /** An omitted deferrability records `null` — not deferrable, the server default; a value forced past the types is refused. */
+    private static requireConstraintDeferrability(deferrability: ConstraintDeferrability | undefined): ConstraintDeferrability | null
+    {
+        if (deferrability === undefined)
+        {
+            return null;
+        }
+
+        if (ColumnDefinition.CONSTRAINT_DEFERRABILITIES.has(deferrability) === false)
+        {
+            throw new SchemaDefinitionError(
+                `references() takes deferrable of 'initially immediate' or 'initially deferred' — received '${String(deferrability)}'`,
+                { tableName: null, columnName: null }
+            );
+        }
+
+        return deferrability;
     }
 }

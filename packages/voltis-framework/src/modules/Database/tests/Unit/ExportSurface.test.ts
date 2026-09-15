@@ -30,6 +30,7 @@ describe("voltis/database export surface", () => {
             "ConnectionFailedError",
             "ConnectionLostError",
             "ConnectionSide",
+            "ConstraintDeferrability",
             "CursorDirectionError",
             "DB",
             "DatabaseBootCheckFailedError",
@@ -44,6 +45,7 @@ describe("voltis/database export surface", () => {
             "DatabaseSsl",
             "DeadlockDetectedError",
             "EmptyResultError",
+            "ForeignKeyAction",
             "InvalidCursorError",
             "IsolationLevel",
             "LockNotAvailableError",
@@ -183,6 +185,17 @@ describe("voltis/database export surface", () => {
         });
         expect(databaseBarrel.ChunkBoundary).toEqual({ Open: "open", Fixed: "fixed" });
         expect(databaseBarrel.ColumnNaming).toEqual({ SnakeCase: "snake-case", AsIs: "as-is" });
+        expect(databaseBarrel.ForeignKeyAction).toEqual({
+            Cascade: "cascade",
+            Restrict: "restrict",
+            SetNull: "set null",
+            SetDefault: "set default",
+            NoAction: "no action",
+        });
+        expect(databaseBarrel.ConstraintDeferrability).toEqual({
+            InitiallyImmediate: "initially immediate",
+            InitiallyDeferred: "initially deferred",
+        });
     });
 
     test("the tagged-template types are nameable from the barrel — and stay type-only, with no constructor leak", () => {

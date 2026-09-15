@@ -15,6 +15,9 @@ export type TextColumnOptions = {
 
     /** The `oneOf()` refinement, recorded for the migrations phase (a check constraint). */
     readonly allowedValues: readonly string[] | null;
+
+    /** The `collate()` collation, recorded only; `null` leaves the column on the database's default collation. */
+    readonly collation: string | null;
 };
 
 /**
@@ -28,12 +31,14 @@ export class TextColumnDefinition<State extends ColumnState, SqlType extends str
 {
     public readonly hasPatternOperators: boolean;
     public readonly allowedValues: readonly string[] | null;
+    public readonly collation: string | null;
 
     public constructor(sqlType: SqlType, options: TextColumnOptions, patch: ColumnDefinitionPatch = {})
     {
         super(ColumnFamily.Text, sqlType, patch);
         this.hasPatternOperators = options.hasPatternOperators;
         this.allowedValues = options.allowedValues;
+        this.collation = options.collation;
     }
 
     public oneOf<const Values extends readonly string[]>(values: Values): TextColumnDefinition<Override<State, { type: Values[number] }>, SqlType>
@@ -50,7 +55,35 @@ export class TextColumnDefinition<State extends ColumnState, SqlType extends str
 
         return this.retype(new TextColumnDefinition(
             this.sqlType,
-            { hasPatternOperators: this.hasPatternOperators, allowedValues: values },
+            { hasPatternOperators: this.hasPatternOperators, allowedValues: values, collation: this.collation },
+            this.currentPatch()
+        ));
+    }
+
+    /**
+     * Records the collation the column compares and sorts under;
+     * recorded only, nothing is emitted. A uuid is compared bytewise
+     * and has no collation, so `uuid().collate(...)` is `never` and
+     * throws at declaration.
+     */
+    public collate(collation: string): SqlType extends "uuid" ? never : this
+    {
+        if (this.sqlType === "uuid")
+        {
+            throw new SchemaDefinitionError(
+                `collate() applies to text(), varchar() and citext() columns only — received a '${this.sqlType}' column`,
+                { tableName: null, columnName: null }
+            );
+        }
+
+        if (collation.length === 0 || collation.includes("\0"))
+        {
+            throw new SchemaDefinitionError("collate() takes a non-empty collation name without NUL characters", { tableName: null, columnName: null });
+        }
+
+        return this.retype(new TextColumnDefinition(
+            this.sqlType,
+            { hasPatternOperators: this.hasPatternOperators, allowedValues: this.allowedValues, collation },
             this.currentPatch()
         ));
     }
@@ -69,6 +102,11 @@ export class TextColumnDefinition<State extends ColumnState, SqlType extends str
             throw new SchemaDefinitionError("oneOf() and encrypted() cannot combine — a check constraint over ciphertext checks nothing", { tableName: null, columnName: null });
         }
 
+        if (this.collation !== null)
+        {
+            throw new SchemaDefinitionError("collate() and encrypted() cannot combine — ciphertext is random per write, so a collation over it orders nothing", { tableName: null, columnName: null });
+        }
+
         return new EncryptedColumnDefinition({ plaintextKind: EncryptedPlaintextKind.Text, purpose: options.purpose ?? null }, this.currentPatch());
     }
 
@@ -76,7 +114,7 @@ export class TextColumnDefinition<State extends ColumnState, SqlType extends str
     {
         return new TextColumnDefinition(
             this.sqlType,
-            { hasPatternOperators: this.hasPatternOperators, allowedValues: this.allowedValues },
+            { hasPatternOperators: this.hasPatternOperators, allowedValues: this.allowedValues, collation: this.collation },
             { ...this.currentPatch(), ...patch }
         );
     }
