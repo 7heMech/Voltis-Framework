@@ -3,12 +3,13 @@ import type { ColumnReference } from "@voltis/modules/Database/Query/Expressions
 import type { NamedQuery } from "@voltis/modules/Database/Query/Builders/NamedQuery";
 import type { SourceFamilies } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
 
-/** The declaration state a named query's column carries: the cell's type, nullable when the cell admits `null`, no default, not primary. */
+/** The declaration state a named query's column carries: the cell's type, nullable when the cell admits `null`, no default, not primary, not generated. */
 export type StateOfCell<Cell> = {
     readonly type: NonNullable<Cell>;
     readonly nullable: null extends Cell ? true : false;
     readonly hasDefault: false;
     readonly primary: false;
+    readonly generated: false;
 };
 
 type FamilyAt<Families extends SourceFamilies, Name extends string> =

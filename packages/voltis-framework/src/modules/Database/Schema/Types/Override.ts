@@ -10,4 +10,5 @@ export type Override<State extends ColumnState, Patch extends Partial<ColumnStat
     readonly nullable: Patch extends { readonly nullable: infer Flag extends boolean } ? Flag : State["nullable"];
     readonly hasDefault: Patch extends { readonly hasDefault: infer Flag extends boolean } ? Flag : State["hasDefault"];
     readonly primary: Patch extends { readonly primary: infer Flag extends boolean } ? Flag : State["primary"];
+    readonly generated: Patch extends { readonly generated: infer Flag extends boolean } ? Flag : State["generated"];
 };

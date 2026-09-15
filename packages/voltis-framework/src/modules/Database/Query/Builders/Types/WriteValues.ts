@@ -4,6 +4,7 @@ import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/Co
 import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import type { RequiredInsertKeys } from "@voltis/modules/Database/Schema/Types/InsertOf";
+import type { WritableKeys } from "@voltis/modules/Database/Schema/Types/WritableKeys";
 
 /**
  * What a column accepts in a write: a value of its cell type, or an
@@ -35,9 +36,9 @@ type ExcludedAssignment<Cell> = CiphertextMark & {
 /** The `values()` / `thenInsert()` shape: `$insert`'s keys, each accepting a value or an expression. */
 export type InsertValues<Definitions extends ColumnDefinitions, Refs extends string> =
     & { readonly [Name in RequiredInsertKeys<Definitions>]: AssignableValue<CellType<Definitions[Name]["$state"]>, Refs, Definitions[Name]["$family"]> }
-    & { readonly [Name in Exclude<keyof Definitions, RequiredInsertKeys<Definitions>>]?: AssignableValue<CellType<Definitions[Name]["$state"]>, Refs, Definitions[Name]["$family"]> };
+    & { readonly [Name in Exclude<WritableKeys<Definitions>, RequiredInsertKeys<Definitions>>]?: AssignableValue<CellType<Definitions[Name]["$state"]>, Refs, Definitions[Name]["$family"]> };
 
-/** The `set()` / `thenUpdate()` / `doUpdate` shape: every column optional, each accepting a value or an expression. */
+/** The `set()` / `thenUpdate()` / `doUpdate` shape: every writable column optional, each accepting a value or an expression; a generated column has no key. */
 export type UpdateValues<Definitions extends ColumnDefinitions, Refs extends string> = {
-    readonly [Name in keyof Definitions]?: AssignableValue<CellType<Definitions[Name]["$state"]>, Refs, Definitions[Name]["$family"]>;
+    readonly [Name in WritableKeys<Definitions>]?: AssignableValue<CellType<Definitions[Name]["$state"]>, Refs, Definitions[Name]["$family"]>;
 };
