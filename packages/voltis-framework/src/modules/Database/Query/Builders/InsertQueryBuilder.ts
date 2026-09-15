@@ -106,6 +106,7 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
         for (const column of columns)
         {
             this.requireOwnColumn(column, "columns()");
+            WriteValueBinder.requireWritable(this.target, column.$column, "columns()");
         }
 
         return new InsertColumnsStep(this, this.target, columns);
@@ -124,6 +125,7 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
     {
         this.requireNoSource("columns(...).from(select)");
         this.requireUnencryptedColumns(columnNames);
+        this.requireWritableColumns(columnNames);
 
         return this.derive({
             node: { ...this.node, columns: columnNames, select },
@@ -266,6 +268,22 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
                 `onConflict() cannot target the encrypted column '${column.$column}' of '${this.target.$alias}' — ciphertext is ` +
                 "randomised per encryption, so equal plaintexts never collide on a unique index and the arm would never fire; keep " +
                 "a deterministic searchable column beside it, such as a keyed digest of the plaintext, and name that instead"
+            );
+        }
+    }
+
+    /** The runtime twin of `WritableKeys` for the select form: the listed SQL names map back through the declaration, and a generated column has no insert key. */
+    private requireWritableColumns(columnNames: readonly string[]): void
+    {
+        const generatedColumn = this.target.$definition.columns.find(
+            (column) => column.definition.isGenerated && columnNames.includes(column.columnName)
+        );
+
+        if (generatedColumn !== undefined)
+        {
+            throw new QueryBuildError(
+                `columns(...).from(select) cannot set '${generatedColumn.propertyName}' of '${this.target.$alias}' — the database generates ` +
+                "its value; omit the key and read it back with returning()"
             );
         }
     }

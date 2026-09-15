@@ -46,6 +46,7 @@ describe("voltis/database export surface", () => {
             "DeadlockDetectedError",
             "EmptyResultError",
             "ForeignKeyAction",
+            "IdentityGeneration",
             "InvalidCursorError",
             "IsolationLevel",
             "LockNotAvailableError",
@@ -196,6 +197,7 @@ describe("voltis/database export surface", () => {
             InitiallyImmediate: "initially immediate",
             InitiallyDeferred: "initially deferred",
         });
+        expect(databaseBarrel.IdentityGeneration).toEqual({ Always: "always", ByDefault: "by default" });
     });
 
     test("the tagged-template types are nameable from the barrel — and stay type-only, with no constructor leak", () => {

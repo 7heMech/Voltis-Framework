@@ -95,6 +95,14 @@ export abstract class ScalarColumnDefinition<State extends ColumnState, Family e
      */
     private requireBareElement(): void
     {
+        if (this.identityGeneration !== null)
+        {
+            throw new SchemaDefinitionError(
+                "array() cannot lift an identity column — an identity is one integer column with its own sequence, and an array of them has none",
+                { tableName: null, columnName: null }
+            );
+        }
+
         const elementFacts: readonly (readonly [modifierName: string, isDeclared: boolean])[] = [
             ["nullable()", this.isNullable],
             ["default()", this.defaultValue !== null],
@@ -103,6 +111,7 @@ export abstract class ScalarColumnDefinition<State extends ColumnState, Family e
             ["unique()", this.isUnique],
             ["index()", this.isIndexed],
             ["comment()", this.commentText !== null],
+            ["generatedAs()", this.generation !== null],
         ];
         const declaredFact = elementFacts.find(([, isDeclared]) => isDeclared);
 
@@ -110,7 +119,7 @@ export abstract class ScalarColumnDefinition<State extends ColumnState, Family e
         {
             throw new SchemaDefinitionError(
                 `array() lifts a bare element — '${declaredFact[0]}' was declared on the element; declare nullable(), default(), ` +
-                `primaryKey(), references(), unique(), index() and comment() on the array, after array()`,
+                `primaryKey(), references(), unique(), index(), comment() and generatedAs() on the array, after array()`,
                 { tableName: null, columnName: null }
             );
         }

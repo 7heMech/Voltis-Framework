@@ -2,6 +2,7 @@ import { ConstraintDeferrability } from "@voltis/modules/Database/Types/Constrai
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { ForeignKeyAction } from "@voltis/modules/Database/Types/ForeignKeyAction";
+import { IdentityGeneration } from "@voltis/modules/Database/Types/IdentityGeneration";
 import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
 import type { ColumnDefault } from "@voltis/modules/Database/Schema/Types/ColumnDefault";
 import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
@@ -9,6 +10,9 @@ import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnF
 import type { ColumnReferenceFacts } from "@voltis/modules/Database/Schema/Types/ColumnReferenceFacts";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { GeneratedColumnFacts } from "@voltis/modules/Database/Schema/Types/GeneratedColumnFacts";
+import type { GeneratedColumnOptions } from "@voltis/modules/Database/Schema/Types/GeneratedColumnOptions";
+import type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/GeneratedExpression";
 import type { Override } from "@voltis/modules/Database/Schema/Types/Override";
 import type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/ReferenceOptions";
 import type { ReferencesThunk } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
@@ -60,6 +64,15 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
 
     /** The column comment, or `null` when none is declared. */
     public readonly commentText: string | null;
+
+    /** How an identity column takes its value; `null` when the column is not an identity. */
+    public readonly identityGeneration: IdentityGeneration | null;
+
+    /** The `.generatedAs(...)` facts; `null` when the database does not compute the column. */
+    public readonly generation: GeneratedColumnFacts | null;
+
+    /** `true` when the database generates the value — an identity generated always, or a generation expression — so no write may name the column. */
+    public readonly isGenerated: boolean;
     public readonly declaredDecode: DeclaredDecode;
 
     protected constructor(family: Family, sqlType: SqlType, patch: ColumnDefinitionPatch)
@@ -74,13 +87,19 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
         this.isUnique = patch.isUnique ?? false;
         this.isIndexed = patch.isIndexed ?? false;
         this.commentText = patch.commentText ?? null;
+        this.identityGeneration = patch.identityGeneration ?? null;
+        this.generation = patch.generation ?? null;
+        this.isGenerated = this.identityGeneration === IdentityGeneration.Always || this.generation !== null;
         this.declaredDecode = patch.declaredDecode ?? DeclaredDecode.None;
     }
 
     /**
      * The cell type gains `| null`; the insert shape makes the key
-     * optional. Refused after `primaryKey()` — a primary key is never null,
-     * so the result type is `never` and the call throws at declaration.
+     * optional. Refused after `primaryKey()` — a primary key is never
+     * null, so the result type is `never` and the call throws at
+     * declaration — and after `identity()`, which implies not-null as
+     * well; that refusal is a runtime one, since the phantom state
+     * carries no identity flag.
      */
     public nullable(): State["primary"] extends true
         ? never
@@ -94,6 +113,14 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
             );
         }
 
+        if (this.identityGeneration !== null)
+        {
+            throw new SchemaDefinitionError(
+                "an identity column cannot be nullable — identity() implies not-null, so drop the nullable() modifier",
+                { tableName: null, columnName: null }
+            );
+        }
+
         return this.retype(this.cloneWith({ isNullable: true }));
     }
 
@@ -101,12 +128,29 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
      * Recorded for the migrations phase and NOT applied client-side —
      * the database applies its own default when the column is omitted,
      * the only honest behaviour. The insert shape makes the key
-     * optional.
+     * optional. An identity column and a generated column take none:
+     * the sequence, or the expression, is what fills them.
      */
     public default(
         value: State["type"] | Expression<State["type"], never, boolean>
     ): WithState<this, Override<State, { hasDefault: true }>>
     {
+        if (this.identityGeneration !== null)
+        {
+            throw new SchemaDefinitionError(
+                "an identity column cannot carry a default — its sequence is the default; drop default()",
+                { tableName: null, columnName: null }
+            );
+        }
+
+        if (this.generation !== null)
+        {
+            throw new SchemaDefinitionError(
+                "a generated column cannot carry a default — the database computes its value; drop default()",
+                { tableName: null, columnName: null }
+            );
+        }
+
         // The phantom cell type is a member of the value domain by
         // construction — the same widening the expression layer's bind
         // boundary performs.
@@ -121,6 +165,66 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
     public primaryKey(): WithState<this, Override<State, { primary: true; nullable: false }>>
     {
         return this.retype(this.cloneWith({ isPrimary: true, isNullable: false }));
+    }
+
+    /**
+     * The database computes the column from an expression over the
+     * row's other columns (`GENERATED ALWAYS AS (…)`): the key leaves
+     * the insert and update shapes and every write refuses it at build
+     * time, while a read hands the computed value back. The expression
+     * is a thunk, stored uncalled, because it names the table's own
+     * columns and the table reference does not exist while its columns
+     * are being declared — and, for the same reason, annotate its return
+     * type (`(): GeneratedExpression<string> => …`) when it names them,
+     * or the table's own type collapses to `any` while the compiler
+     * infers the body. Virtual unless `stored: true`. Recorded only.
+     */
+    public generatedAs(
+        expression: () => GeneratedExpression<State["type"]>,
+        options: GeneratedColumnOptions = {}
+    ): WithState<this, Override<State, { generated: true }>>
+    {
+        if (typeof expression !== "function")
+        {
+            throw new SchemaDefinitionError(
+                `generatedAs() takes a thunk returning the generation expression — received ${typeof expression}`,
+                { tableName: null, columnName: null }
+            );
+        }
+
+        if (options.stored !== undefined && typeof options.stored !== "boolean")
+        {
+            throw new SchemaDefinitionError(
+                `generatedAs() takes stored as a boolean — received ${String(options.stored)}`,
+                { tableName: null, columnName: null }
+            );
+        }
+
+        if (this.identityGeneration !== null)
+        {
+            throw new SchemaDefinitionError(
+                "a column cannot be both an identity and generated — drop one of identity() and generatedAs()",
+                { tableName: null, columnName: null }
+            );
+        }
+
+        if (this.generation !== null)
+        {
+            throw new SchemaDefinitionError(
+                "generatedAs() is declared twice — a column has one generation expression",
+                { tableName: null, columnName: null }
+            );
+        }
+
+        if (this.defaultValue !== null)
+        {
+            throw new SchemaDefinitionError(
+                "a generated column cannot carry a default — the database computes its value; drop default()",
+                { tableName: null, columnName: null }
+            );
+        }
+
+        return this.retype(this.cloneWith({ generation: { expression, isStored: options.stored ?? false } }));
     }
 
     /**
@@ -171,6 +275,8 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
             isUnique: this.isUnique,
             isIndexed: this.isIndexed,
             commentText: this.commentText,
+            identityGeneration: this.identityGeneration,
+            generation: this.generation,
             declaredDecode: this.declaredDecode,
         };
     }

@@ -74,6 +74,7 @@ export { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
 export { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
 export { ForeignKeyAction } from "@voltis/modules/Database/Types/ForeignKeyAction";
 export { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
+export { IdentityGeneration } from "@voltis/modules/Database/Types/IdentityGeneration";
 
 // Schema DSL — `table()` / `alias()` and the column builders. Every
 // declaration check runs at module load, never at first query; the
@@ -176,6 +177,9 @@ export type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferIns
 export type { InferUpdate } from "@voltis/modules/Database/Schema/Types/InferUpdate";
 export type { EncryptedColumnOptions } from "@voltis/modules/Database/Schema/Types/EncryptedColumnOptions";
 export type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/ReferenceOptions";
+export type { IdentityColumnOptions } from "@voltis/modules/Database/Schema/Types/IdentityColumnOptions";
+export type { GeneratedColumnOptions } from "@voltis/modules/Database/Schema/Types/GeneratedColumnOptions";
+export type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/GeneratedExpression";
 
 // Transaction options — TYPE-ONLY: userland annotates and passes
 // plain object literals; the runner validates them at the call site.

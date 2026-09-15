@@ -6,6 +6,8 @@ import type { ColumnEncryption, EncryptedPlaintextKind } from "@voltis/modules/D
 import type { ColumnOwner } from "@voltis/modules/Database/Schema/Types/ColumnOwner";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
 import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { GeneratedColumnOptions } from "@voltis/modules/Database/Schema/Types/GeneratedColumnOptions";
+import type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/GeneratedExpression";
 import type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/ReferenceOptions";
 import type { ReferencesThunk } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 
@@ -30,9 +32,10 @@ export type EncryptedColumnFacts = {
  * Refused, at declaration: a default (a plaintext the database would
  * store in the clear); a primary key, a reference, a unique constraint
  * or an index (ciphertext is random per write, so it identifies,
- * matches and indexes nothing); and a `oneOf()` refinement or a
+ * matches and indexes nothing); a `oneOf()` refinement or a
  * collation (a check or an ordering over ciphertext checks and orders
- * nothing).
+ * nothing); and a generation expression (the database would compute
+ * and store its value in the clear).
  */
 export class EncryptedColumnDefinition<State extends ColumnState> extends ColumnDefinition<State, "encrypted", "text">
 {
@@ -76,6 +79,11 @@ export class EncryptedColumnDefinition<State extends ColumnState> extends Column
         if (this.isIndexed)
         {
             throw EncryptedColumnDefinition.refusal("an index — ciphertext is random per write, so an index over it serves no lookup");
+        }
+
+        if (this.generation !== null)
+        {
+            throw EncryptedColumnDefinition.refusal("a generation expression — the database would compute and store its value in the clear");
         }
 
         this.plaintextKind = facts.plaintextKind;
@@ -135,6 +143,11 @@ export class EncryptedColumnDefinition<State extends ColumnState> extends Column
     public override index(): never
     {
         throw EncryptedColumnDefinition.refusal("an index — ciphertext is random per write, so an index over it serves no lookup");
+    }
+
+    public override generatedAs(_expression: () => GeneratedExpression<State["type"]>, _options?: GeneratedColumnOptions): never
+    {
+        throw EncryptedColumnDefinition.refusal("a generation expression — the database would compute and store its value in the clear");
     }
 
     protected override cloneWith(patch: ColumnDefinitionPatch): EncryptedColumnDefinition<State>

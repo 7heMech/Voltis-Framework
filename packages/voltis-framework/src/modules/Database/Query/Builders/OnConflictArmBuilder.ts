@@ -111,6 +111,8 @@ export class OnConflictArmBuilder<Target extends WriteTarget>
 
         const columnName = WriteValueBinder.columnNameOf(this.target, column.$column);
 
+        WriteValueBinder.requireWritable(this.target, column.$column, "doUpdateFromExcluded()");
+
         if (this.insert.node.columns.includes(columnName) === false)
         {
             throw new QueryBuildError(

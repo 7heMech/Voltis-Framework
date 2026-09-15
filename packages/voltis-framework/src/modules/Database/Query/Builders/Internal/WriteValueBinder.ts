@@ -126,6 +126,24 @@ export class WriteValueBinder
         return { columnNames, values: valueNodes, referencedAliases: Expression.mergeAliases(...referencedAliases) };
     }
 
+    /**
+     * The runtime twin of the write shapes' `WritableKeys` lens: a
+     * generated column — an identity generated always, or a generation
+     * expression — has no insert or update key, and a JavaScript caller
+     * naming one is refused here. Judged against the target's
+     * declaration by property name, after the property is known to be
+     * declared, so an undeclared name keeps its own message.
+     */
+    public static requireWritable(target: WriteTarget, propertyName: string, verb: string): void
+    {
+        if (target.$definition.column(propertyName).definition.isGenerated)
+        {
+            throw new QueryBuildError(
+                `${verb} cannot set '${propertyName}' of '${target.$alias}' — the database generates its value; omit the key and read it back with returning()`
+            );
+        }
+    }
+
     public static columnNameOf(target: WriteTarget, propertyName: string): string
     {
         const node = target.$column(propertyName).node;
@@ -149,6 +167,8 @@ export class WriteValueBinder
         }
 
         const column = target.$column(propertyName);
+
+        WriteValueBinder.requireWritable(target, propertyName, verb);
 
         return {
             columnName: WriteValueBinder.columnNameOf(target, propertyName),
