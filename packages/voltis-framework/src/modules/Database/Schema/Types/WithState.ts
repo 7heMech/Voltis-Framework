@@ -5,6 +5,7 @@ import type { BooleanColumnDefinition } from "@voltis/modules/Database/Schema/Co
 import type { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDefinition";
 import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+import type { DecimalColumnDefinition } from "@voltis/modules/Database/Schema/Columns/DecimalColumnDefinition";
 import type { EncryptedColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EncryptedColumnDefinition";
 import type { EnumColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
 import type { JsonColumnDefinition } from "@voltis/modules/Database/Schema/Columns/JsonColumnDefinition";
@@ -19,12 +20,16 @@ type IsUnion<Type, Whole = Type> = Type extends unknown ? ([Whole] extends [Type
 
 /**
  * The family class a `family` / `sqlType` pair names, over a new state.
- * Every family has one class, except the numeric family, whose int8
- * pair (`bigint()`, `bigserial()`) rides the subclass that declares
- * the decodes; a pair no declaration produces keeps the base.
+ * Every family has one class, except the numeric family: its int8 pair
+ * (`bigint()`, `bigserial()`) rides the subclass that declares the
+ * decodes, and `numeric` rides the subclass that declares precision
+ * and scale. A pair no declaration produces keeps the base.
  */
 type FamilyDeclaration<Family extends ColumnFamily, SqlType extends string, NewState extends ColumnState> =
-    Family extends "numeric" ? (SqlType extends "int8" | "bigserial" ? BigintColumnDefinition<NewState, SqlType> : NumericColumnDefinition<NewState, SqlType>)
+    Family extends "numeric"
+        ? (SqlType extends "int8" | "bigserial" ? BigintColumnDefinition<NewState, SqlType>
+            : SqlType extends "numeric" ? DecimalColumnDefinition<NewState>
+            : NumericColumnDefinition<NewState, SqlType>)
     : Family extends "text" ? TextColumnDefinition<NewState, SqlType>
     : Family extends "enum" ? EnumColumnDefinition<NewState>
     : Family extends "boolean" ? BooleanColumnDefinition<NewState>
@@ -51,10 +56,9 @@ type FamilyDeclaration<Family extends ColumnFamily, SqlType extends string, NewS
  * declared properties and nothing else, and it is the same key the
  * grammar and the decoder dispatch on. It only works while each family
  * class keeps a literal `family` (a class whose family widened to the
- * union would fall back to the base), and while the int8 pair stays
- * the one family split across two classes — `FamilyDeclaration` is
- * where a new class, or a new SQL type on the numeric subclass, is
- * registered.
+ * union would fall back to the base), and while the numeric family stays
+ * the one family split across classes — `FamilyDeclaration` is where a
+ * new class, or a new SQL type on a numeric subclass, is registered.
  *
  * A receiver whose family is a union — the abstract base typed over
  * `ColumnFamily`, as a helper parameter is — keeps the base's surface

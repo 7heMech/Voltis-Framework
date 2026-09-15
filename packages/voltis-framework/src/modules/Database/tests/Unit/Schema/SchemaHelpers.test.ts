@@ -5,6 +5,7 @@ import { BinaryColumnDefinition } from "@voltis/modules/Database/Schema/Columns/
 import { BigintColumnDefinition } from "@voltis/modules/Database/Schema/Columns/BigintColumnDefinition";
 import { BooleanColumnDefinition } from "@voltis/modules/Database/Schema/Columns/BooleanColumnDefinition";
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DecimalColumnDefinition } from "@voltis/modules/Database/Schema/Columns/DecimalColumnDefinition";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { EnumColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
 import { JsonColumnDefinition } from "@voltis/modules/Database/Schema/Columns/JsonColumnDefinition";
@@ -69,7 +70,7 @@ const COLUMN_HELPERS: readonly (readonly [string, HelperExpectation])[] = [
     ["serial", { declarationClass: NumericColumnDefinition, family: ColumnFamily.Numeric, sqlType: "serial", decode: DeclaredDecode.None, build: serial }],
     ["real", { declarationClass: NumericColumnDefinition, family: ColumnFamily.Numeric, sqlType: "float4", decode: DeclaredDecode.None, build: real }],
     ["doublePrecision", { declarationClass: NumericColumnDefinition, family: ColumnFamily.Numeric, sqlType: "float8", decode: DeclaredDecode.None, build: doublePrecision }],
-    ["numeric", { declarationClass: NumericColumnDefinition, family: ColumnFamily.Numeric, sqlType: "numeric", decode: DeclaredDecode.None, build: numeric }],
+    ["numeric", { declarationClass: DecimalColumnDefinition, family: ColumnFamily.Numeric, sqlType: "numeric", decode: DeclaredDecode.None, build: numeric }],
     ["bigint", { declarationClass: BigintColumnDefinition, family: ColumnFamily.Numeric, sqlType: "int8", decode: DeclaredDecode.None, build: bigint }],
     ["bigserial", { declarationClass: BigintColumnDefinition, family: ColumnFamily.Numeric, sqlType: "bigserial", decode: DeclaredDecode.None, build: bigserial }],
     ["text", { declarationClass: TextColumnDefinition, family: ColumnFamily.Text, sqlType: "text", decode: DeclaredDecode.None, build: text }],
@@ -130,6 +131,40 @@ describe("the schema declaration helpers", () => {
 
             expect(first.$definition.column("role").definition).toBe(role);
             expect(second.$definition.column("role").definition).toBe(role);
+        });
+
+        test("varchar(length, columnName?) records the length and the trailing column name, leaving the SQL type bare", () => {
+            const declaration = varchar(255, "legacy");
+
+            expect(declaration).toBeInstanceOf(TextColumnDefinition);
+            expect(declaration.maximumLength).toBe(255);
+            expect(declaration.columnName).toBe("legacy");
+            expect(declaration.sqlType).toBe("varchar");
+            expect(varchar().maximumLength).toBeNull();
+        });
+
+        test("numeric(precision, scale, columnName?) records both, and numeric(precision) records a scale of 0", () => {
+            const declaration = numeric(10, 2, "unit_price");
+
+            expect(declaration).toBeInstanceOf(DecimalColumnDefinition);
+            expect(declaration.precision).toBe(10);
+            expect(declaration.scale).toBe(2);
+            expect(declaration.columnName).toBe("unit_price");
+            expect(declaration.sqlType).toBe("numeric");
+            expect(numeric(10).scale).toBe(0);
+            expect(numeric(10, "amount").columnName).toBe("amount");
+            expect(numeric().precision).toBeNull();
+            expect(numeric().scale).toBeNull();
+        });
+
+        test("timestamptz(precision, columnName?) records the fractional-seconds precision and the trailing column name, leaving the SQL type bare", () => {
+            const declaration = timestamptz(3, "created_at");
+
+            expect(declaration).toBeInstanceOf(TemporalColumnDefinition);
+            expect(declaration.precision).toBe(3);
+            expect(declaration.columnName).toBe("created_at");
+            expect(declaration.sqlType).toBe("timestamptz");
+            expect(timestamptz().precision).toBeNull();
         });
 
         test("array() lifts a scalar declaration into the array family", () => {
