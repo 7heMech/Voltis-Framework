@@ -120,7 +120,7 @@ A class instance that carries a request-bound helper (a link builder holding the
 
 ## 28. Bootless commands that import userland source
 
-No bootless command imports userland code today: the manifest reads command files through the AST without executing them, so a userland file that needs a booted app can never break `bun voltis`. A bootless command that does `import()` userland files (`schema:validate` is the first) runs with no config tree, no `.env` and no bound facades, so any imported file that calls `config()`, `db()` or a facade at module scope throws. Check: report that as "this file needs a booted app", distinct from a broken declaration. Why it bites: the raw error blames the file's declarations for a bootless-tier limitation.
+`schema:validate` is the one bootless command that imports userland source (`Console/SchemaValidation/SchemaSourceLoader`); the manifest reads command files through the AST without executing them, so no other bootless command can be broken by a userland file that needs a booted app. A bootless `import()` runs with no config tree, no `.env` and no bound facades, so an imported file that calls `config()`, `db()` or a facade at module scope throws — the loader classifies those through `BootlessAccessErrorSignatures` as the `import-needs-application` finding, distinct from a broken declaration. Check: a new bootless command that imports userland files reuses that classification rather than reporting the raw error. Why it bites: the raw error blames the file's declarations for a bootless-tier limitation.
 
 ## 29. The column phantom state and the modifiers that construct rather than clone
 
