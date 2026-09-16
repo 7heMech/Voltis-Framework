@@ -24,7 +24,7 @@ shared/
   Domain/             ← Entity, ValueObject, AggregateRoot, DomainEvent
   Infrastructure/
     Persistence/
-      Repository.ts   ← app-level base, extends voltis/database Repository
+      Repository.ts   ← app-level base: holds the table reference, declares toDomain / toRow
   Interface/
     Commands/
       ConsoleCommand.ts ← shared base class for CLI commands
@@ -71,9 +71,7 @@ modules/Calendar/
   Infrastructure/
     Persistence/
       Contracts/                 ← repository interfaces (co-located with implementations)
-      Models/                    ← flat DB row shapes, not domain entities
-      Migrations/                ← per-module migrations
-      Schema/                    ← declarative table shape for query builder type safety
+      Schema/                    ← table() declarations, one <Name>Table.ts per table (create:table) — THE place tables are declared
       <Name>Repository.ts
       InMemory<Name>Repository.ts
     Services/
@@ -110,7 +108,7 @@ Infrastructure ↔ Domain (via Repository bridge only)
 
 - Domain never imports Infrastructure
 - Application layer never imports Infrastructure concrete classes — only interfaces from `Infrastructure/Persistence/Contracts/`
-- The Repository is the only place that knows about both Entity and Model (`toDomain` / `toModel`)
+- The Repository is the only place that knows about both the entity and the row (`toDomain` / `toRow`)
 - Domain services live in `Domain/Services/` and may depend only on other domain types and framework utilities — never on Infrastructure
 - CLI commands live in `Interface/Commands/` because the CLI is another interface to the application, like HTTP
 - Jobs live in `Application/Jobs/` because they orchestrate application work asynchronously and are not an external interface
@@ -179,12 +177,12 @@ export class SyncCalendarJob extends Job
 Inheritance chain (always followed, no exceptions):
 
 ```
-voltis/database Repository           ← findById, save, delete, all implementations
+shared/Infrastructure/Persistence/Repository   ← holds the table reference, abstract toDomain / toRow
         ↓ extends
-shared/Infrastructure/Persistence/Repository   ← app-level extension point
-        ↓ extends
-CalendarEventRepository              ← declares table, implements toDomain/toModel
+CalendarEventRepository              ← holds calendarEvents, implements toDomain / toRow over InferRow<typeof calendarEvents>
 ```
+
+The framework base with `findById` / `save` / `delete` / `all` lands with the ORM phase and slots in above the shared base; until then the shared base is the top of the chain.
 
 Concrete repos always import from `@shared/Infrastructure/Persistence/Repository`, never from `voltis/database` directly.
 
@@ -214,7 +212,7 @@ This keeps the contract of "what this app needs to run" visible in one place and
 ## Naming conventions
 
 - Interfaces: `CalendarEventRepositoryInterface` (`Interface` suffix, no `I` prefix)
-- Models: `CalendarEventModel` (`Model` suffix)
+- Tables: `<Name>Table.ts` exporting a camelCase reference over the snake_case SQL name (`CalendarEventsTable.ts` exports `calendarEvents` over `'calendar_events'`)
 - Service implementation suffixes are role-based:
   - Adapters: `GoogleCalendarAdapter` (`Adapter` suffix, external provider/protocol integration)
   - Services: `CalendarSyncService` (`Service` suffix, internal orchestration/business-facing service)
@@ -245,11 +243,12 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - **Application Service** — application-layer coordination that is neither a domain rule nor an infrastructure adapter: per-request/per-invocation state holders (a unit of work, the current visit — the natural backing for a request-scoped facade) and orchestration shared by several handlers that does not merit a Command/Query pair. Lives in `Application/Services/`. May depend on domain types and repository interfaces, never on Infrastructure concrete classes — the standard application-layer constraint. Distinct from **Domain Service** (pure business logic, `Domain/Services/`) and from Infrastructure `Services/` (technical adapters, clients, exporters). The example-app's `CalendarVisit` (behind the `Visit` facade) is the canonical shape.
 - **Domain exception** — signals a business rule violation. Extends `DomainException` from `voltis/exceptions`. Lives in `Domain/Exceptions/`. **Must not import from `voltis/http`** — no status codes, no framework coupling. Translated to an HTTP response at the interface boundary by a `ControllerExceptionHandler` or `HttpExceptionHandler`. The shared base enables catch-all handler registrations: `{ exceptions: [DomainException], handler: AuditHandler }` matches every subclass automatically via prototype-chain dispatch.
 - **Application exception** — signals an application-layer coordination failure (not a domain rule violation). Extends `AppException` from `voltis/exceptions`. Lives in `Application/Exceptions/`. Same rule: no `voltis/http` import. Mapped to HTTP at the interface boundary. `{ exceptions: [AppException], handler: ... }` catches the whole application exception family.
-- **Model** — flat DB row shape, lives in `Infrastructure/Persistence/Models/`. Has no behaviour.
+- **Row** — a table's inferred persistence shape, `InferRow<typeof calendarEvents>`, never a hand-written class.
+- **Model** — the domain model as a layer, the M in MVC, never a class suffix.
 - **DTO** — a plain data transfer object used to pass data between layers (e.g. Application to Interface). Has no behaviour, no validation, no domain rules.
 - **Resource** — HTTP/API response transformer, lives in `Interface/Resources/` and is used by controllers to shape response payloads. Resources are not frontend assets and must not contain business logic.
 - **Facade** — a slot-backed abstract class of static methods fronting one of the module's services, in one of two lifetimes. The **singleton** family (`GlobalServiceSlot.forFacade({ facadeName, module, lifetime })` from `voltis/container` — the slot key, label, and boot hint are derived from the two names) fronts a **process-wide singleton**, bound eagerly in the module's `boot()` hook: `Cart.bind(await container.resolve(CartService))`. The **request-scoped** family (`RequestScopedServiceSlot.forFacade(...)`, scaffolded by `create:facade --request-scoped`) fronts a per-request service: it binds a *recipe* in `boot()` — `Visit.bind(CalendarVisit, container)` after `container.requestScoped(...)` in `register()` — and its async reads resolve one instance per request through the ambient request scope, failing loud outside one. A `GlobalServiceSlot` facade must never front a request-scoped service (resolved without a request store it silently degrades to per-call construction) — that is what the request-scoped family is for; small computed values can also ride the `Context` state map. Interface-layer ergonomics for route closures and glue code — Application and Domain layers keep constructor injection. Scaffolded by `create:facade`; lives in `Interface/Facades/` (or `shared/Interface/Facades/` via `--shared`).
-- **Schema** — declarative table shape for type-safe queries (not a migration).
+- **Schema** — the `table()` declarations under `Infrastructure/Persistence/Schema/`: THE place tables are declared (`bun voltis create:table` scaffolds one). An inline `table()` elsewhere is legal and typed but invisible to `bun voltis schema:validate`, which checks every declaration in that directory against the others — keep inline declarations for ad hoc use. Not a migration: nothing is emitted, and the database is kept in step by hand until DDL and migrations ship.
 - **Application Command** — represents an intent to change state. Paired with a Handler that executes it. Lives in `Application/Commands/`. Application Commands never return domain data.
 - **Application Query** — represents a request to read state. Paired with a Handler that returns data. Lives in `Application/Queries/`. Queries never mutate state.
 - **CLI Command** — command-line entrypoint that lives in `Interface/Commands/` and delegates to application handlers or jobs. Not the same as an Application Command.
@@ -257,7 +256,7 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - **Module config** — each module has its own config file (e.g. `modules/Calendar/config/calendar.ts`) that provides module defaults and can be merged with app-level overrides.
 - **`Entity.create()`** — for new instances, fires domain events
 - **`Entity.reconstitute()`** — rehydrates from storage, no domain events fired
-- **Migrations** — live inside the module (`Infrastructure/Persistence/Migrations/`), not in a global folder
+- **Migrations** — a later phase; their shape and location are undecided, so nothing in a module prescribes migration files yet.
 - **ExceptionHandler** (channel-agnostic base) — generic abstract class `ExceptionHandler<ContextType>` from `voltis/exceptions`. The shared root for every userland exception handler across every channel: HTTP today, jobs / queues / CLI commands later. Declares the universal `report(error, context): ExceptionReport` contract — every handler in every channel returns an `ExceptionReport` (or `ExceptionReport.suppress()` as the explicit opt-out), so the single-log-entry rule and reporting semantics are identical across channels. Userland does not extend this base directly for HTTP work — it extends the channel-specific subclass (`HttpExceptionHandler` or `ControllerExceptionHandler`) and gets the right `Context` and render type automatically. Extend the base directly only when introducing a new channel the framework does not yet provide.
 - **ControllerExceptionHandler** — per-controller HTTP class from `voltis/http`. Extends `ExceptionHandler<Context>` and adds an HTTP `render()` returning `Promise<HttpResponse | null>`. Attached to a controller via `protected static override exceptionHandler = MyControllerExceptionHandler;`. Gets first chance at rendering an exception before the global and framework-default layers run. `render()` is non-abstract and defaults to returning `null` (pass-through); `report()` is abstract and must return an `ExceptionReport`. Lives in `Interface/Controllers/Exceptions/`. Can have services injected (resolved through the DI container). Inherited by subclasses automatically via JavaScript static inheritance — declare once on a base controller and all concrete subclasses pick it up.
 - **HttpExceptionHandler** (global, HTTP) — app-wide HTTP class from `voltis/http`. Extends `ExceptionHandler<Context>` and adds the same HTTP `render()` as `ControllerExceptionHandler`, but mounts at the app level rather than per-controller. Declared on the `exceptionHandlers` field of the userland `HttpKernel` class in `bootstrap/HttpKernel.ts` (which extends `HttpKernelDefinition`), mapping one or more exception classes to the handler: `{ exceptions: [ValidationException, ...], handler: ValidationExceptionHandler }` — note that `ValidationException` is imported from `voltis/validation`, not `voltis/http`, because it is channel-agnostic (the HTTP layer translates it to a 422 response at the boundary, leaving non-HTTP channels free to translate it however their transport requires). Dispatch walks the thrown exception's prototype chain — the **closest registered ancestor** wins, so specific classes automatically beat their base classes regardless of registration order. Each exception class can be mapped to at most one handler; duplicates are rejected at boot with `DuplicateExceptionMappingError`. Two patterns: **render+report** (override both) and **reporting-only** (override only `report()`, leaving the default no-op `render()` to fall through to the framework default). Lives in `shared/Interface/Exceptions/` (app-wide) or `modules/<Module>/Interface/Exceptions/` (module-scoped). The framework's `DefaultExceptionHandler` always runs as the safety floor for anything no userland handler claims, so this layer is purely additive.

@@ -31,7 +31,7 @@ function dispatch<RouteHandler>(handler: RouteHandler): void {}
 
 // Good — Type suffix adds clarity
 export abstract class Entity<IdType> {}
-export abstract class Repository<EntityType, ModelType> {}
+export abstract class Repository<EntityType, RowType> {}
 public async json<ResponseType = unknown>(): Promise<ResponseType> {}
 
 // Bad — single letter or T-prefix
