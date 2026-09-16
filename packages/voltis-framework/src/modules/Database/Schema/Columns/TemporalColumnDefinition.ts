@@ -10,7 +10,11 @@ export type TemporalSqlType = "timestamptz" | "timestamp" | "date" | "time";
 
 /** What distinguishes one temporal declaration from another beyond its SQL type. */
 export type TemporalColumnOptions = {
-    /** Fractional-seconds precision (`timestamptz(3)`), 0 to 6, recorded only; `null` when none was declared. A `date` has no fractional seconds and takes none. */
+    /**
+     * Fractional-seconds precision (`timestamptz(3)`), 0 to 6, recorded
+     * only; `null` when none was declared. A `date` has no fractional
+     * seconds and takes none.
+     */
     readonly precision: number | null;
 };
 
@@ -21,7 +25,10 @@ const TEMPORAL_KINDS: Readonly<Record<TemporalSqlType, TemporalKind>> = {
     time: TemporalKind.LocalTime,
 };
 
-/** The temporal family: the SQL type decides the primitive, and the primitive decides which parts the column exposes. */
+/**
+ * The temporal family: the SQL type decides the primitive, and the
+ * primitive decides which parts the column exposes.
+ */
 export class TemporalColumnDefinition<State extends ColumnState, SqlType extends TemporalSqlType>
     extends ScalarColumnDefinition<State, "temporal", SqlType>
 {

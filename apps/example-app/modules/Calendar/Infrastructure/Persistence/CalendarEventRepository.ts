@@ -4,7 +4,10 @@ import type { CalendarEvent } from '@modules/Calendar/Domain/Entities/CalendarEv
 import type { CalendarEventRepositoryInterface } from './Contracts/CalendarEventRepositoryInterface';
 import type { InferRow } from 'voltis/database';
 
-/** The calendar_events row as the declaration infers it — the persistence shape this repository translates to and from. */
+/**
+ * The calendar_events row as the declaration infers it — the
+ * persistence shape this repository translates to and from.
+ */
 type CalendarEventRow = InferRow<typeof calendarEvents>;
 
 export class CalendarEventRepository

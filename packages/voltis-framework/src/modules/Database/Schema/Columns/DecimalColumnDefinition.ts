@@ -3,12 +3,19 @@ import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDef
 import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
 
-/** What distinguishes one `numeric` declaration from another: its precision and scale, both `null` for an unconstrained `numeric`. */
+/**
+ * What distinguishes one `numeric` declaration from another: its
+ * precision and scale, both `null` for an unconstrained `numeric`.
+ */
 export type DecimalColumnOptions = {
     /** Total significant digits, 1 to 1000; `null` for an unconstrained `numeric`. */
     readonly precision: number | null;
 
-    /** Digits after the decimal point, -1000 to 1000; `numeric(p)` records 0, which is what Postgres means by it. `null` only beside a null precision. */
+    /**
+     * Digits after the decimal point, -1000 to 1000; `numeric(p)` records 0,
+     * which is what Postgres means by it. `null` only beside a null
+     * precision.
+     */
     readonly scale: number | null;
 };
 
@@ -41,7 +48,11 @@ export class DecimalColumnDefinition<State extends ColumnState> extends NumericC
         return new DecimalColumnDefinition({ precision: this.precision, scale: this.scale }, { ...this.currentPatch(), ...patch });
     }
 
-    /** Both facts or neither: a scale means nothing without a precision, and a precision alone is `numeric(p)`, which the helper records as scale 0. */
+    /**
+     * Both facts or neither: a scale means nothing without a precision, and
+     * a precision alone is `numeric(p)`, which the helper records as scale
+     * 0.
+     */
     private static requireFacts(options: DecimalColumnOptions): DecimalColumnOptions
     {
         if (options.precision === null && options.scale === null)

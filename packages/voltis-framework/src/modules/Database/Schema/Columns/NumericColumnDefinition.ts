@@ -8,7 +8,11 @@ import type { IdentityColumnOptions } from "@voltis/modules/Database/Schema/Type
 import type { Override } from "@voltis/modules/Database/Schema/Types/Override";
 import type { WithState } from "@voltis/modules/Database/Schema/Types/WithState";
 
-/** The numeric family — `smallint`, `integer`, `serial`, `real`, `doublePrecision`; `numeric` and the int8 pair subclass it for their own facts. */
+/**
+ * The numeric family — `smallint`, `integer`, `serial`, `real`,
+ * `doublePrecision`; `numeric` and the int8 pair subclass it for their
+ * own facts.
+ */
 export class NumericColumnDefinition<State extends ColumnState, SqlType extends string>
     extends ScalarColumnDefinition<State, "numeric", SqlType>
 {

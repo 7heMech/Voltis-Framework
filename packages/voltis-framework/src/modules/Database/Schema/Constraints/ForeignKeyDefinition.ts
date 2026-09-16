@@ -3,7 +3,11 @@ import type { ColumnNode } from "@voltis/modules/Database/Query/Ast/ExpressionNo
 import type { ReferencedColumnIdentity } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 import type { ReferentialActionFacts } from "@voltis/modules/Database/Schema/Types/ReferentialActionFacts";
 
-/** A `foreignKey(...).references(() => [...])` target: one referenced column per referencing column, in order — a thunk, so mutually referencing tables declare cleanly. */
+/**
+ * A `foreignKey(...).references(() => [...])` target: one referenced
+ * column per referencing column, in order — a thunk, so mutually
+ * referencing tables declare cleanly.
+ */
 export type ForeignKeyTargetThunk = () => readonly ReferencedColumnIdentity[];
 
 /**

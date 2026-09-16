@@ -120,7 +120,10 @@ export const keyed = table("keyed", {
     label: text(),
 });
 
-/** The same table name under a schema: its encrypted column's purpose carries the schema, so a token never crosses tenants. */
+/**
+ * The same table name under a schema: its encrypted column's purpose
+ * carries the schema, so a token never crosses tenants.
+ */
 export const tenantUsers = table(
     "users",
     {

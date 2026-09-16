@@ -15,7 +15,10 @@ export function declareDemoTeams<Name extends string>(tableName: Name)
     });
 }
 
-/** The routes' canonical teams table — the `voltis_scratch_demo*` family the database demos leave behind for inspection. */
+/**
+ * The routes' canonical teams table — the `voltis_scratch_demo*`
+ * family the database demos leave behind for inspection.
+ */
 export const demoTeams = declareDemoTeams('voltis_scratch_demo_qb_teams');
 
 /** Demo bootstrap only: the physical shape behind the declaration, as `create table if not exists`. */

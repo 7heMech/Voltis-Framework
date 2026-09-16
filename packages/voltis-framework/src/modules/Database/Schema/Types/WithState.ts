@@ -15,7 +15,10 @@ import type { TextColumnDefinition } from "@voltis/modules/Database/Schema/Colum
 import type { TsVectorColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TsVectorColumnDefinition";
 import type { VectorColumnDefinition } from "@voltis/modules/Database/Schema/Columns/VectorColumnDefinition";
 
-/** `true` for a union of literals, `false` for one literal — checked against the whole type, so it must not distribute on its way in. */
+/**
+ * `true` for a union of literals, `false` for one literal — checked
+ * against the whole type, so it must not distribute on its way in.
+ */
 type IsUnion<Type, Whole = Type> = Type extends unknown ? ([Whole] extends [Type] ? false : true) : never;
 
 /**

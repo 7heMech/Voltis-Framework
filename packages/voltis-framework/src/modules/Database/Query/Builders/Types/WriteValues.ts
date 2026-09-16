@@ -27,7 +27,11 @@ export type AssignableValue<Cell, Refs extends string, Family extends ColumnFami
         ? Cell | ExcludedAssignment<Cell>
         : Cell | (Expression<Cell, Refs, boolean> & NoCiphertext);
 
-/** The one expression an encrypted column accepts: `excluded()` of an encrypted column of the same cell type — the runtime holds it to the same purpose. */
+/**
+ * The one expression an encrypted column accepts: `excluded()` of an
+ * encrypted column of the same cell type — the runtime holds it to the
+ * same purpose.
+ */
 type ExcludedAssignment<Cell> = CiphertextMark & {
     readonly $type: Cell;
     readonly $excluded: true;
@@ -38,7 +42,11 @@ export type InsertValues<Definitions extends ColumnDefinitions, Refs extends str
     & { readonly [Name in RequiredInsertKeys<Definitions>]: AssignableValue<CellType<Definitions[Name]["$state"]>, Refs, Definitions[Name]["$family"]> }
     & { readonly [Name in Exclude<WritableKeys<Definitions>, RequiredInsertKeys<Definitions>>]?: AssignableValue<CellType<Definitions[Name]["$state"]>, Refs, Definitions[Name]["$family"]> };
 
-/** The `set()` / `thenUpdate()` / `doUpdate` shape: every writable column optional, each accepting a value or an expression; a generated column has no key. */
+/**
+ * The `set()` / `thenUpdate()` / `doUpdate` shape: every writable column
+ * optional, each accepting a value or an expression; a generated column
+ * has no key.
+ */
 export type UpdateValues<Definitions extends ColumnDefinitions, Refs extends string> = {
     readonly [Name in WritableKeys<Definitions>]?: AssignableValue<CellType<Definitions[Name]["$state"]>, Refs, Definitions[Name]["$family"]>;
 };

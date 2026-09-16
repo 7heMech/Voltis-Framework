@@ -8,7 +8,10 @@ import type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/
  */
 export type GeneratedExpressionThunk = () => GeneratedExpression<unknown>;
 
-/** What a `.generatedAs(...)` declaration records: the expression thunk, stored uncalled, and whether the computed value is stored or virtual. */
+/**
+ * What a `.generatedAs(...)` declaration records: the expression thunk,
+ * stored uncalled, and whether the computed value is stored or virtual.
+ */
 export type GeneratedColumnFacts = {
     readonly expression: GeneratedExpressionThunk;
     readonly isStored: boolean;

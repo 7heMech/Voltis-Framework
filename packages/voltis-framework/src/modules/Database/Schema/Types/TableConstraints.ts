@@ -3,7 +3,10 @@ import type { ResolvedForeignKey } from "@voltis/modules/Database/Schema/Types/R
 import type { ResolvedIndex } from "@voltis/modules/Database/Schema/Types/ResolvedIndex";
 import type { ResolvedUniqueConstraint } from "@voltis/modules/Database/Schema/Types/ResolvedUniqueConstraint";
 
-/** The indexes and constraints a table carries beyond its columns and primary key, every one resolved to plain data. */
+/**
+ * The indexes and constraints a table carries beyond its columns and
+ * primary key, every one resolved to plain data.
+ */
 export type TableConstraints = {
     readonly indexes: readonly ResolvedIndex[];
     readonly uniqueConstraints: readonly ResolvedUniqueConstraint[];

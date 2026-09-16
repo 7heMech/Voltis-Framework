@@ -8,7 +8,10 @@ import type { ColumnNode } from "@voltis/modules/Database/Query/Ast/ExpressionNo
 import type { ConstraintColumnReference } from "@voltis/modules/Database/Schema/Types/ConstraintColumnReference";
 import type { IndexItemNode } from "@voltis/modules/Database/Schema/Types/IndexItemNode";
 
-/** What `index(...)` takes: a column, an expression over the table, or an ordered column (`users.createdAt.desc()`). */
+/**
+ * What `index(...)` takes: a column, an expression over the table, or an
+ * ordered column (`users.createdAt.desc()`).
+ */
 export type IndexItem = Expression<unknown, string, boolean> | OrderExpression<string>;
 
 /** The facts one `index(...)` declaration carries before the table resolves it. */
@@ -80,7 +83,10 @@ export class IndexDefinition
         });
     }
 
-    /** A unique index — the index form of uniqueness, which `where()` can make partial and `include()` can widen. */
+    /**
+     * A unique index — the index form of uniqueness, which `where()` can
+     * make partial and `include()` can widen.
+     */
     public unique(): IndexDefinition
     {
         return this.derive({ isUnique: true });
@@ -113,7 +119,10 @@ export class IndexDefinition
         });
     }
 
-    /** Columns stored in the index beside the key, so a query over the key reads them without touching the table. */
+    /**
+     * Columns stored in the index beside the key, so a query over the key
+     * reads them without touching the table.
+     */
     public include(...columns: readonly ConstraintColumnReference[]): IndexDefinition
     {
         const includedColumns = ConstraintColumnCheck.requirePlainColumns(
