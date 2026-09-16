@@ -11,10 +11,10 @@ export function declareDemoUsers<Name extends string>(tableName: Name)
 {
     return table(tableName, {
         id: serial().primaryKey(),
-        email: text(),
+        email: text().unique(),
         plan: text().oneOf(['free', 'pro']).default('free'),
         teamId: integer('team_id').nullable(),
-        createdAt: timestamptz('created_at').default(now()),
+        createdAt: timestamptz(3, 'created_at').default(now()),
     });
 }
 

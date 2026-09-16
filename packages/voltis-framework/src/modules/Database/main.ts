@@ -111,6 +111,11 @@ export { index } from "@voltis/modules/Database/Schema/Helpers/index";
 export { unique } from "@voltis/modules/Database/Schema/Helpers/unique";
 export { check } from "@voltis/modules/Database/Schema/Helpers/check";
 export { foreignKey } from "@voltis/modules/Database/Schema/Helpers/foreignKey";
+export { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+export { uuidPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/uuidPrimaryKey";
+export { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
+export { timestamps } from "@voltis/modules/Database/Schema/Helpers/timestamps";
+export { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
 
 // Expression helpers — combinators, aggregates, window functions,
 // scalar functions, the full-text parsers, the `excluded` /
@@ -189,6 +194,8 @@ export type { IndexDefinition } from "@voltis/modules/Database/Schema/Constraint
 export type { UniqueConstraintDefinition } from "@voltis/modules/Database/Schema/Constraints/UniqueConstraintDefinition";
 export type { CheckConstraintDefinition } from "@voltis/modules/Database/Schema/Constraints/CheckConstraintDefinition";
 export type { ForeignKeyDefinition } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
+export type { TimestampColumns } from "@voltis/modules/Database/Schema/Types/TimestampColumns";
+export type { SoftDeleteColumns } from "@voltis/modules/Database/Schema/Types/SoftDeleteColumns";
 
 // Transaction options — TYPE-ONLY: userland annotates and passes
 // plain object literals; the runner validates them at the call site.

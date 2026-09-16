@@ -8,8 +8,8 @@ import { table, timestamp, uuid, varchar } from 'voltis/database';
  */
 export const calendarEvents = table('calendar_events', {
     id: uuid().primaryKey(),
-    title: varchar(),
-    date: timestamp(),
-    createdAt: timestamp('created_at'),
-    updatedAt: timestamp('updated_at'),
+    title: varchar(255),
+    date: timestamp(3),
+    createdAt: timestamp(3, 'created_at'),
+    updatedAt: timestamp(3, 'updated_at'),
 });
