@@ -7,6 +7,7 @@ import { ServeCommand } from "@voltis/modules/Console/Commands/ServeCommand";
 import { ServerRestartCommand } from "@voltis/modules/Console/Commands/ServerRestartCommand";
 import { ServerStartCommand } from "@voltis/modules/Console/Commands/ServerStartCommand";
 import { ServerStatusCommand } from "@voltis/modules/Console/Commands/ServerStatusCommand";
+import { SchemaValidateCommand } from "@voltis/modules/Console/Commands/SchemaValidateCommand";
 import { ServerStopCommand } from "@voltis/modules/Console/Commands/ServerStopCommand";
 import { CommandCreateCommand } from "@voltis/modules/Console/Generators/CommandCreateCommand";
 import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/ControllerCreateCommand";
@@ -150,6 +151,14 @@ export class FrameworkCommandRegistry
                 tier: FrameworkCommandTier.Bootless,
                 commandClass: RequestCreateCommand,
                 create: () => new RequestCreateCommand(),
+            },
+            // Bootless by design: it imports the app's schema files with no
+            // config tree, no `.env` and no bound facades, and reports a file
+            // that needs any of them rather than booting to satisfy it.
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: SchemaValidateCommand,
+                create: () => new SchemaValidateCommand(),
             },
         ]);
     }

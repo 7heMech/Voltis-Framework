@@ -5,6 +5,7 @@ import { BuildCommand } from "@voltis/modules/Console/Commands/BuildCommand";
 import { CompileCommand } from "@voltis/modules/Console/Commands/CompileCommand";
 import { KeyGenerateCommand } from "@voltis/modules/Console/Commands/KeyGenerateCommand";
 import { KeyRotateCommand } from "@voltis/modules/Console/Commands/KeyRotateCommand";
+import { SchemaValidateCommand } from "@voltis/modules/Console/Commands/SchemaValidateCommand";
 import { ServeCommand } from "@voltis/modules/Console/Commands/ServeCommand";
 import { CommandCreateCommand } from "@voltis/modules/Console/Generators/CommandCreateCommand";
 import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/ControllerCreateCommand";
@@ -42,6 +43,9 @@ const expectedTiersByCommandName: ReadonlyMap<string, FrameworkCommandTier> = ne
     ["create:facade", FrameworkCommandTier.Bootless],
     ["create:middleware", FrameworkCommandTier.Bootless],
     ["create:request", FrameworkCommandTier.Bootless],
+    // schema:validate imports the app's schema files bootless, and
+    // reports a file that needs a booted app rather than booting one.
+    ["schema:validate", FrameworkCommandTier.Bootless],
 ]);
 
 /** The bootless tier never has a container or application to offer. */
@@ -95,6 +99,7 @@ describe("FrameworkCommandRegistry", () => {
             expect(registry.find("create:facade")?.commandClass).toBe(FacadeCreateCommand);
             expect(registry.find("create:middleware")?.commandClass).toBe(MiddlewareCreateCommand);
             expect(registry.find("create:request")?.commandClass).toBe(RequestCreateCommand);
+            expect(registry.find("schema:validate")?.commandClass).toBe(SchemaValidateCommand);
         });
 
         test("a miss returns null rather than throwing", () => {

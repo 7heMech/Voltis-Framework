@@ -330,6 +330,8 @@ describe("voltis/database export surface", () => {
             "TableConstraintResolver",
             "ConstraintNameFactory",
             "ForeignKeyColumnsStep",
+            "SchemaRegistry",
+            "SchemaValidator",
         ])
         {
             expect(internalName in databaseBarrel).toBe(false);
