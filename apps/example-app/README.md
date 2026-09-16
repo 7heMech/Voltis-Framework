@@ -207,7 +207,7 @@ An **Entity** lives in the Domain layer. It contains business rules and behaviou
 
 A **row** is a table's persistence shape as its `table()` declaration infers it — `InferRow<typeof calendarEvents>` — never a hand-written class. The repository is the only place that knows both: it uses `toDomain()` and `toRow()` to translate between them.
 
-The **model** is the domain model as a layer — the M in MVC — not a class suffix. A Voltis app has no `Model` classes.
+The **model** is the domain model as a layer — the M in MVC — not a class suffix. Voltis does not require ORM model classes: domain entities and value objects form the application's domain model, while the Schema declarations describe the database structure. The Calendar module maps out the shape this app is aiming for — the domain layer under `Domain/`, the repository translating rows to entities, and the table declaration under `Schema/` — even while the repository's query methods wait for the ORM phase.
 
 ```
 CalendarEvent (Domain/Entity)                         — business rules, raises events
