@@ -6,7 +6,7 @@ import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError
 import { ReturningQuery } from "@voltis/modules/Database/Query/Builders/ReturningQuery";
 import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
 import { WriteValueBinder } from "@voltis/modules/Database/Query/Builders/Internal/WriteValueBinder";
-import type { ColumnOfTarget, ReturningFamiliesOf, ReturningRowOf, SourceEntryOf, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { ColumnOfTarget, ReturningFamiliesOf, ReturningRowOf, SourceEntryOf, WritableColumnOfTarget, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
 import type { NoCiphertext } from "@voltis/modules/Database/Query/Expressions/Types/CiphertextMark";
 import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
 import type { DuplicateKeyGuard } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryGuards";
@@ -94,7 +94,7 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
     }
 
     /** `insert (columns) select …`: the select's flat row must be exactly the listed columns, in order. */
-    public columns<Columns extends readonly ColumnOfTarget<Target>[]>(...columns: Columns): InsertColumnsStep<Target, Columns>
+    public columns<Columns extends readonly WritableColumnOfTarget<Target>[]>(...columns: Columns): InsertColumnsStep<Target, Columns>
     {
         this.requireNoSource("columns()");
 

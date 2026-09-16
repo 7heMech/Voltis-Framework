@@ -250,9 +250,9 @@ export abstract class Generator extends Command
             if (discoveredModuleNames.includes(moduleOptionValue) === false)
             {
                 this.fail(
-                    `Module '${moduleOptionValue}' does not exist under modules/. ` +
+                    `Module '${this.io.sanitise(moduleOptionValue)}' does not exist under modules/. ` +
                     (discoveredModuleNames.length > 0
-                        ? `Available modules: ${discoveredModuleNames.join(", ")}.`
+                        ? `Available modules: ${this.io.sanitise(discoveredModuleNames.join(", "))}.`
                         : "No modules exist yet — create the module directory first.")
                 );
             }

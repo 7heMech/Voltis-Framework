@@ -86,8 +86,8 @@ export class SchemaValidateCommand extends Command
         const modules = [...new Set(report.loadedFiles.map((file) => file.source.module))].sort();
 
         this.io.success(
-            `Schema valid: ${report.registry.tables().length} tables, ${report.registry.enums().length} enum types across ` +
-            `${report.loadedFiles.length} files (${this.io.sanitise(modules.join(", "))}).`
+            `Schema valid: ${report.registry.tables().length} table(s), ${report.registry.enums().length} enum type(s) across ` +
+            `${report.loadedFiles.length} file(s) (${this.io.sanitise(modules.join(", "))}).`
         );
 
         return Command.SUCCESS;

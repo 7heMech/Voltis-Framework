@@ -5,18 +5,32 @@ import type { Selectable } from "@voltis/modules/Database/Query/Expressions/Type
 import type { SelectionOf } from "@voltis/modules/Database/Query/Builders/Types/SelectionOf";
 import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
 import type { TableReference } from "@voltis/modules/Database/Schema/TableReference";
+import type { WritableKeys } from "@voltis/modules/Database/Schema/Types/WritableKeys";
 
 /** What a write targets: a declared table, or an alias of one — never a named query. */
 export type WriteTarget = TableReference<string, ColumnDefinitions>;
 
-/** One of the target's own columns, by alias and property. */
+/**
+ * One of the target's own columns, by alias and property — what
+ * `onConflict()` names, where a generated key is a legitimate target.
+ */
 export type ColumnOfTarget<Target extends WriteTarget> = {
     readonly $table: Target["$alias"];
     readonly $column: keyof Target["$definitions"] & string;
 };
 
-/** A numeric column of the target — what `increment()` / `decrement()` take. */
-export type NumericColumnOfTarget<Target extends WriteTarget> = ColumnOfTarget<Target> & {
+/**
+ * One of the target's own columns that a write may set: a generated
+ * column has no write key, so `columns()`, `doUpdateFromExcluded()`
+ * and the adjustments refuse it here, before the runtime twin does.
+ */
+export type WritableColumnOfTarget<Target extends WriteTarget> = {
+    readonly $table: Target["$alias"];
+    readonly $column: WritableKeys<Target["$definitions"]> & string;
+};
+
+/** A numeric, writable column of the target — what `increment()` / `decrement()` take. */
+export type NumericColumnOfTarget<Target extends WriteTarget> = WritableColumnOfTarget<Target> & {
     readonly $family: "numeric";
 };
 

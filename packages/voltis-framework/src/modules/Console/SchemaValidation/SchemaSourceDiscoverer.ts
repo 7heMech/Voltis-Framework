@@ -71,7 +71,28 @@ export class SchemaSourceDiscoverer
 
                 const absolutePath = joinPath(basePath, relativeFilePath);
                 const source = SchemaSourceDiscoverer.sourceOf(relativeFilePath);
-                const realFilePath = await realpath(absolutePath);
+                let realFilePath: string;
+
+                try
+                {
+                    realFilePath = await realpath(absolutePath);
+                }
+                catch (resolutionError)
+                {
+                    // A dangling symlink, or a file removed while the scan
+                    // ran: one unreadable entry is a finding for that file,
+                    // never a reason to abandon the whole scan.
+                    findings.push({
+                        kind: SchemaFindingKind.ImportFailed,
+                        source,
+                        tableName: null,
+                        message:
+                            `this file could not be resolved on disk — ${SchemaSourceDiscoverer.describeError(resolutionError)} — ` +
+                            "a dangling symlink, or a file removed while the scan ran; it was not imported",
+                    });
+
+                    continue;
+                }
 
                 if (SchemaSourceDiscoverer.isOutsideBasePath(realBasePath, realFilePath))
                 {
@@ -129,5 +150,10 @@ export class SchemaSourceDiscoverer
     private static isDirectory(path: string): boolean
     {
         return existsSync(path) && statSync(path).isDirectory();
+    }
+
+    private static describeError(error: unknown): string
+    {
+        return error instanceof Error ? error.message : String(error);
     }
 }

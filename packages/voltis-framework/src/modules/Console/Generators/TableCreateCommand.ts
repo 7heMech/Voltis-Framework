@@ -121,9 +121,29 @@ export class TableCreateCommand extends Generator
         return className.endsWith(suffix) ? className.slice(0, className.length - suffix.length) : className;
     }
 
-    /** `CalendarEvents` → `calendarEvents`: the first character alone is lowered, so an acronym-led name keeps its shape after the first letter. */
+    /**
+     * `CalendarEvents` → `calendarEvents`, `HTTPLog` → `httpLog`, `NULL` →
+     * `null`: a leading run of capitals is an acronym, lowered whole when
+     * it is the entire name and up to the letter that starts the next
+     * word otherwise — so a name that is a reserved word in any casing
+     * reaches the refusal list, and an acronym-led const reads as one.
+     */
     private static deriveConstName(bareName: string): string
     {
-        return bareName.charAt(0).toLowerCase() + bareName.slice(1);
+        const leadingCapitals = /^[A-Z]+/.exec(bareName)?.[0] ?? "";
+
+        if (leadingCapitals.length === bareName.length)
+        {
+            return bareName.toLowerCase();
+        }
+
+        if (leadingCapitals.length <= 1)
+        {
+            return bareName.charAt(0).toLowerCase() + bareName.slice(1);
+        }
+
+        const acronymLength = leadingCapitals.length - 1;
+
+        return bareName.slice(0, acronymLength).toLowerCase() + bareName.slice(acronymLength);
     }
 }

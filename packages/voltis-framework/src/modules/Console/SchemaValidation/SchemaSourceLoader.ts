@@ -113,6 +113,7 @@ export class SchemaSourceLoader
         return typeof value === "object" && value !== null
             && typeof (value as { $name?: unknown }).$name === "string"
             && typeof (value as { $definition?: unknown }).$definition === "object"
+            && (value as { $definition?: unknown }).$definition !== null
             && Array.isArray((value as { $columns?: unknown }).$columns);
     }
 

@@ -102,7 +102,7 @@ export class SchemaValidator
     private checkForeignKey(registry: SchemaRegistry, table: RegisteredTable, foreignKey: ResolvedForeignKey): SchemaFinding | null
     {
         const source = (table.sites[0] as ExportSite).source;
-        const tableName = table.definition.name;
+        const tableName = table.identityKey;
         const subject = `the foreign key '${foreignKey.name}' of '${tableName}'`;
         let targets: readonly ReferencedColumnIdentity[];
 

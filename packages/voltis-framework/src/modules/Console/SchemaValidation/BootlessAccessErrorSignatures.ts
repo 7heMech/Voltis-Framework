@@ -12,6 +12,8 @@ import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlot
  */
 export class BootlessAccessErrorSignatures
 {
+    public static readonly displayName: string = "BootlessAccessErrorSignatures";
+
     public static needsApplication(error: unknown): boolean
     {
         return error instanceof GlobalServiceNotBoundError

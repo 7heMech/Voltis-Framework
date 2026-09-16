@@ -1,19 +1,19 @@
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { WriteValueBinder } from "@voltis/modules/Database/Query/Builders/Internal/WriteValueBinder";
 import type { CellType } from "@voltis/modules/Database/Schema/Types/CellType";
-import type { ColumnOfTarget, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { WritableColumnOfTarget, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
 import type { FlatRowOf } from "@voltis/modules/Database/Query/Builders/Types/QueryResult";
 import type { InsertQueryBuilder } from "@voltis/modules/Database/Query/Builders/InsertQueryBuilder";
 import type { QueryState } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
 import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
 
 /** The row the listed columns describe: each column's cell type under its property. */
-type ListedRow<Target extends WriteTarget, Columns extends readonly ColumnOfTarget<Target>[]> = {
+type ListedRow<Target extends WriteTarget, Columns extends readonly WritableColumnOfTarget<Target>[]> = {
     readonly [Name in Columns[number]["$column"]]: CellType<Target["$definitions"][Name]["$state"]>;
 };
 
 /** `from(select)` is legal only when the select's flat row fits the listed columns. */
-type SelectRowGuard<State extends QueryState, Target extends WriteTarget, Columns extends readonly ColumnOfTarget<Target>[], Self> =
+type SelectRowGuard<State extends QueryState, Target extends WriteTarget, Columns extends readonly WritableColumnOfTarget<Target>[], Self> =
     FlatRowOf<State> extends ListedRow<Target, Columns> ? Self : never;
 
 /**
@@ -23,7 +23,7 @@ type SelectRowGuard<State extends QueryState, Target extends WriteTarget, Column
  * columns in order — checked at compile time by row type and at
  * runtime by key.
  */
-export class InsertColumnsStep<Target extends WriteTarget, Columns extends readonly ColumnOfTarget<Target>[]>
+export class InsertColumnsStep<Target extends WriteTarget, Columns extends readonly WritableColumnOfTarget<Target>[]>
 {
     public constructor(
         private readonly insert: InsertQueryBuilder<Target>,

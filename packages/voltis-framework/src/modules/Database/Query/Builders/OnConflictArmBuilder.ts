@@ -1,7 +1,7 @@
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { WriteValueBinder } from "@voltis/modules/Database/Query/Builders/Internal/WriteValueBinder";
 import type { AssignmentNode, OnConflictTargetNode } from "@voltis/modules/Database/Query/Ast/WriteNode";
-import type { ColumnOfTarget, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { WritableColumnOfTarget, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
 import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import type { InsertQueryBuilder } from "@voltis/modules/Database/Query/Builders/InsertQueryBuilder";
 import type { UpdateValues } from "@voltis/modules/Database/Query/Builders/Types/WriteValues";
@@ -67,7 +67,7 @@ export class OnConflictArmBuilder<Target extends WriteTarget>
      * none listed, every column the insert supplies except the conflict
      * columns and the primary key.
      */
-    public doUpdateFromExcluded(...columns: readonly ColumnOfTarget<Target>[]): InsertQueryBuilder<Target>
+    public doUpdateFromExcluded(...columns: readonly WritableColumnOfTarget<Target>[]): InsertQueryBuilder<Target>
     {
         this.requireInsertSource();
 
@@ -113,7 +113,7 @@ export class OnConflictArmBuilder<Target extends WriteTarget>
      * A listed column: the target's own, and one the insert supplies —
      * `excluded` holds a default for any other.
      */
-    private suppliedColumnName(column: ColumnOfTarget<Target>): string
+    private suppliedColumnName(column: WritableColumnOfTarget<Target>): string
     {
         if (column.$table !== this.target.$alias)
         {
