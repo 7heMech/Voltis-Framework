@@ -28,9 +28,9 @@ export class ControllerCreateCommand extends Generator
         return "Controller";
     }
 
-    protected interfaceKind(): string
+    protected targetDirectory(): readonly string[]
     {
-        return "Controllers";
+        return ["Interface", "Controllers"];
     }
 
     protected stubTemplate(): string

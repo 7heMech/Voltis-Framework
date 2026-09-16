@@ -21,7 +21,8 @@ import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/Parse
  *    the raw name argument;
  * 3. resolve the target module — `--module=<Name>`, the only module
  *    when exactly one exists, or an interactive pick (`--shared`
- *    targets the shared tree for generators that support it);
+ *    targets the shared tree for generators that support it), and
+ *    place the file under the generator's target directory there;
  * 4. render the stub (string-constant templates, `{{ token }}`
  *    replacement, unknown tokens throw);
  * 5. run the write steps through `io.tasks()` — an existing target
@@ -43,8 +44,13 @@ export abstract class Generator extends Command
     /** Class-name suffix appended when absent — "Command", "Controller", ... */
     protected abstract classNameSuffix(): string;
 
-    /** The Interface/ subdirectory the artefact lands in — "Commands", "Controllers", ... */
-    protected abstract interfaceKind(): string;
+    /**
+     * The directory the artefact lands in, as segments under the module
+     * root or the shared root — `["Interface", "Commands"]`,
+     * `["Infrastructure", "Persistence", "Schema"]`, … — so a generator
+     * can target any layer of the userland layout, not only `Interface/`.
+     */
+    protected abstract targetDirectory(): readonly string[];
 
     /**
      * The stub template constant to render. Receives the invocation's
@@ -64,7 +70,7 @@ export abstract class Generator extends Command
         return { className: className };
     }
 
-    /** Whether `--shared` may target `shared/Interface/<kind>/` (commands only, by default off). */
+    /** Whether `--shared` may target the shared tree's equivalent of `targetDirectory()` (off by default). */
     protected supportsSharedTarget(): boolean
     {
         return false;
@@ -114,8 +120,8 @@ export abstract class Generator extends Command
             : await this.resolveTargetModule(rawValues.module, pathResolver);
 
         const targetAbsolutePath = targetModuleName === null
-            ? pathResolver.sharedInterfacePath(this.interfaceKind(), `${className}.ts`)
-            : pathResolver.moduleInterfacePath(targetModuleName, this.interfaceKind(), `${className}.ts`);
+            ? pathResolver.sharedPath(this.targetDirectory(), `${className}.ts`)
+            : pathResolver.modulePath(targetModuleName, this.targetDirectory(), `${className}.ts`);
 
         const targetRelativePath = pathResolver.relativeToBase(targetAbsolutePath);
         const renderedStub = this.stubRenderer.render(

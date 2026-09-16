@@ -6,8 +6,10 @@ import { NotAVoltisAppRootError } from "@voltis/modules/Console/Errors/NotAVolti
 
 /**
  * Knows where generated artefacts land in the userland MVC+DDD layout:
- * `modules/<Module>/Interface/<Kind>/` for module-owned artefacts and
- * `shared/Interface/<Kind>/` for shared ones. Also owns module
+ * `modules/<Module>/<directory…>/` for module-owned artefacts and
+ * `shared/<directory…>/` for shared ones, the directory being whatever
+ * layer and kind the generator declares (`Interface/Commands`,
+ * `Infrastructure/Persistence/Schema`, …). Also owns module
  * discovery (a plain directory scan — no boot needed) and the
  * fail-loud "is this a Voltis app at all?" check.
  */
@@ -33,19 +35,21 @@ export class TargetPathResolver
         }
     }
 
-    public moduleInterfacePath(moduleName: string, interfaceKind: string, fileName: string): string
+    /** `modules/<Module>/<directorySegments…>/<fileName>`, held inside `modules/`. */
+    public modulePath(moduleName: string, directorySegments: readonly string[], fileName: string): string
     {
         return this.assertContainedIn(
             joinPath(this.basePath, "modules"),
-            joinPath(this.basePath, "modules", moduleName, "Interface", interfaceKind, fileName)
+            joinPath(this.basePath, "modules", moduleName, ...directorySegments, fileName)
         );
     }
 
-    public sharedInterfacePath(interfaceKind: string, fileName: string): string
+    /** `shared/<directorySegments…>/<fileName>`, held inside `shared/`. */
+    public sharedPath(directorySegments: readonly string[], fileName: string): string
     {
         return this.assertContainedIn(
             joinPath(this.basePath, "shared"),
-            joinPath(this.basePath, "shared", "Interface", interfaceKind, fileName)
+            joinPath(this.basePath, "shared", ...directorySegments, fileName)
         );
     }
 

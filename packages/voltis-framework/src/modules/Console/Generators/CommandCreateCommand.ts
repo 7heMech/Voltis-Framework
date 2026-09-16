@@ -31,9 +31,9 @@ export class CommandCreateCommand extends Generator
         return "Command";
     }
 
-    protected interfaceKind(): string
+    protected targetDirectory(): readonly string[]
     {
-        return "Commands";
+        return ["Interface", "Commands"];
     }
 
     protected stubTemplate(): string
