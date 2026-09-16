@@ -18,6 +18,7 @@ import { RequestCreateCommand } from "@voltis/modules/Console/Generators/Request
 import { Input } from "@voltis/modules/Console/Input/Input";
 import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
 import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
+import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
 import type { ConsoleTask } from "@voltis/modules/Console/Io/TaskList";
 import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
 import type { AnyCommandSignature } from "@voltis/modules/Console/Signature/CommandSignature";
@@ -36,7 +37,9 @@ type SuggestCall = {
 /**
  * Captures the exact `ConsoleIo` surface `Generator.handle()` drives:
  * the tasks pipeline, the success/comment write verbs, the next-step
- * command hint, and the interactive/suggest prompt pair.
+ * command hint, the interactive/suggest prompt pair, and the sanitise
+ * boundary — the real sanitiser, so a hostile value is stripped
+ * exactly as the terminal would see it.
  */
 class FakeConsoleIo
 {
@@ -58,6 +61,11 @@ class FakeConsoleIo
             this.startedTaskTitles.push(consoleTask.title);
             await consoleTask.task();
         }
+    }
+
+    public sanitise(untrustedText: string): string
+    {
+        return ControlCharacterSanitiser.sanitise(untrustedText);
     }
 
     public success(message: string): void

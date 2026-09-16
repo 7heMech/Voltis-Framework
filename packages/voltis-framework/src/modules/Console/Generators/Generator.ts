@@ -123,7 +123,10 @@ export abstract class Generator extends Command
             ? pathResolver.sharedPath(this.targetDirectory(), `${className}.ts`)
             : pathResolver.modulePath(targetModuleName, this.targetDirectory(), `${className}.ts`);
 
-        const targetRelativePath = pathResolver.relativeToBase(targetAbsolutePath);
+        // The relative path is display-only — the task title, the success
+        // line and the exists error — so it is sanitised once here; the
+        // absolute path does the writing.
+        const targetRelativePath = this.io.sanitise(pathResolver.relativeToBase(targetAbsolutePath));
         const renderedStub = this.stubRenderer.render(
             this.stubTemplate(rawValues),
             this.stubTokens(className, targetModuleName)
@@ -169,7 +172,12 @@ export abstract class Generator extends Command
 
         if (nextStepCommands.length > 0)
         {
-            this.io.commandHint(nextStepCommands, { lead: this.nextStepsLead() });
+            // The hints embed the module name — a directory name read from
+            // disk — so each is sanitised at the echo.
+            this.io.commandHint(
+                nextStepCommands.map((nextStepCommand) => this.io.sanitise(nextStepCommand)),
+                { lead: this.nextStepsLead() }
+            );
         }
 
         return Command.SUCCESS;
@@ -264,7 +272,7 @@ export abstract class Generator extends Command
         {
             const onlyModuleName = discoveredModuleNames[0] as string;
 
-            this.io.comment(`Targeting the only module: ${onlyModuleName}`);
+            this.io.comment(`Targeting the only module: ${this.io.sanitise(onlyModuleName)}`);
 
             return onlyModuleName;
         }
@@ -274,6 +282,12 @@ export abstract class Generator extends Command
             throw new NonInteractivePromptError("--module");
         }
 
-        return this.io.suggest("Which module should this land in?", discoveredModuleNames);
+        // The choices are rendered, so they are sanitised for display; the
+        // pick is handed back as the directory is named on disk.
+        const displayNames = discoveredModuleNames.map((moduleName) => this.io.sanitise(moduleName));
+        const pickedDisplayName = await this.io.suggest("Which module should this land in?", displayNames);
+        const pickedIndex = displayNames.indexOf(pickedDisplayName);
+
+        return pickedIndex === -1 ? pickedDisplayName : (discoveredModuleNames[pickedIndex] as string);
     }
 }
