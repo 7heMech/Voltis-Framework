@@ -47,6 +47,7 @@ describe("voltis/database export surface", () => {
             "EmptyResultError",
             "ForeignKeyAction",
             "IdentityGeneration",
+            "IndexMethod",
             "InvalidCursorError",
             "IsolationLevel",
             "LockNotAvailableError",
@@ -85,6 +86,7 @@ describe("voltis/database export surface", () => {
             "bytea",
             "caseWhen",
             "cast",
+            "check",
             "citext",
             "coalesce",
             "count",
@@ -98,8 +100,10 @@ describe("voltis/database export surface", () => {
             "excluded",
             "exists",
             "firstValue",
+            "foreignKey",
             "genRandomUuid",
             "greatest",
+            "index",
             "integer",
             "json",
             "jsonb",
@@ -141,6 +145,7 @@ describe("voltis/database export surface", () => {
             "tsRank",
             "tsRankCd",
             "tsvector",
+            "unique",
             "uuid",
             "uuidv7",
             "valuesSource",
@@ -198,6 +203,7 @@ describe("voltis/database export surface", () => {
             InitiallyDeferred: "initially deferred",
         });
         expect(databaseBarrel.IdentityGeneration).toEqual({ Always: "always", ByDefault: "by default" });
+        expect(databaseBarrel.IndexMethod).toEqual({ Btree: "btree", Gin: "gin", Gist: "gist", Hash: "hash", Brin: "brin" });
     });
 
     test("the tagged-template types are nameable from the barrel — and stay type-only, with no constructor leak", () => {
@@ -316,6 +322,9 @@ describe("voltis/database export surface", () => {
             "ColumnCipher",
             "EncryptedColumnDefinition",
             "EncryptedColumn",
+            "TableConstraintResolver",
+            "ConstraintNameFactory",
+            "ForeignKeyColumnsStep",
         ])
         {
             expect(internalName in databaseBarrel).toBe(false);

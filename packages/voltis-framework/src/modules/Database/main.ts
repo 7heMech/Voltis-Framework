@@ -75,6 +75,7 @@ export { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
 export { ForeignKeyAction } from "@voltis/modules/Database/Types/ForeignKeyAction";
 export { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
 export { IdentityGeneration } from "@voltis/modules/Database/Types/IdentityGeneration";
+export { IndexMethod } from "@voltis/modules/Database/Types/IndexMethod";
 
 // Schema DSL — `table()` / `alias()` and the column builders. Every
 // declaration check runs at module load, never at first query; the
@@ -106,6 +107,10 @@ export { json } from "@voltis/modules/Database/Schema/Helpers/json";
 export { bytea } from "@voltis/modules/Database/Schema/Helpers/bytea";
 export { vector } from "@voltis/modules/Database/Schema/Helpers/vector";
 export { tsvector } from "@voltis/modules/Database/Schema/Helpers/tsvector";
+export { index } from "@voltis/modules/Database/Schema/Helpers/index";
+export { unique } from "@voltis/modules/Database/Schema/Helpers/unique";
+export { check } from "@voltis/modules/Database/Schema/Helpers/check";
+export { foreignKey } from "@voltis/modules/Database/Schema/Helpers/foreignKey";
 
 // Expression helpers — combinators, aggregates, window functions,
 // scalar functions, the full-text parsers, the `excluded` /
@@ -180,6 +185,10 @@ export type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/Ref
 export type { IdentityColumnOptions } from "@voltis/modules/Database/Schema/Types/IdentityColumnOptions";
 export type { GeneratedColumnOptions } from "@voltis/modules/Database/Schema/Types/GeneratedColumnOptions";
 export type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/GeneratedExpression";
+export type { IndexDefinition } from "@voltis/modules/Database/Schema/Constraints/IndexDefinition";
+export type { UniqueConstraintDefinition } from "@voltis/modules/Database/Schema/Constraints/UniqueConstraintDefinition";
+export type { CheckConstraintDefinition } from "@voltis/modules/Database/Schema/Constraints/CheckConstraintDefinition";
+export type { ForeignKeyDefinition } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
 
 // Transaction options — TYPE-ONLY: userland annotates and passes
 // plain object literals; the runner validates them at the call site.

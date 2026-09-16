@@ -1,8 +1,7 @@
-import { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
-import { ForeignKeyAction } from "@voltis/modules/Database/Types/ForeignKeyAction";
 import { IdentityGeneration } from "@voltis/modules/Database/Types/IdentityGeneration";
+import { ReferentialActions } from "@voltis/modules/Database/Schema/Constraints/ReferentialActions";
 import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
 import type { ColumnDefault } from "@voltis/modules/Database/Schema/Types/ColumnDefault";
 import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
@@ -37,9 +36,6 @@ import type { WithState } from "@voltis/modules/Database/Schema/Types/WithState"
  */
 export abstract class ColumnDefinition<State extends ColumnState, Family extends ColumnFamily, SqlType extends string>
 {
-    private static readonly FOREIGN_KEY_ACTIONS: ReadonlySet<string> = new Set(Object.values(ForeignKeyAction));
-    private static readonly CONSTRAINT_DEFERRABILITIES: ReadonlySet<string> = new Set(Object.values(ConstraintDeferrability));
-
     public declare readonly $state: State;
     public declare readonly $family: Family;
     public declare readonly $sqlType: SqlType;
@@ -236,7 +232,7 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
      */
     public references(target: ReferencesThunk, options: ReferenceOptions = {}): this
     {
-        return this.retype(this.cloneWith({ reference: ColumnDefinition.resolveReference(target, options) }));
+        return this.retype(this.cloneWith({ reference: { target, ...ReferentialActions.resolve(options) } }));
     }
 
     /** Records a unique constraint over this one column; recorded only, nothing is created. */
@@ -306,53 +302,5 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
     protected retype<Retyped>(definition: ColumnDefinition<ColumnState, ColumnFamily, string>): Retyped
     {
         return definition as unknown as Retyped;
-    }
-
-    private static resolveReference(target: ReferencesThunk, options: ReferenceOptions): ColumnReferenceFacts
-    {
-        return {
-            target,
-            onDelete: ColumnDefinition.requireForeignKeyAction(options.onDelete),
-            onUpdate: ColumnDefinition.requireForeignKeyAction(options.onUpdate),
-            deferrable: ColumnDefinition.requireConstraintDeferrability(options.deferrable),
-        };
-    }
-
-    /** An omitted action records `null` — the server's `NO ACTION`; a value forced past the types is refused. */
-    private static requireForeignKeyAction(action: ForeignKeyAction | undefined): ForeignKeyAction | null
-    {
-        if (action === undefined)
-        {
-            return null;
-        }
-
-        if (ColumnDefinition.FOREIGN_KEY_ACTIONS.has(action) === false)
-        {
-            throw new SchemaDefinitionError(
-                `references() takes onDelete and onUpdate of 'cascade', 'restrict', 'set null', 'set default' or 'no action' — received '${String(action)}'`,
-                { tableName: null, columnName: null }
-            );
-        }
-
-        return action;
-    }
-
-    /** An omitted deferrability records `null` — not deferrable, the server default; a value forced past the types is refused. */
-    private static requireConstraintDeferrability(deferrability: ConstraintDeferrability | undefined): ConstraintDeferrability | null
-    {
-        if (deferrability === undefined)
-        {
-            return null;
-        }
-
-        if (ColumnDefinition.CONSTRAINT_DEFERRABILITIES.has(deferrability) === false)
-        {
-            throw new SchemaDefinitionError(
-                `references() takes deferrable of 'initially immediate' or 'initially deferred' — received '${String(deferrability)}'`,
-                { tableName: null, columnName: null }
-            );
-        }
-
-        return deferrability;
     }
 }

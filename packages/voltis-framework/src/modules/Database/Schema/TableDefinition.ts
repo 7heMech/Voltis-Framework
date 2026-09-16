@@ -1,28 +1,69 @@
 import { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
+import { ConstraintNameFactory } from "@voltis/modules/Database/Schema/Constraints/ConstraintNameFactory";
+import { IndexMethod } from "@voltis/modules/Database/Types/IndexMethod";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
 import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
 import type { ResolvedColumn } from "@voltis/modules/Database/Schema/Types/ResolvedColumn";
+import type { ResolvedCheckConstraint } from "@voltis/modules/Database/Schema/Types/ResolvedCheckConstraint";
+import type { ResolvedForeignKey } from "@voltis/modules/Database/Schema/Types/ResolvedForeignKey";
+import type { ResolvedIndex } from "@voltis/modules/Database/Schema/Types/ResolvedIndex";
+import type { ResolvedUniqueConstraint } from "@voltis/modules/Database/Schema/Types/ResolvedUniqueConstraint";
+import type { TableConstraints } from "@voltis/modules/Database/Schema/Types/TableConstraints";
 import type { TableDeclarationOptions } from "@voltis/modules/Database/Schema/Types/TableDeclarationOptions";
 
 /**
  * A table declaration after every check has run: the name, the
  * optional schema, the naming rule applied ONCE to every property, the
- * resolved columns in declaration order, and the primary key. Every
- * table-level fail-loud check lives here, at declaration —
- * module load — never at first use.
+ * resolved columns in declaration order, the primary key, and every
+ * index and constraint — the ones lifted from the columns' own
+ * `unique()`, `index()` and `references()` plus the table-level ones
+ * `table()` resolved — each under a name within the identifier limit
+ * and distinct from every other. Every table-level fail-loud check
+ * lives here, at declaration — module load — never at first use.
  */
 export class TableDefinition
 {
+    /**
+     * The table-level constraint set of a table declared without any
+     * callback: four empty lists. Only the table level is empty here —
+     * the constraints lifted from the columns' own `unique()`, `index()`
+     * and `references()` are computed by the constructor regardless.
+     */
+    private static readonly EMPTY_TABLE_LEVEL_CONSTRAINTS: TableConstraints = {
+        indexes: [],
+        uniqueConstraints: [],
+        checkConstraints: [],
+        foreignKeys: [],
+    };
+
     public readonly name: string;
     public readonly schema: string | null;
     public readonly columnNaming: ColumnNaming;
     public readonly columns: readonly ResolvedColumn[];
     public readonly primaryKey: readonly string[];
 
+    /** `<table>_pkey` when a primary key is declared, `null` when none is. */
+    public readonly primaryKeyName: string | null;
+    public readonly comment: string | null;
+
+    /** The connection the table is declared on; recorded only, nothing enforces it. */
+    public readonly connection: string | null;
+    public readonly indexes: readonly ResolvedIndex[];
+    public readonly uniqueConstraints: readonly ResolvedUniqueConstraint[];
+    public readonly checkConstraints: readonly ResolvedCheckConstraint[];
+    public readonly foreignKeys: readonly ResolvedForeignKey[];
+
+    private readonly definitions: ColumnDefinitions;
+    private readonly options: TableDeclarationOptions;
     private readonly columnsByProperty: ReadonlyMap<string, ResolvedColumn>;
 
-    public constructor(name: string, definitions: ColumnDefinitions, options: TableDeclarationOptions = {})
+    public constructor(
+        name: string,
+        definitions: ColumnDefinitions,
+        options: TableDeclarationOptions = {},
+        tableLevelConstraints: TableConstraints = TableDefinition.EMPTY_TABLE_LEVEL_CONSTRAINTS
+    )
     {
         TableDefinition.requireName(name, "table name", name);
 
@@ -37,9 +78,23 @@ export class TableDefinition
             TableDefinition.requireName(options.schema, "schema name", name);
         }
 
+        if (options.comment !== undefined && (options.comment.length === 0 || options.comment.includes("\0")))
+        {
+            throw new SchemaDefinitionError("a table comment must be non-empty without NUL characters", { tableName: name, columnName: null });
+        }
+
+        if (options.connection !== undefined)
+        {
+            TableDefinition.requireName(options.connection, "connection name", name);
+        }
+
         this.name = name;
+        this.definitions = definitions;
+        this.options = options;
         this.schema = options.schema ?? null;
         this.columnNaming = options.columnNaming ?? ColumnNaming.SnakeCase;
+        this.comment = options.comment ?? null;
+        this.connection = options.connection ?? null;
         this.columns = this.resolveColumns(definitions);
 
         if (this.columns.length === 0)
@@ -52,6 +107,19 @@ export class TableDefinition
 
         this.columnsByProperty = new Map(this.columns.map((column) => [column.propertyName, column]));
         this.primaryKey = this.resolvePrimaryKey(options.primaryKey);
+        this.primaryKeyName = this.primaryKey.length === 0 ? null : ConstraintNameFactory.primaryKey(this.name);
+
+        // "Lifted" constraints are the ones a column declared on itself —
+        // `text().unique()`, `.index()`, `.references(...)` — raised to the
+        // table level so the table holds every index and constraint in one
+        // place, under the same names Postgres would give them. They come
+        // first, then whatever the `table()` callbacks declared.
+        const lifted = this.liftColumnConstraints();
+        this.indexes = [...lifted.indexes, ...tableLevelConstraints.indexes];
+        this.uniqueConstraints = [...lifted.uniqueConstraints, ...tableLevelConstraints.uniqueConstraints];
+        this.checkConstraints = [...lifted.checkConstraints, ...tableLevelConstraints.checkConstraints];
+        this.foreignKeys = [...lifted.foreignKeys, ...tableLevelConstraints.foreignKeys];
+        this.requireDistinctConstraintNames();
     }
 
     public column(propertyName: string): ResolvedColumn
@@ -69,6 +137,12 @@ export class TableDefinition
     public hasColumn(propertyName: string): boolean
     {
         return this.columnsByProperty.has(propertyName);
+    }
+
+    /** A NEW definition over the same declarations, carrying the table-level constraints `table()` resolved against the provisional reference. */
+    public withConstraints(tableLevelConstraints: TableConstraints): TableDefinition
+    {
+        return new TableDefinition(this.name, this.definitions, this.options, tableLevelConstraints);
     }
 
     /**
@@ -181,6 +255,79 @@ export class TableDefinition
         }
 
         return declaredKey;
+    }
+
+    /** A column's own `unique()`, `index()` and `references()` become the table's constraints, named by the same convention as the table-level ones. */
+    private liftColumnConstraints(): TableConstraints
+    {
+        const indexes: ResolvedIndex[] = [];
+        const uniqueConstraints: ResolvedUniqueConstraint[] = [];
+        const foreignKeys: ResolvedForeignKey[] = [];
+
+        for (const { propertyName, columnName, definition } of this.columns)
+        {
+            const column = { propertyName, columnName };
+
+            if (definition.isUnique)
+            {
+                uniqueConstraints.push({ name: ConstraintNameFactory.unique(this.name, [columnName]), columns: [column], nullsAreNotDistinct: false });
+            }
+
+            if (definition.isIndexed)
+            {
+                indexes.push({
+                    name: ConstraintNameFactory.index(this.name, [columnName]),
+                    items: [{ expression: { kind: "column", table: this.name, column: columnName, property: propertyName }, direction: null, nulls: null }],
+                    isUnique: false,
+                    method: IndexMethod.Btree,
+                    condition: null,
+                    includedColumns: [],
+                });
+            }
+
+            if (definition.reference !== null)
+            {
+                const reference = definition.reference;
+
+                foreignKeys.push({
+                    name: ConstraintNameFactory.foreignKey(this.name, [columnName]),
+                    columns: [column],
+                    target: () => [reference.target()],
+                    onDelete: reference.onDelete,
+                    onUpdate: reference.onUpdate,
+                    deferrable: reference.deferrable,
+                });
+            }
+        }
+
+        return { indexes, uniqueConstraints, checkConstraints: [], foreignKeys };
+    }
+
+    /** One namespace for every index and constraint of the table, the primary key included — two declarations resolving to one name would be one object to Postgres. */
+    private requireDistinctConstraintNames(): void
+    {
+        const names = [
+            ...(this.primaryKeyName === null ? [] : [this.primaryKeyName]),
+            ...this.indexes.map((index) => index.name),
+            ...this.uniqueConstraints.map((constraint) => constraint.name),
+            ...this.checkConstraints.map((constraint) => constraint.name),
+            ...this.foreignKeys.map((foreignKey) => foreignKey.name),
+        ];
+        const seen = new Set<string>();
+
+        for (const name of names)
+        {
+            if (seen.has(name))
+            {
+                throw new SchemaDefinitionError(
+                    `two indexes or constraints on '${this.name}' resolve to the name '${name}' — a column's own unique()/index()/references() ` +
+                    "already declares one; drop one of the two or name one explicitly with .name('…')",
+                    { tableName: this.name, columnName: null }
+                );
+            }
+
+            seen.add(name);
+        }
     }
 
     private applyNamingRule(propertyName: string): string
