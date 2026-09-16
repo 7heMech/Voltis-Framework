@@ -248,6 +248,9 @@ modules/
       Persistence/
         Contracts/
           CalendarEventRepositoryInterface.ts
+        Schema/
+          CalendarEventsTable.ts
+        CalendarEventRepository.ts
         InMemoryCalendarEventRepository.ts
     Interface/
       Controllers/
@@ -261,6 +264,10 @@ modules/
 ```
 
 `Interface/Facades/` holds slot-backed static facades over the module's services — singleton or request-scoped — bound in the module's `boot()` hook and scaffolded by `create:facade` — see [Facades & Helpers](./facades-and-helpers.md).
+
+### Domain model, rows and tables
+
+Voltis does not require ORM model classes. The domain entities and value objects under `Domain/` form the application's domain model — the M in MVC — while the `table()` declarations under `Infrastructure/Persistence/Schema/` describe the database structure. Between them sits the repository: it holds the table reference and maps the table's inferred row, `InferRow<typeof calendarEvents>`, to and from the entity with `toDomain` / `toRow`. A row is never a hand-written class, and nothing under a module is named `Model`. `Schema/` is the one place tables are declared — `bun voltis create:table` scaffolds one there, and `bun voltis schema:validate` checks every declaration in it against the others ([Schema files and validation](../database/query-builder/schema-files-and-validation.md)); the database itself is kept in step by hand until DDL and migrations ship ([Declaring tables](../database/query-builder/schema.md#the-database-must-match-the-declaration)).
 
 ---
 

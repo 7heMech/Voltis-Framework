@@ -2,7 +2,7 @@
 
 The query builder is the typed way to write a statement: declare a table once with `table()`, and every query over it is checked before it runs — each column carries the operators of its type, each row arrives in the shape the declaration promises, and each value travels as a bound parameter. It compiles to the same `CompiledStatement` the [query verbs](../running-queries.md) and the [`sql` tag](../tagged-templates.md) run, routes by the same rules, and reports through the same errors, so it mixes freely with direct SQL in one codebase.
 
-It is built for PostgreSQL 18 or later — the floor the module boots against ([Monitoring — the boot health check](../monitoring.md#the-boot-health-check)) — and it emits statements only: no DDL, no migrations, no model layer. Those are later phases that build on these pages.
+It is built for PostgreSQL 18 or later — the floor the module boots against ([Monitoring — the boot health check](../monitoring.md#the-boot-health-check)) — and it emits statements only: no DDL, no migrations, no ORM. Those are later phases that build on these pages; a declaration records the constraints, indexes and generated columns a table carries, and `schema:validate` checks the declarations against each other.
 
 ---
 
@@ -127,7 +127,7 @@ const compiled = db().from(users).where(users.plan.eq('pro')).toSql();
 - **The declaration is trusted, never verified.** Nothing compares a `table()` declaration with the database's catalogue — a wrong declaration surfaces as a server error, a failed decode, or not at all. The one client-side check is a vector's dimension count — on the way out and on the way back in.
 - **Extensions must exist.** `vector(n)` needs pgvector and `citext()` needs `citext` installed in the database; the builder emits no `create extension`.
 - **Encrypted columns and protected cursors use the app's `APP_KEY`** through the Encryption module — a rotation without the previous key listed breaks both ([Encrypted columns](./encrypted-columns.md#key-rotation), [Pagination](./pagination.md#cursors)).
-- **It is not an ORM, a migration tool or a schema introspector.** A `table()` declaration describes a table that must already exist; the ORM, migrations, introspection and other dialects are later phases that build on these pages.
+- **It is not an ORM, a migration tool or a schema introspector.** A `table()` declaration describes a table that must already exist — [keeping the database in step with it](./schema.md#the-database-must-match-the-declaration) is yours to do; the ORM, migrations, introspection and other dialects are later phases that build on these pages.
 
 ---
 
@@ -143,6 +143,9 @@ The example app's `DatabaseDemo` module (`apps/example-app/modules/DatabaseDemo/
 
 - [Declaring tables](./schema.md) — `table()`, column naming, primary keys, the `$` metadata, the three row shapes, aliases, typed values lists and every declaration check.
 - [Column types](./columns.md) — every column helper by family with its cell type, the shared modifiers, arrays, the numeric decodes, enums, temporal kinds, JSON, vectors and full-text.
+- [Constraints and indexes](./constraints-and-indexes.md) — `unique()`, `index()` and `references()` on a column, the table-level `index()`, `unique()`, `check()` and `foreignKey()` declarations, and how they are named.
+- [Generated and identity columns](./generated-and-identity-columns.md) — `identity()`, `generatedAs()`, what a write may not set, and the `idPrimaryKey()` / `uuidPrimaryKey()` / `foreignId()` / `timestamps()` / `softDeletes()` helpers.
+- [Schema files and validation](./schema-files-and-validation.md) — `Infrastructure/Persistence/Schema/` as the home of every declaration, `create:table`, and what `schema:validate` checks across them.
 
 **Reading**
 

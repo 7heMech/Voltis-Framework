@@ -151,7 +151,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Prompts](./console/prompts.md) — `ask` / `secret` / `confirm` / `suggest` / `choice`, non-interactive semantics, Ctrl+C cancellation (exit 130), and auto-prompting for missing arguments
 - [Exception handling](./console/exception-handling.md) — the three-layer console exception chain, per-command handlers, kernel mappings, and the default handler's exit-code contract
 - [Configuration](./console/configuration.md) — `config/console.ts`, the `CONSOLE_*` env vars, the userland `ConsoleKernel` fields, and the global flags
-- [Generators](./console/generators.md) — `create:command` / `create:controller` / `create:facade` / `create:middleware` / `create:request`, and extending the `Generator` base
+- [Generators](./console/generators.md) — `create:command` / `create:controller` / `create:facade` / `create:middleware` / `create:request` / `create:table`, and extending the `Generator` base
 - [Key management](./console/key-management.md) — `key:generate` / `key:rotate` and the atomic, line-preserving `.env` editor behind them
 - [Serve and production](./console/serve-and-production.md) — `voltis serve`, the bootless vs application dispatch tiers, argv-aware production bundles, and boot-log suppression
 - [Detached server management](./console/detached-server.md) — `server:start` / `server:stop` / `server:status` / `server:restart`: the HTTP server as a managed background process, the pid/status instance files, crash visibility, and the single-instance guard

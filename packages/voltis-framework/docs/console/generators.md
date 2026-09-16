@@ -1,6 +1,6 @@
 # Generators
 
-Five `create:*` commands scaffold userland classes into the conventional [module structure](../core-concepts/modules.md). Each renders a stub, refuses to overwrite silently, and finishes with the exact next command to run.
+The `create:*` commands scaffold userland files into the conventional [module structure](../core-concepts/modules.md). Each renders a stub, refuses to overwrite silently, and finishes with the exact next command to run.
 
 ```bash
 bun voltis create:command SyncCalendar --module=Calendar
@@ -9,6 +9,7 @@ bun voltis create:facade Cart -m Billing --helper
 bun voltis create:facade Visit -m Calendar --request-scoped --helper
 bun voltis create:middleware RateLimit -m Api
 bun voltis create:request StoreLinkRequest -m Links
+bun voltis create:table CalendarEvents -m Calendar
 ```
 
 ## The shared surface
@@ -32,6 +33,7 @@ Generators run on the bootless tier — they need a Voltis app root (fails loudl
 | `create:facade` | `modules/<Module>/Interface/Facades/<Name>.ts` | A slot-backed static facade with a **plain** class name (`Cart`, never `CartFacade` — the empty suffix is deliberate). Accepts `--shared` for `shared/Interface/Facades/`, `--helper` to co-export the camelCase helper twin, and `--request-scoped` to emit the per-request family (a recipe-bound facade resolving through the request scope) instead of the singleton one. See [Facades & Helpers](../core-concepts/facades-and-helpers.md). |
 | `create:middleware` | `modules/<Module>/Interface/Middleware/<Name>Middleware.ts` | The standard middleware shape. |
 | `create:request` | `modules/<Module>/Interface/Requests/<Name>Request.ts` | Extends `RequestValidation` with an example `v.schema`. |
+| `create:table` | `modules/<Module>/Infrastructure/Persistence/Schema/<Name>Table.ts` | A `table()` declaration exporting a camelCase reference over the snake-cased table name, with an `idPrimaryKey()` and `timestamps()`; `--uuid` swaps in `uuidPrimaryKey()`, `--shared` targets `shared/Infrastructure/Persistence/Schema/`. The one generator that targets a layer other than `Interface/` — see [Schema files and validation](../database/query-builder/schema-files-and-validation.md). |
 
 A generated command is live immediately — discovery picks it up on the next `voltis` invocation, no registration:
 
@@ -42,13 +44,13 @@ $ bun voltis calendar:demo
 
 ## Writing your own generator
 
-`Generator` (exported from `voltis/console`) is the abstract base the four commands share: a three-step pipeline (resolve target and check collisions → create directories → render and write) with the module prompting, name derivation, and `--force` semantics built in. A custom generator supplies the specifics:
+`Generator` (exported from `voltis/console`) is the abstract base the `create:*` commands share: a three-step pipeline (resolve target and check collisions → create directories → render and write) with the module prompting, name derivation, and `--force` semantics built in. A custom generator supplies the specifics:
 
 ```ts
 // Illustrative — the four abstract members a subclass provides.
 protected artefactLabel(): string;      // 'Command' — used in output
 protected classNameSuffix(): string;    // 'Command' — appended/never doubled
-protected interfaceKind(): string;      // 'Commands' — the Interface/<Kind>/ directory
+protected targetDirectory(): readonly string[]; // ['Interface', 'Commands'] — the directory under the module root
 protected stubTemplate(rawValues: ParsedArgumentValues): string;  // the template text with {{ tokens }} — flag-driven variants read rawValues; generators without such flags omit the parameter
 ```
 

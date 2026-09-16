@@ -300,3 +300,4 @@ So `merge` never backs an upsert in the builder: `insert(...).onConflict(...)` i
 - [Composing queries — Data-modifying CTEs](./composing-queries.md#data-modifying-ctes) — `returning().as(name)` on an upsert or a merge, and `with(...).merge(target)`.
 - [Transactions](../transactions.md#automatic-retry) — what `retries` covers, and the transaction handle's `trx.merge(users)`.
 - [Errors — `QueryBuildError`](../errors.md#querybuilderror) — the class behind every refusal on this page.
+- [Constraints and indexes](./constraints-and-indexes.md) — declaring the unique constraints and indexes `onConflict()` and `onConflictOnConstraint()` target.

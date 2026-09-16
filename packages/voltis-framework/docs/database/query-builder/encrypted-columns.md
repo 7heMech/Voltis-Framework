@@ -6,7 +6,7 @@ A column declared `.encrypted()` is encrypted at rest without your code ever tou
 
 ## Declaring
 
-`.encrypted()` is a member of the text family (`text()`, `varchar()`, `citext()`, `uuid()`) and of the JSON family (`jsonb<Shape>()`, `json<Shape>()`). It takes an optional `EncryptedColumnOptions` — `{ purpose?: string }` — and comes before the shared modifiers, so a nullable encrypted column reads `text().encrypted().nullable()`:
+`.encrypted()` is a member of the text family (`text()`, `varchar()`, `citext()`, `uuid()`) and of the JSON family (`jsonb<Shape>()`, `json<Shape>()`). It takes an optional `EncryptedColumnOptions` — `{ purpose?: string }` — and chains in any order with the shared modifiers, so a nullable encrypted column reads `text().encrypted().nullable()` or `text().nullable().encrypted()`:
 
 ```typescript
 // modules/Accounts/Infrastructure/Persistence/Schema/JournalsTable.ts
@@ -33,7 +33,7 @@ What the declaration means:
 - **Encryption happens at the execution boundary.** The compiled statement carries the plaintext bind; the execution boundary replaces it with a token before the driver sees the statement, and the row assembler decrypts every projected cell whose column is encrypted. `null` is bound as SQL `NULL` and read back as `null` — there is nothing to encrypt, and a token would not be null.
 - **The purpose is derived unless you pin it.** `entry` above is sealed under `database.column:journals.entry`; `mood` under the explicit `journals.mood`. The full rule is under [The purpose contract](#the-purpose-contract).
 
-An encrypted declaration has no `array()`, and the array family has no `encrypted()` — neither exists to call. What it refuses to carry (a default, a primary key, a reference, a `oneOf()` refinement, an empty purpose) is listed with its messages below.
+An encrypted declaration has no `array()`, and the array family has no `encrypted()` — neither exists to call. What it refuses to carry (a default, a primary key, a reference, a unique constraint, an index, a generation expression, a `oneOf()` refinement, a collation, a `varchar` length, an empty purpose) is listed with its messages below.
 
 ---
 
@@ -125,7 +125,7 @@ Equal plaintexts never compare equal at the server, so a de-duplicating or group
 
 `unionAll()` is the one set operation allowed over an encrypted projection — it concatenates without testing equality.
 
-The same rule reaches an upsert's conflict target. **`onConflict(journals.entry)`** is refused at the type level and at the call — `onConflict() cannot target the encrypted column 'entry' of 'journals' — ciphertext is randomised per encryption, so equal plaintexts never collide on a unique index and the arm would never fire; keep a deterministic searchable column beside it, such as a keyed digest of the plaintext, and name that instead` — because a unique index over the token column sees a different token for every write of the same plaintext: the insert lands twice, the `do nothing` or `do update` arm never runs, and the logical uniqueness the index was meant to hold is silently gone. The remedy is a companion column that is deterministic for equal plaintexts — a keyed digest of the email, say — with the unique index on *it*, and `onConflict()` naming it. `onConflictOnConstraint(name)` names a constraint the builder cannot see into, so a constraint over an encrypted column is the same hazard unrefused: keep such constraints on the companion column too.
+The same rule reaches an upsert's conflict target. **`onConflict(journals.entry)`** is refused at the type level and at the call — `onConflict() cannot target the encrypted column 'entry' of 'journals' — ciphertext is randomised per encryption, so equal plaintexts never collide on a unique index and the arm would never fire; keep a deterministic searchable column beside it, such as a keyed digest of the plaintext, and name that instead` — because a unique index over the token column sees a different token for every write of the same plaintext: the insert lands twice, the `do nothing` or `do update` arm never runs, and the logical uniqueness the index was meant to hold is silently gone. The remedy is a companion column that is deterministic for equal plaintexts — a keyed digest of the email, say — with the unique index on *it*, and `onConflict()` naming it. A unique constraint or index declared on the encrypted column itself — `.unique()`, `.index()`, or the table-level forms — is refused at declaration for the same reason; one that exists only in the database is the same hazard unrefused, and `onConflictOnConstraint(name)` names a constraint the builder cannot see into: keep such constraints on the companion column too.
 
 ### Into a template
 
@@ -353,3 +353,4 @@ Treat a dumped or rendered statement carrying an encrypted column as the sensiti
 - [The Lockbox facade — `forPurpose`](../../encryption/lockbox.md#lockboxforpurposepurpose) — the manual path that reads and writes the same tokens.
 - [Purposes — renaming or rotating a purpose](../../encryption/purposes.md#renaming-or-rotating-a-purpose) — the migration patterns a pinned purpose eventually needs.
 - [Errors — `ColumnDecryptionError`](../errors.md#columndecryptionerror) — the resolution steps for each cause.
+- [Constraints and indexes](./constraints-and-indexes.md) — why an encrypted column takes no unique constraint, index or foreign key, and the table-level helpers that refuse one.

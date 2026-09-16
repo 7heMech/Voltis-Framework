@@ -6,6 +6,30 @@ Every declaration check runs inside `table()` and the column builders themselves
 
 ---
 
+## The database must match the declaration
+
+A declaration describes a table; nothing creates it. Voltis emits no DDL and has no migrations yet, so the Postgres tables are kept in step with the `table()` declarations **by hand**, and nothing checks them against a live database — `schema:validate` checks declarations against each other only ([Schema files and validation](./schema-files-and-validation.md)). A declaration that disagrees with the table surfaces later, as a server error or a failed decode, or not at all ([What the declaration does not do](#what-the-declaration-does-not-do)).
+
+What to verify against the database for every declared table, since the declaration records each of these and the builder relies on them:
+
+- the table name and its schema;
+- every column name, under the [naming rule](#column-naming) and the per-column overrides;
+- every SQL type, with its `varchar` length, `numeric` precision and scale, temporal precision and collation;
+- not-null on every column that is not `nullable()`;
+- every default, a value or an expression such as `now()` or `uuidv7()`;
+- the primary key;
+- every unique constraint and index, column-level and table-level, under the recorded names — the [convention](./constraints-and-indexes.md#names), or the name `.name()` gave;
+- every foreign key with its actions and deferrability;
+- every identity column and its generation, always or by default;
+- every generated column, with the same expression and the same stored or virtual choice;
+- every enum type and its values, in the declared order;
+- table and column comments;
+- an encrypted column stored as `text`.
+
+Rendered DDL from the declarations, and migrations that apply it, are planned for a later release; until then the declaration is the checklist. Where the declarations live, how a table file is scaffolded and what the validation command checks is on [Schema files and validation](./schema-files-and-validation.md); how the declared tables, their rows and the domain model relate is on [Modules — domain model, rows and tables](../../core-concepts/modules.md#domain-model-rows-and-tables).
+
+---
+
 ## Declaring a table
 
 `table(name, columns, options?)` takes the table name, an object mapping **property names** to column builders, and an optional settings object. The canonical tables used throughout these pages:
@@ -54,6 +78,9 @@ The settings object (its type is not exported — write it as a literal):
 | `schema` | Schema qualification — `table('users', { … }, { schema: 'tenant' })` emits `"tenant"."users"`. It is an option, never parsed out of the name: `table('tenant.users', …)` declares a table whose name contains a dot. The schema also becomes part of an encrypted column's default purpose — see [Encrypted columns](./encrypted-columns.md#the-purpose-contract). |
 | `columnNaming` | The property-to-column naming rule — [Column naming](#column-naming). Omitted ≡ `ColumnNaming.SnakeCase`. |
 | `primaryKey` | A composite primary key — [Primary keys](#primary-keys). |
+| `comment` | The table comment, recorded. |
+| `connection` | The connection the table is declared on, recorded only — addressing one stays `db(name)`, and nothing enforces the setting yet. |
+| `indexes`, `uniques`, `checks`, `foreignKeys` | Callbacks receiving the built table reference and returning table-level declarations — [Constraints and indexes](./constraints-and-indexes.md#table-level-declarations). |
 
 ---
 
@@ -118,7 +145,7 @@ Several columns flagged `.primaryKey()` also form a composite key, in declaratio
 
 The key matters beyond identity: every keyset walk is keyed by it. `chunk()` needs a declared table with a primary key as the query's first source, and `paginate()` appends the primary key to your ordering as the tie-breaker that makes every row unique — a table without one must be ordered explicitly before it can be paged. See [Chunking](./chunking.md#what-every-keyset-walk-requires) and [Pagination](./pagination.md#ordering-into-a-keyset).
 
-Refused at declaration: the key declared both ways, `primaryKey: []`, a `primaryKey` entry that is not a declared column, and a column named twice — messages under [Declaration checks](#declaration-checks).
+Refused at declaration: the key declared both ways, `primaryKey: []`, an entry of the `primaryKey` setting that is not a declared column, and a column named twice — messages under [Declaration checks](#declaration-checks).
 
 ---
 
@@ -200,8 +227,8 @@ Every declaration derives the row shapes the verbs are typed by:
 | Shape | Keys | Values |
 |---|---|---|
 | `$row` — what a read hands back | every column | the cell type, `\| null` when the column is `nullable()` |
-| `$insert` — what `values()` takes | required unless the database can fill the column in | the cell type; a key is **optional** when the column is `nullable()`, carries a `default()`, or is `serial()` / `bigserial()` |
-| `$update` — what `set()` takes | every column optional | the cell type |
+| `$insert` — what `values()` takes | required unless the database can fill the column in; a generated column has **no key** | the cell type; a key is **optional** when the column is `nullable()`, carries a `default()`, is `serial()` / `bigserial()`, or is an identity generated by default — an identity generated always or a `generatedAs()` column has no key at all |
+| `$update` — what `set()` takes | every writable column optional; a generated column has no key | the cell type |
 
 For the canonical `users`:
 
@@ -224,7 +251,7 @@ type UserPatch = typeof users.$update;
 These rules follow from the shapes:
 
 - **`undefined` is never a value.** Absence is expressed by omitting the key. `{ name: undefined }` is refused at the `values()` / `set()` call with a `QueryBuildError` (`values() sets 'name' to undefined — undefined is never a value: omit the key to leave the column to its default, or bind null`), so a missing variable or a mistyped property fails at the call rather than binding as `NULL`; under `exactOptionalPropertyTypes` — the framework compiles with it — it is a type error against `$insert` and `$update` as well. A nullable column's cell admits `null`, never `undefined`.
-- **A `default()` is applied by the database, never client-side.** The declaration records it and makes the key optional; when a row omits the column, the server fills it in. A `references(() => other.column)` is likewise recorded only — the builder enforces nothing on its account.
+- **A `default()` is applied by the database, never client-side.** The declaration records it and makes the key optional; when a row omits the column, the server fills it in. A `references(() => other.column, options)` is likewise recorded only — the builder enforces nothing on its account, and `schema:validate` checks the target against the other declarations ([Schema files and validation](./schema-files-and-validation.md)).
 
 Declare a JSON column's shape (`jsonb<UserSettings>()`) as a `type` alias, as the canonical block does — the form the module's row types use everywhere; see [Typing your rows](../values-and-types.md#typing-your-rows) for why an `interface` cannot stand as a row type on the raw verbs.
 
@@ -323,6 +350,32 @@ The error carries `tableName` and `columnName`. A check inside a column builder 
 | `primaryKey: []` | `the primaryKey setting needs at least one column` |
 | A `primaryKey` entry that is not a declared column | `the primaryKey setting names 'nope', which is not a declared column` |
 | A `primaryKey` entry listed twice | `the primaryKey setting names a column twice` |
+| An empty `comment` setting, or one containing NUL | `a table comment must be non-empty without NUL characters` |
+| An empty `connection` setting, or one containing NUL | `a connection name must be a non-empty identifier without NUL characters` |
+| A constraint callback returning something other than an array | `the indexes callback of 'users' must return an array` |
+| A constraint callback returning the wrong declaration | `the indexes callback of 'users' must return index() declarations — item 2 is not one`; a `foreignKey(...)` without its `.references()`: `the foreignKeys callback of 'users' must return foreignKey(...).references(...) declarations — item 1 has no references()` |
+| A constraint or index using another table's column, or an alias's | `the indexes callback of 'users' may only use its own columns — item 2 references 'teams'` |
+| A generated name over 63 UTF-8 bytes | `the generated index name '…' is 71 bytes — over Postgres's 63-byte identifier limit, so it would be truncated; name it explicitly with .name('…')` — the primary key's ends `shorten the table name` |
+| An explicit name over 63 UTF-8 bytes | `the index name '…' is 71 bytes — over Postgres's 63-byte identifier limit, so Postgres would truncate it; choose a shorter name` |
+| Two declarations resolving to one name | `two indexes or constraints on 'users' resolve to the name 'users_email_key' — a column's own unique()/index()/references() already declares one; drop one of the two or name one explicitly with .name('…')` |
+
+### Checks inside the constraint helpers
+
+| Refused | Message |
+|---|---|
+| `index()` with no items | `index() needs at least one column or expression` |
+| `unique()`, `foreignKey()` or `include()` with no columns | `unique() needs at least one column` — likewise for `foreignKey()` and `include()` |
+| An expression where a plain column is required | `unique() takes plain columns — received an expression` — likewise for `foreignKey()` and `include()` |
+| An index item that is neither a column, an expression nor an ordered column | `index() takes columns, expressions and ordered columns — item 1 is none of these` |
+| An encrypted column in an index | `index() cannot include the encrypted column 'journal' — ciphertext is random per write, so an index over it serves no lookup` — `include()` says the same |
+| An encrypted column in a unique constraint | `unique() cannot include the encrypted column 'journal' — ciphertext is random per write, so a unique constraint over it constrains nothing` |
+| An encrypted column in a foreign key | `foreignKey() cannot include the encrypted column 'journal' — ciphertext is random per write, so a foreign key over it matches nothing` |
+| `using()` outside the vocabulary | `using() takes one of btree, gin, gist, hash or brin — received 'hnsw'` |
+| `where()` or `check()` without a boolean expression | `where() takes a boolean expression`; `check() takes a boolean expression` |
+| `name('')`, or a name containing NUL | `name() takes a non-empty identifier without NUL characters` |
+| `check('', …)`, or a name containing NUL | `check() needs a non-empty constraint name without NUL characters` |
+| `references()` without a thunk | `references() takes a thunk returning the referenced columns — received string` |
+| `references()` with an action or deferrability outside the vocabulary | `references() takes onDelete and onUpdate of 'cascade', 'restrict', 'set null', 'set default' or 'no action' — received 'bogus'`; `references() takes deferrable of 'initially immediate' or 'initially deferred' — received 'later'` |
 
 ### Checks inside the column builders
 
@@ -347,8 +400,32 @@ Each of these is explained on the page that owns the builder; the messages are c
 | An encrypted column with `.primaryKey()` | `an encrypted column cannot carry a primary key — ciphertext is random per write and identifies nothing` | [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why) |
 | An encrypted column with `.references(...)` | `an encrypted column cannot carry a reference — ciphertext is random per write and matches nothing` | [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why) |
 | `.encrypted({ purpose: '' })`, or a purpose containing NUL | `encrypted({ purpose }) needs a non-empty purpose without NUL characters` | [Encrypted columns](./encrypted-columns.md#declaring) |
+| `varchar(n)` outside 1 to 10485760, or not an integer | `varchar() takes a length between 1 and 10485760 — received 0` | [Column types](./columns.md#text) |
+| `numeric(p)` outside 1 to 1000, or not an integer | `numeric() takes a precision between 1 and 1000 — received 0` | [Column types](./columns.md#numbers) |
+| `numeric(p, s)` with a scale outside -1000 to 1000, or not an integer | `numeric() takes a scale between -1000 and 1000 — received 1001` | [Column types](./columns.md#numbers) |
+| `timestamptz(p)`, `timestamp(p)` or `time(p)` outside 0 to 6, or not an integer | `timestamptz() takes a fractional-seconds precision between 0 and 6 — received 7` | [Column types](./columns.md#temporal) |
+| `comment('')`, or a comment containing NUL | `comment() takes a non-empty comment without NUL characters` | [Column types](./columns.md#shared-modifiers) |
+| `collate('')`, or a collation containing NUL | `collate() takes a non-empty collation name without NUL characters` | [Column types](./columns.md#text) |
+| `uuid().collate(...)` | `collate() applies to text(), varchar() and citext() columns only — received a 'uuid' column` | [Column types](./columns.md#text) |
+| `collate()` combined with `.encrypted()` | `collate() and encrypted() cannot combine — ciphertext is random per write, so a collation over it orders nothing` | [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why) |
+| `varchar(n)` combined with `.encrypted()` | `varchar(255) and encrypted() cannot combine — the stored column is text holding a token longer than any plaintext; declare text().encrypted() instead` | [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why) |
+| `references()` with an action or deferrability outside the vocabulary | as the constraint helpers' `references()` above | [Constraints and indexes](./constraints-and-indexes.md#column-level-facts) |
+| `identity()` outside `smallint()`, `integer()` and `bigint()` | `identity() applies to smallint(), integer() and bigint() columns only — received a 'serial' column` | [Generated and identity columns](./generated-and-identity-columns.md#identity-columns) |
+| `identity()` with a generation outside the vocabulary | `identity() takes generation 'always' or 'by default' — received 'sometimes'` | [Generated and identity columns](./generated-and-identity-columns.md#identity-columns) |
+| `identity()` declared twice | `identity() is declared twice — a column has one identity` | [Generated and identity columns](./generated-and-identity-columns.md#identity-columns) |
+| An identity column with a `default()`, in either order | `an identity column cannot carry a default — its sequence is the default; drop default()` | [Generated and identity columns](./generated-and-identity-columns.md#identity-columns) |
+| `.nullable()` after `identity()` | `an identity column cannot be nullable — identity() implies not-null, so drop the nullable() modifier` | [Generated and identity columns](./generated-and-identity-columns.md#identity-columns) |
+| `identity()` with `generatedAs()`, in either order | `a column cannot be both an identity and generated — drop one of identity() and generatedAs()` | [Generated and identity columns](./generated-and-identity-columns.md) |
+| `generatedAs()` declared twice | `generatedAs() is declared twice — a column has one generation expression` | [Generated and identity columns](./generated-and-identity-columns.md#generated-columns) |
+| A generated column with a `default()`, in either order | `a generated column cannot carry a default — the database computes its value; drop default()` | [Generated and identity columns](./generated-and-identity-columns.md#generated-columns) |
+| `generatedAs()` without a thunk, or with a non-boolean `stored` | `generatedAs() takes a thunk returning the generation expression — received string`; `generatedAs() takes stored as a boolean — received yes` | [Generated and identity columns](./generated-and-identity-columns.md#generated-columns) |
+| `.array()` over an element carrying a modifier | `array() lifts a bare element — 'nullable()' was declared on the element; declare nullable(), default(), primaryKey(), references(), unique(), index(), comment() and generatedAs() on the array, after array()` | [Column types](./columns.md#arrays) |
+| `.array()` over an identity column | `array() cannot lift an identity column — an identity is one integer column with its own sequence, and an array of them has none` | [Column types](./columns.md#arrays) |
+| An encrypted column with `.unique()` | `an encrypted column cannot carry a unique constraint — ciphertext is random per write, so equal plaintexts never collide and the constraint constrains nothing` | [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why) |
+| An encrypted column with `.index()` | `an encrypted column cannot carry an index — ciphertext is random per write, so an index over it serves no lookup` | [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why) |
+| An encrypted column with `generatedAs()` | `an encrypted column cannot carry a generation expression — the database would compute and store its value in the clear` | [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why) |
 
-The encrypted refusals are enforced in the declaration itself, so no chain order can smuggle a default, key or reference past them: `text().encrypted().default('x')` throws, and a declaration that already carries one reaches the same refusal the moment it becomes encrypted. In a typed chain `.encrypted()` comes first — `text().default('x').encrypted()` is a type error, because `.default()` hands back the family-agnostic base declaration that has no `.encrypted()` ([Column types — shared modifiers](./columns.md#shared-modifiers)).
+The encrypted refusals are enforced in the declaration itself, so no chain order can smuggle a default, key, reference, unique constraint, index or generation expression past them: `text().encrypted().default('x')` throws, and `text().default('x').encrypted()` reaches the same refusal the moment the declaration becomes encrypted ([Column types — shared modifiers](./columns.md#shared-modifiers)).
 
 The reference entry for the class, with its `code`, is on [Errors](../errors.md#schemadefinitionerror).
 
@@ -356,7 +433,7 @@ The reference entry for the class, with its `code`, is on [Errors](../errors.md#
 
 ## What the declaration does not do
 
-- **No DDL is emitted.** `table()` describes a table that must already exist; nothing here creates, alters or indexes it.
+- **No DDL is emitted.** `table()` describes a table that must already exist; nothing here creates or alters it — a declared index or constraint is recorded, never created ([The database must match the declaration](#the-database-must-match-the-declaration)).
 - **The declaration is trusted, never verified.** Nothing compares it with the database's catalogue — not at boot, not at query time. A type that needs an extension (`vector`, `citext`) needs that extension installed.
 - **One client-side safeguard exists, in both directions.** A bound vector is checked against the declared dimension count before it reaches the wire, as a `QueryBuildError` — `a vector comparand must have 3 dimensions to match the column — received 2` — and a vector cell read back is checked against it too, failing the read with `UnrepresentableNumericValueError` when the stored width disagrees. No other value is checked against its declaration in either direction.
 - **A mismatch surfaces later, or not at all.** A table or column the database does not have is the server's error at run time ([`QueryExecutionError`](../errors.md#queryexecutionerror)). A column declared under the wrong type is not detected: the cell arrives as whatever the driver parsed it as, under a row type that says otherwise. Only the declared decodes — `asNumber()`, `asBigInt()` and a vector's parse — fail loud, with `UnrepresentableNumericValueError`, when the text they receive is not what they expect; and an `.encrypted()` declaration over a column whose cells are not tokens of its purpose fails the read with `ColumnDecryptionError`.
@@ -365,7 +442,10 @@ The reference entry for the class, with its `code`, is on [Errors](../errors.md#
 
 ## Related
 
-- [Column types](./columns.md) — every column builder by family, the shared modifiers, arrays, decodes and what is not declarable yet.
+- [Column types](./columns.md) — every column builder by family, the shared modifiers, arrays, decodes and what is still not declarable.
+- [Constraints and indexes](./constraints-and-indexes.md) — the column-level and table-level constraints and indexes a declaration records, and how they are named.
+- [Generated and identity columns](./generated-and-identity-columns.md) — `identity()`, `generatedAs()` and the key and timestamp helpers.
+- [Schema files and validation](./schema-files-and-validation.md) — where declarations live, `create:table` and `schema:validate`.
 - [Reading](./reading.md) — `from()`, what comes back, joins over an alias, and how `select()` expands a table or a column set.
 - [Encrypted columns](./encrypted-columns.md) — `.encrypted()`, the refusals it adds at declaration, and the purpose derived from the table and schema names.
 - [Chunking](./chunking.md#what-every-keyset-walk-requires) — why a keyset walk needs the primary key, and what else it requires.

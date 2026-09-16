@@ -100,7 +100,7 @@ Postgres stores `timestamptz`, `timestamp` and `time` at **microsecond** precisi
 - **Every value Voltis writes is exact.** The primitives bind as millisecond literals (`2026-01-01T12:00:00.123Z`), the column stores precisely that, and it reads back equal. Comparisons against a value your code holds — `gt`, `between`, `eq` with `Instant.now()` or a request value — run at the server, at full precision, against your exact value. All of these work at any column precision.
 - **A server-generated value is not.** `default now()`, `now()` inside a statement, `clock_timestamp()` and triggers write microseconds (`.123456`). The primitive reads `.123`, so the value you now hold is no longer the value in the row: `where(users.updatedAt.eq(row.updatedAt))` matches **nothing**, and every read-then-compare on such a column — an optimistic-concurrency check, "rows since this row" — silently misses.
 
-The fix is the column's own precision. Declare temporal columns at **precision 3**, and the server rounds whatever it generates to milliseconds on write — nothing is ever stored that the primitives cannot carry back:
+The fix is the column's own precision. Declare temporal columns at **precision 3** — `timestamptz(3)` in the declaration, and `timestamptz(3)` in the DDL — and the server rounds whatever it generates to milliseconds on write — nothing is ever stored that the primitives cannot carry back:
 
 ```sql
 create table users (

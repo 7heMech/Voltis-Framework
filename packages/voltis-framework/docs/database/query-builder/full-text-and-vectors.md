@@ -1,6 +1,6 @@
 # Full-text search and vectors
 
-The full-text and vector families carry operators that belong to them alone: `tsvector()` — PostgreSQL's full-text document type, searched with `matches()` and ranked with the `ts_rank` functions — and pgvector's `vector(n)`, compared by distance. Both are ordinary columns in a `table()` declaration, read back through the same rows as every other column, and every value you compare against travels as a bound parameter. Both also lean on the server: full-text on a text search configuration, vectors on the `vector` extension — and the builder emits no DDL, so the extension, the columns and any index are yours to create.
+The full-text and vector families carry operators that belong to them alone: `tsvector()` — PostgreSQL's full-text document type, searched with `matches()` and ranked with the `ts_rank` functions — and pgvector's `vector(n)`, compared by distance. Both are ordinary columns in a `table()` declaration, read back through the same rows as every other column, and every value you compare against travels as a bound parameter. Both also lean on the server: full-text on a text search configuration, vectors on the `vector` extension — and the builder emits no DDL, so the extension, the columns and any index are yours to create — an index can be declared on the table ([Constraints and indexes](./constraints-and-indexes.md)), which records it without creating it.
 
 The examples on this page use one small table declared here in full:
 
@@ -226,7 +226,7 @@ const nearest = await db().from(articles)
 // → select …, "articles"."embedding" <-> $1::vector as "c2" from "articles" order by "articles"."embedding" <-> $2::vector asc limit $3
 ```
 
-A vector binds once per appearance — the select list and the ordering above bind it twice — so hold the query vector in a variable and pass it to both. Whether the ordering uses an index is the database's decision: an approximate-nearest-neighbour index is created outside the builder, which emits no index DDL.
+A vector binds once per appearance — the select list and the ordering above bind it twice — so hold the query vector in a variable and pass it to both. Whether the ordering uses an index is the database's decision: an approximate-nearest-neighbour index is created outside the builder, which emits no index DDL — and is not yet declarable either, since `index()` has no `hnsw` or `ivfflat` ([Column types — still not declarable](./columns.md#still-not-declarable)).
 
 ### `dimensions()`
 
