@@ -126,6 +126,14 @@ export class TableConstraintResolver<Reference extends TableReference<string, Co
             return [];
         }
 
+        if (typeof callback !== "function")
+        {
+            throw new SchemaDefinitionError(
+                `the ${callbackName} callback of '${this.reference.$name}' must be a function — received ${callback === null ? "null" : typeof callback}`,
+                { tableName: this.reference.$name, columnName: null }
+            );
+        }
+
         const items: unknown = callback(this.reference);
 
         if (Array.isArray(items) === false)
