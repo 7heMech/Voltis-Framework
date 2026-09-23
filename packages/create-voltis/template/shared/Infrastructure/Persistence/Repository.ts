@@ -21,6 +21,7 @@ export abstract class Repository<EntityType, RowType>
 
     protected abstract toRow(entity: EntityType): RowType;
 
+    // TODO:
     // App-wide additions go here as the app grows (soft deletes, tenant scoping, auditing, etc.)
     // But these extra features should come from the framework itself. However, the user is free
     // to extend the repository with additional methods as the app grows.
