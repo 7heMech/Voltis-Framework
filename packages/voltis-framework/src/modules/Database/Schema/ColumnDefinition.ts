@@ -183,7 +183,7 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
         if (typeof expression !== "function")
         {
             throw new SchemaDefinitionError(
-                `generatedAs() takes a thunk returning the generation expression — received ${typeof expression}`,
+                `generatedAs() takes a thunk returning the generation expression — received ${expression === null ? "null" : typeof expression}`,
                 { tableName: null, columnName: null }
             );
         }
