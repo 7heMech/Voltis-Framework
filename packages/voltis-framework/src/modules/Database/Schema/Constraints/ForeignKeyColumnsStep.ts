@@ -36,7 +36,7 @@ export class ForeignKeyColumnsStep
         if (typeof target !== "function")
         {
             throw new SchemaDefinitionError(
-                `references() takes a thunk returning the referenced columns — received ${typeof target}`,
+                `references() takes a thunk returning the referenced columns — received ${target === null ? "null" : typeof target}`,
                 { tableName: null, columnName: null }
             );
         }

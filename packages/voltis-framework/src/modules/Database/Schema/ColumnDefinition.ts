@@ -232,6 +232,14 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
      */
     public references(target: ReferencesThunk, options: ReferenceOptions = {}): this
     {
+        if (typeof target !== "function")
+        {
+            throw new SchemaDefinitionError(
+                `references() takes a thunk returning the referenced column — received ${target === null ? "null" : typeof target}`,
+                { tableName: null, columnName: null }
+            );
+        }
+
         return this.retype(this.cloneWith({ reference: { target, ...ReferentialActions.resolve(options) } }));
     }
 
