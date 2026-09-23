@@ -20,24 +20,24 @@ export class ConstraintNameFactory
     {
         const name = `${tableName}_pkey`;
 
-        ConstraintNameFactory.requireGeneratedWithinLimit("primary key", name, "shorten the table name");
+        ConstraintNameFactory.requireGeneratedWithinLimit("primary key", name, "shorten the table name", tableName);
 
         return name;
     }
 
     public static unique(tableName: string, columnNames: readonly string[]): string
     {
-        return ConstraintNameFactory.generated("unique constraint", `${tableName}_${columnNames.join("_")}_key`);
+        return ConstraintNameFactory.generated("unique constraint", `${tableName}_${columnNames.join("_")}_key`, tableName);
     }
 
     public static index(tableName: string, labels: readonly string[]): string
     {
-        return ConstraintNameFactory.generated("index", `${tableName}_${labels.join("_")}_idx`);
+        return ConstraintNameFactory.generated("index", `${tableName}_${labels.join("_")}_idx`, tableName);
     }
 
     public static foreignKey(tableName: string, columnNames: readonly string[]): string
     {
-        return ConstraintNameFactory.generated("foreign key", `${tableName}_${columnNames.join("_")}_fkey`);
+        return ConstraintNameFactory.generated("foreign key", `${tableName}_${columnNames.join("_")}_fkey`, tableName);
     }
 
     /** What an index item contributes to a generated name: a column's name, a function's name, `expr` for anything else — Postgres's own labelling. */
@@ -56,8 +56,13 @@ export class ConstraintNameFactory
         return "expr";
     }
 
-    /** An explicit `.name(...)` or `check(name, …)`: within the limit, or refused with advice to shorten it. */
-    public static requireExplicitWithinLimit(kind: string, name: string): string
+    /**
+     * An explicit `.name(...)` or `check(name, …)`: within the limit, or
+     * refused with advice to shorten it. The refusal names the table the
+     * declaration belongs to, since a bare name says nothing about where
+     * it was written.
+     */
+    public static requireExplicitWithinLimit(kind: string, name: string, tableName: string): string
     {
         const byteLength = ConstraintNameFactory.byteLengthOf(name);
 
@@ -66,21 +71,21 @@ export class ConstraintNameFactory
             throw new SchemaDefinitionError(
                 `the ${kind} name '${name}' is ${byteLength} bytes — over Postgres's ${ConstraintNameFactory.IDENTIFIER_BYTE_LIMIT}-byte identifier ` +
                 "limit, so Postgres would truncate it; choose a shorter name",
-                { tableName: null, columnName: null }
+                { tableName, columnName: null }
             );
         }
 
         return name;
     }
 
-    private static generated(kind: string, name: string): string
+    private static generated(kind: string, name: string, tableName: string): string
     {
-        ConstraintNameFactory.requireGeneratedWithinLimit(kind, name, "name it explicitly with .name('…')");
+        ConstraintNameFactory.requireGeneratedWithinLimit(kind, name, "name it explicitly with .name('…')", tableName);
 
         return name;
     }
 
-    private static requireGeneratedWithinLimit(kind: string, name: string, advice: string): void
+    private static requireGeneratedWithinLimit(kind: string, name: string, advice: string, tableName: string): void
     {
         const byteLength = ConstraintNameFactory.byteLengthOf(name);
 
@@ -89,7 +94,7 @@ export class ConstraintNameFactory
             throw new SchemaDefinitionError(
                 `the generated ${kind} name '${name}' is ${byteLength} bytes — over Postgres's ${ConstraintNameFactory.IDENTIFIER_BYTE_LIMIT}-byte ` +
                 `identifier limit, so it would be truncated; ${advice}`,
-                { tableName: null, columnName: null }
+                { tableName, columnName: null }
             );
         }
     }

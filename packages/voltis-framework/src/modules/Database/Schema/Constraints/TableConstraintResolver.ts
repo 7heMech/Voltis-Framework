@@ -51,7 +51,7 @@ export class TableConstraintResolver<Reference extends TableReference<string, Co
             return {
                 name: index.explicitName === null
                     ? ConstraintNameFactory.index(this.reference.$name, index.items.map((item) => ConstraintNameFactory.indexLabel(item.expression)))
-                    : ConstraintNameFactory.requireExplicitWithinLimit("index", index.explicitName),
+                    : ConstraintNameFactory.requireExplicitWithinLimit("index", index.explicitName, this.reference.$name),
                 items: index.items,
                 isUnique: index.isUnique,
                 method: index.method,
@@ -72,7 +72,7 @@ export class TableConstraintResolver<Reference extends TableReference<string, Co
             return {
                 name: constraint.explicitName === null
                     ? ConstraintNameFactory.unique(this.reference.$name, columns.map((column) => column.columnName))
-                    : ConstraintNameFactory.requireExplicitWithinLimit("unique constraint", constraint.explicitName),
+                    : ConstraintNameFactory.requireExplicitWithinLimit("unique constraint", constraint.explicitName, this.reference.$name),
                 columns,
                 nullsAreNotDistinct: constraint.nullsAreNotDistinct,
             };
@@ -86,7 +86,7 @@ export class TableConstraintResolver<Reference extends TableReference<string, Co
             this.requireOwnAliases(constraint.condition.referencedAliases, "checks", position);
 
             return {
-                name: ConstraintNameFactory.requireExplicitWithinLimit("check constraint", constraint.name),
+                name: ConstraintNameFactory.requireExplicitWithinLimit("check constraint", constraint.name, this.reference.$name),
                 condition: constraint.condition.node,
             };
         });
@@ -103,7 +103,7 @@ export class TableConstraintResolver<Reference extends TableReference<string, Co
             return {
                 name: foreignKey.explicitName === null
                     ? ConstraintNameFactory.foreignKey(this.reference.$name, columns.map((column) => column.columnName))
-                    : ConstraintNameFactory.requireExplicitWithinLimit("foreign key", foreignKey.explicitName),
+                    : ConstraintNameFactory.requireExplicitWithinLimit("foreign key", foreignKey.explicitName, this.reference.$name),
                 columns,
                 target: foreignKey.target,
                 onDelete: foreignKey.actions.onDelete,
