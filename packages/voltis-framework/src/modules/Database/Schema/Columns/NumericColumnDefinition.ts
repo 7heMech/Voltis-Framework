@@ -54,7 +54,7 @@ export class NumericColumnDefinition<State extends ColumnState, SqlType extends 
             );
         }
 
-        const generation = options.generation ?? IdentityGeneration.Always;
+        const generation = options.generation === undefined ? IdentityGeneration.Always : options.generation;
 
         if (NumericColumnDefinition.IDENTITY_GENERATIONS.has(generation) === false)
         {
