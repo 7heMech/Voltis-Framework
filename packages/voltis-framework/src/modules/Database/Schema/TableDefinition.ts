@@ -119,7 +119,11 @@ export class TableDefinition
         this.uniqueConstraints = [...lifted.uniqueConstraints, ...tableLevelConstraints.uniqueConstraints];
         this.checkConstraints = [...lifted.checkConstraints, ...tableLevelConstraints.checkConstraints];
         this.foreignKeys = [...lifted.foreignKeys, ...tableLevelConstraints.foreignKeys];
-        this.requireDistinctConstraintNames();
+        this.requireDistinctConstraintNames(new Set([
+            ...lifted.indexes.map((index) => index.name),
+            ...lifted.uniqueConstraints.map((constraint) => constraint.name),
+            ...lifted.foreignKeys.map((foreignKey) => foreignKey.name),
+        ]));
     }
 
     public column(propertyName: string): ResolvedColumn
@@ -303,8 +307,14 @@ export class TableDefinition
         return { indexes, uniqueConstraints, checkConstraints: [], foreignKeys };
     }
 
-    /** One namespace for every index and constraint of the table, the primary key included — two declarations resolving to one name would be one object to Postgres. */
-    private requireDistinctConstraintNames(): void
+    /**
+     * One namespace for every index and constraint of the table, the
+     * primary key included — two declarations resolving to one name would
+     * be one object to Postgres. The remedy names the column-level fact
+     * when one is involved, since that is the declaration the reader is
+     * least likely to have in view.
+     */
+    private requireDistinctConstraintNames(liftedNames: ReadonlySet<string>): void
     {
         const names = [
             ...(this.primaryKeyName === null ? [] : [this.primaryKeyName]),
@@ -319,9 +329,12 @@ export class TableDefinition
         {
             if (seen.has(name))
             {
+                const remedy = liftedNames.has(name)
+                    ? "a column's own unique()/index()/references() already declares one; drop one of the two or name one explicitly with .name('…')"
+                    : "drop one of the two, or give one a different name";
+
                 throw new SchemaDefinitionError(
-                    `two indexes or constraints on '${this.name}' resolve to the name '${name}' — a column's own unique()/index()/references() ` +
-                    "already declares one; drop one of the two or name one explicitly with .name('…')",
+                    `two indexes or constraints on '${this.name}' resolve to the name '${name}' — ${remedy}`,
                     { tableName: this.name, columnName: null }
                 );
             }
