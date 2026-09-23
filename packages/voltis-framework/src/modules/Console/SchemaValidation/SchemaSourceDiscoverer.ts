@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { existsSync, statSync } from "node:fs";
-import { isAbsolute as isAbsolutePath, join as joinPath, relative as relativePath } from "node:path";
+import { isAbsolute as isAbsolutePath, join as joinPath, relative as relativePath, sep as pathSeparator } from "node:path";
 
 import { SchemaFindingKind } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
 import type { DiscoveredSchemaSourceFile } from "@voltis/modules/Console/SchemaValidation/Types/DiscoveredSchemaSourceFile";
@@ -37,10 +37,11 @@ const excludedFileGlobs: readonly Bun.Glob[] = excludedFilePatterns.map((pattern
 /**
  * Finds every schema source file for `schema:validate`, with the same
  * exclusion discipline as the manifest's `CommandSourceDiscoverer`.
- * The containment that matters is the real-path check, not any
- * assumption about how the glob treats symlinks: a file whose real
- * path escapes the app root is reported and never imported, so a link
- * out of the tree cannot pull foreign code into the run.
+ * The scan follows symbolic links, so a linked module directory or a
+ * linked schema file is found like any other; the containment that
+ * matters is then the real-path check: a file whose real path escapes
+ * the app root is reported and never imported, so a link out of the
+ * tree cannot pull foreign code into the run.
  */
 export class SchemaSourceDiscoverer
 {
@@ -60,7 +61,7 @@ export class SchemaSourceDiscoverer
         for (const globPattern of schemaSourceGlobPatterns)
         {
             const glob = new Bun.Glob(globPattern);
-            const scanIterator = glob.scan({ cwd: basePath, onlyFiles: true, absolute: false });
+            const scanIterator = glob.scan({ cwd: basePath, onlyFiles: true, absolute: false, followSymlinks: true });
 
             for await (const relativeFilePath of scanIterator)
             {
@@ -79,16 +80,17 @@ export class SchemaSourceDiscoverer
                 }
                 catch (resolutionError)
                 {
-                    // A dangling symlink, or a file removed while the scan
-                    // ran: one unreadable entry is a finding for that file,
-                    // never a reason to abandon the whole scan.
+                    // The glob resolves every entry it yields, so this is a
+                    // file removed between the yield and the read: one
+                    // unreadable entry is a finding for that file, never a
+                    // reason to abandon the whole scan.
                     findings.push({
                         kind: SchemaFindingKind.ImportFailed,
                         source,
                         tableName: null,
                         message:
                             `this file could not be resolved on disk — ${SchemaSourceDiscoverer.describeError(resolutionError)} — ` +
-                            "a dangling symlink, or a file removed while the scan ran; it was not imported",
+                            "it was removed while the scan ran; it was not imported",
                     });
 
                     continue;
@@ -139,7 +141,10 @@ export class SchemaSourceDiscoverer
             return false;
         }
 
-        if (relativeFromBase.startsWith(".."))
+        // A route that IS `..` or starts with `../` escapes the root; a
+        // directory whose own name begins with two dots (`..vendored`) is
+        // inside it, so the separator is part of the test.
+        if (relativeFromBase === ".." || relativeFromBase.startsWith(`..${pathSeparator}`))
         {
             return true;
         }
