@@ -72,7 +72,7 @@ export class SchemaRegistry
                 this.registerEnum(column.definition, {
                     source: site.source,
                     exportName: null,
-                    tableName: definition.name,
+                    tableName: SchemaRegistry.tableIdentityKey(definition),
                     propertyName: column.propertyName,
                 });
             }
