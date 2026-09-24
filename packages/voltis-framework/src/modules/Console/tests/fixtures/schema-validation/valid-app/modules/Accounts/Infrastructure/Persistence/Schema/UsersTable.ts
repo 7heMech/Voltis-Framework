@@ -1,4 +1,4 @@
-import { idPrimaryKey, integer, table, text } from "@voltis/modules/Database/main";
+import { foreignId, idPrimaryKey, table, text } from "@voltis/modules/Database/main";
 import { planType } from "../../../../../shared/Infrastructure/Persistence/Schema/PlanType";
 import { teams } from "../../../../../shared/Infrastructure/Persistence/Schema/TeamsTable";
 
@@ -8,5 +8,5 @@ export const users = table("users", {
     id: idPrimaryKey(),
     email: text().unique(),
     plan: planType,
-    teamId: integer("team_id").references(() => teams.id),
+    teamId: foreignId(() => teams.id),
 });

@@ -1,4 +1,4 @@
-import { foreignKey, idPrimaryKey, integer, table } from "@voltis/modules/Database/main";
+import { bigint, foreignKey, idPrimaryKey, table } from "@voltis/modules/Database/main";
 import { teams } from "./TeamsTable";
 import { users } from "./UsersTable";
 
@@ -6,8 +6,8 @@ import { users } from "./UsersTable";
 // different tables — one foreign key references one table.
 export const twoTables = table("two_tables", {
     id: idPrimaryKey(),
-    userId: integer("user_id"),
-    teamId: integer("team_id"),
+    userId: bigint().asNumber(),
+    teamId: bigint().asNumber(),
 }, {
     foreignKeys: (twoTables) => [
         foreignKey(twoTables.userId, twoTables.teamId).references(() => [users.id, teams.id]),

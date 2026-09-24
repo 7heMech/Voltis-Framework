@@ -95,7 +95,7 @@ describe("ColumnDefinition", () => {
             ["nullable", (definition: AnyColumnDefinition): AnyColumnDefinition => definition.nullable()],
             ["default", (definition: AnyColumnDefinition): AnyColumnDefinition => definition.default("x" as never)],
             ["primaryKey", (definition: AnyColumnDefinition): AnyColumnDefinition => definition.primaryKey()],
-            ["references", (definition: AnyColumnDefinition): AnyColumnDefinition => definition.references(() => teams.id)],
+            ["references", (definition: AnyColumnDefinition): AnyColumnDefinition => definition.references(() => teams.name)],
         ])("%s() returns a NEW declaration", (_modifierName, applyModifier) => {
             const base = text();
             const modified = applyModifier(base);
@@ -118,7 +118,7 @@ describe("ColumnDefinition", () => {
             base.nullable();
             base.default("nobody@example.com");
             base.primaryKey();
-            base.references(() => teams.id);
+            base.references(() => teams.name);
 
             expect(base.isNullable).toBe(false);
             expect(base.defaultValue).toBeNull();
@@ -130,7 +130,7 @@ describe("ColumnDefinition", () => {
             expect(text("legacy").nullable().columnName).toBe("legacy");
             expect(text("legacy").default("x").columnName).toBe("legacy");
             expect(text("legacy").primaryKey().columnName).toBe("legacy");
-            expect(text("legacy").references(() => teams.id).columnName).toBe("legacy");
+            expect(text("legacy").references(() => teams.name).columnName).toBe("legacy");
         });
 
         test("a declaration with no override records null, so the table's naming rule decides", () => {

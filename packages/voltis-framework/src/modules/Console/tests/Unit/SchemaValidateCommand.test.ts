@@ -213,15 +213,15 @@ export const users = table("users", {
 /** One file, two foreign keys, both aimed at inline tables no scanned file exports. */
 function twoUnknownTargetsSource(): string
 {
-    return `import { idPrimaryKey, integer, table, text } from "${DATABASE_MAIN_PATH}";
+    return `import { foreignId, idPrimaryKey, table, text } from "${DATABASE_MAIN_PATH}";
 
 const authors = table("authors", { id: idPrimaryKey() });
 const editors = table("editors", { id: idPrimaryKey() });
 
 export const posts = table("posts", {
     id: idPrimaryKey(),
-    authorId: integer("author_id").references(() => authors.id),
-    editorId: integer("editor_id").references(() => editors.id),
+    authorId: foreignId(() => authors.id),
+    editorId: foreignId(() => editors.id),
     title: text(),
 });
 `;
@@ -546,7 +546,7 @@ describe("SchemaValidateCommand", () => {
             [
                 "foreign-key-not-key",
                 "[Accounts] modules/Accounts/Infrastructure/Persistence/Schema/UsersTable.ts — users",
-                "the foreign key 'users_team_id_fkey' of 'users' references 'teams' columns (slug), which are neither its primary key nor one of " +
+                "the foreign key 'users_team_id_fkey' of 'users' references 'teams' columns (legacyId), which are neither its primary key nor one of " +
                 "its unique constraints — a foreign key references a whole primary key or a whole unique constraint",
             ],
         ])("%s renders its one finding under the referencing table and rejects with `1 problem(s) in 1 file(s)`", async (scenario, headerLine, message) => {

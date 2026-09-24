@@ -1,4 +1,4 @@
-import { idPrimaryKey, integer, table, text } from "@voltis/modules/Database/main";
+import { foreignId, idPrimaryKey, table, text } from "@voltis/modules/Database/main";
 
 // An inline, unexported target: no scanned file exports a table named
 // `authors`, so the reference cannot be resolved by identity or name.
@@ -9,6 +9,6 @@ const authors = table("authors", {
 
 export const posts = table("posts", {
     id: idPrimaryKey(),
-    authorId: integer("author_id").references(() => authors.id),
+    authorId: foreignId(() => authors.id),
     title: text(),
 });

@@ -10,6 +10,6 @@ const teamsDraft = table("teams", {
 
 export const posts = table("posts", {
     id: idPrimaryKey(),
-    teamSlug: text("team_slug").references(() => teamsDraft.slug),
+    teamSlug: text().references(() => teamsDraft.slug),
     title: text(),
 });

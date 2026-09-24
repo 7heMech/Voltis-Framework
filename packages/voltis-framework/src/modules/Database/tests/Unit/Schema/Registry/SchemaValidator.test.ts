@@ -3,7 +3,9 @@ import { describe, expect, test } from "bun:test";
 import { SchemaFindingKind } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
 import { SchemaRegistry } from "@voltis/modules/Database/Schema/Registry/SchemaRegistry";
 import { SchemaValidator } from "@voltis/modules/Database/Schema/Registry/SchemaValidator";
+import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
 import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
+import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
 import { foreignKey } from "@voltis/modules/Database/Schema/Helpers/foreignKey";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { index } from "@voltis/modules/Database/Schema/Helpers/index";
@@ -70,7 +72,7 @@ describe("SchemaValidator", () => {
             const registry = new SchemaRegistry();
             const planType = enumType("plan", ["free", "pro"]);
             const teams = table("teams", { id: idPrimaryKey(), slug: text().unique(), plan: planType });
-            const users = table("users", { id: idPrimaryKey(), email: text().unique(), plan: planType, teamId: integer("team_id").references(() => teams.id) });
+            const users = table("users", { id: idPrimaryKey(), email: text().unique(), plan: planType, teamId: foreignId(() => teams.id) });
 
             registry.registerEnum(planType, enumSite("shared", "shared/Infrastructure/Persistence/Schema/PlanType.ts", "planType"));
             registry.registerTable(teams, site("shared", "shared/Infrastructure/Persistence/Schema/TeamsTable.ts", "teams"));
@@ -156,7 +158,7 @@ describe("SchemaValidator", () => {
             const registry = new SchemaRegistry();
             const posts = table("posts", {
                 id: idPrimaryKey(),
-                userId: integer("user_id").references(() => { throw new TypeError("boom"); }),
+                userId: foreignId(() => { throw new TypeError("boom"); }),
             });
 
             registry.registerTable(posts, site("Blog", "modules/Blog/PostsTable.ts", "posts"));
@@ -191,7 +193,7 @@ describe("SchemaValidator", () => {
             const registry = new SchemaRegistry();
             const posts = table("posts", {
                 id: idPrimaryKey(),
-                userId: integer("user_id").references(() => { throw new BoomError("no such table yet"); }),
+                userId: foreignId(() => { throw new BoomError("no such table yet"); }),
             });
 
             registry.registerTable(posts, site("Blog", "modules/Blog/PostsTable.ts", "posts"));
@@ -212,7 +214,7 @@ describe("SchemaValidator", () => {
             const registry = new SchemaRegistry();
             const posts = table("posts", {
                 id: idPrimaryKey(),
-                userId: integer("user_id").references(() => { throw thrown; }),
+                userId: foreignId(() => { throw thrown; }),
             });
 
             registry.registerTable(posts, site("Blog", "modules/Blog/PostsTable.ts", "posts"));
@@ -229,7 +231,7 @@ describe("SchemaValidator", () => {
             const posts = table("posts", {
                 id: idPrimaryKey(),
                 // @ts-expect-error — a references() thunk returns a column; undefined is the adversarial input
-                userId: integer("user_id").references(() => undefined),
+                userId: foreignId(() => undefined),
             });
 
             registry.registerTable(posts, site("Blog", "modules/Blog/PostsTable.ts", "posts"));
@@ -245,7 +247,7 @@ describe("SchemaValidator", () => {
 
         test("a table-level thunk returning an empty list references something that is not a column", () => {
             const registry = new SchemaRegistry();
-            const posts = table("posts", { id: idPrimaryKey(), userId: integer("user_id") }, {
+            const posts = table("posts", { id: idPrimaryKey(), userId: bigint().asNumber() }, {
                 foreignKeys: (t) => [foreignKey(t.userId).references(() => [])],
             });
 
@@ -260,7 +262,7 @@ describe("SchemaValidator", () => {
         test("a table-level thunk returning one unwrapped column, not a list, references something that is not a column", () => {
             const registry = new SchemaRegistry();
             const teams = table("teams", { id: idPrimaryKey() });
-            const posts = table("posts", { id: idPrimaryKey(), teamId: integer("team_id") }, {
+            const posts = table("posts", { id: idPrimaryKey(), teamId: bigint().asNumber() }, {
                 // @ts-expect-error — a table-level thunk returns a list of columns; the bare column is the adversarial input
                 foreignKeys: (t) => [foreignKey(t.teamId).references(() => teams.id)],
             });
@@ -295,7 +297,7 @@ describe("SchemaValidator", () => {
             ["a bare string in place of the list", bareString],
         ])("a table-level thunk returning %s references something that is not a column", (_description, target) => {
             const registry = new SchemaRegistry();
-            const posts = table("posts", { id: idPrimaryKey(), teamId: integer("team_id") }, {
+            const posts = table("posts", { id: idPrimaryKey(), teamId: bigint().asNumber() }, {
                 foreignKeys: (t) => [foreignKey(t.teamId).references(target)],
             });
 
@@ -328,7 +330,7 @@ describe("SchemaValidator", () => {
             const registry = new SchemaRegistry();
             const teams = table("teams", { id: idPrimaryKey() });
             const users = table("users", { id: idPrimaryKey() });
-            const posts = table("posts", { id: idPrimaryKey(), teamId: integer("team_id"), userId: integer("user_id") }, {
+            const posts = table("posts", { id: idPrimaryKey(), teamId: bigint().asNumber(), userId: bigint().asNumber() }, {
                 foreignKeys: (t) => [foreignKey(t.teamId, t.userId).references(() => [teams.id, users.id])],
             });
 
@@ -350,7 +352,7 @@ describe("SchemaValidator", () => {
         test("a column of a table no scanned file exports is reported as unknown, naming the inline-declaration cause", () => {
             const registry = new SchemaRegistry();
             const teams = table("teams", { id: idPrimaryKey() });
-            const posts = table("posts", { id: idPrimaryKey(), teamId: integer("team_id").references(() => teams.id) });
+            const posts = table("posts", { id: idPrimaryKey(), teamId: foreignId(() => teams.id) });
 
             registry.registerTable(posts, site("Blog", "modules/Blog/PostsTable.ts", "posts"));
 
@@ -369,7 +371,7 @@ describe("SchemaValidator", () => {
             const users = table("users", { id: idPrimaryKey() });
             const tenantUsers = table("users", { id: idPrimaryKey() }, { schema: "tenant_a" });
             const unregisteredUsers = table("users", { id: idPrimaryKey() });
-            const posts = table("posts", { id: idPrimaryKey(), userId: integer("user_id").references(() => unregisteredUsers.id) });
+            const posts = table("posts", { id: idPrimaryKey(), userId: foreignId(() => unregisteredUsers.id) });
 
             registry.registerTable(users, site("Accounts", "modules/Accounts/UsersTable.ts", "users"));
             registry.registerTable(tenantUsers, site("Accounts", "modules/Accounts/TenantUsersTable.ts", "tenantUsers"));
@@ -388,7 +390,7 @@ describe("SchemaValidator", () => {
             const registry = new SchemaRegistry();
             const users = table("users", { id: idPrimaryKey() });
             const tenantUsers = table("users", { id: idPrimaryKey() }, { schema: "tenant_a" });
-            const posts = table("posts", { id: idPrimaryKey(), userId: integer("user_id").references(() => tenantUsers.id) });
+            const posts = table("posts", { id: idPrimaryKey(), userId: foreignId(() => tenantUsers.id) });
 
             registry.registerTable(users, site("Accounts", "modules/Accounts/UsersTable.ts", "users"));
             registry.registerTable(tenantUsers, site("Accounts", "modules/Accounts/TenantUsersTable.ts", "tenantUsers"));
@@ -417,7 +419,7 @@ describe("SchemaValidator", () => {
             const registry = new SchemaRegistry();
             const teams = table("teams", { id: idPrimaryKey() });
             const unregisteredCopy = table("teams", { id: idPrimaryKey() });
-            const posts = table("posts", { id: idPrimaryKey(), teamId: integer("team_id").references(() => unregisteredCopy.id) });
+            const posts = table("posts", { id: idPrimaryKey(), teamId: foreignId(() => unregisteredCopy.id) });
 
             registry.registerTable(teams, site("Crm", "modules/Crm/TeamsTable.ts", "teams"));
             registry.registerTable(posts, site("Blog", "modules/Blog/PostsTable.ts", "posts"));
@@ -428,7 +430,7 @@ describe("SchemaValidator", () => {
         test("a plain { $table, $column } object resolves through the name fallback too — the identity lookup finds no owner", () => {
             const registry = new SchemaRegistry();
             const teams = table("teams", { id: idPrimaryKey() });
-            const posts = table("posts", { id: idPrimaryKey(), teamId: integer("team_id") }, {
+            const posts = table("posts", { id: idPrimaryKey(), teamId: bigint().asNumber() }, {
                 foreignKeys: (t) => [foreignKey(t.teamId).references(() => [{ $table: "teams", $column: "id" }])],
             });
 
@@ -442,7 +444,7 @@ describe("SchemaValidator", () => {
             const registry = new SchemaRegistry();
             const teams = table("teams", { teamId: idPrimaryKey("team_id") });
             const unregisteredCopy = table("teams", { id: idPrimaryKey() });
-            const posts = table("posts", { id: idPrimaryKey(), teamId: integer("team_id").references(() => unregisteredCopy.id) });
+            const posts = table("posts", { id: idPrimaryKey(), teamId: foreignId(() => unregisteredCopy.id) });
 
             registry.registerTable(teams, site("Crm", "modules/Crm/TeamsTable.ts", "teams"));
             registry.registerTable(posts, site("Blog", "modules/Blog/PostsTable.ts", "posts"));
@@ -610,7 +612,7 @@ describe("SchemaValidator", () => {
         test("an idPrimaryKey() column is the primary key, so a reference to it is a key", () => {
             const registry = new SchemaRegistry();
             const teams = table("teams", { id: idPrimaryKey() });
-            const posts = table("posts", { id: idPrimaryKey(), teamId: integer("team_id").references(() => teams.id) });
+            const posts = table("posts", { id: idPrimaryKey(), teamId: foreignId(() => teams.id) });
 
             registry.registerTable(teams, site("Crm", "modules/Crm/TeamsTable.ts", "teams"));
             registry.registerTable(posts, site("Blog", "modules/Blog/PostsTable.ts", "posts"));
@@ -638,7 +640,7 @@ describe("SchemaValidator", () => {
             const teams = table("teams", { id: idPrimaryKey(), name: text() });
             const posts = table("posts", {
                 id: idPrimaryKey(),
-                userId: integer("user_id").references(() => users.id),
+                userId: foreignId(() => users.id),
                 teamName: text("team_name").references(() => teams.name),
             });
 

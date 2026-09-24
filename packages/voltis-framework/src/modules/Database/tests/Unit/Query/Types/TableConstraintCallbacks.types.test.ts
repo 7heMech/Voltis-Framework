@@ -6,7 +6,7 @@ import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryK
 import { index } from "@voltis/modules/Database/Schema/Helpers/index";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
-import { teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { memberships, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
 import { unique } from "@voltis/modules/Database/Schema/Helpers/unique";
@@ -39,6 +39,7 @@ const constrainedColumns = {
     id: idPrimaryKey(),
     email: text(),
     teamId: integer("team_id"),
+    userId: integer(),
     createdAt: timestamptz(),
 };
 
@@ -92,14 +93,14 @@ function callbackPositives(): void
         checks: (constrained) => [check("constrained_team_positive", constrained.teamId.gt(0))],
         foreignKeys: (constrained) => [
             foreignKey(constrained.teamId).references(() => [teams.id], { onDelete: "cascade" }),
-            foreignKey(constrained.teamId, constrained.id)
-                .references(() => [teams.id, users.id], { onUpdate: "restrict", deferrable: "initially deferred" })
-                .name("constrained_composite_fkey"),
+            foreignKey(constrained.userId, constrained.teamId)
+                .references(() => [memberships.userId, memberships.teamId], { onUpdate: "restrict", deferrable: "initially deferred" })
+                .name("constrained_membership_fkey"),
         ],
     });
 
     // The column-level form takes the same vocabulary.
-    text().references(() => teams.id, { deferrable: "initially deferred" });
+    integer().references(() => teams.id, { deferrable: "initially deferred" });
     integer().references(() => users.id, { onDelete: "set null", onUpdate: "no action" });
 }
 
