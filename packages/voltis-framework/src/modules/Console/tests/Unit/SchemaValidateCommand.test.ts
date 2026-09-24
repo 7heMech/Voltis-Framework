@@ -396,6 +396,35 @@ describe("SchemaValidateCommand", () => {
             expect(harness.stdout()).toBe(`${successLine}\n`);
             expect(harness.stderr()).toBe("");
         });
+
+        test("the success line counts enum types, not declaration objects — a column's `.default()` and `.nullable()` copies fold into the type they name, and a second type still counts", async () => {
+            // Four declaration objects reach the registry: the two
+            // exported types, and the two column copies of `planType`
+            // (`.default()` and `.nullable()` each return a new
+            // declaration). They name two Postgres enum types.
+            const root = await createTemporaryRoot();
+
+            await writeFixtureFile(schemaFilePath(root, "Billing", "SubscriptionsTable.ts"), `import { enumType, idPrimaryKey, table } from "${DATABASE_MAIN_PATH}";
+
+export const planType = enumType("plan", ["free", "pro"]);
+export const statusType = enumType("subscription_status", ["active", "cancelled"]);
+
+export const subscriptions = table("subscriptions", {
+    id: idPrimaryKey(),
+    plan: planType.default("free"),
+    previousPlan: planType.nullable(),
+    status: statusType,
+});
+`);
+
+            const harness = createSchemaValidateHarness(root);
+
+            const exitCode = await harness.execute();
+
+            expect(exitCode).toBe(ExitCode.Success);
+            expect(harness.stdout()).toBe("Schema valid: 1 table(s), 2 enum type(s) across 1 file(s) (Billing).\n");
+            expect(harness.stderr()).toBe("");
+        });
     });
 
     describe("handle — rendering findings", () => {

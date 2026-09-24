@@ -117,9 +117,10 @@ describe("TargetPathResolver", () => {
         });
 
         test("a traversal in a directory segment is refused on the shared path — the shared/ branch is the containment root, not the app root", () => {
-            // The segments are the generator's own targetDirectory(), so a
-            // traversal here is unconstructible today; the belt must still
-            // hold on the shared branch exactly as it does on modules/.
+            // The segments are the generator's own targetDirectory(): the
+            // framework's generators never traverse, but a custom
+            // generator's can, and the belt must hold on the shared branch
+            // exactly as it does on modules/.
             const resolver = new TargetPathResolver("/srv/app");
 
             const error = composePathExpectingEscapeError(

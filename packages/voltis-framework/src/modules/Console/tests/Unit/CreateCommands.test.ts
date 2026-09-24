@@ -22,6 +22,7 @@ import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTra
 import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
 import type { ConsoleTask } from "@voltis/modules/Console/Io/TaskList";
+import * as consoleBarrel from "@voltis/modules/Console/main";
 import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
 import type { AnyCommandSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 import { ArgumentKind } from "@voltis/modules/Console/Signature/SignatureDefinitions";
@@ -209,6 +210,107 @@ function expectParsesAsTypeScript(source: string): void
     expect(() => transpiler.transformSync(source)).not.toThrow();
 }
 
+/** The custom generator's stub: a domain exception, an artefact the framework's generators do not scaffold. */
+const domainExceptionStub: string = `import { DomainException } from 'voltis/exceptions';
+
+export class {{ className }} extends DomainException
+{
+    public static readonly displayName: string = '{{ className }}';
+
+    public constructor(message: string, options?: { cause?: unknown })
+    {
+        super(message, options);
+        this.name = '{{ className }}';
+    }
+}
+`;
+
+/**
+ * A custom generator written only against `voltis/console`'s exports,
+ * the way an app writes one: it overrides `deriveClassName()` to
+ * refuse the one name that would shadow its own base class, and
+ * `nextStepsLead()` because its steps are instructions rather than
+ * shell commands.
+ */
+class DomainExceptionCreateCommand extends consoleBarrel.Generator
+{
+    public static override readonly displayName: string = "DomainExceptionCreateCommand";
+
+    public static readonly signature = consoleBarrel.defineSignature("app:create-exception")
+        .argument("name", { description: "The exception name (e.g. InsufficientStock)" })
+        .option("module", { shortcut: "m", description: "Target module (prompted when omitted)" })
+        .flag("force", { description: "Overwrite the file if it already exists" });
+
+    public static readonly description = "Generate a domain exception class.";
+
+    protected artefactLabel(): string
+    {
+        return "Domain exception";
+    }
+
+    protected classNameSuffix(): string
+    {
+        return "Exception";
+    }
+
+    protected targetDirectory(): readonly string[]
+    {
+        return ["Domain", "Exceptions"];
+    }
+
+    protected stubTemplate(_rawInputValues: consoleBarrel.ParsedArgumentValues): string
+    {
+        return domainExceptionStub;
+    }
+
+    protected override deriveClassName(rawName: string): string
+    {
+        const className = super.deriveClassName(rawName);
+
+        if (className === "DomainException")
+        {
+            throw new consoleBarrel.InvalidGeneratorNameError(rawName, {
+                guidance:
+                    `'${rawName}' would name the class DomainException, the base it extends. ` +
+                    "Name the rule that was broken (e.g. 'InsufficientStock').",
+            });
+        }
+
+        return className;
+    }
+
+    protected override nextStepsLead(): string
+    {
+        return "Next steps:";
+    }
+
+    protected override nextSteps(className: string): readonly string[]
+    {
+        return [
+            `Throw ${className} from the aggregate whose rule it guards`,
+            "Map it to a response where the interface layer handles exceptions",
+        ];
+    }
+}
+
+/** The same generator with a target directory that climbs out of `modules/`. */
+class EscapingDomainExceptionCreateCommand extends DomainExceptionCreateCommand
+{
+    protected override targetDirectory(): readonly string[]
+    {
+        return ["..", "..", "config"];
+    }
+}
+
+/** The same generator with a stub token its `stubTokens()` never supplies. */
+class UnrenderableDomainExceptionCreateCommand extends DomainExceptionCreateCommand
+{
+    protected override stubTemplate(): string
+    {
+        return `${domainExceptionStub}// Raised for {{ ticketReference }}\n`;
+    }
+}
+
 describe("create:* generator commands", () => {
     describe("create:command", () => {
         test("writes the command class into the module's Interface/Commands/ with the module-prefixed command name", async () => {
@@ -251,7 +353,7 @@ describe("create:* generator commands", () => {
     });
 
     describe("create:controller", () => {
-        test("writes the definition-class + bindController pair into Interface/Controllers/ and hints at route registration", async () => {
+        test("writes the definition-class + bindController pair into Interface/Controllers/ and hints at route registration under an instructions lead", async () => {
             await shapeAsVoltisApp(["Billing"]);
             const io = new FakeConsoleIo();
 
@@ -267,6 +369,9 @@ describe("create:* generator commands", () => {
             expectParsesAsTypeScript(generated);
 
             expect(io.commandHints).toEqual(["Register a route for LinkController in modules/Billing/Interface/Routes/"]);
+            // An instruction, never pasted into a shell — so not under the
+            // default `Next, run:` lead.
+            expect(io.commandHintLeads).toEqual(["Next steps:"]);
         });
 
         test("a --shared flag is ignored by generators without shared-target support — the file still lands in the module", async () => {
@@ -1129,6 +1234,131 @@ describe("create:* generator commands", () => {
             );
 
             expect(error.message).toContain("Cannot derive a class name from ''");
+        });
+    });
+
+    describe("a custom generator written against voltis/console's exports", () => {
+        test("writes into its own targetDirectory() under its derived class name, names the file with its artefactLabel(), and prints its steps under its own nextStepsLead()", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(DomainExceptionCreateCommand, { name: "insufficient-stock", module: "Billing" }, io);
+
+            expect(exitCode).toBe(0);
+
+            const targetRelativePath = "modules/Billing/Domain/Exceptions/InsufficientStockException.ts";
+            const generated = await readGeneratedFile(targetRelativePath);
+
+            expect(generated).toContain("export class InsufficientStockException extends DomainException");
+            expectParsesAsTypeScript(generated);
+            expect(io.successLines).toEqual([`Domain exception created: ${targetRelativePath}`]);
+            expect(io.commandHintLeads).toEqual(["Next steps:"]);
+            expect(io.commandHints).toEqual([
+                "Throw InsufficientStockException from the aggregate whose rule it guards",
+                "Map it to a response where the interface layer handles exceptions",
+            ]);
+        });
+
+        test("its deriveClassName() override refuses the name that would shadow its own base with the exported InvalidGeneratorNameError and its own guidance, before any write", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            const error = await runGeneratorExpectingError(
+                DomainExceptionCreateCommand,
+                { name: "domain", module: "Billing" },
+                consoleBarrel.InvalidGeneratorNameError,
+                io
+            );
+
+            expect(error.code).toBe("invalid-generator-name");
+            expect(error.message).toBe(
+                "Cannot derive a class name from 'domain'. 'domain' would name the class DomainException, the base it extends. " +
+                "Name the rule that was broken (e.g. 'InsufficientStock')."
+            );
+            expect(io.startedTaskTitles).toEqual([]);
+            expect(directoryExists("modules/Billing/Domain/Exceptions")).toBe(false);
+        });
+
+        test("the base's name rules still run first — the artefact word alone is refused with the base's guidance, not the override's", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            const error = await runGeneratorExpectingError(
+                DomainExceptionCreateCommand,
+                { name: "exception", module: "Billing" },
+                consoleBarrel.InvalidGeneratorNameError
+            );
+
+            expect(error.message).toContain("'exception' names only the artefact type — nothing remains once the 'Exception' suffix is applied.");
+            expect(error.message).not.toContain("the base it extends");
+        });
+
+        test("an existing target without --force is refused with the exported GeneratorTargetExistsError, and the file is untouched", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const existingContents = "// original contents — must survive\n";
+            const targetRelativePath = "modules/Billing/Domain/Exceptions/InsufficientStockException.ts";
+            await writeFixtureFile(joinPath(tempBasePath, targetRelativePath), existingContents);
+
+            const error = await runGeneratorExpectingError(
+                DomainExceptionCreateCommand,
+                { name: "insufficient-stock", module: "Billing" },
+                consoleBarrel.GeneratorTargetExistsError
+            );
+
+            expect(error.targetPath).toBe(targetRelativePath);
+            expect(error.message).toBe(`'${targetRelativePath}' already exists. Pass --force to overwrite it.`);
+            expect(await readGeneratedFile(targetRelativePath)).toBe(existingContents);
+        });
+
+        test("a run outside an app root is refused with the exported NotAVoltisAppRootError", async () => {
+            // tempBasePath is a bare directory — no package.json, no bootstrap/App.ts.
+            const error = await runGeneratorExpectingError(
+                DomainExceptionCreateCommand,
+                { name: "insufficient-stock", module: "Billing" },
+                consoleBarrel.NotAVoltisAppRootError
+            );
+
+            expect(error.message).toBe(
+                `'${tempBasePath}' does not look like a Voltis application root ` +
+                "(expected a package.json and a bootstrap/App.ts). Run generators from your app's root directory."
+            );
+        });
+
+        test("a stub token its stubTokens() never supplies is refused with the exported StubRenderingError, before any write", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            const error = await runGeneratorExpectingError(
+                UnrenderableDomainExceptionCreateCommand,
+                { name: "insufficient-stock", module: "Billing" },
+                consoleBarrel.StubRenderingError,
+                io
+            );
+
+            expect(error.message).toBe(
+                "Stub rendering is missing values for: ticketReference. " +
+                "Every {{ token }} in a stub template must have a matching token entry."
+            );
+            expect(io.startedTaskTitles).toEqual([]);
+            expect(directoryExists("modules/Billing/Domain/Exceptions")).toBe(false);
+        });
+
+        test("a targetDirectory() that climbs out of modules/ is refused with the exported GeneratorPathEscapeError, before any write", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            const error = await runGeneratorExpectingError(
+                EscapingDomainExceptionCreateCommand,
+                { name: "insufficient-stock", module: "Billing" },
+                consoleBarrel.GeneratorPathEscapeError,
+                io
+            );
+
+            expect(error.message).toBe(
+                `Refusing to generate '${joinPath(tempBasePath, "config", "InsufficientStockException.ts")}' — it resolves outside ` +
+                `'${joinPath(tempBasePath, "modules")}'. Generated artefacts must stay inside the application tree they target.`
+            );
+            expect(io.startedTaskTitles).toEqual([]);
+            expect(directoryExists("config")).toBe(false);
         });
     });
 

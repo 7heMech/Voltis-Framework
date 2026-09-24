@@ -85,8 +85,14 @@ export class SchemaValidateCommand extends Command
 
         const modules = [...new Set(report.loadedFiles.map((file) => file.source.module))].sort();
 
+        // The registry holds one entry per enum declaration object, and a
+        // column modifier returns a copy of the declaration
+        // (`planType.default('free')`), so the line counts the types the
+        // objects name.
+        const enumTypeCount = new Set(report.registry.enums().map((registeredEnum) => registeredEnum.identityKey)).size;
+
         this.io.success(
-            `Schema valid: ${report.registry.tables().length} table(s), ${report.registry.enums().length} enum type(s) across ` +
+            `Schema valid: ${report.registry.tables().length} table(s), ${enumTypeCount} enum type(s) across ` +
             `${report.loadedFiles.length} file(s) (${this.io.sanitise(modules.join(", "))}).`
         );
 

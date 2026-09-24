@@ -56,10 +56,11 @@ export class TargetPathResolver
     /**
      * Containment belt for the write boundary: a composed target must
      * stay inside the app branch it aims at (`modules/` or `shared/`).
-     * Upstream validation (class-name regex, module membership against
-     * real directories) makes an escape unconstructible today — the
-     * assertion exists so a future loosening of either validator can
-     * never silently become a write outside the intended tree.
+     * The framework's own generators never escape — the class-name
+     * regex and module membership against real directories keep them
+     * in — but a custom generator's `targetDirectory()` segments or
+     * `deriveClassName()` override can, and this check refuses the
+     * target before anything is written.
      */
     private assertContainedIn(containmentPath: string, candidatePath: string): string
     {

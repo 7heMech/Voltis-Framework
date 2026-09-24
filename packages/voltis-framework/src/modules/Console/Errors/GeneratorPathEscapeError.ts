@@ -1,11 +1,12 @@
 import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
 
 /**
- * Thrown when a composed generator target path resolves outside the
- * app root. Upstream validation (class-name regex, module membership
- * against real directories) makes this unconstructible today — the
- * assertion exists so a future loosening of either validator can
- * never silently become a file write outside the application.
+ * Thrown when a composed generator target resolves outside the tree it
+ * aims at — `modules/` or `shared/`. The framework's own generators
+ * never reach it: the class-name regex and module membership against
+ * real directories keep their targets inside. A custom generator's
+ * `targetDirectory()` segments or `deriveClassName()` override can,
+ * and this refusal is what keeps its write inside the application.
  */
 export class GeneratorPathEscapeError extends ConsoleError
 {

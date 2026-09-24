@@ -38,6 +38,12 @@ export class ControllerCreateCommand extends Generator
         return controllerStub;
     }
 
+    /** The route step is an instruction, not a shell command. */
+    protected override nextStepsLead(): string
+    {
+        return "Next steps:";
+    }
+
     protected override nextSteps(className: string, targetModuleName: string | null): readonly string[]
     {
         if (targetModuleName === null)
