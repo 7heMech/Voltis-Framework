@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
 import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
-import type { ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
 import type { OutputPreferences } from "@voltis/modules/Console/Io/OutputPreferences";
 import { StylePalette } from "@voltis/modules/Console/Io/StylePalette";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
+import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * ConsoleIo write-side coverage: the synchronous write verbs, their
@@ -26,50 +26,7 @@ const GRAY_OPEN = `${ANSI_ESCAPE}[90m`;
 const CYAN_OPEN = `${ANSI_ESCAPE}[36m`;
 const BOLD_OPEN = `${ANSI_ESCAPE}[1m`;
 
-type CapturedStreams = {
-    readonly streams: ConsoleIoStreams;
-    readonly stdout: () => string;
-    readonly stderr: () => string;
-};
-
-type CapturedStreamOptions = {
-    readonly stdoutIsTty?: boolean;
-    readonly stderrIsTty?: boolean;
-};
-
-function createCapturedStreams(options?: CapturedStreamOptions): CapturedStreams
-{
-    let stdoutText = "";
-    let stderrText = "";
-
-    const stdoutStream = {
-        isTTY: options?.stdoutIsTty ?? false,
-        write: function (chunk: string): boolean
-        {
-            stdoutText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    const stderrStream = {
-        isTTY: options?.stderrIsTty ?? false,
-        write: function (chunk: string): boolean
-        {
-            stderrText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    return {
-        streams: { stdout: stdoutStream, stderr: stderrStream },
-        stdout: () => stdoutText,
-        stderr: () => stderrText,
-    };
-}
-
-function createIo(preferenceOverrides: Partial<OutputPreferences>, captured: CapturedStreams): ConsoleIo
+function createIo(preferenceOverrides: Partial<OutputPreferences>, captured: CapturedConsoleStreams): ConsoleIo
 {
     const preferences: OutputPreferences = {
         verbosity: Verbosity.Normal,
@@ -119,28 +76,28 @@ describe("ConsoleIo", () => {
         });
 
         test("Always forces ANSI on even when stdout is not a TTY", () => {
-            const captured = createCapturedStreams({ stdoutIsTty: false });
+            const captured = CapturedConsoleStreams.create({ stdoutIsTty: false });
             const io = createIo({ ansiMode: AnsiMode.Always }, captured);
 
             expect(io.ansiEnabled).toBe(true);
         });
 
         test("Never forces ANSI off even when stdout is a TTY", () => {
-            const captured = createCapturedStreams({ stdoutIsTty: true });
+            const captured = CapturedConsoleStreams.create({ stdoutIsTty: true });
             const io = createIo({ ansiMode: AnsiMode.Never }, captured);
 
             expect(io.ansiEnabled).toBe(false);
         });
 
         test("Auto follows the stdout TTY probe — on for a terminal", () => {
-            const captured = createCapturedStreams({ stdoutIsTty: true });
+            const captured = CapturedConsoleStreams.create({ stdoutIsTty: true });
             const io = createIo({ ansiMode: AnsiMode.Auto }, captured);
 
             expect(io.ansiEnabled).toBe(true);
         });
 
         test("Auto follows the stdout TTY probe — off for a pipe", () => {
-            const captured = createCapturedStreams({ stdoutIsTty: false });
+            const captured = CapturedConsoleStreams.create({ stdoutIsTty: false });
             const io = createIo({ ansiMode: AnsiMode.Auto }, captured);
 
             expect(io.ansiEnabled).toBe(false);
@@ -149,21 +106,21 @@ describe("ConsoleIo", () => {
 
     describe("styles getter — exposes the same palette the write verbs use", () => {
         test("returns a StylePalette instance", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             expect(io.styles).toBeInstanceOf(StylePalette);
         });
 
         test("under Never the exposed palette styles to plain text", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({ ansiMode: AnsiMode.Never }, captured);
 
             expect(io.styles.info("plain")).toBe("plain");
         });
 
         test("under Always the styling seen through the getter matches what a verb writes", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({ ansiMode: AnsiMode.Always }, captured);
 
             io.info("linked");
@@ -193,7 +150,7 @@ describe("ConsoleIo", () => {
         for (const expectation of stateExpectations)
         {
             test(`at ${expectation.levelName} the getters report the level and its cumulative thresholds`, () => {
-                const captured = createCapturedStreams();
+                const captured = CapturedConsoleStreams.create();
                 const io = createIo({ verbosity: expectation.level }, captured);
 
                 expect(io.verbosity).toBe(expectation.level);
@@ -207,7 +164,7 @@ describe("ConsoleIo", () => {
 
     describe("interactive — the defensive re-gate on top of the resolved preference", () => {
         test("interactive when the preference is on, both ends are TTYs, and the run is not quiet", () => {
-            const captured = createCapturedStreams({ stdoutIsTty: true });
+            const captured = CapturedConsoleStreams.create({ stdoutIsTty: true });
 
             const isInteractive = withStdinTty(true, () => createIo({ interactive: true }, captured).interactive);
 
@@ -215,7 +172,7 @@ describe("ConsoleIo", () => {
         });
 
         test("a quiet run is never interactive, even with TTYs on both ends", () => {
-            const captured = createCapturedStreams({ stdoutIsTty: true });
+            const captured = CapturedConsoleStreams.create({ stdoutIsTty: true });
 
             const isInteractive = withStdinTty(true, () =>
                 createIo({ interactive: true, verbosity: Verbosity.Quiet }, captured).interactive);
@@ -224,7 +181,7 @@ describe("ConsoleIo", () => {
         });
 
         test("interactive: false in the preferences wins over a fully interactive terminal", () => {
-            const captured = createCapturedStreams({ stdoutIsTty: true });
+            const captured = CapturedConsoleStreams.create({ stdoutIsTty: true });
 
             const isInteractive = withStdinTty(true, () => createIo({ interactive: false }, captured).interactive);
 
@@ -232,7 +189,7 @@ describe("ConsoleIo", () => {
         });
 
         test("a piped stdout (not a TTY) disables interactivity", () => {
-            const captured = createCapturedStreams({ stdoutIsTty: false });
+            const captured = CapturedConsoleStreams.create({ stdoutIsTty: false });
 
             const isInteractive = withStdinTty(true, () => createIo({ interactive: true }, captured).interactive);
 
@@ -240,7 +197,7 @@ describe("ConsoleIo", () => {
         });
 
         test("a piped stdin (not a TTY) disables interactivity", () => {
-            const captured = createCapturedStreams({ stdoutIsTty: true });
+            const captured = CapturedConsoleStreams.create({ stdoutIsTty: true });
 
             const isInteractive = withStdinTty(false, () => createIo({ interactive: true }, captured).interactive);
 
@@ -250,7 +207,7 @@ describe("ConsoleIo", () => {
 
     describe("write verbs — plain output under AnsiMode.Never", () => {
         test("line writes the exact message to stdout with a trailing newline, touching nothing on stderr", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.line("plain message");
@@ -260,7 +217,7 @@ describe("ConsoleIo", () => {
         });
 
         test("newline() writes a single blank line by default", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.newline();
@@ -269,7 +226,7 @@ describe("ConsoleIo", () => {
         });
 
         test("newline(3) writes exactly three blank lines", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.newline(3);
@@ -278,7 +235,7 @@ describe("ConsoleIo", () => {
         });
 
         test("newline(0) writes nothing", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.newline(0);
@@ -287,7 +244,7 @@ describe("ConsoleIo", () => {
         });
 
         test("info writes the plain message to stdout", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.info("build ready");
@@ -297,7 +254,7 @@ describe("ConsoleIo", () => {
         });
 
         test("comment writes the plain message to stdout", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.comment("aside");
@@ -306,7 +263,7 @@ describe("ConsoleIo", () => {
         });
 
         test("question writes the plain message to stdout", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.question("continue?");
@@ -315,7 +272,7 @@ describe("ConsoleIo", () => {
         });
 
         test("success carries no tick glyph when ANSI is off — output must stay copy-paste plain", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.success("migrated");
@@ -324,7 +281,7 @@ describe("ConsoleIo", () => {
         });
 
         test("warn targets stderr, not stdout", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.warn("deprecated flag");
@@ -334,7 +291,7 @@ describe("ConsoleIo", () => {
         });
 
         test("error targets stderr, not stdout", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.error("boom");
@@ -344,7 +301,7 @@ describe("ConsoleIo", () => {
         });
 
         test("alert writes a padded message framed by blank lines on stderr", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.alert("disk full");
@@ -354,7 +311,7 @@ describe("ConsoleIo", () => {
         });
 
         test("commandHint frames a single command with the default lead and two-space indentation", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.commandHint("bun voltis migrate");
@@ -363,7 +320,7 @@ describe("ConsoleIo", () => {
         });
 
         test("commandHint accepts a custom lead line", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.commandHint("bun voltis serve", { lead: "Then start the server:" });
@@ -372,7 +329,7 @@ describe("ConsoleIo", () => {
         });
 
         test("commandHint renders every command in an array on its own indented line", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.commandHint(["bun install", "bun voltis serve"]);
@@ -381,7 +338,7 @@ describe("ConsoleIo", () => {
         });
 
         test("commandHint with an empty command array still prints the lead framing (degenerate but harmless)", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.commandHint([]);
@@ -390,7 +347,7 @@ describe("ConsoleIo", () => {
         });
 
         test("no verb leaks an escape sequence anywhere when ANSI is off", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.line("line");
@@ -410,7 +367,7 @@ describe("ConsoleIo", () => {
 
     describe("write verbs — styled output under AnsiMode.Always", () => {
         test("info styles the message blue", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({ ansiMode: AnsiMode.Always }, captured);
 
             io.info("build ready");
@@ -420,7 +377,7 @@ describe("ConsoleIo", () => {
         });
 
         test("comment styles the message gray", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({ ansiMode: AnsiMode.Always }, captured);
 
             io.comment("aside");
@@ -429,7 +386,7 @@ describe("ConsoleIo", () => {
         });
 
         test("question styles the message cyan", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({ ansiMode: AnsiMode.Always }, captured);
 
             io.question("continue?");
@@ -438,7 +395,7 @@ describe("ConsoleIo", () => {
         });
 
         test("success leads with the tick glyph and styles the message green", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({ ansiMode: AnsiMode.Always }, captured);
 
             io.success("migrated");
@@ -448,7 +405,7 @@ describe("ConsoleIo", () => {
         });
 
         test("warn styles the stderr message yellow", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({ ansiMode: AnsiMode.Always }, captured);
 
             io.warn("deprecated flag");
@@ -457,7 +414,7 @@ describe("ConsoleIo", () => {
         });
 
         test("error styles the stderr message bold red", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({ ansiMode: AnsiMode.Always }, captured);
 
             io.error("boom");
@@ -467,7 +424,7 @@ describe("ConsoleIo", () => {
         });
 
         test("alert renders the padded message as white-on-red", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({ ansiMode: AnsiMode.Always }, captured);
 
             io.alert("disk full");
@@ -478,7 +435,7 @@ describe("ConsoleIo", () => {
         });
 
         test("commandHint styles each command bold cyan for visual lift while keeping the two-space indent", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({ ansiMode: AnsiMode.Always }, captured);
 
             io.commandHint("bun voltis migrate");
@@ -491,7 +448,7 @@ describe("ConsoleIo", () => {
 
     describe("quiet mode — noise is silenced, failures are not", () => {
         test("quiet suppresses every noise verb on both streams", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({ verbosity: Verbosity.Quiet }, captured);
 
             io.line("line");
@@ -508,7 +465,7 @@ describe("ConsoleIo", () => {
         });
 
         test("error still emits on stderr under quiet", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({ verbosity: Verbosity.Quiet }, captured);
 
             io.error("boom");
@@ -517,7 +474,7 @@ describe("ConsoleIo", () => {
         });
 
         test("alert still emits its full padded block on stderr under quiet", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({ verbosity: Verbosity.Quiet }, captured);
 
             io.alert("disk full");
@@ -528,7 +485,7 @@ describe("ConsoleIo", () => {
 
     describe("WriteOptions.verbosity — per-line minimum thresholds", () => {
         test("a Verbose-gated line is suppressed at Normal", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({ verbosity: Verbosity.Normal }, captured);
 
             io.line("verbose detail", { verbosity: Verbosity.Verbose });
@@ -537,7 +494,7 @@ describe("ConsoleIo", () => {
         });
 
         test("a Verbose-gated line emits at Verbose", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({ verbosity: Verbosity.Verbose }, captured);
 
             io.line("verbose detail", { verbosity: Verbosity.Verbose });
@@ -546,14 +503,14 @@ describe("ConsoleIo", () => {
         });
 
         test("a Debug-gated line stays suppressed at VeryVerbose and emits at Debug", () => {
-            const capturedAtVeryVerbose = createCapturedStreams();
+            const capturedAtVeryVerbose = CapturedConsoleStreams.create();
             const ioAtVeryVerbose = createIo({ verbosity: Verbosity.VeryVerbose }, capturedAtVeryVerbose);
 
             ioAtVeryVerbose.line("debug detail", { verbosity: Verbosity.Debug });
 
             expect(capturedAtVeryVerbose.stdout()).toBe("");
 
-            const capturedAtDebug = createCapturedStreams();
+            const capturedAtDebug = CapturedConsoleStreams.create();
             const ioAtDebug = createIo({ verbosity: Verbosity.Debug }, capturedAtDebug);
 
             ioAtDebug.line("debug detail", { verbosity: Verbosity.Debug });
@@ -562,7 +519,7 @@ describe("ConsoleIo", () => {
         });
 
         test("info honours the same per-line minimum as line", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({ verbosity: Verbosity.Normal }, captured);
 
             io.info("verbose info", { verbosity: Verbosity.Verbose });
@@ -571,14 +528,14 @@ describe("ConsoleIo", () => {
         });
 
         test("warn with a verbosity minimum stays silent below it and emits on stderr at it", () => {
-            const capturedBelow = createCapturedStreams();
+            const capturedBelow = CapturedConsoleStreams.create();
             const ioBelow = createIo({ verbosity: Verbosity.Normal }, capturedBelow);
 
             ioBelow.warn("verbose warning", { verbosity: Verbosity.Verbose });
 
             expect(capturedBelow.stderr()).toBe("");
 
-            const capturedAt = createCapturedStreams();
+            const capturedAt = CapturedConsoleStreams.create();
             const ioAt = createIo({ verbosity: Verbosity.Verbose }, capturedAt);
 
             ioAt.warn("verbose warning", { verbosity: Verbosity.Verbose });
@@ -589,7 +546,7 @@ describe("ConsoleIo", () => {
 
     describe("adversarial input — write verbs must never corrupt a message", () => {
         test("emoji and multi-byte text pass through line unmangled", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
             const message = "\u{1F680} caf" + String.fromCharCode(0xe9) + " \u{1F30D}";
 
@@ -599,7 +556,7 @@ describe("ConsoleIo", () => {
         });
 
         test("combining marks survive a styled verb without silent normalisation", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
             const decomposed = "e" + String.fromCharCode(0x0301); // e + U+0301 combining acute
 
@@ -610,7 +567,7 @@ describe("ConsoleIo", () => {
         });
 
         test("an empty message still writes a bare newline", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.line("");
@@ -619,7 +576,7 @@ describe("ConsoleIo", () => {
         });
 
         test("an embedded newline in a message passes through untouched", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             io.line("first\nsecond");
@@ -630,14 +587,14 @@ describe("ConsoleIo", () => {
 
     describe("sanitise — the untrusted-echo guard", () => {
         test("strips control characters from an untrusted value so it can be interpolated into a verb", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo({}, captured);
 
             expect(io.sanitise("a\u0000b\u001B[2Kc")).toBe("ab[2Kc");
         });
 
         test("sanitising the value keeps the verb's own palette styling intact — only the injected introducer is defanged", () => {
-            const captured = createCapturedStreams({ stdoutIsTty: true, stderrIsTty: true });
+            const captured = CapturedConsoleStreams.create({ stdoutIsTty: true, stderrIsTty: true });
             const io = createIo({ ansiMode: AnsiMode.Always }, captured);
 
             io.error(io.sanitise("\u001B[31minjected"));

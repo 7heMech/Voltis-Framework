@@ -11,7 +11,7 @@ import {
 } from "@voltis/modules/Console/Invocation/ConsoleCommandInvoker";
 import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
 import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
+import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
 import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
 import { defineSignature, type AnyCommandSignature } from "@voltis/modules/Console/Signature/CommandSignature";
@@ -19,6 +19,7 @@ import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
 import { CommandValidation } from "@voltis/modules/Console/Validation/CommandValidation";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
+import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
@@ -27,44 +28,6 @@ import {
 } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { v } from "@voltis/modules/Validation/Helpers/v";
-
-type CapturedStreams = {
-    readonly streams: ConsoleIoStreams;
-    readonly stdout: () => string;
-    readonly stderr: () => string;
-};
-
-function createCapturedStreams(): CapturedStreams
-{
-    let stdoutText = "";
-    let stderrText = "";
-
-    const stdoutStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stdoutText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    const stderrStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stderrText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    return {
-        streams: { stdout: stdoutStream, stderr: stderrStream },
-        stdout: () => stdoutText,
-        stderr: () => stderrText,
-    };
-}
 
 /**
  * A per-test invocation world: one captured `ConsoleIo`, one `Input`,
@@ -86,7 +49,7 @@ type InvocationHarness = {
 
 function createInvocationHarness(values: ParsedArgumentValues = {}): InvocationHarness
 {
-    const captured = createCapturedStreams();
+    const captured = CapturedConsoleStreams.create();
     const io = new ConsoleIo(
         { verbosity: Verbosity.Normal, interactive: false, ansiMode: AnsiMode.Never },
         captured.streams
@@ -107,8 +70,8 @@ function createInvocationHarness(values: ParsedArgumentValues = {}): InvocationH
         input: input,
         io: io,
         context: context,
-        stdout: captured.stdout,
-        stderr: captured.stderr,
+        stdout: () => captured.stdout(),
+        stderr: () => captured.stderr(),
         invoke: (commandClass, overrides) => invoker.invoke({
             commandClass: commandClass,
             createInstance: () => new commandClass(),

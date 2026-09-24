@@ -11,7 +11,7 @@ import { ConsoleExceptionResolver } from "@voltis/modules/Console/ExceptionHandl
 import { Input } from "@voltis/modules/Console/Input/Input";
 import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
 import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
+import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
@@ -21,6 +21,7 @@ import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionRepo
 import type { ExceptionConstructor } from "@voltis/modules/ExceptionHandling/Types/ExceptionConstructor";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { Application } from "@voltis/modules/System/Application";
+import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 import {
     ensureTestLoggerBootstrapped,
     flushTestLogger,
@@ -93,19 +94,6 @@ class SuppressingConsoleHandler extends ConsoleExceptionHandler
 // Helpers
 // ---------------------------------------------------------------------------
 
-function createCapturedStreams(): ConsoleIoStreams
-{
-    const silentStream = {
-        isTTY: false,
-        write: function (_chunk: string): boolean
-        {
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    return { stdout: silentStream, stderr: silentStream };
-}
-
 /**
  * Dispatch-focused tests use the bootless tier (`application: null`) so
  * report entries are skipped by design and never leak into the shared
@@ -116,7 +104,7 @@ function makeContext(options?: { readonly booted?: boolean }): CommandContext
 {
     const io = new ConsoleIo(
         { verbosity: Verbosity.Normal, interactive: false, ansiMode: AnsiMode.Never },
-        createCapturedStreams()
+        CapturedConsoleStreams.create().streams
     );
 
     return new CommandContext({

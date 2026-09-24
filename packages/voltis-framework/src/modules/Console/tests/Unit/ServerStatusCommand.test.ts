@@ -10,12 +10,13 @@ import { ServerStatusCommand } from "@voltis/modules/Console/Commands/ServerStat
 import { Input } from "@voltis/modules/Console/Input/Input";
 import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
 import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
+import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
 import { ServerCaptureLog } from "@voltis/modules/Console/ServerControl/ServerCaptureLog";
 import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
 import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
 import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/ServerStatusFile";
+import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * `voltis server:status` driven directly through `handle()` on the
@@ -29,44 +30,6 @@ import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/Serve
  * The command is read-only by contract — every not-running scenario
  * also asserts the instance files survive byte-identical.
  */
-type CapturedStreams = {
-    readonly streams: ConsoleIoStreams;
-    readonly stdout: () => string;
-    readonly stderr: () => string;
-};
-
-function createCapturedStreams(): CapturedStreams
-{
-    let stdoutText = "";
-    let stderrText = "";
-
-    const stdoutStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stdoutText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    const stderrStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stderrText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    return {
-        streams: { stdout: stdoutStream, stderr: stderrStream },
-        stdout: () => stdoutText,
-        stderr: () => stderrText,
-    };
-}
-
 type CommandHarness = {
     readonly execute: () => Promise<number>;
     readonly stdout: () => string;
@@ -75,7 +38,7 @@ type CommandHarness = {
 
 function createServerStatusHarness(basePath: string): CommandHarness
 {
-    const captured = createCapturedStreams();
+    const captured = CapturedConsoleStreams.create();
 
     // Non-TTY captured streams force interactive === false and
     // AnsiMode.Never keeps every asserted substring escape-free.
@@ -108,8 +71,8 @@ function createServerStatusHarness(basePath: string): CommandHarness
 
     return {
         execute: () => command.handle(),
-        stdout: captured.stdout,
-        stderr: captured.stderr,
+        stdout: () => captured.stdout(),
+        stderr: () => captured.stderr(),
     };
 }
 

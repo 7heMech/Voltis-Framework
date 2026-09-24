@@ -5,11 +5,13 @@ import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily
 import { NullPlacement } from "@voltis/modules/Database/Query/Ast/NullPlacement";
 import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
 import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
 import { SortDirection } from "@voltis/modules/Database/Query/Ast/SortDirection";
 import { and } from "@voltis/modules/Database/Query/Helpers/and";
 import { coalesce } from "@voltis/modules/Database/Query/Helpers/coalesce";
 import { archive, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
 import { or } from "@voltis/modules/Database/Query/Helpers/or";
 import { sum } from "@voltis/modules/Database/Query/Helpers/sum";
 import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
@@ -23,6 +25,9 @@ import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
  */
 
 const dialect = new PostgresDialect();
+
+/** Built for its nodes alone: the subquery cases below never execute, so the default target refuses every call. */
+const builders = new QueryBuilderFactory(buildQueryBuilderDependencies());
 
 function captureQueryBuildError(work: () => unknown): QueryBuildError
 {
@@ -211,6 +216,32 @@ describe("Expression", () => {
             const error = captureQueryBuildError(() => users.email.in([Promise.resolve("x") as never]));
 
             expect(error.message).toContain("an array holding a non-value element is not a database value");
+        });
+
+        test("a single-column subquery over a plaintext column builds an in_subquery node carrying the statement", () => {
+            const condition = users.email.in(builders.from(users).select(users.email).single());
+
+            expect(condition.node).toMatchObject({
+                kind: "in_subquery",
+                expression: { kind: "column", table: "users", column: "email" },
+                statement: { kind: "select" },
+                negated: false,
+            });
+            expect(users.email.notIn(builders.from(users).select(users.email).single()).node).toMatchObject({ kind: "in_subquery", negated: true });
+            expect(condition.referencedAliases).toEqual(["users"]);
+        });
+
+        test.each([
+            ["in", (): unknown => users.email.in(builders.from(users).select(users.journal).single() as never)],
+            ["notIn", (): unknown => users.email.notIn(builders.from(users).select(users.journal).single() as never)],
+        ])("%s() refuses a subquery whose one selected column is encrypted — a plaintext matched against tokens finds nothing", (verb, work) => {
+            // The left-hand column is plaintext, so the comparable
+            // guard passes and the refusal is the subquery guard's own:
+            // it reads the family of the statement's one projected item.
+            const error = captureQueryBuildError(work);
+
+            expect(error.message).toContain(`${verb}() cannot match against a subquery that selects an encrypted column`);
+            expect(error.message).toContain("no plaintext would ever match; read the rows and compare in the application");
         });
     });
 

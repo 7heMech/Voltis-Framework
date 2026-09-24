@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
@@ -15,6 +16,7 @@ import { FacadeCreateCommand } from "@voltis/modules/Console/Generators/FacadeCr
 import type { Generator } from "@voltis/modules/Console/Generators/Generator";
 import { MiddlewareCreateCommand } from "@voltis/modules/Console/Generators/MiddlewareCreateCommand";
 import { RequestCreateCommand } from "@voltis/modules/Console/Generators/RequestCreateCommand";
+import { TableCreateCommand } from "@voltis/modules/Console/Generators/TableCreateCommand";
 import { Input } from "@voltis/modules/Console/Input/Input";
 import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
 import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
@@ -22,6 +24,7 @@ import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCha
 import type { ConsoleTask } from "@voltis/modules/Console/Io/TaskList";
 import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
 import type { AnyCommandSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { ArgumentKind } from "@voltis/modules/Console/Signature/SignatureDefinitions";
 import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
 import { GeneratedStubTypeChecker } from "@voltis/modules/Testing/Internal/TypeScript/GeneratedStubTypeChecker";
 
@@ -177,6 +180,18 @@ async function runGeneratorExpectingError<ErrorType extends Error>(
 async function readGeneratedFile(relativePath: string): Promise<string>
 {
     return readFile(joinPath(tempBasePath, relativePath), "utf-8");
+}
+
+/**
+ * Whether a DIRECTORY under the app root exists — the "no write
+ * happened" pin for a refusal that must fire before the directories
+ * task. Deliberately `existsSync` rather than `Bun.file(...).exists()`:
+ * `Bun.file` answers for regular files only and reports `false` for an
+ * existing directory, so a directory pin through it could never fail.
+ */
+function directoryExists(relativePath: string): boolean
+{
+    return existsSync(joinPath(tempBasePath, relativePath));
 }
 
 /**
@@ -502,6 +517,381 @@ describe("create:* generator commands", () => {
         });
     });
 
+    describe("create:table", () => {
+        const schemaDirectory = "modules/Billing/Infrastructure/Persistence/Schema";
+
+        describe("command metadata and signature", () => {
+            test("carries an explicit displayName and the one-line description the command list renders", () => {
+                expect(TableCreateCommand.displayName).toBe("TableCreateCommand");
+                expect(TableCreateCommand.description).toBe(
+                    "Generate a table() declaration file under Infrastructure/Persistence/Schema/."
+                );
+            });
+
+            test("the signature is create:table with one required name argument", () => {
+                expect(TableCreateCommand.signature.commandName).toBe("create:table");
+                expect(TableCreateCommand.signature.argumentDefinitions).toEqual([
+                    {
+                        name: "name",
+                        kind: ArgumentKind.Single,
+                        required: true,
+                        defaultValue: null,
+                        description: "The table name in any case (users, CalendarEvents, calendar-events)",
+                    },
+                ]);
+            });
+
+            test("the signature declares the valued --module option with the -m shortcut and the shared, uuid and force flags — in that order, nothing else", () => {
+                expect(TableCreateCommand.signature.optionDefinitions).toEqual([
+                    {
+                        name: "module",
+                        shortcut: "m",
+                        takesValue: true,
+                        array: false,
+                        required: false,
+                        defaultValue: null,
+                        description: "Target module (prompted when omitted)",
+                    },
+                    {
+                        name: "shared",
+                        shortcut: null,
+                        takesValue: false,
+                        array: false,
+                        required: false,
+                        defaultValue: null,
+                        description: "Target shared/Infrastructure/Persistence/Schema/ instead of a module",
+                    },
+                    {
+                        name: "uuid",
+                        shortcut: null,
+                        takesValue: false,
+                        array: false,
+                        required: false,
+                        defaultValue: null,
+                        description: "Declare a uuid primary key (uuidPrimaryKey()) instead of idPrimaryKey()",
+                    },
+                    {
+                        name: "force",
+                        shortcut: null,
+                        takesValue: false,
+                        array: false,
+                        required: false,
+                        defaultValue: null,
+                        description: "Overwrite the file if it already exists",
+                    },
+                ]);
+            });
+        });
+
+        test("writes the table() declaration into the module's Infrastructure/Persistence/Schema/ as <Name>Table.ts exporting a camelCase const over the snake_case SQL name", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(TableCreateCommand, { name: "users", module: "Billing" }, io);
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile(`${schemaDirectory}/UsersTable.ts`);
+
+            expect(generated).toContain("import { idPrimaryKey, table, timestamps } from 'voltis/database';");
+            expect(generated).toContain(" * The users table as the query builder types it — a");
+            expect(generated).toContain("export const users = table('users', {");
+            expect(generated).toContain("    id: idPrimaryKey(),");
+            expect(generated).toContain("    // TODO: declare the table's columns.");
+            expect(generated).toContain("    ...timestamps(),");
+            // Every token the stub carries is rendered; the base's
+            // `className` token is simply unused by this stub — the
+            // renderer refuses only MISSING tokens, never surplus ones —
+            // so the class-style file name never leaks into the source.
+            expect(generated).not.toContain("{{");
+            expect(generated).not.toContain("UsersTable");
+            expectParsesAsTypeScript(generated);
+
+            expect(io.startedTaskTitles).toEqual(["Creating directories", `Writing ${schemaDirectory}/UsersTable.ts`]);
+            expect(io.successLines).toEqual([`Table created: ${schemaDirectory}/UsersTable.ts`]);
+        });
+
+        test("the next-steps block is a lead of instructions, not runnable commands — the columns TODO, the import path of the const, and the schema:validate check", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            await runGenerator(TableCreateCommand, { name: "users", module: "Billing" }, io);
+
+            expect(io.commandHintLeads).toEqual(["Next steps:"]);
+            expect(io.commandHints).toEqual([
+                "Declare the table's columns in the generated file",
+                "Import it where it is queried: import { users } from '@modules/Billing/Infrastructure/Persistence/Schema/UsersTable'",
+                "Check the declarations together: bun voltis schema:validate",
+            ]);
+        });
+
+        test.each(["CalendarEvents", "calendar-events"])(
+            "a multi-word name in any case (%j) writes CalendarEventsTable.ts declaring calendarEvents over the snake_case 'calendar_events'",
+            async (rawName) => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                expect(await runGenerator(TableCreateCommand, { name: rawName, module: "Billing" })).toBe(0);
+
+                const generated = await readGeneratedFile(`${schemaDirectory}/CalendarEventsTable.ts`);
+
+                expect(generated).toContain("export const calendarEvents = table('calendar_events', {");
+                expect(generated).toContain(" * The calendar_events table");
+                expectParsesAsTypeScript(generated);
+            }
+        );
+
+        test.each(["Users_Table", "UsersTable"])(
+            "a name already carrying the Table suffix (%j) is not doubled — the file is UsersTable.ts and the declaration is users over 'users'",
+            async (rawName) => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                expect(await runGenerator(TableCreateCommand, { name: rawName, module: "Billing" })).toBe(0);
+
+                const generated = await readGeneratedFile(`${schemaDirectory}/UsersTable.ts`);
+
+                expect(generated).toContain("export const users = table('users', {");
+                expect(generated).not.toContain("UsersTableTable");
+                expect(await Bun.file(joinPath(tempBasePath, `${schemaDirectory}/UsersTableTable.ts`)).exists()).toBe(false);
+            }
+        );
+
+        test("--uuid swaps the key line and the import to uuidPrimaryKey() with no idPrimaryKey anywhere in the file", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            expect(await runGenerator(TableCreateCommand, { name: "audit-log", module: "Billing", uuid: true })).toBe(0);
+
+            const generated = await readGeneratedFile(`${schemaDirectory}/AuditLogTable.ts`);
+
+            expect(generated).toContain("import { table, timestamps, uuidPrimaryKey } from 'voltis/database';");
+            expect(generated).toContain("export const auditLog = table('audit_log', {");
+            expect(generated).toContain("    id: uuidPrimaryKey(),");
+            expect(generated).toContain("    ...timestamps(),");
+            // `uuidPrimaryKey` ends in the letters `idPrimaryKey`, so the
+            // absence of the identity helper is a whole-word check.
+            expect(generated).not.toMatch(/\bidPrimaryKey\b/);
+            expectParsesAsTypeScript(generated);
+        });
+
+        test("the --uuid check is a strict boolean — the string 'true' selects the identity-key stub", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            expect(await runGenerator(TableCreateCommand, { name: "audit-log", module: "Billing", uuid: "true" })).toBe(0);
+
+            const generated = await readGeneratedFile(`${schemaDirectory}/AuditLogTable.ts`);
+
+            expect(generated).toContain("import { idPrimaryKey, table, timestamps } from 'voltis/database';");
+            expect(generated).toContain("    id: idPrimaryKey(),");
+            expect(generated).not.toContain("uuidPrimaryKey");
+        });
+
+        test("--shared targets shared/Infrastructure/Persistence/Schema/ and hints the @shared import path — even in an app with no modules", async () => {
+            await shapeAsVoltisApp([]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(TableCreateCommand, { name: "audit-log", shared: true }, io);
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("shared/Infrastructure/Persistence/Schema/AuditLogTable.ts");
+
+            expect(generated).toContain("export const auditLog = table('audit_log', {");
+            expectParsesAsTypeScript(generated);
+
+            expect(io.successLines).toEqual(["Table created: shared/Infrastructure/Persistence/Schema/AuditLogTable.ts"]);
+            expect(io.commandHints).toEqual([
+                "Declare the table's columns in the generated file",
+                "Import it where it is queried: import { auditLog } from '@shared/Infrastructure/Persistence/Schema/AuditLogTable'",
+                "Check the declarations together: bun voltis schema:validate",
+            ]);
+        });
+
+        test("a leading acronym is lowered as one word for the const — HTTPLog declares httpLog over 'http_log' in HTTPLogTable.ts", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            expect(await runGenerator(TableCreateCommand, { name: "HTTPLog", module: "Billing" }, io)).toBe(0);
+
+            const generated = await readGeneratedFile(`${schemaDirectory}/HTTPLogTable.ts`);
+
+            expect(generated).toContain("export const httpLog = table('http_log', {");
+            expect(generated).toContain(" * The http_log table");
+            expect(generated).not.toContain("hTTPLog");
+            expectParsesAsTypeScript(generated);
+
+            expect(io.commandHints).toContain(
+                "Import it where it is queried: import { httpLog } from '@modules/Billing/Infrastructure/Persistence/Schema/HTTPLogTable'"
+            );
+        });
+
+        test.each([
+            ["class", "class"],
+            ["Timestamps", "timestamps"],
+            ["id-primary-key", "idPrimaryKey"],
+            ["uuid-primary-key", "uuidPrimaryKey"],
+            ["Default", "default"],
+            ["Enum", "enum"],
+            ["Await", "await"],
+            ["NULL", "null"],
+        ])(
+            "a name whose const would be a reserved word or a stub import (%j → %j) is refused by InvalidGeneratorNameError before any task starts",
+            async (rawName, refusedConstName) => {
+                await shapeAsVoltisApp(["Billing"]);
+                const io = new FakeConsoleIo();
+
+                const error = await runGeneratorExpectingError(
+                    TableCreateCommand,
+                    { name: rawName, module: "Billing" },
+                    InvalidGeneratorNameError,
+                    io
+                );
+
+                expect(error.code).toBe("invalid-generator-name");
+                expect(error.message).toContain(`Cannot derive a class name from '${rawName}'.`);
+                expect(error.message).toContain(`'${rawName}' would export the declaration as '${refusedConstName}', `);
+                expect(error.message).toContain("which is a reserved word or one of the identifiers the generated file imports.");
+                expect(error.message).toContain("Name the table itself (e.g. 'Classes' or 'ClassRooms').");
+                expect(io.startedTaskTitles).toEqual([]);
+                expect(directoryExists("modules/Billing/Infrastructure")).toBe(false);
+            }
+        );
+
+        test.each(["table", "Table"])(
+            "the bare artefact word (%j) is refused by the base suffix guard, never by the const-name guard — nothing remains once the suffix is applied",
+            async (rawName) => {
+                await shapeAsVoltisApp(["Billing"]);
+                const io = new FakeConsoleIo();
+
+                const error = await runGeneratorExpectingError(
+                    TableCreateCommand,
+                    { name: rawName, module: "Billing" },
+                    InvalidGeneratorNameError,
+                    io
+                );
+
+                expect(error.message).toContain(
+                    `'${rawName}' names only the artefact type — nothing remains once the 'Table' suffix is applied.`
+                );
+                expect(error.message).not.toContain("would export the declaration");
+                expect(io.startedTaskTitles).toEqual([]);
+            }
+        );
+
+        test.each([
+            ["Classes", "classes", "classes"],
+            ["ClassRooms", "classRooms", "class_rooms"],
+            ["Tables", "tables", "tables"],
+            ["TableTop", "tableTop", "table_top"],
+            ["Null2", "null2", "null2"],
+        ])(
+            "a name that merely contains a refused word (%j) is accepted — the const %j is bindable and the table is %j",
+            async (rawName, constName, tableName) => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                expect(await runGenerator(TableCreateCommand, { name: rawName, module: "Billing" })).toBe(0);
+
+                const generated = await readGeneratedFile(`${schemaDirectory}/${rawName}Table.ts`);
+
+                expect(generated).toContain(`export const ${constName} = table('${tableName}', {`);
+                expectParsesAsTypeScript(generated);
+            }
+        );
+
+        test("with exactly one module and no --module, the table lands in it and the generator says so", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            expect(await runGenerator(TableCreateCommand, { name: "users" }, io)).toBe(0);
+
+            expect(io.commentLines).toContain("Targeting the only module: Billing");
+            expect(await Bun.file(joinPath(tempBasePath, `${schemaDirectory}/UsersTable.ts`)).exists()).toBe(true);
+        });
+
+        test("with several modules, no --module, and a non-interactive session, the table generator demands --module via NonInteractivePromptError", async () => {
+            await shapeAsVoltisApp(["Billing", "Crm"]);
+            const io = new FakeConsoleIo();
+            io.interactive = false;
+
+            const error = await runGeneratorExpectingError(TableCreateCommand, { name: "users" }, NonInteractivePromptError, io);
+
+            expect(error.code).toBe("non-interactive-prompt");
+            expect(error.message).toContain("Cannot prompt for '--module' while running non-interactively.");
+            expect(io.startedTaskTitles).toEqual([]);
+        });
+
+        test("an existing <Name>Table.ts without --force throws GeneratorTargetExistsError naming the schema path and leaves the file untouched", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const existingContents = "// hand-written declaration — must survive\n";
+            const targetRelativePath = `${schemaDirectory}/UsersTable.ts`;
+            await writeFixtureFile(joinPath(tempBasePath, targetRelativePath), existingContents);
+
+            const error = await runGeneratorExpectingError(
+                TableCreateCommand,
+                { name: "users", module: "Billing" },
+                GeneratorTargetExistsError
+            );
+
+            expect(error.code).toBe("generator-target-exists");
+            expect(error.targetPath).toBe(targetRelativePath);
+            expect(error.message).toContain("already exists. Pass --force to overwrite it.");
+            expect(await readGeneratedFile(targetRelativePath)).toBe(existingContents);
+        });
+
+        test("a module directory carrying a terminal escape is written under its raw name while every echoed line carries the stripped name", async () => {
+            // The escape is spelled as an escape sequence so the file stays
+            // plain text; the charCodeAt pin guards the byte against drift.
+            const controlByteModuleName = "Bil\x1b[31ming";
+
+            expect(controlByteModuleName.charCodeAt(3)).toBe(0x1b);
+
+            await shapeAsVoltisApp([controlByteModuleName]);
+            const io = new FakeConsoleIo();
+
+            expect(await runGenerator(TableCreateCommand, { name: "users" }, io)).toBe(0);
+
+            const rawSchemaDirectory = `modules/${controlByteModuleName}/Infrastructure/Persistence/Schema`;
+            const strippedSchemaDirectory = "modules/Bil[31ming/Infrastructure/Persistence/Schema";
+
+            expect(await Bun.file(joinPath(tempBasePath, `${rawSchemaDirectory}/UsersTable.ts`)).exists()).toBe(true);
+
+            expect(io.commentLines).toEqual(["Targeting the only module: Bil[31ming"]);
+            expect(io.startedTaskTitles).toEqual(["Creating directories", `Writing ${strippedSchemaDirectory}/UsersTable.ts`]);
+            expect(io.successLines).toEqual([`Table created: ${strippedSchemaDirectory}/UsersTable.ts`]);
+            expect(io.commandHints).toEqual([
+                "Declare the table's columns in the generated file",
+                "Import it where it is queried: import { users } from '@modules/Bil[31ming/Infrastructure/Persistence/Schema/UsersTable'",
+                "Check the declarations together: bun voltis schema:validate",
+            ]);
+
+            const everyEchoedLine = [...io.commentLines, ...io.startedTaskTitles, ...io.successLines, ...io.commandHints];
+
+            for (const echoedLine of everyEchoedLine)
+            {
+                expect(echoedLine).not.toContain("\x1b");
+            }
+        });
+
+        test("a --module value carrying a terminal escape that matches no module fails with the value AND the available-module list stripped", async () => {
+            const controlByteModuleName = "Bil\x1b[31ming";
+            const ghostModuleName = "Gho\x1b[31mst";
+
+            expect(controlByteModuleName.charCodeAt(3)).toBe(0x1b);
+            expect(ghostModuleName.charCodeAt(3)).toBe(0x1b);
+
+            await shapeAsVoltisApp([controlByteModuleName]);
+
+            const error = await runGeneratorExpectingError(
+                TableCreateCommand,
+                { name: "users", module: ghostModuleName },
+                CommandFailedError
+            );
+
+            expect(error.exitCode).toBe(1);
+            expect(error.message).toContain("Module 'Gho[31mst' does not exist under modules/.");
+            expect(error.message).toContain("Available modules: Bil[31ming.");
+            expect(error.message).not.toContain("\x1b");
+        });
+    });
+
     describe("target collisions", () => {
         test("an existing target without --force throws GeneratorTargetExistsError from the atomic exclusive-create write", async () => {
             await shapeAsVoltisApp(["Billing"]);
@@ -587,6 +977,38 @@ describe("create:* generator commands", () => {
             expect(await Bun.file(joinPath(tempBasePath, "modules/Crm/Interface/Commands/SendEmailsCommand.ts")).exists()).toBe(true);
         });
 
+        test("the suggest prompt offers the module names sanitised for display, and the pick is mapped back to the directory's raw name on disk", async () => {
+            // The choices are rendered, so a control byte in a directory
+            // name must be stripped before it reaches the terminal; the
+            // answer the user picks is the STRIPPED spelling, which names
+            // no directory — the generator must hand back the raw name,
+            // never write under the sanitised one.
+            const controlByteModuleName = "Bil\x1b[31ming";
+
+            expect(controlByteModuleName.charCodeAt(3)).toBe(0x1b);
+
+            await shapeAsVoltisApp(["Alpha", controlByteModuleName]);
+            const io = new FakeConsoleIo();
+            io.interactive = true;
+            io.suggestAnswer = "Bil[31ming";
+
+            expect(await runGenerator(CommandCreateCommand, { name: "send-emails" }, io)).toBe(0);
+
+            expect(io.suggestCalls).toHaveLength(1);
+            expect(io.suggestCalls[0]?.suggestions).toEqual(["Alpha", "Bil[31ming"]);
+
+            for (const suggestion of io.suggestCalls[0]?.suggestions ?? [])
+            {
+                expect(suggestion).not.toContain("\x1b");
+            }
+
+            const rawTargetPath = `modules/${controlByteModuleName}/Interface/Commands/SendEmailsCommand.ts`;
+
+            expect(await Bun.file(joinPath(tempBasePath, rawTargetPath)).exists()).toBe(true);
+            expect(directoryExists("modules/Bil[31ming")).toBe(false);
+            expect(directoryExists("modules/Alpha/Interface")).toBe(false);
+        });
+
         test("with no modules at all and no --shared, the generator fails loud telling the user to create a module first", async () => {
             await shapeAsVoltisApp([]);
 
@@ -663,7 +1085,7 @@ describe("create:* generator commands", () => {
 
             expect(error.message).toContain("Cannot derive a class name from '2fast'");
             expect(io.startedTaskTitles).toEqual([]);
-            expect(await Bun.file(joinPath(tempBasePath, "modules/Billing/Interface/Commands")).exists()).toBe(false);
+            expect(directoryExists("modules/Billing/Interface/Commands")).toBe(false);
         });
 
         test("a module directory that is not a clean identifier still yields a valid literal command name in the stub", async () => {
@@ -694,7 +1116,7 @@ describe("create:* generator commands", () => {
 
             expect(error.message).toContain("names only the artefact type");
             expect(io.startedTaskTitles).toEqual([]);
-            expect(await Bun.file(joinPath(tempBasePath, "modules/Billing/Interface/Commands")).exists()).toBe(false);
+            expect(directoryExists("modules/Billing/Interface/Commands")).toBe(false);
         });
 
         test("an omitted name argument is rejected as an empty name, not written as an empty class", async () => {
@@ -715,12 +1137,14 @@ describe("create:* generator commands", () => {
         // stubs rest on — `type CartService = object;` satisfying the slot's
         // `ServiceType extends {}`, the `lifetime` marker inferring its
         // LITERAL so `forFacade`'s per-primitive option accepts it, every
-        // import actually existing on `voltis/container`. One real `tsc`
-        // run over a rendered stub per facade family pins all of it: break
-        // any of those contracts and this case shows the compiler's own
-        // diagnostics. Slow-gated for its real-compiler wall clock; CI's
-        // `:slow` suites always run it.
-        slowTest("every facade stub family compiles clean under the userland compiler settings", async () => {
+        // import actually existing on `voltis/container`; for the table
+        // stubs, `idPrimaryKey()` / `uuidPrimaryKey()` and `...timestamps()`
+        // spreading into `table()`'s column map, every import actually
+        // existing on `voltis/database`. One real `tsc` run over a rendered
+        // stub per family pins all of it: break any of those contracts and
+        // this case shows the compiler's own diagnostics. Slow-gated for
+        // its real-compiler wall clock; CI's `:slow` suites always run it.
+        slowTest("every stub family compiles clean under the userland compiler settings", async () => {
             await shapeAsVoltisApp(["Billing"]);
 
             const facadeVariants = [
@@ -728,6 +1152,11 @@ describe("create:* generator commands", () => {
                 { values: { name: "wallet", module: "Billing", helper: true }, file: "Wallet.ts" },
                 { values: { name: "visit", module: "Billing", "request-scoped": true }, file: "Visit.ts" },
                 { values: { name: "trace", module: "Billing", "request-scoped": true, helper: true }, file: "Trace.ts" },
+            ] as const;
+
+            const tableVariants = [
+                { values: { name: "users", module: "Billing" }, file: "UsersTable.ts" },
+                { values: { name: "audit-log", module: "Billing", uuid: true }, file: "AuditLogTable.ts" },
             ] as const;
 
             const stubFilesByRelativePath: Record<string, string> = {};
@@ -740,11 +1169,23 @@ describe("create:* generator commands", () => {
                 stubFilesByRelativePath[relativePath] = await readGeneratedFile(relativePath);
             }
 
+            for (const tableVariant of tableVariants)
+            {
+                expect(await runGenerator(TableCreateCommand, tableVariant.values)).toBe(0);
+
+                const relativePath = `modules/Billing/Infrastructure/Persistence/Schema/${tableVariant.file}`;
+                stubFilesByRelativePath[relativePath] = await readGeneratedFile(relativePath);
+            }
+
+            // Both families ride one compiler run: the map carries every
+            // rendered stub, so a regression in either surface fails here.
+            expect(Object.keys(stubFilesByRelativePath)).toHaveLength(facadeVariants.length + tableVariants.length);
+
             const checkResult = await new GeneratedStubTypeChecker().check(stubFilesByRelativePath);
 
             if (checkResult.outcome === "failed")
             {
-                throw new Error(`Generated facade stubs failed to type-check:\n${checkResult.diagnostics}`);
+                throw new Error(`Generated stubs failed to type-check:\n${checkResult.diagnostics}`);
             }
 
             expect(checkResult.outcome).toBe("clean");

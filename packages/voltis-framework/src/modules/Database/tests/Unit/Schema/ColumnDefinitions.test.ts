@@ -1,12 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
+import { BigintColumnDefinition } from "@voltis/modules/Database/Schema/Columns/BigintColumnDefinition";
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
+import { DecimalColumnDefinition } from "@voltis/modules/Database/Schema/Columns/DecimalColumnDefinition";
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { EncryptedColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EncryptedColumnDefinition";
 import { EncryptedPlaintextKind } from "@voltis/modules/Database/Types/ColumnEncryption";
 import { EnumColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EnumColumnDefinition";
+import { IdentityGeneration } from "@voltis/modules/Database/Types/IdentityGeneration";
+import { NumericColumnDefinition } from "@voltis/modules/Database/Schema/Columns/NumericColumnDefinition";
 import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
+import { TemporalColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TemporalColumnDefinition";
 import { TemporalKind } from "@voltis/modules/Database/Schema/Types/TemporalKind";
+import { TextColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TextColumnDefinition";
 import { TsVectorColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TsVectorColumnDefinition";
 import { VectorColumnDefinition } from "@voltis/modules/Database/Schema/Columns/VectorColumnDefinition";
 import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
@@ -36,6 +42,7 @@ import { teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTes
 import { vector } from "@voltis/modules/Database/Schema/Helpers/vector";
 import type { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDefinition";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
+import type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/GeneratedExpression";
 
 /**
  * The per-family declaration classes: the facts each carries beyond
@@ -60,6 +67,45 @@ function captureSchemaDefinitionError(work: () => unknown): SchemaDefinitionErro
 
     throw new Error("expected the declaration to throw SchemaDefinitionError, but it returned");
 }
+
+/**
+ * Generation thunks over ANOTHER table's columns — what a
+ * `generatedAs()` argument looks like when it needs no return
+ * annotation. Every declaration stores its thunk uncalled, so nothing
+ * in this file evaluates either of them.
+ */
+const lowerTeamName = (): GeneratedExpression<string> => teams.name.lower();
+const teamIdPlusOne = (): GeneratedExpression<number> => teams.id.plus(1);
+
+/**
+ * The empty and NUL-bearing names the shared name guards refuse; the
+ * NUL is written as an escape and pinned as the byte it is beside the
+ * cases that use it.
+ */
+const NAMES_REFUSED_BY_THE_NAME_GUARD: readonly (readonly [string, string])[] = [
+    ["an empty name", ""],
+    ["a name holding NUL", "a\x00b"],
+];
+
+type TemporalPrecisionBuilder = (precision: number) => { precision: number | null };
+
+/** The three temporal helpers that take a precision; `date()` takes none. */
+const TEMPORAL_PRECISION_HELPERS: readonly (readonly [string, TemporalPrecisionBuilder])[] = [
+    ["timestamptz", (precision) => timestamptz(precision)],
+    ["timestamp", (precision) => timestamp(precision)],
+    ["time", (precision) => time(precision)],
+];
+
+/**
+ * One past each boundary of 0..6 plus the values off the integer line,
+ * crossed with every precision-taking helper — so each helper's own
+ * name is pinned in its own refusal.
+ */
+const TEMPORAL_PRECISION_REFUSALS: readonly (readonly [string, number, TemporalPrecisionBuilder])[] = TEMPORAL_PRECISION_HELPERS.flatMap(
+    ([helperName, build]) => [-1, 7, 0.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53].map(
+        (precision): readonly [string, number, TemporalPrecisionBuilder] => [helperName, precision, build]
+    )
+);
 
 describe("the column declaration classes", () => {
     describe("the text family", () => {
@@ -102,6 +148,155 @@ describe("the column declaration classes", () => {
 
             expect(declaration.plaintextKind).toBe(EncryptedPlaintextKind.Text);
             expect(declaration.columnName).toBe("secret_note");
+        });
+
+        describe("collate() — the collation a text column compares and sorts under", () => {
+            test.each([
+                ["text", (): TextColumnDefinition<ColumnState, string> => text()],
+                ["varchar", (): TextColumnDefinition<ColumnState, string> => varchar()],
+                ["citext", (): TextColumnDefinition<ColumnState, string> => citext()],
+            ])("%s().collate('C') records the collation and leaves the pattern flag and the (absent) refinement as they were", (_label, build) => {
+                const declaration = build().collate("C");
+
+                expect(declaration.collation).toBe("C");
+                expect(declaration.hasPatternOperators).toBe(true);
+                expect(declaration.allowedValues).toBeNull();
+            });
+
+            test("a bare text column records no collation — the database's default applies", () => {
+                expect(text().collation).toBeNull();
+            });
+
+            test("collate() and nullable() chain in either order, and the collation survives both", () => {
+                expect(text().collate("C").nullable().collation).toBe("C");
+                expect(text().nullable().collate("C").collation).toBe("C");
+            });
+
+            test("collate() and oneOf() chain in either order — the clone keeps the collation AND the allowed values", () => {
+                const refinedThenCollated = text().oneOf(["a", "b"]).collate("C");
+                const collatedThenRefined = text().collate("C").oneOf(["a", "b"]);
+
+                expect(refinedThenCollated.collation).toBe("C");
+                expect(refinedThenCollated.allowedValues).toEqual(["a", "b"]);
+                expect(collatedThenRefined.collation).toBe("C");
+                expect(collatedThenRefined.allowedValues).toEqual(["a", "b"]);
+            });
+
+            test("uuid().collate() is refused — a uuid is compared bytewise and has no collation", () => {
+                const error = captureSchemaDefinitionError(() => uuid().collate("C"));
+
+                expect(error.message).toContain("collate() applies to text(), varchar() and citext() columns only — received a 'uuid' column");
+            });
+
+            test("uuid().collate('') is refused by the uuid guard, not the empty-name one — the SQL type is judged first", () => {
+                const error = captureSchemaDefinitionError(() => uuid().collate(""));
+
+                expect(error.message).toContain("collate() applies to text(), varchar() and citext() columns only");
+                expect(error.message).not.toContain("non-empty collation name");
+            });
+
+            test.each(NAMES_REFUSED_BY_THE_NAME_GUARD)("%s is refused by the collation-name guard", (_label, collation) => {
+                const error = captureSchemaDefinitionError(() => text().collate(collation));
+
+                expect(error.message).toContain("collate() takes a non-empty collation name without NUL characters");
+            });
+
+            test("the NUL the collation-name guard refuses is the byte itself, not a printable escape", () => {
+                expect("a\x00b".charCodeAt(1)).toBe(0);
+                expect("a\x00b").toHaveLength(3);
+            });
+
+            test.each([
+                ["a surrogate pair", "🙂", 2],
+                ["a combining sequence", "é", 2],
+                ["a collation with a locale tag", "en-US-x-icu", 11],
+            ])("%s is stored verbatim — the guard judges emptiness and NUL only, never the name's shape", (_label, collation, codeUnits) => {
+                const declaration = text().collate(collation);
+
+                expect(declaration.collation).toBe(collation);
+                expect(declaration.collation).toHaveLength(codeUnits);
+            });
+
+            test("collate() and encrypted() cannot combine — a collation over ciphertext orders nothing", () => {
+                const error = captureSchemaDefinitionError(() => text().collate("C").encrypted());
+
+                expect(error.message).toContain("collate() and encrypted() cannot combine — ciphertext is random per write, so a collation over it orders nothing");
+            });
+        });
+
+        describe("the varchar length", () => {
+            test.each([
+                ["the lower boundary", 1],
+                ["the upper boundary — Postgres's own varchar ceiling", 10_485_760],
+            ])("%s is accepted and recorded", (_label, length) => {
+                expect(varchar(length).maximumLength).toBe(length);
+            });
+
+            test.each([
+                ["zero", 0],
+                ["a negative length", -1],
+                ["a fraction", 1.5],
+                ["NaN", Number.NaN],
+                ["Infinity", Number.POSITIVE_INFINITY],
+                ["negative Infinity", Number.NEGATIVE_INFINITY],
+                ["a length that stringifies in exponent form", 1e21],
+                ["a length past the safe-integer ceiling", 2 ** 53],
+                ["one past the upper boundary", 10_485_761],
+            ])("%s is refused by the length guard, echoing the value received", (_label, length) => {
+                const error = captureSchemaDefinitionError(() => varchar(length));
+
+                expect(error.message).toContain("varchar() takes a length between 1 and 10485760 — received ");
+                expect(error.message).toContain(`received ${String(length)}`);
+            });
+
+            test("-0 is refused as a length below 1, and echoes as 0 — String(-0) carries no sign", () => {
+                const error = captureSchemaDefinitionError(() => varchar(-0));
+
+                expect(error.message).toContain("varchar() takes a length between 1 and 10485760 — received 0");
+            });
+
+            test.each([
+                ["text", "text", true],
+                ["uuid", "uuid", false],
+            ])("a length on a %s declaration is refused by the constructor — no helper reaches this guard, so it is pinned by direct construction", (_label, sqlType, hasPatternOperators) => {
+                const error = captureSchemaDefinitionError(
+                    () => new TextColumnDefinition(sqlType, { hasPatternOperators, allowedValues: null, collation: null, maximumLength: 5 })
+                );
+
+                expect(error.message).toContain(`a length applies to varchar() only — received a '${sqlType}' column`);
+            });
+
+            test("the length survives nullable() and collate() — the clone carries every text fact", () => {
+                expect(varchar(255).nullable().maximumLength).toBe(255);
+                expect(varchar(255).collate("C").maximumLength).toBe(255);
+                expect(varchar(255).collate("C").collation).toBe("C");
+            });
+
+            test("varchar(n).encrypted() is refused, naming the length — the stored token is longer than any plaintext the length would bound", () => {
+                const error = captureSchemaDefinitionError(() => varchar(255).encrypted());
+
+                expect(error.message).toContain(
+                    "varchar(255) and encrypted() cannot combine — the stored column is text holding a token longer than any plaintext; declare text().encrypted() instead"
+                );
+            });
+
+            test("an unbounded varchar().encrypted() is allowed — there is no length to lie about", () => {
+                expect(varchar().encrypted()).toBeInstanceOf(EncryptedColumnDefinition);
+            });
+
+            test("encrypted() judges oneOf() before collate() — a refined AND collated column reports the refinement", () => {
+                const error = captureSchemaDefinitionError(() => text().oneOf(["a"]).collate("C").encrypted());
+
+                expect(error.message).toContain("oneOf() and encrypted() cannot combine");
+                expect(error.message).not.toContain("collate()");
+            });
+
+            test("encrypted() judges collate() before the length — a bounded AND collated varchar reports the collation", () => {
+                const error = captureSchemaDefinitionError(() => varchar(255).collate("C").encrypted());
+
+                expect(error.message).toContain("collate() and encrypted() cannot combine");
+                expect(error.message).not.toContain("varchar(255)");
+            });
         });
     });
 
@@ -216,6 +411,222 @@ describe("the column declaration classes", () => {
             expect(bigint().asNumber().sqlType).toBe("int8");
             expect(bigint().asBigInt().declaredDecode).toBe(DeclaredDecode.BigInt);
         });
+
+        describe("numeric() — the precision and scale a decimal declaration carries", () => {
+            test("the declaration records both facts, and an unconstrained numeric records neither", () => {
+                const constrained = new DecimalColumnDefinition({ precision: 10, scale: 2 });
+                const unconstrained = new DecimalColumnDefinition({ precision: null, scale: null });
+
+                expect(constrained.precision).toBe(10);
+                expect(constrained.scale).toBe(2);
+                expect(unconstrained.precision).toBeNull();
+                expect(unconstrained.scale).toBeNull();
+            });
+
+            test.each([
+                ["a precision without a scale", { precision: 10, scale: null }],
+                ["a scale without a precision", { precision: null, scale: 2 }],
+            ])("%s is refused — the two facts come together or not at all (direct construction; every helper form supplies both)", (_label, options) => {
+                const error = captureSchemaDefinitionError(() => new DecimalColumnDefinition(options));
+
+                expect(error.message).toContain(
+                    "numeric() takes a precision and a scale together — declare numeric(precision, scale), or numeric(precision) for a scale of 0"
+                );
+            });
+
+            test.each([
+                ["the lower boundary", 1],
+                ["the upper boundary", 1000],
+            ])("a precision at %s is accepted", (_label, precision) => {
+                expect(numeric(precision, 0).precision).toBe(precision);
+            });
+
+            test.each([
+                ["zero", 0],
+                ["one past the upper boundary", 1001],
+                ["a negative precision", -1],
+                ["a fraction", 1.5],
+                ["NaN", Number.NaN],
+                ["Infinity", Number.POSITIVE_INFINITY],
+                ["a precision past the safe-integer ceiling", 2 ** 53],
+            ])("%s is refused by the precision guard, echoing the value received", (_label, precision) => {
+                const error = captureSchemaDefinitionError(() => numeric(precision, 0));
+
+                expect(error.message).toContain("numeric() takes a precision between 1 and 1000 — received ");
+                expect(error.message).toContain(`received ${String(precision)}`);
+            });
+
+            test.each([
+                ["the negative boundary — a negative scale is legal; Postgres rounds left of the decimal point", -1000],
+                ["zero", 0],
+                ["the positive boundary", 1000],
+            ])("a scale at %s is accepted", (_label, scale) => {
+                expect(numeric(10, scale).scale).toBe(scale);
+            });
+
+            test.each([
+                ["one past the positive boundary", 1001],
+                ["one past the negative boundary", -1001],
+                ["a fraction", 0.5],
+                ["NaN", Number.NaN],
+                ["Infinity", Number.POSITIVE_INFINITY],
+                ["a scale past the safe-integer ceiling", 2 ** 53],
+            ])("%s is refused by the scale guard, echoing the value received", (_label, scale) => {
+                const error = captureSchemaDefinitionError(() => numeric(10, scale));
+
+                expect(error.message).toContain("numeric() takes a scale between -1000 and 1000 — received ");
+                expect(error.message).toContain(`received ${String(scale)}`);
+            });
+
+            test("the precision is judged before the scale — a declaration wrong on both reports the precision", () => {
+                const error = captureSchemaDefinitionError(() => numeric(0, 5000));
+
+                expect(error.message).toContain("numeric() takes a precision between 1 and 1000 — received 0");
+                expect(error.message).not.toContain("scale between");
+            });
+
+            test("the facts survive nullable() and default(), and the clone stays a decimal declaration", () => {
+                const nullable = numeric(10, 2).nullable();
+                const defaulted = numeric(10, 2).default("1.00");
+
+                expect(nullable).toBeInstanceOf(DecimalColumnDefinition);
+                expect(nullable.precision).toBe(10);
+                expect(nullable.scale).toBe(2);
+                expect(defaulted).toBeInstanceOf(DecimalColumnDefinition);
+                expect(defaulted.precision).toBe(10);
+                expect(defaulted.scale).toBe(2);
+                expect(defaulted.defaultValue).toEqual({ kind: "value", value: "1.00" });
+            });
+        });
+
+        describe("identity() — the integer types' own sequence", () => {
+            test.each([
+                ["smallint", (): ColumnDefinition<ColumnState, ColumnFamily, string> => smallint().identity()],
+                ["integer", (): ColumnDefinition<ColumnState, ColumnFamily, string> => integer().identity()],
+                ["bigint", (): ColumnDefinition<ColumnState, ColumnFamily, string> => bigint().identity()],
+            ])("%s().identity() records generation 'always' and implies not-null", (_label, build) => {
+                const declaration = build();
+
+                expect(declaration.identityGeneration).toBe(IdentityGeneration.Always);
+                expect(declaration.isNullable).toBe(false);
+            });
+
+            test("a bare integer column records no identity", () => {
+                expect(integer().identityGeneration).toBeNull();
+            });
+
+            test("{ generation: 'by default' } records the by-default form, as a literal or through the union object", () => {
+                expect(integer().identity({ generation: "by default" }).identityGeneration).toBe(IdentityGeneration.ByDefault);
+                expect(integer().identity({ generation: IdentityGeneration.ByDefault }).identityGeneration).toBe("by default");
+            });
+
+            test("{ generation: undefined } is an omitted option — the column is generated always", () => {
+                expect(integer().identity({ generation: undefined } as never).identityGeneration).toBe(IdentityGeneration.Always);
+            });
+
+            test("null is not 'omitted' — only undefined is; a null generation is refused through the vocabulary guard as the value 'null', as references() treats it", () => {
+                const error = captureSchemaDefinitionError(() => integer().identity({ generation: null as never }));
+
+                expect(error.message).toContain("identity() takes generation 'always' or 'by default' — received 'null'");
+            });
+
+            test("nullable().identity() ends not-null — identity() overrides the earlier modifier, as primaryKey() does", () => {
+                expect(integer().nullable().identity().isNullable).toBe(false);
+            });
+
+            test.each([
+                ["serial", "serial", (): unknown => serial().identity()],
+                ["bigserial", "bigserial", (): unknown => bigserial().identity()],
+                ["real", "float4", (): unknown => real().identity()],
+                ["doublePrecision", "float8", (): unknown => doublePrecision().identity()],
+                ["numeric", "numeric", (): unknown => numeric().identity()],
+            ])("%s().identity() is refused, naming the SQL type %p — only the three integer types take an identity", (_label, sqlType, work) => {
+                const error = captureSchemaDefinitionError(work);
+
+                expect(error.message).toContain(`identity() applies to smallint(), integer() and bigint() columns only — received a '${sqlType}' column`);
+            });
+
+            test("a generation outside the vocabulary is refused, echoing the value received", () => {
+                const error = captureSchemaDefinitionError(() => integer().identity({ generation: "sometimes" } as never));
+
+                expect(error.message).toContain("identity() takes generation 'always' or 'by default' — received 'sometimes'");
+            });
+
+            test("the vocabulary is case-sensitive — 'ALWAYS' is refused", () => {
+                const error = captureSchemaDefinitionError(() => integer().identity({ generation: "ALWAYS" } as never));
+
+                expect(error.message).toContain("received 'ALWAYS'");
+            });
+
+            test("identity() twice is refused — a column has one identity", () => {
+                const error = captureSchemaDefinitionError(() => integer().identity().identity());
+
+                expect(error.message).toContain("identity() is declared twice — a column has one identity");
+            });
+
+            test("generatedAs(thunk).identity() is refused — a column is an identity or generated, never both", () => {
+                const error = captureSchemaDefinitionError(() => integer().generatedAs(teamIdPlusOne).identity());
+
+                expect(error.message).toContain("a column cannot be both an identity and generated — drop one of identity() and generatedAs()");
+            });
+
+            test("default(1).identity() is refused — the sequence is the default", () => {
+                const error = captureSchemaDefinitionError(() => integer().default(1).identity());
+
+                expect(error.message).toContain("an identity column cannot carry a default — its sequence is the default; drop default()");
+            });
+
+            test("the SQL type is judged before the default — serial().default(1).identity() names serial", () => {
+                const error = captureSchemaDefinitionError(() => serial().default(1).identity());
+
+                expect(error.message).toContain("received a 'serial' column");
+                expect(error.message).not.toContain("cannot carry a default");
+            });
+
+            test("the SQL type is judged before the generation vocabulary", () => {
+                const error = captureSchemaDefinitionError(() => serial().identity({ generation: "sometimes" } as never));
+
+                expect(error.message).toContain("received a 'serial' column");
+                expect(error.message).not.toContain("received 'sometimes'");
+            });
+
+            test("the generation vocabulary is judged before the twice check", () => {
+                const error = captureSchemaDefinitionError(() => integer().identity().identity({ generation: "sometimes" } as never));
+
+                expect(error.message).toContain("received 'sometimes'");
+                expect(error.message).not.toContain("declared twice");
+            });
+
+            test("the twice check is judged before the generated one — pinned by direct construction, since no chain records both facts", () => {
+                const declaration = new NumericColumnDefinition("int4", {
+                    identityGeneration: IdentityGeneration.Always,
+                    generation: { expression: teamIdPlusOne, isStored: false },
+                });
+                const error = captureSchemaDefinitionError(() => declaration.identity());
+
+                expect(error.message).toContain("identity() is declared twice");
+                expect(error.message).not.toContain("both an identity and generated");
+            });
+
+            test("the generated check is judged before the default one — pinned by direct construction, since no chain records both facts", () => {
+                const declaration = new NumericColumnDefinition("int4", {
+                    generation: { expression: teamIdPlusOne, isStored: false },
+                    defaultValue: { kind: "value", value: 1 },
+                });
+                const error = captureSchemaDefinitionError(() => declaration.identity());
+
+                expect(error.message).toContain("both an identity and generated");
+                expect(error.message).not.toContain("cannot carry a default");
+            });
+
+            test("bigint().asNumber().identity() keeps the declared decode and the int8 class — the surrogate-key chain", () => {
+                const declaration = bigint().asNumber().identity();
+
+                expect(declaration).toBeInstanceOf(BigintColumnDefinition);
+                expect(declaration.declaredDecode).toBe(DeclaredDecode.Number);
+                expect(declaration.identityGeneration).toBe(IdentityGeneration.Always);
+            });
+        });
     });
 
     describe("the JSON family", () => {
@@ -239,6 +650,48 @@ describe("the column declaration classes", () => {
             ["time", TemporalKind.LocalTime, (): TemporalKind => time().temporalKind],
         ])("%s carries the %s kind — the primitive the driver hands back", (_label, expected, read) => {
             expect(read()).toBe(expected);
+        });
+
+        describe("the fractional-seconds precision", () => {
+            test.each([
+                ["timestamptz", 3, (): { precision: number | null } => timestamptz(3)],
+                ["timestamp", 6, (): { precision: number | null } => timestamp(6)],
+                ["time", 0, (): { precision: number | null } => time(0)],
+            ])("%s(%p) records the precision", (_label, precision, build) => {
+                expect(build().precision).toBe(precision);
+            });
+
+            test.each(TEMPORAL_PRECISION_HELPERS)("%s() accepts both boundaries — 0 and 6, the range Postgres allows", (_label, build) => {
+                expect(build(0).precision).toBe(0);
+                expect(build(6).precision).toBe(6);
+            });
+
+            test.each(TEMPORAL_PRECISION_REFUSALS)("%s(%p) is refused by the precision guard, naming its own helper and echoing the value received", (label, precision, build) => {
+                const error = captureSchemaDefinitionError(() => build(precision));
+
+                expect(error.message).toContain(`${label}() takes a fractional-seconds precision between 0 and 6 — received ${String(precision)}`);
+            });
+
+            test("a precision on a date declaration is refused — a calendar date has no fractional seconds (direct construction; date() takes no precision)", () => {
+                const error = captureSchemaDefinitionError(() => new TemporalColumnDefinition("date", { precision: 3 }));
+
+                expect(error.message).toContain("date() takes no precision — a calendar date has no fractional seconds");
+            });
+
+            test("the date refusal fires before the range guard — an out-of-range precision on a date still reports the date phrase", () => {
+                const error = captureSchemaDefinitionError(() => new TemporalColumnDefinition("date", { precision: 99 }));
+
+                expect(error.message).toContain("date() takes no precision");
+                expect(error.message).not.toContain("between 0 and 6");
+            });
+
+            test("the precision survives nullable() — the clone carries the temporal fact", () => {
+                const cloned = timestamptz(3).nullable();
+
+                expect(cloned).toBeInstanceOf(TemporalColumnDefinition);
+                expect(cloned.precision).toBe(3);
+                expect(cloned.temporalKind).toBe(TemporalKind.Instant);
+            });
         });
     });
 
@@ -287,6 +740,9 @@ describe("the column declaration classes", () => {
             ["a default", "a default — the database would store that plaintext in the clear", (): unknown => text().encrypted().default("x" as never)],
             ["a primary key", "a primary key — ciphertext is random per write and identifies nothing", (): unknown => text().encrypted().primaryKey()],
             ["a reference", "a reference — ciphertext is random per write and matches nothing", (): unknown => text().encrypted().references(() => teams.id)],
+            ["a unique constraint", "a unique constraint — ciphertext is random per write, so equal plaintexts never collide and the constraint constrains nothing", (): unknown => text().encrypted().unique()],
+            ["an index", "an index — ciphertext is random per write, so an index over it serves no lookup", (): unknown => text().encrypted().index()],
+            ["a generation expression", "a generation expression — the database would compute and store its value in the clear", (): unknown => text().encrypted().generatedAs(lowerTeamName)],
         ])("%s declared AFTER encrypted() is refused", (_label, phrase, work) => {
             expect(captureSchemaDefinitionError(work).message).toContain(`an encrypted column cannot carry ${phrase}`);
         });
@@ -295,8 +751,32 @@ describe("the column declaration classes", () => {
             ["a default", "a default — the database would store that plaintext in the clear", (): unknown => new EncryptedColumnDefinition({ plaintextKind: EncryptedPlaintextKind.Text, purpose: null }, { defaultValue: { kind: "value", value: "x" } })],
             ["a primary key", "a primary key — ciphertext is random per write and identifies nothing", (): unknown => new EncryptedColumnDefinition({ plaintextKind: EncryptedPlaintextKind.Text, purpose: null }, { isPrimary: true })],
             ["a reference", "a reference — ciphertext is random per write and matches nothing", (): unknown => new EncryptedColumnDefinition({ plaintextKind: EncryptedPlaintextKind.Text, purpose: null }, { reference: { target: () => teams.id, onDelete: null, onUpdate: null, deferrable: null } })],
+            ["a unique constraint declared BEFORE encrypted()", "a unique constraint — ciphertext is random per write, so equal plaintexts never collide and the constraint constrains nothing", (): unknown => text().unique().encrypted()],
+            ["an index declared BEFORE encrypted()", "an index — ciphertext is random per write, so an index over it serves no lookup", (): unknown => text().index().encrypted()],
+            ["a generation expression declared BEFORE encrypted()", "a generation expression — the database would compute and store its value in the clear", (): unknown => text().generatedAs(lowerTeamName).encrypted()],
         ])("%s already recorded on the patch is refused by the CONSTRUCTOR — no chain order can smuggle it past", (_label, phrase, work) => {
             expect(captureSchemaDefinitionError(work).message).toContain(`an encrypted column cannot carry ${phrase}`);
+        });
+
+        test.each([
+            ["before", (): string | null => text().comment("the one fact ciphertext carries").encrypted().commentText],
+            ["after", (): string | null => text().encrypted().comment("the one fact ciphertext carries").commentText],
+        ])("a comment declared %s encrypted() is allowed and kept — a comment describes the column, not its plaintext", (_label, read) => {
+            expect(read()).toBe("the one fact ciphertext carries");
+        });
+
+        test.each([
+            ["a default and a primary key", "a default", "a primary key", { defaultValue: { kind: "value", value: "x" }, isPrimary: true }],
+            ["a primary key and a reference", "a primary key", "a reference", { isPrimary: true, reference: { target: () => teams.id, onDelete: null, onUpdate: null, deferrable: null } }],
+            ["a reference and a unique constraint", "a reference", "a unique constraint", { reference: { target: () => teams.id, onDelete: null, onUpdate: null, deferrable: null }, isUnique: true }],
+            ["a unique constraint and an index", "a unique constraint", "an index", { isUnique: true, isIndexed: true }],
+            ["an index and a generation expression", "an index", "a generation expression", { isIndexed: true, generation: { expression: lowerTeamName, isStored: false } }],
+            ["a unique constraint and a generation expression", "a unique constraint", "a generation expression", { isUnique: true, generation: { expression: lowerTeamName, isStored: false } }],
+        ] as const)("a patch carrying %s reports the earlier fact — the constructor judges default, primary key, reference, unique, index, generation in that order", (_label, reported, notReported, patch) => {
+            const error = captureSchemaDefinitionError(() => new EncryptedColumnDefinition({ plaintextKind: EncryptedPlaintextKind.Text, purpose: null }, patch));
+
+            expect(error.message).toContain(`an encrypted column cannot carry ${reported}`);
+            expect(error.message).not.toContain(`cannot carry ${notReported}`);
         });
 
         test("nullable() keeps the encrypted class rather than falling back to the plaintext family", () => {

@@ -90,6 +90,11 @@ export class GeneratedStubTypeChecker
 
         const projectTsconfig = {
             compilerOptions: {
+                // The template pins the ESNext lib: without it the default
+                // DOM lib loads, and its Request/Body types clash with Bun's
+                // in the framework's Http sources that voltis/http and
+                // voltis/database pull in.
+                lib: ["ESNext"],
                 target: "esnext",
                 module: "esnext",
                 moduleResolution: "bundler",

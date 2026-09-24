@@ -4,6 +4,7 @@ import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
 import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
 import { VoltisBanner } from "@voltis/modules/Console/Io/VoltisBanner";
+import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * The figlet-backed framework banner. `render()` returns the ASCII art
@@ -13,44 +14,6 @@ import { VoltisBanner } from "@voltis/modules/Console/Io/VoltisBanner";
  * externalised production bundle, so these tests cover the rendering
  * contract and the `ConsoleIo` quiet gate around it.
  */
-
-type CapturedStreams = {
-    readonly streams: ConsoleIoStreams;
-    readonly stdout: () => string;
-    readonly stderr: () => string;
-};
-
-function createCapturedStreams(): CapturedStreams
-{
-    let stdoutText = "";
-    let stderrText = "";
-
-    const stdoutStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stdoutText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    const stderrStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stderrText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    return {
-        streams: { stdout: stdoutStream, stderr: stderrStream },
-        stdout: () => stdoutText,
-        stderr: () => stderrText,
-    };
-}
 
 function createIo(verbosity: Verbosity, streams: ConsoleIoStreams): ConsoleIo
 {
@@ -99,7 +62,7 @@ describe("VoltisBanner", () => {
 
     describe("ConsoleIo.banner", () => {
         test("writes the banner art to stdout at normal verbosity", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo(Verbosity.Normal, captured.streams);
 
             await io.banner();
@@ -113,7 +76,7 @@ describe("VoltisBanner", () => {
         });
 
         test("is suppressed entirely under --quiet", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createIo(Verbosity.Quiet, captured.streams);
 
             await io.banner();

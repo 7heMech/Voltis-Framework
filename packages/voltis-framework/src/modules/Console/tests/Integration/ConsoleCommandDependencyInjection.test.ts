@@ -10,13 +10,14 @@ import { CommandClassLoader } from "@voltis/modules/Console/Invocation/CommandCl
 import { ConsoleCommandInvoker } from "@voltis/modules/Console/Invocation/ConsoleCommandInvoker";
 import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
 import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
+import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
 import type { CommandManifestCommand } from "@voltis/modules/Console/Manifest/CommandManifestEntry";
 import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
 import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
+import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * End-to-end dependency injection for console commands: a mock userland
@@ -149,44 +150,6 @@ function createManifestCommand(): CommandManifestCommand
     };
 }
 
-type CapturedStreams = {
-    readonly streams: ConsoleIoStreams;
-    readonly stdout: () => string;
-    readonly stderr: () => string;
-};
-
-function createCapturedStreams(): CapturedStreams
-{
-    let stdoutText = "";
-    let stderrText = "";
-
-    const stdoutStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stdoutText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    const stderrStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stderrText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    return {
-        streams: { stdout: stdoutStream, stderr: stderrStream },
-        stdout: () => stdoutText,
-        stderr: () => stderrText,
-    };
-}
-
 type FixtureServiceClass = new () => object;
 
 type FixtureCapturedInvocation = {
@@ -268,7 +231,7 @@ type CommandInvocationRun = {
 
 async function invokeGenerateReport(fixture: ConsoleDiFixture): Promise<CommandInvocationRun>
 {
-    const captured = createCapturedStreams();
+    const captured = CapturedConsoleStreams.create();
     const io = new ConsoleIo(
         { verbosity: Verbosity.Normal, interactive: false, ansiMode: AnsiMode.Never },
         captured.streams
@@ -301,7 +264,7 @@ async function invokeGenerateReport(fixture: ConsoleDiFixture): Promise<CommandI
         input: input,
         context: context,
         io: io,
-        stdout: captured.stdout,
+        stdout: () => captured.stdout(),
     };
 }
 

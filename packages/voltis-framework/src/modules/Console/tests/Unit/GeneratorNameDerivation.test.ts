@@ -7,6 +7,7 @@ import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/Cont
 import { FacadeCreateCommand } from "@voltis/modules/Console/Generators/FacadeCreateCommand";
 import { MiddlewareCreateCommand } from "@voltis/modules/Console/Generators/MiddlewareCreateCommand";
 import { RequestCreateCommand } from "@voltis/modules/Console/Generators/RequestCreateCommand";
+import { TableCreateCommand } from "@voltis/modules/Console/Generators/TableCreateCommand";
 
 /**
  * The derivation methods are protected workflow steps on `Generator`;
@@ -60,6 +61,30 @@ class FacadeNameProbe extends FacadeCreateCommand
     public kebab(className: string): string
     {
         return this.deriveKebabName(className);
+    }
+}
+
+/**
+ * The table generator adds a second guard on top of the base grammar —
+ * the const the file exports must be bindable — and derives that const
+ * and the SQL name as stub tokens; `tokens()` exposes the token map so
+ * both derivations are pinned where they are computed.
+ */
+class TableNameProbe extends TableCreateCommand
+{
+    public derive(rawName: string): string
+    {
+        return this.deriveClassName(rawName);
+    }
+
+    public kebab(className: string): string
+    {
+        return this.deriveKebabName(className);
+    }
+
+    public tokens(className: string): Readonly<Record<string, string>>
+    {
+        return this.stubTokens(className, null);
     }
 }
 
@@ -211,6 +236,71 @@ describe("Generator name derivation", () => {
         test("deriveKebabName feeds the slot-key segment unchanged by the empty suffix", () => {
             expect(new FacadeNameProbe().kebab("Cart")).toBe("cart");
             expect(new FacadeNameProbe().kebab("CartTotals")).toBe("cart-totals");
+        });
+    });
+
+    describe("deriveClassName — the table generator's Table suffix and const-name guard", () => {
+        test("the Table suffix is appended once — plain, already-suffixed and kebab-case names all derive UsersTable / CalendarEventsTable", () => {
+            expect(new TableNameProbe().derive("users")).toBe("UsersTable");
+            expect(new TableNameProbe().derive("UsersTable")).toBe("UsersTable");
+            expect(new TableNameProbe().derive("calendar-events")).toBe("CalendarEventsTable");
+        });
+
+        test.each(["table", "Table"])(
+            "the bare artefact word (%j) is refused by the base suffix guard — the const-name guard never runs for it",
+            (rawName) => {
+                const error = deriveExpectingInvalidNameError(rawName, new TableNameProbe());
+
+                expect(error.message).toContain(`'${rawName}' names only the artefact type`);
+                expect(error.message).toContain("'Table' suffix");
+                expect(error.message).not.toContain("would export the declaration");
+            }
+        );
+
+        test("a name whose const would be a reserved word is refused with the table guidance and the invalid-generator-name code", () => {
+            const error = deriveExpectingInvalidNameError("class", new TableNameProbe());
+
+            expect(error.code).toBe("invalid-generator-name");
+            expect(error.message).toContain("Cannot derive a class name from 'class'.");
+            expect(error.message).toContain("'class' would export the declaration as 'class', which is a reserved word");
+            expect(error.message).toContain("Name the table itself (e.g. 'Classes' or 'ClassRooms').");
+        });
+
+        test("a name that is a reserved word in upper case is lowered whole before the guard — NULL would export null and is refused", () => {
+            // Regression: lowering only the first character would derive
+            // `nULL`, a bindable identifier that slips past the refusal
+            // list and exports an unreadable const; the whole-acronym rule
+            // is what lets an upper-cased reserved word reach the guard.
+            const error = deriveExpectingInvalidNameError("NULL", new TableNameProbe());
+
+            expect(error.message).toContain("'NULL' would export the declaration as 'null'");
+        });
+
+        test.each([
+            ["HTTPLogTable", "httpLog", "http_log"],
+            ["HTMLParserTable", "htmlParser", "html_parser"],
+            ["IDTable", "id", "id"],
+            ["Null2Table", "null2", "null2"],
+            ["CalendarEventsTable", "calendarEvents", "calendar_events"],
+            ["UsersTable", "users", "users"],
+        ])(
+            "the stub tokens for %j derive the const %j — a leading acronym lowered as one word — and the snake_case table name %j",
+            (className, constName, tableName) => {
+                const tokens = new TableNameProbe().tokens(className);
+
+                expect(tokens).toEqual({ className: className, constName: constName, tableName: tableName });
+            }
+        );
+
+        test("a name that merely contains a refused word derives normally — Null2, Tables and TableTop are accepted", () => {
+            expect(new TableNameProbe().derive("Null2")).toBe("Null2Table");
+            expect(new TableNameProbe().derive("Tables")).toBe("TablesTable");
+            expect(new TableNameProbe().derive("TableTop")).toBe("TableTopTable");
+        });
+
+        test("deriveKebabName strips the Table suffix and kebab-cases the rest", () => {
+            expect(new TableNameProbe().kebab("UsersTable")).toBe("users");
+            expect(new TableNameProbe().kebab("CalendarEventsTable")).toBe("calendar-events");
         });
     });
 
