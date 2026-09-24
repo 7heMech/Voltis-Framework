@@ -36,7 +36,8 @@ Rendered DDL from the declarations, and migrations that apply it, are planned fo
 
 ```typescript
 // modules/Accounts/Infrastructure/Persistence/Schema/AccountsTables.ts
-import { bigint, enumType, foreignId, idPrimaryKey, jsonb, now, table, text, timestamptz } from 'voltis/database';
+import { enumType, foreignId, idPrimaryKey, jsonb, now, table, text, timestamptz } from 'voltis/database';
+import type { ReferencedColumn } from 'voltis/database';
 
 type UserSettings = {
     theme: 'light' | 'dark';
@@ -48,7 +49,7 @@ export const planType = enumType('plan', ['free', 'pro']);
 export const teams = table('teams', {
     id: idPrimaryKey(),
     name: text(),
-    parentId: bigint().asNumber().nullable(),
+    parentId: foreignId((): ReferencedColumn => teams.id).nullable(),
     createdAt: timestamptz().default(now()),
 });
 
@@ -70,6 +71,8 @@ What the declaration gives you:
 - **The row shapes** — `$row`, `$insert` and `$update` — described under [The three shapes](#the-three-shapes).
 
 `enumType()` is declared once and reused as a column builder on any table; `planType.default('free')` is checked against the enum's values, by the types and again at declaration.
+
+`teams.parentId` references the table's own key, so its thunk carries a `ReferencedColumn` return type. `users.teamId` points at another table and needs none. [Constraints and indexes](./constraints-and-indexes.md#a-foreign-key-to-the-tables-own-key) explains why.
 
 The settings object (its type is not exported — write it as a literal):
 

@@ -33,6 +33,24 @@ export const users = table('users', {
 
 An encrypted column takes none of these: ciphertext is random per write, so a unique constraint over it constrains nothing, an index serves no lookup and a foreign key matches nothing. Each is refused at declaration in either chain order; `comment()` and `nullable()` stay allowed ([Encrypted columns](./encrypted-columns.md#what-is-refused-and-why)).
 
+### A foreign key to the table's own key
+
+A hierarchy keeps its parent in the same table: a category's parent category, a comment's parent comment, an employee's manager. The column references the table being declared, so its thunk carries a return type, `ReferencedColumn` from `voltis/database`:
+
+```typescript
+// modules/Catalogue/Infrastructure/Persistence/Schema/CategoriesTable.ts
+import { foreignId, idPrimaryKey, table, text } from 'voltis/database';
+import type { ReferencedColumn } from 'voltis/database';
+
+export const categories = table('categories', {
+    id: idPrimaryKey(),
+    name: text(),
+    parentId: foreignId((): ReferencedColumn => categories.id).nullable(),   // null for a top-level category
+});
+```
+
+The thunk names `categories` while its columns are still being declared. Without the annotation the compiler infers the thunk's return type from its body, which needs the type of `categories`, which is still being computed, so the whole table collapses to `any` (TS7022). With the annotation, the body is checked once the table's type exists. A generation expression over the table's own columns needs `GeneratedExpression` for the same reason ([Generated and identity columns](./generated-and-identity-columns.md#generated-columns)).
+
 ---
 
 ## Table-level declarations
