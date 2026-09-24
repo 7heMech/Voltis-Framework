@@ -1,6 +1,6 @@
 import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
 import type { ColumnNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
-import type { ReferencedColumnIdentity } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 import type { ReferentialActionFacts } from "@voltis/modules/Database/Schema/Types/ReferentialActionFacts";
 
 /**
@@ -8,7 +8,7 @@ import type { ReferentialActionFacts } from "@voltis/modules/Database/Schema/Typ
  * column per referencing column, in order — a thunk, so mutually
  * referencing tables declare cleanly.
  */
-export type ForeignKeyTargetThunk = () => readonly ReferencedColumnIdentity[];
+export type ForeignKeyTargetThunk = () => readonly ReferencedColumn[];
 
 /**
  * A composite foreign key declaration — what

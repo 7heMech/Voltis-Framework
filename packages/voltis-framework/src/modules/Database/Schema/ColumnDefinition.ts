@@ -224,14 +224,15 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
     }
 
     /**
-     * Records a foreign key to another table's column, with its
-     * referential actions and deferrability. The target is a thunk,
-     * stored uncalled, so two tables that reference each other declare
-     * cleanly in either order. Recorded only: no join is inferred from
-     * it and nothing is checked against the database. The column must
-     * carry the key's own type — `foreignId()` is that column for an
-     * `idPrimaryKey()` — since nothing compares the two, and Postgres
-     * accepts a narrower column until the key outgrows it.
+     * Records a foreign key, with its referential actions and
+     * deferrability. The target is a thunk, stored uncalled, so two
+     * tables that reference each other declare cleanly in either order;
+     * a thunk naming the column's own table — a tree's parent key —
+     * annotates its return as `ReferencedColumn`. Recorded only: no join
+     * is inferred from it and nothing is checked against the database.
+     * The column must carry the key's own type — `foreignId()` is that
+     * column for an `idPrimaryKey()` — since nothing compares the two,
+     * and Postgres accepts a narrower column until the key outgrows it.
      */
     public references(target: ReferencesThunk, options: ReferenceOptions = {}): this
     {

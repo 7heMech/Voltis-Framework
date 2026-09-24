@@ -1,7 +1,7 @@
 import { SchemaFindingKind } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFindingKind";
 import type { EnumSite } from "@voltis/modules/Database/Schema/Registry/Types/EnumSite";
 import type { ExportSite } from "@voltis/modules/Database/Schema/Registry/Types/ExportSite";
-import type { ReferencedColumnIdentity } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 import type { RegisteredTable } from "@voltis/modules/Database/Schema/Registry/Types/RegisteredTable";
 import type { ResolvedForeignKey } from "@voltis/modules/Database/Schema/Types/ResolvedForeignKey";
 import type { SchemaFinding } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
@@ -104,7 +104,7 @@ export class SchemaValidator
         const source = (table.sites[0] as ExportSite).source;
         const tableName = table.identityKey;
         const subject = `the foreign key '${foreignKey.name}' of '${tableName}'`;
-        let targets: readonly ReferencedColumnIdentity[];
+        let targets: readonly ReferencedColumn[];
 
         try
         {
@@ -187,7 +187,7 @@ export class SchemaValidator
 
     private resolveTargetTable(
         registry: SchemaRegistry,
-        target: ReferencedColumnIdentity
+        target: ReferencedColumn
     ): { readonly outcome: "resolved"; readonly table: RegisteredTable } | { readonly outcome: "unresolved"; readonly kind: SchemaFindingKind; readonly problem: string }
     {
         const owner = registry.findTableOwningColumn(target);
@@ -277,7 +277,7 @@ export class SchemaValidator
         return candidates.some((candidate) => candidate.length === wanted.size && candidate.every((property) => wanted.has(property)));
     }
 
-    private static isColumnIdentity(value: unknown): value is ReferencedColumnIdentity
+    private static isColumnIdentity(value: unknown): value is ReferencedColumn
     {
         return typeof value === "object" && value !== null
             && typeof (value as { $table?: unknown }).$table === "string"

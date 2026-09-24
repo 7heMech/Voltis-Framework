@@ -62,7 +62,7 @@ import { vector } from "@voltis/modules/Database/Schema/Helpers/vector";
 import type { ColumnDefault } from "@voltis/modules/Database/Schema/Types/ColumnDefault";
 import type { ColumnDefinition } from "@voltis/modules/Database/Schema/ColumnDefinition";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
-import type { ReferencedColumnIdentity } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * The declaration helpers are the userland surface of the schema DSL:
@@ -91,7 +91,7 @@ function captureSchemaDefinitionError(work: () => unknown): SchemaDefinitionErro
 }
 
 type CountingReferenceThunk = {
-    readonly thunk: () => ReferencedColumnIdentity;
+    readonly thunk: () => ReferencedColumn;
     readonly callCount: () => number;
 };
 
@@ -105,7 +105,7 @@ function countingReferenceThunk(): CountingReferenceThunk
     let calls = 0;
 
     return {
-        thunk: (): ReferencedColumnIdentity => {
+        thunk: (): ReferencedColumn => {
             calls += 1;
 
             return teams.id;

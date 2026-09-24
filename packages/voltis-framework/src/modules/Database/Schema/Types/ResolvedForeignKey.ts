@@ -1,5 +1,5 @@
 import type { ConstraintColumn } from "@voltis/modules/Database/Schema/Types/ConstraintColumn";
-import type { ReferencedColumnIdentity } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 import type { ReferentialActionFacts } from "@voltis/modules/Database/Schema/Types/ReferentialActionFacts";
 
 /**
@@ -10,5 +10,5 @@ import type { ReferentialActionFacts } from "@voltis/modules/Database/Schema/Typ
 export type ResolvedForeignKey = ReferentialActionFacts & {
     readonly name: string;
     readonly columns: readonly ConstraintColumn[];
-    readonly target: () => readonly ReferencedColumnIdentity[];
+    readonly target: () => readonly ReferencedColumn[];
 };

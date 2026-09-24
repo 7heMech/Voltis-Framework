@@ -19,6 +19,7 @@ import type { IdentityColumnOptions } from "@voltis/modules/Database/Schema/Type
 import type { Instant } from "@voltis/modules/DateTime/Instant";
 import type { NumericColumnDefinition } from "@voltis/modules/Database/Schema/Columns/NumericColumnDefinition";
 import type { Override } from "@voltis/modules/Database/Schema/Types/Override";
+import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 import type { SoftDeleteColumns } from "@voltis/modules/Database/Schema/Types/SoftDeleteColumns";
 import type { TextColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TextColumnDefinition";
 import type { TimestampColumns } from "@voltis/modules/Database/Schema/Types/TimestampColumns";
@@ -243,6 +244,47 @@ type _HelpersThroughTable = [
     Expect<Equal<Exclude<ConventionalInsert["deletedAt"], undefined>, Instant | null>>,
 ];
 
+// --- a foreign key to the table's own key needs the annotation too ---
+
+/**
+ * A tree's parent key references the table being declared, so its
+ * thunk's return is annotated with `ReferencedColumn`, as a generation
+ * expression over the table's own columns is with `GeneratedExpression`.
+ */
+const categories = table("categories", {
+    id: idPrimaryKey(),
+    name: text(),
+    parentId: foreignId((): ReferencedColumn => categories.id).nullable(),
+});
+
+type CategoryInsert = typeof categories.$insert;
+
+type _AnnotatedSelfReferencingKeyKeepsTheRowType = [
+    // No collapse to `any`: the parent key reads as the key's own type.
+    Expect<Equal<typeof categories.$row["parentId"], number | null>>,
+    Expect<Equal<typeof categories.$row["id"], number>>,
+
+    // A root category has no parent, so the key is optional on insert.
+    Expect<Equal<undefined extends CategoryInsert["parentId"] ? true : false, true>>,
+    Expect<Equal<Exclude<CategoryInsert["parentId"], undefined>, number | null>>,
+];
+
+/** Never called: declared so the compiler checks the un-annotated self-referencing key is still refused. */
+function unannotatedSelfReferencingKey(): void
+{
+    // The same circularity as a generation expression's: the directive
+    // sits on the declaration (TS7022) and on the thunk (TS7024).
+
+    // @ts-expect-error — the thunk's return needs the table's own type, so the declaration is implicitly any (TS7022).
+    const circularTree = table("circular_tree", {
+        id: idPrimaryKey(),
+        // @ts-expect-error — the thunk cannot infer its return from a body that names the table being declared (TS7024).
+        parentId: foreignId(() => circularTree.id).nullable(),
+    });
+
+    void circularTree;
+}
+
 // --- negatives ---
 
 /** Never called: declared so the compiler checks each directive below is still an error. */
@@ -275,14 +317,16 @@ describe("the generated and identity shapes", () => {
         const annotatedSelfReferenceKeepsTheRowType: _AnnotatedSelfReferenceKeepsTheRowType = [true, true, true, true, true];
         const helperStates: _HelperStates = [true, true, true, true, true, true];
         const helpersThroughTable: _HelpersThroughTable = [true, true, true, true, true, true, true, true, true];
+        const annotatedSelfReferencingKeyKeepsTheRowType: _AnnotatedSelfReferencingKeyKeepsTheRowType = [true, true, true, true];
 
         expect([
             identityStates, identityIsTheIntegerTypesOnly, generatedAsStates, annotatedSelfReferenceKeepsTheRowType,
-            helperStates, helpersThroughTable,
+            helperStates, helpersThroughTable, annotatedSelfReferencingKeyKeepsTheRowType,
         ].flat()).not.toContain(false);
         expect(typeof identityOnSerial).toBe("function");
         expect(typeof identityOnNumeric).toBe("function");
         expect(typeof unannotatedSelfReference).toBe("function");
+        expect(typeof unannotatedSelfReferencingKey).toBe("function");
         expect(typeof identityNegatives).toBe("function");
         expect(typeof generatedAsNegatives).toBe("function");
     });

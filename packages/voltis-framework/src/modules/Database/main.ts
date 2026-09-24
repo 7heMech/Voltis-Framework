@@ -187,6 +187,7 @@ export type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferIns
 export type { InferUpdate } from "@voltis/modules/Database/Schema/Types/InferUpdate";
 export type { EncryptedColumnOptions } from "@voltis/modules/Database/Schema/Types/EncryptedColumnOptions";
 export type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/ReferenceOptions";
+export type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 export type { IdentityColumnOptions } from "@voltis/modules/Database/Schema/Types/IdentityColumnOptions";
 export type { GeneratedColumnOptions } from "@voltis/modules/Database/Schema/Types/GeneratedColumnOptions";
 export type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/GeneratedExpression";

@@ -18,7 +18,7 @@ import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz
 import { unique } from "@voltis/modules/Database/Schema/Helpers/unique";
 import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
 import type { Fresh } from "@voltis/modules/Database/Schema/Types/Fresh";
-import type { ReferencedColumnIdentity, ReferencesThunk } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { ReferencedColumn, ReferencesThunk } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 import type { TableConstraints } from "@voltis/modules/Database/Schema/Types/TableConstraints";
 import type { TableDeclarationOptions } from "@voltis/modules/Database/Schema/Types/TableDeclarationOptions";
 import type { TextColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TextColumnDefinition";
@@ -85,7 +85,7 @@ class CountedReferenceThunk
 {
     public calls: number = 0;
 
-    public readonly thunk: ReferencesThunk = (): ReferencedColumnIdentity =>
+    public readonly thunk: ReferencesThunk = (): ReferencedColumn =>
     {
         this.calls += 1;
 

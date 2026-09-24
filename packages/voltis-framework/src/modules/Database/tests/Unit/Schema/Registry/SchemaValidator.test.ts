@@ -16,6 +16,7 @@ import { unique } from "@voltis/modules/Database/Schema/Helpers/unique";
 import type { EnumSite } from "@voltis/modules/Database/Schema/Registry/Types/EnumSite";
 import type { ExportSite } from "@voltis/modules/Database/Schema/Registry/Types/ExportSite";
 import type { ForeignKeyTargetThunk } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
+import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 import type { SchemaFinding } from "@voltis/modules/Database/Schema/Registry/Types/SchemaFinding";
 
 /**
@@ -618,6 +619,37 @@ describe("SchemaValidator", () => {
             registry.registerTable(posts, site("Blog", "modules/Blog/PostsTable.ts", "posts"));
 
             expect(validate(registry)).toEqual([]);
+        });
+
+        test("a column referencing its own table's key resolves by identity to that same table, and the key check passes", () => {
+            const registry = new SchemaRegistry();
+            const categories = table("categories", {
+                id: idPrimaryKey(),
+                parentId: foreignId((): ReferencedColumn => categories.id).nullable(),
+            });
+
+            registry.registerTable(categories, site("Catalogue", "modules/Catalogue/CategoriesTable.ts", "categories"));
+
+            expect(validate(registry)).toEqual([]);
+        });
+
+        test("a column referencing a non-key column of its own table is judged against that same table", () => {
+            const registry = new SchemaRegistry();
+            const categories = table("categories", {
+                id: idPrimaryKey(),
+                code: text(),
+                parentCode: text().nullable().references((): ReferencedColumn => categories.code),
+            });
+
+            registry.registerTable(categories, site("Catalogue", "modules/Catalogue/CategoriesTable.ts", "categories"));
+
+            const notKey = findOne(registry);
+
+            expect(notKey.kind).toBe(SchemaFindingKind.ReferenceNotKey);
+            expect(notKey.tableName).toBe("categories");
+            expect(notKey.message).toContain(
+                "the foreign key 'categories_parent_code_fkey' of 'categories' references 'categories' columns (code), which are neither its primary key"
+            );
         });
 
         test("a table with no primary key and no unique constraint offers no key at all", () => {
