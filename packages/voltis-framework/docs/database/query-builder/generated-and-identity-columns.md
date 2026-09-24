@@ -24,7 +24,7 @@ export const teams = table('teams', {
 // typeof teams.$insert → { name: string; legacyNumber?: number } — no `id` key at all
 ```
 
-`serial()` and `bigserial()` remain what they were: a sequence-filled column whose insert key is optional.
+`serial()` and `bigserial()` remain what they were: a sequence-filled column whose insert key is optional. For a new table's key, reach for `idPrimaryKey()`, the 64-bit identity among [the key helpers](#the-key-and-timestamp-helpers).
 
 ---
 

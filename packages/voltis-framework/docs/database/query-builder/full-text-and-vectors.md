@@ -6,10 +6,10 @@ The examples on this page use one small table declared here in full:
 
 ```typescript
 // modules/Library/Infrastructure/Persistence/Schema/ArticlesTable.ts
-import { serial, table, text, tsvector, vector } from 'voltis/database';
+import { idPrimaryKey, table, text, tsvector, vector } from 'voltis/database';
 
 export const articles = table('articles', {
-    id: serial().primaryKey(),
+    id: idPrimaryKey(),
     title: text(),
     body: text(),
     search: tsvector().configuration('english').nullable(),

@@ -166,7 +166,7 @@ await db().from(users).where(users.plan.eq('free')).chunk(200, async (batch) =>
 }, { boundary: ChunkBoundary.Fixed });
 ```
 
-What `Fixed` excludes is everything beyond the boundary. With a serial primary key every row inserted during the walk lands there, so the walk covers exactly the rows that existed when it started. Under a custom key a row inserted mid-walk whose key falls **between** the cursor and the boundary is still visited — as it is under `Open`; neither setting looks behind the cursor.
+What `Fixed` excludes is everything beyond the boundary. With a key the database fills from a sequence, such as `idPrimaryKey()`, every row inserted during the walk lands there, so the walk covers exactly the rows that existed when it started. Under a custom key a row inserted mid-walk whose key falls **between** the cursor and the boundary is still visited — as it is under `Open`; neither setting looks behind the cursor.
 
 ---
 

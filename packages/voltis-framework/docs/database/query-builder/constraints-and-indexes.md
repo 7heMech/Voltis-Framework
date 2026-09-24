@@ -29,6 +29,8 @@ export const users = table('users', {
 
 `foreignId()` is `bigint().asNumber().references(...)`, the key that matches an `idPrimaryKey()` — the key helpers are on [Generated and identity columns](./generated-and-identity-columns.md#the-key-and-timestamp-helpers).
 
+**A foreign-key column has exactly its key's type.** Postgres accepts a narrower one without complaint: an `integer()` column referencing an `idPrimaryKey()` creates cleanly, because the two integer types compare with each other. Nothing fails until the key passes 2,147,483,647, and from then on every write of such an id into the narrower column is refused as out of range (SQLSTATE `22003`). `schema:validate` does not compare the two types, so match them in the declaration: `foreignId()` beside an `idPrimaryKey()`, `integer()` beside a `serial()` or `integer()` key, and the same pairing for each column of a composite key.
+
 An encrypted column takes none of these: ciphertext is random per write, so a unique constraint over it constrains nothing, an index serves no lookup and a foreign key matches nothing. Each is refused at declaration in either chain order; `comment()` and `nullable()` stay allowed ([Encrypted columns](./encrypted-columns.md#what-is-refused-and-why)).
 
 ---
@@ -48,11 +50,13 @@ The settings object of `table()` takes a callback per kind of declaration, each 
 
 ```typescript
 // modules/Accounts/Infrastructure/Persistence/Schema/MembershipsTable.ts
-import { check, foreignKey, index, integer, table, text, timestamptz, unique } from 'voltis/database';
+import { bigint, check, foreignId, foreignKey, idPrimaryKey, index, integer, table, text, timestamptz, unique } from 'voltis/database';
+import { teams } from '@modules/Accounts/Infrastructure/Persistence/Schema/TeamsTable';
+import { users } from '@modules/Accounts/Infrastructure/Persistence/Schema/UsersTable';
 
 export const memberships = table('memberships', {
-    userId: integer(),
-    teamId: integer(),
+    userId: foreignId(() => users.id),
+    teamId: foreignId(() => teams.id),
     role: text().oneOf(['member', 'admin']),
     seats: integer(),
     invitationCode: text().nullable(),
@@ -69,9 +73,9 @@ export const memberships = table('memberships', {
 });
 
 export const invitations = table('invitations', {
-    id: integer().identity().primaryKey(),
-    userId: integer(),
-    teamId: integer(),
+    id: idPrimaryKey(),
+    userId: bigint().asNumber(),
+    teamId: bigint().asNumber(),
 }, {
     foreignKeys: (invitations) => [
         foreignKey(invitations.userId, invitations.teamId)

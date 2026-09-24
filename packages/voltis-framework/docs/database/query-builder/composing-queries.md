@@ -311,10 +311,10 @@ The chain's write arms — `insert(target)`, `update(target)`, `delete(target)` 
 
 ```typescript
 // modules/Accounts/Infrastructure/Persistence/Schema/ArchivedUsersTable.ts
-import { integer, now, table, text, timestamptz } from 'voltis/database';
+import { bigint, now, table, text, timestamptz } from 'voltis/database';
 
 export const archivedUsers = table('archived_users', {
-    id: integer().primaryKey(),
+    id: bigint().asNumber().primaryKey(),       // users.id, copied — not generated here
     email: text(),
     archivedAt: timestamptz().default(now()),
 });

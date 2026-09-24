@@ -45,10 +45,10 @@ How the rows become one statement:
 
 ```typescript
 // modules/Accounts/Infrastructure/Persistence/Schema/ArchivedUsersTable.ts
-import { integer, now, table, text, timestamptz } from 'voltis/database';
+import { bigint, now, table, text, timestamptz } from 'voltis/database';
 
 export const archivedUsers = table('archived_users', {
-    id: integer().primaryKey(),
+    id: bigint().asNumber().primaryKey(),       // users.id, copied — not generated here
     email: text(),
     archivedAt: timestamptz().default(now()),
 });
@@ -118,10 +118,11 @@ Shorthand for `set column = column + amount` over a **numeric column of the targ
 
 ```typescript
 // modules/Accounts/Infrastructure/Persistence/Schema/TeamSeatsTable.ts
-import { integer, table } from 'voltis/database';
+import { foreignId, integer, table } from 'voltis/database';
+import { teams } from './AccountsTables';
 
 export const teamSeats = table('team_seats', {
-    teamId: integer().primaryKey(),
+    teamId: foreignId(() => teams.id).primaryKey(),
     used: integer().default(0),
     capacity: integer(),
 });
@@ -360,11 +361,12 @@ A column declared `.encrypted()` takes a **plain value** in `values()` and `set(
 
 ```typescript
 // modules/Accounts/Infrastructure/Persistence/Schema/JournalsTable.ts
-import { integer, serial, table, text } from 'voltis/database';
+import { foreignId, idPrimaryKey, table, text } from 'voltis/database';
+import { users } from './AccountsTables';
 
 export const journals = table('journals', {
-    id: serial().primaryKey(),
-    userId: integer(),
+    id: idPrimaryKey(),
+    userId: foreignId(() => users.id),
     entry: text().encrypted(),
 });
 ```

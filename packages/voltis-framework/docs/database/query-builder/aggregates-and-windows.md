@@ -6,11 +6,12 @@ The examples assume the `users` and `teams` tables from [Declaring tables](./sch
 
 ```typescript
 // modules/Billing/Infrastructure/Persistence/Schema/PaymentsTable.ts
-import { bigint, doublePrecision, integer, serial, table, timestamptz } from 'voltis/database';
+import { bigint, doublePrecision, foreignId, idPrimaryKey, integer, table, timestamptz } from 'voltis/database';
+import { users } from '@modules/Accounts/Infrastructure/Persistence/Schema/AccountsTables';
 
 export const payments = table('payments', {
-    id: serial().primaryKey(),
-    userId: integer(),
+    id: idPrimaryKey(),
+    userId: foreignId(() => users.id),
     amountCents: bigint(),             // int8 — arrives as a string
     items: integer(),                  // int4 — arrives as a number
     weight: doublePrecision(),         // float8 — arrives as a number

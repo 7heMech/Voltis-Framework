@@ -40,7 +40,7 @@ A declaration built from several families at once, as a reference for the sectio
 
 ```typescript
 // modules/Catalogue/Infrastructure/Persistence/Schema/ProductsTable.ts
-import { bigint, boolean, integer, jsonb, now, numeric, serial, table, text, timestamptz, uuid, uuidv7 } from 'voltis/database';
+import { bigint, boolean, idPrimaryKey, integer, jsonb, now, numeric, table, text, timestamptz, uuid, uuidv7 } from 'voltis/database';
 
 type Dimensions = {
     widthMm: number;
@@ -48,7 +48,7 @@ type Dimensions = {
 };
 
 export const products = table('products', {
-    id: serial().primaryKey(),
+    id: idPrimaryKey(),
     publicId: uuid().default(uuidv7()),
     sku: text(),
     status: text().oneOf(['draft', 'live', 'retired']),
@@ -77,8 +77,8 @@ Every family carries the same shared modifiers. Each returns the declaration wit
 
 - **`nullable()`** — the cell type gains `| null`, and the column's key becomes optional in the insert shape. Available on every family, an encrypted column included.
 - **`default(value)`** — a value of the cell type, or a server-side expression such as `now()`, `currentDate()`, `uuidv7()` or `genRandomUuid()` ([Server-side values](./expressions.md#server-side-values)). The default is **recorded, never applied client-side**: an insert that omits the column leaves it to the database, which fills the value under its own definition of the column — the only honest behaviour. The insert key becomes optional. A `null` default is outside the value type — declare the column `nullable()` and omit it instead.
-- **`primaryKey()`** — records the column as the primary key and sets it not-null, whatever came before it in the chain. A composite key is the `primaryKey` setting of `table()`; the two forms exclude each other — see [Primary keys](./schema.md#primary-keys).
-- **`references(() => other.column, options?)`** — records a foreign-key target as a thunk, so two tables that reference each other declare cleanly in either order, with the key's `onDelete` / `onUpdate` actions and its deferrability. The thunk is stored uncalled and the reference is **recorded only**: no join is inferred from it and no constraint is emitted; `schema:validate` checks that the target is a scanned table's primary key or unique constraint ([Constraints and indexes](./constraints-and-indexes.md#column-level-facts)).
+- **`primaryKey()`** — records the column as the primary key and sets it not-null, whatever came before it in the chain. A composite key is the `primaryKey` setting of `table()`; the two forms exclude each other — see [Primary keys](./schema.md#primary-keys). A new table's key is `idPrimaryKey()`, a 64-bit identity the database generates.
+- **`references(() => other.column, options?)`** — records a foreign-key target as a thunk, so two tables that reference each other declare cleanly in either order, with the key's `onDelete` / `onUpdate` actions and its deferrability. The referencing column has the key's own type — `foreignId(() => teams.id)` for an `idPrimaryKey()`. The thunk is stored uncalled and the reference is **recorded only**: no join is inferred from it and no constraint is emitted; `schema:validate` checks that the target is a scanned table's primary key or unique constraint, but not that the two types match ([Constraints and indexes](./constraints-and-indexes.md#column-level-facts)).
 - **`unique()`**, **`index()`** — a unique constraint or a btree index over the one column, recorded under Postgres's own name ([Constraints and indexes](./constraints-and-indexes.md#column-level-facts)).
 - **`comment(text)`** — the column's comment, recorded.
 - **`generatedAs(() => expression, options?)`** — the database computes the column, so the key leaves the write shapes ([Generated and identity columns](./generated-and-identity-columns.md#generated-columns)).
@@ -87,10 +87,10 @@ Some modifiers belong to particular families: `identity()` on `smallint()`, `int
 
 ```typescript
 // Illustrative — assumes the users and teams tables from Declaring tables
-import { integer, now, serial, timestamptz } from 'voltis/database';
+import { foreignId, idPrimaryKey, now, timestamptz } from 'voltis/database';
 
-serial().primaryKey();                         // number; optional in an insert (the sequence fills it)
-integer().nullable().references(() => teams.id); // number | null; recorded, nothing enforced
+idPrimaryKey();                                // number; no insert key (the database generates it)
+foreignId(() => teams.id).nullable();          // number | null; the key's own type, recorded, nothing enforced
 timestamptz().default(now());                  // Instant; the database stamps the row
 ```
 
@@ -116,10 +116,10 @@ integer().array().nullable();                 // ✓ the array first, its nullab
 
 ```typescript
 // modules/Blog/Infrastructure/Persistence/Schema/PostsTable.ts
-import { integer, serial, table, text } from 'voltis/database';
+import { idPrimaryKey, integer, table, text } from 'voltis/database';
 
 export const posts = table('posts', {
-    id: serial().primaryKey(),
+    id: idPrimaryKey(),
     tags: text().array(),                       // text[] — readonly string[]
     scores: integer().array().nullable(),       // int4[] — readonly number[] | null
     oldIds: integer('legacy_ids').array(),      // the column is legacy_ids, not old_ids
@@ -190,10 +190,10 @@ The text family is `text()`, `varchar()`, `citext()` and `uuid()` — every one 
 
 ```typescript
 // modules/Blog/Infrastructure/Persistence/Schema/ArticlesTable.ts
-import { serial, table, text } from 'voltis/database';
+import { idPrimaryKey, table, text } from 'voltis/database';
 
 export const articles = table('articles', {
-    id: serial().primaryKey(),
+    id: idPrimaryKey(),
     slug: text(),
     status: text().oneOf(['draft', 'published']),
 });
@@ -278,10 +278,10 @@ The primitives are the framework's own ([The type model](../../datetime/type-mod
 
 ```typescript
 // modules/Scheduling/Infrastructure/Persistence/Schema/EventsTable.ts
-import { date, now, serial, table, time, timestamp, timestamptz } from 'voltis/database';
+import { date, idPrimaryKey, now, table, time, timestamp, timestamptz } from 'voltis/database';
 
 export const events = table('events', {
-    id: serial().primaryKey(),
+    id: idPrimaryKey(),
     startsAt: timestamptz(),                // Instant
     wallClockStart: timestamp(),            // LocalDateTime
     day: date(),                            // LocalDate
@@ -327,10 +327,10 @@ jsonb();                            // unknown
 
 ```typescript
 // modules/Search/Infrastructure/Persistence/Schema/EmbeddingsTable.ts
-import { serial, table, text, vector } from 'voltis/database';
+import { idPrimaryKey, table, text, vector } from 'voltis/database';
 
 export const embeddings = table('embeddings', {
-    id: serial().primaryKey(),
+    id: idPrimaryKey(),
     label: text(),
     embedding: vector(3),               // readonly number[] — three components
     draft: vector(1536).nullable(),     // readonly number[] | null
@@ -353,10 +353,10 @@ The declared count is then checked against every value bound for the column befo
 
 ```typescript
 // modules/Knowledge/Infrastructure/Persistence/Schema/DocumentsTable.ts
-import { serial, table, text, tsvector } from 'voltis/database';
+import { idPrimaryKey, table, text, tsvector } from 'voltis/database';
 
 export const documents = table('documents', {
-    id: serial().primaryKey(),
+    id: idPrimaryKey(),
     body: text(),
     search: tsvector().configuration('english').nullable(),
 });

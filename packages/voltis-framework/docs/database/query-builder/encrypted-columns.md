@@ -10,7 +10,8 @@ A column declared `.encrypted()` is encrypted at rest without your code ever tou
 
 ```typescript
 // modules/Accounts/Infrastructure/Persistence/Schema/JournalsTable.ts
-import { integer, jsonb, serial, table, text } from 'voltis/database';
+import { foreignId, idPrimaryKey, jsonb, table, text } from 'voltis/database';
+import { users } from './AccountsTables';
 
 type Mood = {
     score: number;
@@ -18,8 +19,8 @@ type Mood = {
 };
 
 export const journals = table('journals', {
-    id: serial().primaryKey(),
-    userId: integer(),
+    id: idPrimaryKey(),
+    userId: foreignId(() => users.id).unique(),
     entry: text().encrypted(),
     mood: jsonb<Mood>().encrypted({ purpose: 'journals.mood' }).nullable(),
 });
@@ -72,8 +73,8 @@ const total = await db().from(journals).select(count(journals.entry).as('entries
 await db().update(journals).set({ entry: 'rewritten' }).where(journals.id.eq(entryId)).execute();
 
 await db().insert(journals)
-    .values({ id: entryId, userId: 1, entry: 'upserted' })
-    .onConflict(journals.id)
+    .values({ userId: 1, entry: 'upserted' })
+    .onConflict(journals.userId)
     .doUpdate({ set: { entry: excluded(journals.entry) } })
     .execute();
 ```
@@ -221,11 +222,12 @@ The default purpose is built from the names — `database.column:<schema>.<table
 ```typescript
 // Illustrative — the column was declared `entry: text().encrypted()` and its rows are sealed
 // under 'database.column:journals.entry'; the property and the SQL column become `body`.
-import { integer, serial, table, text } from 'voltis/database';
+import { foreignId, idPrimaryKey, table, text } from 'voltis/database';
+import { users } from './AccountsTables';
 
 export const journals = table('journals', {
-    id: serial().primaryKey(),
-    userId: integer(),
+    id: idPrimaryKey(),
+    userId: foreignId(() => users.id).unique(),
     body: text().encrypted({ purpose: 'database.column:journals.entry' }),
 });
 ```

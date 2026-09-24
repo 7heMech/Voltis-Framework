@@ -32,7 +32,7 @@ A `json` column that needs a `jsonb` operator reads itself as `jsonb` with `toJs
 
 ```typescript
 // modules/Webhooks/Infrastructure/Persistence/Schema/WebhookTables.ts
-import { json, jsonb, serial, table, text } from 'voltis/database';
+import { idPrimaryKey, json, jsonb, table, text } from 'voltis/database';
 
 type WebhookPayload = {
     event: string;
@@ -40,7 +40,7 @@ type WebhookPayload = {
 };
 
 export const webhookEvents = table('webhook_events', {
-    id: serial().primaryKey(),
+    id: idPrimaryKey(),
     source: text(),
     payload: json<WebhookPayload>(),   // kept as the exact text received
     tags: jsonb<string[]>(),           // an array-shaped document

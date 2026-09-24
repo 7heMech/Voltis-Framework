@@ -23,10 +23,10 @@ The examples below use the `users` table from [Declaring tables](./schema.md#dec
 
 ```typescript
 // modules/Billing/Infrastructure/Persistence/Schema/InvoicesTable.ts
-import { boolean, bytea, date, integer, numeric, serial, table, text, time, timestamp, uuid } from 'voltis/database';
+import { boolean, bytea, date, idPrimaryKey, integer, numeric, table, text, time, timestamp, uuid } from 'voltis/database';
 
 export const invoices = table('invoices', {
-    id: serial().primaryKey(),
+    id: idPrimaryKey(),
     reference: text(),
     externalId: uuid(),
     quantity: integer(),

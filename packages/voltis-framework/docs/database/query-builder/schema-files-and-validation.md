@@ -63,7 +63,7 @@ Every finding names the owning module, the file and, when there is one, the tabl
 
 ```
 [Accounts] modules/Accounts/Infrastructure/Persistence/Schema/UsersTable.ts — users
-  the foreign key 'users_team_id_fkey' of 'users' references 'teams' columns (slug), which are neither its primary key nor one of its unique constraints — a foreign key references a whole primary key or a whole unique constraint
+  the foreign key 'users_team_id_fkey' of 'users' references 'teams' columns (legacyId), which are neither its primary key nor one of its unique constraints — a foreign key references a whole primary key or a whole unique constraint
 Schema validation failed: 1 problem(s) in 1 file(s).
 ```
 

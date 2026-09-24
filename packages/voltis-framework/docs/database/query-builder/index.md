@@ -39,7 +39,7 @@ Declare the tables once:
 
 ```typescript
 // modules/Accounts/Infrastructure/Persistence/Schema/AccountsTables.ts
-import { enumType, integer, jsonb, now, serial, table, text, timestamptz } from 'voltis/database';
+import { bigint, enumType, foreignId, idPrimaryKey, jsonb, now, table, text, timestamptz } from 'voltis/database';
 
 type UserSettings = {
     theme: 'light' | 'dark';
@@ -49,18 +49,18 @@ type UserSettings = {
 export const planType = enumType('plan', ['free', 'pro']);
 
 export const teams = table('teams', {
-    id: serial().primaryKey(),
+    id: idPrimaryKey(),
     name: text(),
-    parentId: integer().nullable(),
+    parentId: bigint().asNumber().nullable(),
     createdAt: timestamptz().default(now()),
 });
 
 export const users = table('users', {
-    id: serial().primaryKey(),
+    id: idPrimaryKey(),
     email: text(),
     name: text().nullable(),
     plan: planType.default('free'),
-    teamId: integer().nullable().references(() => teams.id),
+    teamId: foreignId(() => teams.id).nullable(),
     settings: jsonb<UserSettings>().nullable(),
     createdAt: timestamptz().default(now()),
 });

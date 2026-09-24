@@ -36,7 +36,7 @@ Rendered DDL from the declarations, and migrations that apply it, are planned fo
 
 ```typescript
 // modules/Accounts/Infrastructure/Persistence/Schema/AccountsTables.ts
-import { enumType, integer, jsonb, now, serial, table, text, timestamptz } from 'voltis/database';
+import { bigint, enumType, foreignId, idPrimaryKey, jsonb, now, table, text, timestamptz } from 'voltis/database';
 
 type UserSettings = {
     theme: 'light' | 'dark';
@@ -46,18 +46,18 @@ type UserSettings = {
 export const planType = enumType('plan', ['free', 'pro']);
 
 export const teams = table('teams', {
-    id: serial().primaryKey(),
+    id: idPrimaryKey(),
     name: text(),
-    parentId: integer().nullable(),
+    parentId: bigint().asNumber().nullable(),
     createdAt: timestamptz().default(now()),
 });
 
 export const users = table('users', {
-    id: serial().primaryKey(),
+    id: idPrimaryKey(),
     email: text(),
     name: text().nullable(),
     plan: planType.default('free'),
-    teamId: integer().nullable().references(() => teams.id),
+    teamId: foreignId(() => teams.id).nullable(),
     settings: jsonb<UserSettings>().nullable(),
     createdAt: timestamptz().default(now()),
 });
@@ -102,10 +102,10 @@ The rule is `ColumnNaming.SnakeCase` unless the `columnNaming` setting says othe
 `ColumnNaming.AsIs` makes the property name the column name, camel case included — for an existing schema that was named that way:
 
 ```typescript
-import { ColumnNaming, serial, table, text, timestamptz } from 'voltis/database';
+import { ColumnNaming, idPrimaryKey, table, text, timestamptz } from 'voltis/database';
 
 export const audit = table('audit', {
-    auditId: serial().primaryKey(),             // column "auditId"
+    auditId: idPrimaryKey(),                    // column "auditId"
     actorName: text(),                          // column "actorName"
     happenedAt: timestamptz('happened_at'),     // column "happened_at" — the override wins
 }, { columnNaming: ColumnNaming.AsIs });
@@ -122,26 +122,30 @@ Two properties that resolve to the same column name — `userId` beside `user_id
 Declare the key either on one column or through the `primaryKey` setting — never both:
 
 ```typescript
-import { integer, serial, table, text } from 'voltis/database';
+// Illustrative — assumes the users and teams tables declared above
+import { foreignId, idPrimaryKey, table, text } from 'voltis/database';
 
-// One column: .primaryKey() records the key and sets it not-null, whatever
-// came before it in the chain; a .nullable() after it is refused at
-// declaration, because a primary key is never null.
+// One column. idPrimaryKey() is the default key: a 64-bit identity the
+// database generates. On any column, .primaryKey() records the key and
+// sets it not-null, whatever came before it in the chain; a .nullable()
+// after it is refused at declaration, because a primary key is never null.
 export const notes = table('notes', {
-    id: serial().primaryKey(),
+    id: idPrimaryKey(),
     body: text(),
 });
 
 // A composite key, in the order given. The setting is typed to the
 // declared property names, so an unknown name is a type error first.
 export const memberships = table('memberships', {
-    userId: integer(),
-    teamId: integer(),
+    userId: foreignId(() => users.id),
+    teamId: foreignId(() => teams.id),
     role: text(),
 }, { primaryKey: ['userId', 'teamId'] });
 ```
 
 Several columns flagged `.primaryKey()` also form a composite key, in declaration order. A table declaring neither form has an empty `$primaryKey` — the builder never guesses one.
+
+**Keys are 64-bit by default.** `idPrimaryKey()` is the key for a new table, and it is what [`create:table`](./schema-files-and-validation.md#createtable) scaffolds. A column that holds another table's key has that key's type, so it is `foreignId(() => teams.id)` beside an `idPrimaryKey()`. `serial()` and `integer()` are 32-bit and stop at 2,147,483,647: declare them only to match an existing table that is already keyed that way. [Constraints and indexes](./constraints-and-indexes.md#column-level-facts) explains why a narrower foreign-key column fails late instead of at declaration.
 
 The key matters beyond identity: every keyset walk is keyed by it. `chunk()` needs a declared table with a primary key as the query's first source, and `paginate()` appends the primary key to your ordering as the tie-breaker that makes every row unique — a table without one must be ordered explicitly before it can be paged. See [Chunking](./chunking.md#what-every-keyset-walk-requires) and [Pagination](./pagination.md#ordering-into-a-keyset).
 
@@ -239,11 +243,12 @@ type UserRow = typeof users.$row;
 //     teamId: number | null; settings: UserSettings | null; createdAt: Instant }
 
 type NewUser = typeof users.$insert;
-// → only `email` is required — `id` is serial, `plan` and `createdAt` carry
-//   defaults, `name`, `teamId` and `settings` are nullable
+// → only `email` is required — `id` is generated, so it has no key at all;
+//   `plan` and `createdAt` carry defaults, and `name`, `teamId` and
+//   `settings` are nullable
 
 type UserPatch = typeof users.$update;
-// → every key optional
+// → every key optional, and no `id` — a generated column has no write key
 ```
 
 `Instant` comes from `voltis/datetime`; the cell type of every builder is listed on [Column types](./columns.md#the-families).
