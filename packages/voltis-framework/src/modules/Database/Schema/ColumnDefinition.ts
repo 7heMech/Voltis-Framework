@@ -228,7 +228,10 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
      * referential actions and deferrability. The target is a thunk,
      * stored uncalled, so two tables that reference each other declare
      * cleanly in either order. Recorded only: no join is inferred from
-     * it and nothing is checked against the database.
+     * it and nothing is checked against the database. The column must
+     * carry the key's own type — `foreignId()` is that column for an
+     * `idPrimaryKey()` — since nothing compares the two, and Postgres
+     * accepts a narrower column until the key outgrows it.
      */
     public references(target: ReferencesThunk, options: ReferenceOptions = {}): this
     {
