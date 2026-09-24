@@ -27,10 +27,10 @@ export class QueryBuilderDemoCommand extends ConsoleCommand
         // Declared under the command's own names: a `table()` is a
         // declaration, so the same shape can name any physical table.
         const teams = declareDemoTeams('voltis_scratch_demo_qb_command_teams');
-        const users = declareDemoUsers('voltis_scratch_demo_qb_command_users');
+        const users = declareDemoUsers('voltis_scratch_demo_qb_command_users', teams);
 
         await db().statement(demoTeamsCreateStatement(teams.$name));
-        await db().statement(demoUsersCreateStatement(users.$name));
+        await db().statement(demoUsersCreateStatement(users.$name, teams.$name));
 
         try
         {
@@ -139,6 +139,7 @@ export class QueryBuilderDemoCommand extends ConsoleCommand
         }
         finally
         {
+            // Users first: its team_id references the teams table.
             await db().statement(`drop table if exists ${users.$name}`);
             await db().statement(`drop table if exists ${teams.$name}`);
             this.io.newline();

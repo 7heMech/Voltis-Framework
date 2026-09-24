@@ -33,7 +33,8 @@ export class DatabaseDemoCommand extends ConsoleCommand
         this.io.newline();
 
         await db().statement(
-            'create table if not exists voltis_scratch_demo_command (id serial primary key, label text not null)'
+            'create table if not exists voltis_scratch_demo_command '
+            + '(id bigint generated always as identity primary key, label text not null)'
         );
 
         const insertedCount = await db().insert(
@@ -42,7 +43,9 @@ export class DatabaseDemoCommand extends ConsoleCommand
         );
         this.io.info(`Inserted ${insertedCount} row(s) with named parameters.`);
 
-        const rows = await db().sql<{ id: number; label: string }>`
+        // The id is an int8 identity, so raw SQL hands it back as a
+        // string — exact at any size.
+        const rows = await db().sql<{ id: string; label: string }>`
             select id, label from voltis_scratch_demo_command order by id
         `;
 

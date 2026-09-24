@@ -1,4 +1,4 @@
-import { serial, table, text } from 'voltis/database';
+import { idPrimaryKey, table, text } from 'voltis/database';
 
 /**
  * Declares the query-builder demo's teams table under any physical
@@ -10,10 +10,13 @@ import { serial, table, text } from 'voltis/database';
 export function declareDemoTeams<Name extends string>(tableName: Name)
 {
     return table(tableName, {
-        id: serial().primaryKey(),
+        id: idPrimaryKey(),
         name: text().unique(),
     });
 }
+
+/** A demo teams table under any physical name — what a demo users table references. */
+export type DemoTeams = ReturnType<typeof declareDemoTeams>;
 
 /**
  * The routes' canonical teams table — the `voltis_scratch_demo*`
@@ -24,5 +27,6 @@ export const demoTeams = declareDemoTeams('voltis_scratch_demo_qb_teams');
 /** Demo bootstrap only: the physical shape behind the declaration, as `create table if not exists`. */
 export function demoTeamsCreateStatement(tableName: string): string
 {
-    return `create table if not exists ${tableName} (id serial primary key, name text not null unique)`;
+    return `create table if not exists ${tableName} (`
+        + 'id bigint generated always as identity primary key, name text not null unique)';
 }
