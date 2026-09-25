@@ -11,7 +11,7 @@ This page is the catalogue of those family sets. Each section lists the family's
 | Enum | `enumType(...)` | [Enum](#enum) below |
 | Boolean | `boolean` | [Boolean](#boolean) below |
 | Temporal | `timestamptz`, `timestamp`, `date`, `time` | [Temporal](#temporal) below |
-| Array | a scalar element helper from the readable set followed by `.array()` — which element types are admitted is on [Column types](./columns.md#arrays) | [Arrays](#arrays) below |
+| Array | a scalar element helper from the readable set followed by `.array()` — which element types are admitted is on [Column types](../schema/columns.md#arrays) | [Arrays](#arrays) below |
 | Binary | `bytea` | [Binary](#binary) below |
 | JSON | `jsonb`, `json` | [JSON columns](./json.md) — leaves, documents and rewrites |
 | Full-text | `tsvector` | [Full-text search and vectors](./full-text-and-vectors.md#full-text-search) |
@@ -19,7 +19,7 @@ This page is the catalogue of those family sets. Each section lists the family's
 
 The same rules hold across every family. **Every argument is bound**: a value travels as a parameter and an expression contributes its own SQL — nothing on this page splices text. And **no operand takes `null`**: a comparison against an unknown matches nothing and an arithmetic operand of `null` yields `null` for every row, so the builder refuses the call and points you at `isNull()` / `isNotNull()`, the null-safe pair, or `coalesce()` — see [Null semantics](./expressions.md#null-semantics).
 
-The examples below use the `users` table from [Declaring tables](./schema.md#declaring-a-table) plus this small table, which supplies the column kinds `users` lacks:
+The examples below use the `users` table from [Declaring tables](../schema/declaring-tables.md#declaring-a-table) plus this small table, which supplies the column kinds `users` lacks:
 
 ```typescript
 // modules/Billing/Infrastructure/Persistence/Schema/InvoicesTable.ts
@@ -360,7 +360,7 @@ const archived = await db().update(invoices)
 The query cannot be built: the element given to append() is undefined, not a database value — use null for SQL NULL
 ```
 
-The same one-array bind is how a list binds everywhere in the builder: `users.id.in([3, 7, 42])` compiles to `"users"."id" = any($1)` with the whole list as a single parameter — see [The value domain](../values-and-types.md#the-value-domain) for what a bound array may hold. Which element kinds an array column can read back is a declaration matter, on [Column types](./columns.md#arrays).
+The same one-array bind is how a list binds everywhere in the builder: `users.id.in([3, 7, 42])` compiles to `"users"."id" = any($1)` with the whole list as a single parameter — see [The value domain](../values-and-types.md#the-value-domain) for what a bound array may hold. Which element kinds an array column can read back is a declaration matter, on [Column types](../schema/columns.md#arrays).
 
 ---
 
@@ -385,7 +385,7 @@ const matching = await db().from(invoices)
 // → where "invoices"."receipt" = $1
 ```
 
-The cell arrives as a `Uint8Array`, and a bound `Uint8Array` travels as `bytea` bytes — see [Sending values](../values-and-types.md#sending-values). Declaring one is on [Column types](./columns.md#binary).
+The cell arrives as a `Uint8Array`, and a bound `Uint8Array` travels as `bytea` bytes — see [Sending values](../values-and-types.md#sending-values). Declaring one is on [Column types](../schema/columns.md#binary).
 
 ---
 
@@ -411,7 +411,7 @@ const labels = await db().from(users)
 
 ## Related
 
-- [Column types](./columns.md) — the helpers that decide a column's family, `.array()`, the numeric decodes and the enum, temporal and binary declarations.
+- [Column types](../schema/columns.md) — the helpers that decide a column's family, `.array()`, the numeric decodes and the enum, temporal and binary declarations.
 - [Expressions](./expressions.md) — the operators every column has, null semantics, the free combinators, `cast()` and the fallback helpers whose derived values this page describes.
 - [JSON columns](./json.md) — the `jsonb` / `json` family: leaves, documents and rewrites.
 - [Full-text search and vectors](./full-text-and-vectors.md) — what `toTsVector()` feeds, the query parsers, and the vector distance operators.

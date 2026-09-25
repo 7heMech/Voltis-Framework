@@ -14,7 +14,7 @@ Every value that reaches the server travels as a **bound parameter** — the ver
 
 ## The SQL foundation
 
-This module is the framework's SQL foundation: configuration, connections, pooling, routing, and direct SQL execution. It is a deliberate, permanent layer — the place you reach for hand-written SQL with full control — not a stop-gap. **Transactions, batch statement lists and the typed query builder are built on it and ship today**: `db().transaction(...)` with savepoints, automatic deadlock/serialisation retry and hooks, `db().batch(...)` as the safe replacement for stacked scripts, and `db().from(users)…` for typed reads and writes over declared tables. Direct SQL is never the fallback — the builder compiles to the same `CompiledStatement` the verbs run, and the two mix freely in one codebase. The remaining higher layers — the ORM and migrations — build on the same foundation in later phases and will slot in beside these pages. The query builder has its own set of pages under [Query builder](./query-builder/index.md).
+This module is the framework's SQL foundation: configuration, connections, pooling, routing, and direct SQL execution. It is a deliberate, permanent layer — the place you reach for hand-written SQL with full control — not a stop-gap. **Transactions, batch statement lists and the typed query builder are built on it and ship today**: `db().transaction(...)` with savepoints, automatic deadlock/serialisation retry and hooks, `db().batch(...)` as the safe replacement for stacked scripts, and `db().from(users)…` for typed reads and writes over declared tables. Direct SQL is never the fallback — the builder compiles to the same `CompiledStatement` the verbs run, and the two mix freely in one codebase. The remaining higher layers — the ORM and migrations — build on the same foundation in later phases and will slot in beside these pages. The query builder has its own set of pages under [Query builder](./query-builder/index.md), and the `table()` declarations it is typed over have theirs under [Schema](./schema/index.md).
 
 ---
 
@@ -24,6 +24,7 @@ This module is the framework's SQL foundation: configuration, connections, pooli
 - Run direct SQL through the query verbs — `select` / `selectOne` / `scalar` for reads, `insert` / `update` / `delete` (+ their `…Returning` forms) for writes, `statement` for DDL — with named or positional parameters. See [Running queries](./running-queries.md).
 - Or write **tagged-template SQL** — `` db().sql`select * from users where id = ${userId}` `` — lazy, composable, and bound-by-construction. See [Tagged templates](./tagged-templates.md).
 - Or build the statement in TypeScript with the **typed query builder** — `db().from(users).where(users.plan.eq('pro')).get()` — over `table()` declarations that give every column its operators and every row its type; `toSql()` shows exactly what any builder compiles to. See [Query builder](./query-builder/index.md).
+- Declare the tables the builder is typed over once, with **`table()`** — columns, keys, constraints and indexes — in a module's `Infrastructure/Persistence/Schema/` directory, scaffolded by `create:table` and checked against each other by `schema:validate`. See [Schema](./schema/index.md).
 - Walk a large result without holding it in memory — `stream()` over a server-side cursor for one row at a time, `chunk()` for keyset batches with a fresh query per batch. See [Streaming](./query-builder/streaming.md) and [Chunking](./query-builder/chunking.md).
 - Page a feed with **keyset pagination** — `paginate({ size: 20 })` hands back tamper-evident cursors bound to the query's shape — or numbered pages with `paginateByOffset()`. Over HTTP, hand either terminal the request instead — `paginate(context.request)` — and the page comes back validated, linked to its neighbours, and ready for `response.json(page)`. See [Pagination](./query-builder/pagination.md) and [Paginating requests](../pagination/paginating-requests.md).
 - Declare a column `.encrypted()` and the builder encrypts on the way in and decrypts on the way out, under a per-column purpose derived from the Encryption module. See [Encrypted columns](./query-builder/encrypted-columns.md).
@@ -87,7 +88,7 @@ Interpolations are never spliced into the text — each becomes a bound paramete
 ### Build a typed query
 
 ```typescript
-// Illustrative — assumes a `users` table declared with `table()`; see Query builder → Declaring tables.
+// Illustrative — assumes a `users` table declared with `table()`; see Schema → Declaring tables.
 const pros = await db().from(users)
     .where(users.plan.eq('pro'))
     .orderBy(users.createdAt.desc())
@@ -175,7 +176,8 @@ At boot, `DatabaseFrameworkModule` requires the `database.*` config keys (a miss
 
 - [Configuration](./configuration.md) — `config/database.ts` annotated, the `DB_*` env vars, required keys, `default: null`, URL vs discrete fields, and everything validated at boot.
 - [Running queries](./running-queries.md) — the query verbs, named and positional parameters, count semantics, `…Returning`, `statement()`, batch statement lists, and the `unsafeRaw` last resort.
-- [Query builder](./query-builder/index.md) — typed statements over `table()` declarations: reading, composing, writing, upserts and merge, locking, streaming, chunking, pagination, encrypted columns, and inspecting what a builder compiles to — its own set of pages with their own index.
+- [Schema](./schema/index.md) — `table()` declarations: column types, keys and relations, constraints and indexes, generated and identity columns, where the declaration files live, and `schema:validate` — its own set of pages with their own index.
+- [Query builder](./query-builder/index.md) — typed statements over the Schema section's `table()` declarations: reading, composing, writing, upserts and merge, locking, streaming, chunking, pagination, encrypted columns, and inspecting what a builder compiles to — its own set of pages with their own index.
 - [Transactions](./transactions.md) — the callback API, ambient participation, options up to serialisable, savepoints, hooks, automatic class-40 retry, and the manual escape hatch with its leak net.
 - [Batch statements](./batch.md) — a list of bound single statements, atomic by default, `atomic: false` for the statements Postgres refuses inside a transaction, and per-statement results.
 - [Tagged templates](./tagged-templates.md) — the `sql` tag: interpolation binding, arrays, `identifier()`, the lazy single-flight handle, and composition.

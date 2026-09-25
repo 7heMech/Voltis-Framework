@@ -18,17 +18,17 @@ import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 
 /**
- * The PostgreSQL behaviours the query-builder WRITE, LOCK, CURSOR and
- * DECLARATION pages state as the server's own rules — `locking.md`,
- * `upserts-and-merge.md`, `streaming.md`, `chunking.md` and
- * `schema.md` — each pinned against a real server so a page can never
- * drift from what Postgres does. The builder emits the statement; the
- * server decides that a lock cannot sit beside an aggregate, which
- * `merge` arm wins, what a skipped upsert row counts for, what a
- * suspended cursor holds, and what a declaration that disagrees with
- * the table produces. Every case names the page that makes the claim
- * and reaches the behaviour through the builder where the page's
- * example does.
+ * The PostgreSQL behaviours the query-builder WRITE, LOCK and CURSOR
+ * pages and the schema DECLARATION page state as the server's own
+ * rules — `locking.md`, `upserts-and-merge.md`, `streaming.md`,
+ * `chunking.md` and `schema/declaring-tables.md` — each pinned against
+ * a real server so a page can never drift from what Postgres does. The
+ * builder emits the statement; the server decides that a lock cannot
+ * sit beside an aggregate, which `merge` arm wins, what a skipped
+ * upsert row counts for, what a suspended cursor holds, and what a
+ * declaration that disagrees with the table produces. Every case names
+ * the page that makes the claim and reaches the behaviour through the
+ * builder where the page's example does.
  *
  * Runs only under the open gate (`bun run test:database:live`); under
  * `test:all` every case skips and the hooks return before any socket.
@@ -413,7 +413,7 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
         });
     });
 
-    describe("schema.md — a declaration that disagrees with the table", () => {
+    describe("declaring-tables.md — a declaration that disagrees with the table", () => {
         liveTest("a table or a column the database does not have is the SERVER's error at run time — 42P01 and 42703", async () => {
             const missingTable = table("voltis_live_qb_docs_absent", { id: serial().primaryKey() });
             const missingColumn = table("voltis_live_qb_docs_events", { id: serial().primaryKey(), nope: integer() });

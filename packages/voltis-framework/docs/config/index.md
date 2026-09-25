@@ -119,6 +119,14 @@ config.getOrFail<string>('app.name');                 // throws ConfigKeyMissing
 
 `config.set()` only updates the in-memory store. It never writes back to disk. No `.all()` is provided — reach for specific keys.
 
+Before boot there is nothing to read. Until the Config module has published the repository, `config()` throws `ConfigNotBootstrappedError`:
+
+```
+config() was called before the Config module finished bootstrapping. Ensure the Application has started booting before reading config at runtime.
+```
+
+The class is exported from `voltis/config`, so code that may run without a booted application — a file a bootless command imports, a standalone script — can catch it by reference rather than by message. Its `helperName` property, a `ConfigHelperName` (`'config'` or `'env'`), names the helper whose read came too early. `env()` has a guard of its own: called outside the config-loading phase, it throws `EnvAccessError`.
+
 ### Reading env values via config
 
 Validated env values are also accessible via `config('env.<VAR>')`:

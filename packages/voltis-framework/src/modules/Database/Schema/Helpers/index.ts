@@ -9,7 +9,7 @@ import type { IndexItem } from "@voltis/modules/Database/Schema/Constraints/Inde
 /**
  * Declares an index over the table's own columns, expressions and
  * ordered columns — `index(users.teamId)`, `index(users.createdAt.desc())`,
- * `index(lower(users.email))` — chained with `.unique()`, `.using()`,
+ * `index(users.email.lower())` — chained with `.unique()`, `.using()`,
  * `.where()`, `.include()` and `.name()`. Used inside the `indexes`
  * callback of `table()`; recorded only, nothing creates it.
  */

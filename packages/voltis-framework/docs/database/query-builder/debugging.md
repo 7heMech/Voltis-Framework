@@ -2,7 +2,7 @@
 
 Every statement the builder produces can be read before — or instead of — running it. `toSql()` hands back the compiled statement — the text and bound parameters the execution boundary starts from; `toDebugSql()` renders the values inline for a human to read; `dump()` and `dumpDebugSql()` write either form to stderr (or a sink of your choosing) and hand the builder back so they sit in a chain; and `explain()` asks Postgres for the plan. None of these is a terminal — the builder is unchanged and still lazy after any of them; only `explain()` under `analyze` / `analyzeAndWrite` runs the statement. This page covers each surface, where they live, how per-call options are validated, and the two things inspection deliberately never shows.
 
-The examples assume the `users` and `teams` tables from [Declaring tables](./schema.md#declaring-a-table).
+The examples assume the `users` and `teams` tables from [Declaring tables](../schema/declaring-tables.md#declaring-a-table).
 
 | Surface | Returns | Executes? | Safe to log? |
 |---|---|---|---|

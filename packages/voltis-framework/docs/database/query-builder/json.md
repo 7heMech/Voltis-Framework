@@ -2,13 +2,13 @@
 
 A `jsonb<Shape>()` or `json<Shape>()` column holds a document, and the builder addresses it as a **whole** (equality, containment, key tests), by a **leaf** inside it (a typed comparison that casts by what you compare against), and by **rewriting** it in place from `update().set(...)`. The shape you declare is a lens over the document — it types every `field()` key and every leaf, and nothing checks the stored document against it.
 
-The examples assume the `users` table from [Declaring tables](./schema.md#declaring-a-table), whose `settings` column is `jsonb<UserSettings>().nullable()`.
+The examples assume the `users` table from [Declaring tables](../schema/declaring-tables.md#declaring-a-table), whose `settings` column is `jsonb<UserSettings>().nullable()`.
 
 ---
 
 ## jsonb and json
 
-Both helpers declare the same family over a shape — the declaration itself is on [Column types](./columns.md#json). What differs is the operator set, and the builder mirrors the server exactly: `jsonb` has the whole surface, while `json` has what Postgres gives the type and nothing more — path access, `arrayLength()`, and one visible cast to the rest. Prefer `jsonb()` unless the exact text of the document must be preserved.
+Both helpers declare the same family over a shape — the declaration itself is on [Column types](../schema/columns.md#json). What differs is the operator set, and the builder mirrors the server exactly: `jsonb` has the whole surface, while `json` has what Postgres gives the type and nothing more — path access, `arrayLength()`, and one visible cast to the rest. Prefer `jsonb()` unless the exact text of the document must be preserved.
 
 | Member | `jsonb` | `json` |
 |---|---|---|
@@ -31,7 +31,7 @@ The query cannot be built: eq() is not available on a json column — the json t
 A `json` column that needs a `jsonb` operator reads itself as `jsonb` with `toJsonb()`:
 
 ```typescript
-// modules/Webhooks/Infrastructure/Persistence/Schema/WebhookTables.ts
+// modules/Webhooks/Infrastructure/Persistence/Schema/WebhookEventsTable.ts
 import { idPrimaryKey, json, jsonb, table, text } from 'voltis/database';
 
 type WebhookPayload = {
@@ -221,7 +221,7 @@ The query cannot be built: an instance of a class is not a database value — a 
 
 ## Related
 
-- [Column types — JSON](./columns.md#json) — declaring `jsonb<Shape>()` and `json<Shape>()`, and the shared modifiers.
+- [Column types — JSON](../schema/columns.md#json) — declaring `jsonb<Shape>()` and `json<Shape>()`, and the shared modifiers.
 - [Operators by family — Derived values keep a family](./operators.md#derived-values-keep-a-family) — why a leaf or a rewrite keeps its operators, and how `cast()` changes them.
 - [Writing — update](./writing.md#update) — `set()` with values and expressions, where a rewrite lands.
 - [Values and types — The Postgres type map](../values-and-types.md#the-postgres-type-map) — what a `json` / `jsonb` cell arrives as, including the strip behaviour.

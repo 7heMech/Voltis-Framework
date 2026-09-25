@@ -2,12 +2,12 @@
 
 An aggregate folds rows into one value; a window function computes a value per row from the rows around it. In the builder both are ordinary expressions from `voltis/database`: an aggregate lands in a select list under its own name, compares in `having()` like any other value, and gains a window with `.over(...)`. This page lists every aggregate with the type its result decodes to, `filter()` and `distinct()`, the window functions, named windows and frames, and the difference between the `count()` helper and the `count()` terminal.
 
-The examples assume the `users` and `teams` tables from [Declaring tables](./schema.md#declaring-a-table), plus one table those lack — a ledger with an `int8`, an integer and a float column, because what `sum()` and `avg()` decode to depends on the column they run over:
+The examples assume the `users` and `teams` tables from [Declaring tables](../schema/declaring-tables.md#declaring-a-table), plus one table those lack — a ledger with an `int8`, an integer and a float column, because what `sum()` and `avg()` decode to depends on the column they run over:
 
 ```typescript
 // modules/Billing/Infrastructure/Persistence/Schema/PaymentsTable.ts
 import { bigint, doublePrecision, foreignId, idPrimaryKey, integer, table, timestamptz } from 'voltis/database';
-import { users } from '@modules/Accounts/Infrastructure/Persistence/Schema/AccountsTables';
+import { users } from '@modules/Accounts/Infrastructure/Persistence/Schema/UsersTable';
 
 export const payments = table('payments', {
     id: idPrimaryKey(),
@@ -71,7 +71,7 @@ What the result carries as operators follows the aggregated family: a numeric re
 
 `sum()` over an integer or `numeric()` column answers an `int8` or a `numeric`, `avg()` over one answers a `numeric`, and all of those stay **strings** under the type map — a value past 2⁵³ or with more precision than a double would otherwise lose digits silently ([Why `int8` and `numeric` stay strings](../values-and-types.md#why-int8-and-numeric-stay-strings)). Only a `real()` / `doublePrecision()` argument answers a float, and therefore a `number`. A derived numeric expression (`sum(payments.items.times(2))`) carries no SQL type, so the builder **types** its sum and average `string | null`; the server still answers by its own arithmetic, so an expression derived from a `real()` / `doublePrecision()` column (`sum(payments.weight.times(2))`) arrives as a `number` at runtime despite the `string` type. Derive over integer or `numeric()` columns when the type must be honest, or treat the cell as `unknown` before branching on it.
 
-When a JavaScript number is what you want, declare the decode **on the expression**: `.asNumber()` and `.asBigInt()` exist on every derived numeric expression — an aggregate, an arithmetic result, `round(n)` — and the row assembler applies them to that one cell under the same guard as a `bigint().asNumber()` column ([Column types — Numbers](./columns.md#numbers)).
+When a JavaScript number is what you want, declare the decode **on the expression**: `.asNumber()` and `.asBigInt()` exist on every derived numeric expression — an aggregate, an arithmetic result, `round(n)` — and the row assembler applies them to that one cell under the same guard as a `bigint().asNumber()` column ([Column types — Numbers](../schema/columns.md#numbers)).
 
 ```typescript
 // Illustrative — assumes the payments table declared above

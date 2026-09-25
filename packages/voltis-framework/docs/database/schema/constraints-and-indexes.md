@@ -1,0 +1,117 @@
+# Constraints and indexes
+
+A `table()` declaration records the **unique constraints**, **indexes** and **check constraints** a table carries beside its columns, so the declaration describes the whole table and not only its row shape. There are two forms: a fact on the column itself — `.unique()`, `.index()`, `.comment()` — and a table-level declaration in the settings object's callbacks, which receive a reference to the table being declared, so an index over `users.email` is written with the same column API a query uses. Keys — the primary key and foreign keys — have a page of their own, [Keys and relations](./keys-and-relations.md).
+
+Every one of them is **recorded only**. Nothing here creates an index or a constraint; `schema:validate` reads the unique constraints only as foreign-key targets, and checks nothing here against the database; and the database must carry the same objects under the same names — see [Declaring tables — the database must match the declaration](./declaring-tables.md#the-database-must-match-the-declaration).
+
+---
+
+## Column-level facts
+
+- **`unique()`** — a unique constraint over the one column, named `<table>_<column>_key`.
+- **`index()`** — a btree index over the one column, named `<table>_<column>_idx`.
+- **`comment(text)`** — the column's comment.
+
+```typescript
+// modules/Accounts/Infrastructure/Persistence/Schema/ProfilesTable.ts
+import { citext, idPrimaryKey, table, text, timestamps } from 'voltis/database';
+
+export const profiles = table('profiles', {
+    id: idPrimaryKey(),
+    handle: citext().unique(),
+    displayName: text().index().comment('Shown in the header'),
+    ...timestamps(),
+});
+```
+
+A column's own foreign key, `.references()`, is a column-level fact too, named `<table>_<column>_fkey` — it is on [Keys and relations — foreign keys](./keys-and-relations.md#foreign-keys).
+
+An encrypted column takes neither a unique constraint nor an index: ciphertext is random per write, so a unique constraint over it constrains nothing and an index serves no lookup. Both are refused at declaration in either chain order; `comment()` and `nullable()` stay allowed ([Encrypted columns](../query-builder/encrypted-columns.md#what-is-refused-and-why)).
+
+---
+
+## Table-level declarations
+
+The settings object of `table()` takes a callback per kind of declaration, each handed a reference to the table being declared:
+
+| Setting | The callback returns | Built with |
+|---|---|---|
+| `indexes` | `readonly IndexDefinition[]` | `index(...items)` over columns, expressions and ordered columns (`users.createdAt.desc()`), chained with `.unique()`, `.using(method)`, `.where(condition)`, `.include(...columns)` and `.name(name)` |
+| `uniques` | `readonly UniqueConstraintDefinition[]` | `unique(...columns)`, chained with `.nullsNotDistinct()` and `.name(name)` |
+| `checks` | `readonly CheckConstraintDefinition[]` | `check(name, condition)` — the name is always explicit, since a check has no column list to derive one from |
+| `foreignKeys` | `readonly ForeignKeyDefinition[]` | `foreignKey(...columns).references(...)` — a composite foreign key, on [Keys and relations — composite foreign keys](./keys-and-relations.md#composite-foreign-keys) |
+
+`using()` takes an `IndexMethod`: `'btree'`, the default, or `'gin'`, `'gist'`, `'hash'` or `'brin'`. A column's own `oneOf()` narrows the cell type only and records no constraint — declare a `check()` when the database enforces the list.
+
+```typescript
+// modules/Accounts/Infrastructure/Persistence/Schema/MembershipsTable.ts
+import { check, foreignId, index, integer, table, text, timestamptz, unique } from 'voltis/database';
+import { teams } from '@modules/Accounts/Infrastructure/Persistence/Schema/TeamsTable';
+import { users } from '@modules/Accounts/Infrastructure/Persistence/Schema/UsersTable';
+
+export const memberships = table('memberships', {
+    userId: foreignId(() => users.id),
+    teamId: foreignId(() => teams.id),
+    role: text().oneOf(['member', 'admin']),
+    seats: integer(),
+    invitationCode: text().nullable(),
+    joinedAt: timestamptz(3),
+}, {
+    primaryKey: ['userId', 'teamId'],
+    comment: 'Who belongs to which team',
+    indexes: (memberships) => [
+        index(memberships.teamId, memberships.joinedAt.desc()),
+        index(memberships.joinedAt).where(memberships.role.eq('admin')).name('memberships_admins_idx'),
+    ],
+    uniques: (memberships) => [unique(memberships.teamId, memberships.invitationCode).nullsNotDistinct()],
+    checks: (memberships) => [check('memberships_seats_positive', memberships.seats.gt(0))],
+});
+```
+
+Every callback follows the same rules, and each is checked at declaration:
+
+- **It is a function.** A setting given anything else — `indexes: [index(users.email)]`, an array rather than a callback — is refused.
+- **It returns an array** of the declarations its own helper builds: `index()` for `indexes`, `unique()` for `uniques`, `check()` for `checks` and `foreignKey(...).references(...)` for `foreignKeys`. A `foreignKey(...)` handed back without its `.references()` is refused by name.
+- **It uses the table's own columns.** Another table's column, or a column of an alias of the table, is refused.
+- **Plain columns are listed once.** `unique()`, `foreignKey()` and `include()` take plain columns — an expression, or any value that is not a column, is refused — and refuse a column named twice. `index()` takes expressions and ordered columns as well, and has no such rule.
+
+The messages are listed under [Declaring tables — declaration checks](./declaring-tables.md#declaration-checks).
+
+---
+
+## Names
+
+Postgres's own convention, so a declared name and the name the server would have chosen agree:
+
+| Declaration | Default name |
+|---|---|
+| The primary key | `<table>_pkey` |
+| A unique constraint | `<table>_<columns>_key` — `users_team_id_email_key` |
+| An index | `<table>_<labels>_idx` — a column's name, a function's name for a function expression, `expr` for anything else: `users_team_id_idx`, `users_lower_idx`, `users_expr_idx` |
+| A foreign key | `<table>_<columns>_fkey` |
+
+The names are built from the bare table name and the SQL column names. `.name(name)` replaces the default; `check()` always takes one.
+
+A name over Postgres's 63-byte identifier limit — measured in UTF-8 bytes — is refused rather than truncated, since the server would shorten it silently and two long names could collapse onto one prefix. A generated name that is too long asks for an explicit `.name()`; when it belongs to a column's own `unique()`, `index()` or `references()`, which take no name, declare that constraint in the table's callback instead, where `.name()` is available, or shorten the names it is built from.
+
+Two declarations on one table resolving to one name are refused as well. When one of the two is a column's own `unique()`, `index()` or `references()` — a column-level `unique()` meeting a table-level `unique()` over the same column is the usual case — the message says so; when both are table-level declarations, it asks you to drop one or give one a different name. Either way, keep one or name one.
+
+---
+
+## What is checked, and where
+
+The declaration checks — the callback rules, the 63-byte limit, name collisions, the encrypted refusals, empty lists and values that are not plain columns — throw `SchemaDefinitionError` at module load, and are listed with their messages under [Declaring tables — declaration checks](./declaring-tables.md#declaration-checks). Whether a foreign key's target is another table's key is a question across declarations, answered by `schema:validate` — see [Keys and relations — what a foreign key may reference](./keys-and-relations.md#what-a-foreign-key-may-reference) and [Validating schemas](./validating-schemas.md).
+
+A vector index is not yet declarable — `using()` has no `hnsw` or `ivfflat` — see [Column types — still not declarable](./columns.md#still-not-declarable).
+
+---
+
+## Related
+
+- [Declaring tables](./declaring-tables.md) — `table()`, its settings, keeping the database in step with the declaration, and every declaration check's message.
+- [Keys and relations](./keys-and-relations.md) — the primary key, `references()` and composite foreign keys, the other constraints a table records.
+- [Column types](./columns.md) — the column builders and the shared modifiers the column-level facts sit beside.
+- [Generated and identity columns](./generated-and-identity-columns.md) — `identity()`, `generatedAs()`, and the stored generated column an index can reach.
+- [Validating schemas](./validating-schemas.md) — what `schema:validate` checks across the declarations these facts belong to.
+- [Encrypted columns](../query-builder/encrypted-columns.md#what-is-refused-and-why) — why an encrypted column takes no constraint or index.
+- [Upserts and merge](../query-builder/upserts-and-merge.md) — `onConflict(...columns)` targets a unique constraint or index by its columns, `onConflictOnConstraint(name)` by its name.

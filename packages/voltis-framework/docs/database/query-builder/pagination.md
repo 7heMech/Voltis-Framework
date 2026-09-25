@@ -4,7 +4,7 @@
 
 Each terminal has two forms. The **options forms** on this page take a bag — `paginate({ size, after })`, `paginateByOffset({ page, size })` — and resolve to a plain page. The **request forms** — `paginate(context.request, …)`, `paginateByOffset(context.request, …)` — read `?size=`, `?after=` / `?before=` and `?page=` from the request, validate them the framework's way, and resolve to a page that carries the links to its neighbours; their contract is the Pagination module's, on [Paginating requests](../../pagination/paginating-requests.md). What a page *is* — the `Page` and `OffsetPage` classes, the `Cursor` brand and the `CursorProtection` vocabulary — comes from `voltis/pagination`; the walk underneath is the same whichever form asked for it.
 
-The examples assume the `users` and `teams` tables from [Declaring tables](./schema.md#declaring-a-table).
+The examples assume the `users` and `teams` tables from [Declaring tables](../schema/declaring-tables.md#declaring-a-table).
 
 ---
 

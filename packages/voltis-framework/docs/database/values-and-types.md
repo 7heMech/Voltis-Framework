@@ -104,7 +104,7 @@ The fix is the column's own precision. Declare temporal columns at **precision 3
 
 ```sql
 create table users (
-    id         bigserial primary key,
+    id         bigint generated always as identity primary key,
     created_at timestamptz(3) not null default now(),
     updated_at timestamptz(3) not null default now()
 );
@@ -127,7 +127,7 @@ When a column must stay at precision 6 — a table another writer owns — these
 
 ### Column families and declared decodes
 
-The query builder types every column from its declaration rather than from a lens you write: `integer()` cells are `number`, `bigint()` cells are `string` under exactly this map, `timestamptz()` cells are `Instant`, `jsonb<Shape>()` cells are your shape. Where the map's string rule is inconvenient, the declaration carries the decode — `bigint().asNumber()` decodes under a safe-integer guard and refuses a value it cannot carry rather than rounding it; `bigint().asBigInt()` decodes exactly. See [Column types](./query-builder/columns.md) for every family and its cell type, and [Declaring tables](./query-builder/schema.md) for how a declaration becomes a row type.
+The query builder types every column from its declaration rather than from a lens you write: `integer()` cells are `number`, `bigint()` cells are `string` under exactly this map, `timestamptz()` cells are `Instant`, `jsonb<Shape>()` cells are your shape. Where the map's string rule is inconvenient, the declaration carries the decode — `bigint().asNumber()` decodes under a safe-integer guard and refuses a value it cannot carry rather than rounding it; `bigint().asBigInt()` decodes exactly. See [Column types](./schema/columns.md) for every family and its cell type, and [Declaring tables](./schema/declaring-tables.md) for how a declaration becomes a row type.
 
 ### Why `int8` and `numeric` stay strings
 
@@ -177,7 +177,7 @@ Things to know:
 
 - **Nothing checks the shape at runtime.** The generic asserts what you believe the SQL produces; if the statement selects different columns, the lie is yours. Write row types that follow the type map — an `int8` field is a `string`, a nullable column is `| null`.
 - **Declare row types with `type`, not `interface`.** The constraint behind the generic is `Record<string, DatabaseValue>`, and TypeScript grants the implicit index signature that satisfies it to type *aliases* only — an `interface UserRow { … }` will not compile as a row type. This is a TypeScript structural rule, not a Voltis choice.
-- **The query builder needs no lens.** A `table()` declaration *is* the row type: `typeof users.$row` (or `InferRow<typeof users>`) is inferred from the columns, follows this type map automatically, and is what `db().from(users).get()` returns — no assertion, nothing to keep in step with the SQL. The lens above is for SQL text you write yourself; when you want the row shape of a declared table in a signature, name it from the declaration. See [Declaring tables](./query-builder/schema.md#the-tables-metadata).
+- **The query builder needs no lens.** A `table()` declaration *is* the row type: `typeof users.$row` (or `InferRow<typeof users>`) is inferred from the columns, follows this type map automatically, and is what `db().from(users).get()` returns — no assertion, nothing to keep in step with the SQL. The lens above is for SQL text you write yourself; when you want the row shape of a declared table in a signature, name it from the declaration. See [Declaring tables](./schema/declaring-tables.md#the-tables-metadata).
 
 ---
 
@@ -200,7 +200,7 @@ const note = await DB.scalar<string>('select body from notes limit 1');
 - [Running queries](./running-queries.md) — the verbs these values flow through, and the parameter-binding rules.
 - [Tagged templates](./tagged-templates.md) — the same value domain, bound per interpolation.
 - [Connections](./connections.md) — where `client_encoding=UTF8` is pinned, and the rest of session establishment.
-- [Declaring tables](./query-builder/schema.md) — the query builder's `table()` declarations: one typed column per property, and a row type inferred instead of asserted.
-- [Column types](./query-builder/columns.md) — every column helper with the cell type it arrives as, and the declared decodes for `bigint`.
+- [Declaring tables](./schema/declaring-tables.md) — `table()` declarations: one typed column per property, and a row type inferred instead of asserted.
+- [Column types](./schema/columns.md) — every column helper with the cell type it arrives as, and the declared decodes for `bigint`.
 - [Errors](./errors.md) — `SqlCompilationError` for `undefined` values, `QueryExecutionError` for server-side rejections, `UnrepresentableTemporalValueError` for temporal values outside the primitives' domain.
 - [DateTime](../datetime/index.md) — the datetime primitives themselves: construction, arithmetic, formatting, and the `Clock` facade.

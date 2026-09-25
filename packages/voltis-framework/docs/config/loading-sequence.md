@@ -87,7 +87,7 @@ All four steps see a complete, immutable config tree.
 | Hook | `env()` available | `config('env.*')` | `config('user-namespace.*')` | `config('module-namespace.*')` |
 |---|---|---|---|---|
 | Inside `env.schema.ts` | n/a (schema declaration only) | n/a | n/a | n/a |
-| Inside `config/*.ts` files (Phase 1) | ✓ | ✗ (global helper throws — repository not published yet; use `env()` instead) | ✗ (same — global helper throws) | n/a |
+| Inside `config/*.ts` files (Phase 1) | ✓ | ✗ (global helper throws `ConfigNotBootstrappedError` — repository not published yet; use `env()` instead) | ✗ (same — throws `ConfigNotBootstrappedError`) | n/a |
 | Kernel definition `boot()` (Phase 2) | ✗ | ✓ | ✓ | ✗ (not yet contributed) |
 | `FrameworkModule.register()` (Phase 3) | ✗ | ✓ | ✓ | ✗ (not yet contributed) |
 | Userland `Module.config()` (Phase 4) | ✗ | ✓ | ⚠ technically yes, discouraged | ✗ unsafe — order-dependent |
@@ -100,6 +100,7 @@ All four steps see a complete, immutable config tree.
 ## Common pitfalls
 
 - **Calling `env()` outside `env.schema.ts` or `config/*.ts`** — throws `EnvAccessError` immediately. Move the read into a `config/*.ts` file and consume the resulting `config('namespace.*')` value at runtime.
+- **Reading `config()` at module scope** — a top-level `const port = config('app.port')` runs when its file is first imported, which can be before the Config module has published the repository, and then throws `ConfigNotBootstrappedError`. Read inside a function, a constructor or a hook instead. `schema:validate` imports schema files with no booted application at all, and reports a file that does this as needing one ([Validating schemas — bootless imports](../database/schema/validating-schemas.md#bootless-imports)).
 - **Reading another module's namespace in your `Module.config()` hook** — even if the value happens to be there in your tests, it is not guaranteed. Move that logic to `register()` or `boot()`.
 - **Adding eager config-dependent side effects in `FrameworkModule.register()`** that should see userland module contributions — they cannot. Move them to `FrameworkModule.boot()` (Phase 5).
 

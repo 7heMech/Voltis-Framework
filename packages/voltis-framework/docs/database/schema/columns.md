@@ -1,8 +1,8 @@
 # Column types
 
-Every column in a [`table()` declaration](./schema.md) starts as a call to one of the column helpers exported from `voltis/database`. The helper decides, at once, the **SQL type** the column holds, the **cell type** a row carries for it — `string`, `number`, `Instant`, a literal union, a declared JSON shape — and the **operator family** its reference exposes in a query, so `users.email` offers `like()` where `users.createdAt` offers `before()`. Modifiers chained onto the helper refine the declaration one fact at a time: nullability, a default, the primary key, a reference, a unique constraint, an index, a comment, a collation, an identity or a generation expression, a decode, an array.
+Every column in a [`table()` declaration](./declaring-tables.md) starts as a call to one of the column helpers exported from `voltis/database`. The helper decides, at once, the **SQL type** the column holds, the **cell type** a row carries for it — `string`, `number`, `Instant`, a literal union, a declared JSON shape — and the **operator family** its reference exposes in a query, so `users.email` offers `like()` where `users.createdAt` offers `before()`. Modifiers chained onto the helper refine the declaration one fact at a time: nullability, a default, the primary key, a reference, a unique constraint, an index, a comment, a collation, an identity or a generation expression, a decode, an array.
 
-Every helper takes an optional column-name argument that overrides the table's naming rule for that one column, always as its **last** argument — `integer('legacy_id')`, `varchar(255, 'legacy_name')`, `vector(3, 'embedding_vector')`; `enumType()` is the exception — it takes none. A declaration is immutable: every modifier returns a new declaration and leaves the receiver as it was, which is what makes one enum declaration safe to share between tables.
+Every helper takes an optional column-name argument that overrides the table's naming rule for that one column, always as its **last** argument — `integer('legacy_id')`, `varchar(255, 'legacy_name')`, `vector(3, 'embedding_vector')`; `enumType()` is the exception — it takes none — and the spread helpers `timestamps()` and `softDeletes()` take no argument at all. A declaration is immutable: every modifier returns a new declaration and leaves the receiver as it was, which is what makes one enum declaration safe to share between tables.
 
 ---
 
@@ -10,29 +10,29 @@ Every helper takes an optional column-name argument that overrides the table's n
 
 | Helper | SQL type | Cell type | Operators |
 |---|---|---|---|
-| `smallint()` | `int2` | `number` | [Numeric](./operators.md#numeric) |
-| `integer()` | `int4` | `number` | [Numeric](./operators.md#numeric) |
-| `serial()` | `serial` | `number` — filled by its sequence, so the insert key is optional | [Numeric](./operators.md#numeric) |
-| `bigint()` | `int8` | `string` — `number` or `bigint` with a [declared decode](#numbers) | [Numeric](./operators.md#numeric) |
-| `bigserial()` | `bigserial` | `string` — as `bigint()`, and the insert key is optional | [Numeric](./operators.md#numeric) |
-| `real()` | `float4` | `number` | [Numeric](./operators.md#numeric) |
-| `doublePrecision()` | `float8` | `number` | [Numeric](./operators.md#numeric) |
-| `numeric()`, `numeric(precision)`, `numeric(precision, scale)` | `numeric` — `numeric(p)` records a scale of 0 | `string` | [Numeric](./operators.md#numeric) |
-| `text()` | `text` | `string` | [Text](./operators.md#text) |
-| `varchar()`, `varchar(length)` | `varchar` | `string` | [Text](./operators.md#text) |
-| `citext()` | `citext` | `string` | [Text](./operators.md#text) |
-| `uuid()` | `uuid` | `string` | [Text](./operators.md#text) — without the pattern operators |
-| `enumType(name, values)` | the named enum type | the literal union of `values` | [Enum](./operators.md#enum) |
-| `boolean()` | `boolean` | `boolean` | [Boolean](./operators.md#boolean) |
-| `timestamptz()`, `timestamptz(precision)` | `timestamptz` | `Instant` | [Temporal](./operators.md#temporal) |
-| `timestamp()`, `timestamp(precision)` | `timestamp` | `LocalDateTime` | [Temporal](./operators.md#temporal) |
-| `date()` | `date` | `LocalDate` | [Temporal](./operators.md#temporal) |
-| `time()`, `time(precision)` | `time` | `LocalTime` | [Temporal](./operators.md#temporal) |
-| `jsonb<Shape>()` | `jsonb` | `Shape` | [JSON](./json.md) |
-| `json<Shape>()` | `json` | `Shape` | [JSON](./json.md) — the narrowed surface |
-| `bytea()` | `bytea` | `Uint8Array` | [Binary](./operators.md#binary) |
-| `vector(n)` | `vector`, `n` dimensions | `readonly number[]` | [Vectors](./full-text-and-vectors.md#vectors) |
-| `tsvector()` | `tsvector` | `string` — an opaque text form | [Full-text](./full-text-and-vectors.md#full-text-search) |
+| `smallint()` | `int2` | `number` | [Numeric](../query-builder/operators.md#numeric) |
+| `integer()` | `int4` | `number` | [Numeric](../query-builder/operators.md#numeric) |
+| `serial()` | `serial` | `number` — filled by its sequence, so the insert key is optional | [Numeric](../query-builder/operators.md#numeric) |
+| `bigint()` | `int8` | `string` — `number` or `bigint` with a [declared decode](#numbers) | [Numeric](../query-builder/operators.md#numeric) |
+| `bigserial()` | `bigserial` | `string` — as `bigint()`, and the insert key is optional | [Numeric](../query-builder/operators.md#numeric) |
+| `real()` | `float4` | `number` | [Numeric](../query-builder/operators.md#numeric) |
+| `doublePrecision()` | `float8` | `number` | [Numeric](../query-builder/operators.md#numeric) |
+| `numeric()`, `numeric(precision)`, `numeric(precision, scale)` | `numeric` — `numeric(p)` records a scale of 0 | `string` | [Numeric](../query-builder/operators.md#numeric) |
+| `text()` | `text` | `string` | [Text](../query-builder/operators.md#text) |
+| `varchar()`, `varchar(length)` | `varchar` | `string` | [Text](../query-builder/operators.md#text) |
+| `citext()` | `citext` | `string` | [Text](../query-builder/operators.md#text) |
+| `uuid()` | `uuid` | `string` | [Text](../query-builder/operators.md#text) — without the pattern operators |
+| `enumType(name, values)` | the named enum type | the literal union of `values` | [Enum](../query-builder/operators.md#enum) |
+| `boolean()` | `boolean` | `boolean` | [Boolean](../query-builder/operators.md#boolean) |
+| `timestamptz()`, `timestamptz(precision)` | `timestamptz` | `Instant` | [Temporal](../query-builder/operators.md#temporal) |
+| `timestamp()`, `timestamp(precision)` | `timestamp` | `LocalDateTime` | [Temporal](../query-builder/operators.md#temporal) |
+| `date()` | `date` | `LocalDate` | [Temporal](../query-builder/operators.md#temporal) |
+| `time()`, `time(precision)` | `time` | `LocalTime` | [Temporal](../query-builder/operators.md#temporal) |
+| `jsonb<Shape>()` | `jsonb` | `Shape` | [JSON](../query-builder/json.md) |
+| `json<Shape>()` | `json` | `Shape` | [JSON](../query-builder/json.md) — the narrowed surface |
+| `bytea()` | `bytea` | `Uint8Array` | [Binary](../query-builder/operators.md#binary) |
+| `vector(n)` | `vector`, `n` dimensions | `readonly number[]` | [Vectors](../query-builder/full-text-and-vectors.md#vectors) |
+| `tsvector()` | `tsvector` | `string` — an opaque text form | [Full-text](../query-builder/full-text-and-vectors.md#full-text-search) |
 
 The cell type is what `typeof users.$row` carries for the column and what an insert or update value must be; `nullable()` widens it with `| null`. The cell types follow the module's [type map](../values-and-types.md#the-postgres-type-map) — an `int8` is a `string` for the same reason there as here.
 
@@ -73,12 +73,12 @@ export const products = table('products', {
 
 ## Shared modifiers
 
-Every family carries the same shared modifiers. Each returns the declaration with one fact changed and records it on the declaration; nullability, a default, the primary key and a generation expression are read by the builder's typing and statement shapes, while a reference, a unique constraint, an index and a comment are recorded only — none of them emits DDL, and `schema:validate` checks the recorded facts against the other declarations, never against the database ([Schema files and validation](./schema-files-and-validation.md)).
+Every family carries the same shared modifiers. Each returns the declaration with one fact changed and records it on the declaration; nullability, a default, the primary key and a generation expression are read by the builder's typing and statement shapes, while a reference, a unique constraint, an index and a comment are recorded only — none of them emits DDL, and `schema:validate` checks only the references among them, against the other declarations, never against the database ([Validating schemas](./validating-schemas.md)).
 
 - **`nullable()`** — the cell type gains `| null`, and the column's key becomes optional in the insert shape. Available on every family, an encrypted column included.
-- **`default(value)`** — a value of the cell type, or a server-side expression such as `now()`, `currentDate()`, `uuidv7()` or `genRandomUuid()` ([Server-side values](./expressions.md#server-side-values)). The default is **recorded, never applied client-side**: an insert that omits the column leaves it to the database, which fills the value under its own definition of the column — the only honest behaviour. The insert key becomes optional. A `null` default is outside the value type — declare the column `nullable()` and omit it instead.
-- **`primaryKey()`** — records the column as the primary key and sets it not-null, whatever came before it in the chain. A composite key is the `primaryKey` setting of `table()`; the two forms exclude each other — see [Primary keys](./schema.md#primary-keys). A new table's key is `idPrimaryKey()`, a 64-bit identity the database generates.
-- **`references(() => other.column, options?)`** — records a foreign-key target as a thunk, so two tables that reference each other declare cleanly in either order, with the key's `onDelete` / `onUpdate` actions and its deferrability; a column referencing its own table annotates the thunk's return type ([A foreign key to the table's own key](./constraints-and-indexes.md#a-foreign-key-to-the-tables-own-key)). The referencing column has the key's own type — `foreignId(() => teams.id)` for an `idPrimaryKey()`. The thunk is stored uncalled and the reference is **recorded only**: no join is inferred from it and no constraint is emitted; `schema:validate` checks that the target is a scanned table's primary key or unique constraint, but not that the two types match ([Constraints and indexes](./constraints-and-indexes.md#column-level-facts)).
+- **`default(value)`** — a value of the cell type, or a server-side expression such as `now()`, `currentDate()`, `uuidv7()` or `genRandomUuid()` ([Server-side values](../query-builder/expressions.md#server-side-values)). The default is **recorded, never applied client-side**: an insert that omits the column leaves it to the database, which fills the value under its own definition of the column — the only honest behaviour. The insert key becomes optional. A `null` default is outside the value type — declare the column `nullable()` and omit it instead.
+- **`primaryKey()`** — records the column as the primary key and sets it not-null, whatever came before it in the chain. A composite key is the `primaryKey` setting of `table()`; the two forms exclude each other — see [Keys and relations — primary keys](./keys-and-relations.md#primary-keys). A new table's key is `idPrimaryKey()`, a 64-bit identity the database generates.
+- **`references(() => other.column, options?)`** — records a foreign-key target as a thunk, so two tables that reference each other declare cleanly in either order, with the key's `onDelete` / `onUpdate` actions and its deferrability. The referencing column has the key's own type — `foreignId(() => teams.id)` for an `idPrimaryKey()` — and a column referencing its own table annotates the thunk's return type. The reference is **recorded only**: no join is inferred from it and no constraint is emitted. [Keys and relations — foreign keys](./keys-and-relations.md#foreign-keys) has the whole of it.
 - **`unique()`**, **`index()`** — a unique constraint or a btree index over the one column, recorded under Postgres's own name ([Constraints and indexes](./constraints-and-indexes.md#column-level-facts)).
 - **`comment(text)`** — the column's comment, recorded.
 - **`generatedAs(() => expression, options?)`** — the database computes the column, so the key leaves the write shapes ([Generated and identity columns](./generated-and-identity-columns.md#generated-columns)).
@@ -94,7 +94,7 @@ foreignId(() => teams.id).nullable();          // number | null; the key's own t
 timestamptz().default(now());                  // Instant; the database stamps the row
 ```
 
-Chain order is free. The family-specific modifiers — `oneOf()`, `asNumber()` / `asBigInt()`, `array()`, `configuration()`, `encrypted()`, `collate()`, `identity()` — live on the family's own declaration class, and the shared modifiers hand back that same class, so a family modifier may follow a shared one. Alongside that freedom: `array()` lifts a bare element and refuses one that already carries a modifier, so nullability and defaults go on the array, after `array()`; and `text().default('x').encrypted()` is refused at declaration, exactly as `text().encrypted().default('x')` is.
+Chain order is free. The family-specific modifiers — `oneOf()`, `asNumber()` / `asBigInt()`, `array()`, `configuration()`, `encrypted()`, `collate()`, `identity()` — live on the family's own declaration class, and the shared modifiers hand back that same class, so a family modifier may follow a shared one. Alongside that freedom: `array()` lifts a bare element and refuses one that already carries a modifier, so nullability and defaults go on the array, after `array()`; `text().default('x').encrypted()` is refused at declaration, exactly as `text().encrypted().default('x')` is; and `.nullable()` is refused after `primaryKey()` or `identity()`, while before them it is overridden to not-null.
 
 ```typescript
 // Illustrative — chain order
@@ -141,7 +141,7 @@ An element carrying a declared decode is refused too — `bigint().asNumber().ar
 Invalid schema definition: an array element cannot carry the 'number' decode — a declared decode converts ONE cell, not each element, so the elements would arrive undecoded under a type that says otherwise. Drop the decode and convert the elements where you read them.
 ```
 
-Element decoding covers the readable kinds above only: there is no per-element `asNumber()`, so an `int8[]` stays an array of strings and is converted where it is read. There is no second dimension — an array declaration has no `array()` of its own — and no array of ciphertext: an encrypted declaration has no `array()`, and an array has no `encrypted()`. Containment, overlap and element tests, `append()` / `prepend()` / `remove()` and `length()` are on the [Arrays](./operators.md#arrays) operator family.
+Element decoding covers the readable kinds above only: there is no per-element `asNumber()`, so an `int8[]` stays an array of strings and is converted where it is read. There is no second dimension — an array declaration has no `array()` of its own — and no array of ciphertext: an encrypted declaration has no `array()`, and an array has no `encrypted()`. Containment, overlap and element tests, `append()` / `prepend()` / `remove()` and `length()` are on the [Arrays](../query-builder/operators.md#arrays) operator family.
 
 ---
 
@@ -173,17 +173,27 @@ The refusal is `UnrepresentableNumericValueError`, naming the declared decode an
 A numeric result value cannot be represented as the declared 'number' decode: received '9007199254740993'. Read the cell undecoded to receive its exact text form, or constrain the data or the expression to the representable domain.
 ```
 
-Bending the value to the nearest representable one is exactly the corruption the guarded decode exists to prevent, so the read fails instead: the query rejects and the connection survives. Inside a `stream()` the same refusal ends the stream — [Streaming › Failures](./streaming.md#failures) describes what a failed stream releases.
+Bending the value to the nearest representable one is exactly the corruption the guarded decode exists to prevent, so the read fails instead: the query rejects and the connection survives. Inside a `stream()` the same refusal ends the stream — [Streaming › Failures](../query-builder/streaming.md#failures) describes what a failed stream releases.
 
-`numeric()` **declares no decode**: there is no `asNumber()` or `asBigInt()` on the declaration, because the integer decode would refuse every fractional value and a float decode would lose precision silently. A derived numeric expression over any column — `sum()`, `avg()`, `plus()`, `round(n)` — exposes an expression-level `asNumber()` / `asBigInt()` for the one result it produces; [Aggregates](./aggregates-and-windows.md#aggregates) owns that surface.
+`numeric(precision)` takes a precision from 1 to 1000 and `numeric(precision, scale)` a scale from -1000 to 1000, each a whole number; anything else is refused at declaration:
+
+```
+Invalid schema definition: numeric() takes a precision between 1 and 1000 — received 0
+```
+
+```
+Invalid schema definition: numeric() takes a scale between -1000 and 1000 — received 1001
+```
+
+`numeric()` **declares no decode**: there is no `asNumber()` or `asBigInt()` on the declaration, because the integer decode would refuse every fractional value and a float decode would lose precision silently. A derived numeric expression over any column — `sum()`, `avg()`, `plus()`, `round(n)` — exposes an expression-level `asNumber()` / `asBigInt()` for the one result it produces; [Aggregates](../query-builder/aggregates-and-windows.md#aggregates) owns that surface.
 
 ---
 
 ## Text
 
-The text family is `text()`, `varchar()`, `citext()` and `uuid()` — every one a `string` cell, every one with the [Text](./operators.md#text) operators, with two distinctions:
+The text family is `text()`, `varchar()`, `citext()` and `uuid()` — every one a `string` cell, every one with the [Text](../query-builder/operators.md#text) operators, with two distinctions:
 
-- `varchar(length)` records a length and `varchar()` none; `citext()` is the extension type that compares case-insensitively, and the extension must exist in the database ([Requirements](./index.md#requirements-and-what-it-is-not)).
+- `varchar(length)` records a length, a whole number from 1 to 10485760, and `varchar()` none; `citext()` is the extension type that compares case-insensitively, and the extension must exist in the database ([Requirements](./index.md#requirements-and-what-it-is-not)).
 - `uuid()` is text **without the pattern operators** — a uuid is compared, never matched, so `like()` and its siblings are absent from the reference at the type level.
 
 **`oneOf([...])`** narrows a text column's cell type to a literal union. It is a member of the text family only — `text()`, `varchar()`, `citext()` and `uuid()` carry it, nothing else does — and it is a **type refinement, not an enum**: values bind as ordinary text, and the column's SQL type is unchanged. A value outside the list is a compile error at the call; nothing at the builder checks a bound value at run time, and the database holds no constraint unless one exists there.
@@ -212,7 +222,23 @@ Invalid schema definition: oneOf() needs at least one value
 Invalid schema definition: oneOf() values must be distinct
 ```
 
-`oneOf()` chains in any order with the shared modifiers, and it cannot combine with `encrypted()` — [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why) explains why.
+`oneOf()` chains in any order with the shared modifiers, and it cannot combine with `encrypted()` — [Encrypted columns](../query-builder/encrypted-columns.md#what-is-refused-and-why) explains why.
+
+A `varchar` length outside its domain is refused at declaration:
+
+```
+Invalid schema definition: varchar() takes a length between 1 and 10485760 — received 0
+```
+
+**`collate(name)`** records the collation a `text()`, `varchar()` or `citext()` column compares and sorts under — `text().collate('C')` for byte-order comparison, or a locale such as `'de-DE-x-icu'`. It is recorded, not emitted, so the database column must carry the same collation. `uuid()` has no collation: `uuid().collate(...)` is refused, as is an empty or NUL-bearing name, and a collation cannot combine with `encrypted()`, because ciphertext sorts by nothing:
+
+```
+Invalid schema definition: collate() applies to text(), varchar() and citext() columns only — received a 'uuid' column
+```
+
+```
+Invalid schema definition: collate() takes a non-empty collation name without NUL characters
+```
 
 ---
 
@@ -232,9 +258,9 @@ export const planType = enumType('plan', ['free', 'pro']);
 
 - The cell type is the **literal union** of the values, so a value outside it is a compile error at the call.
 - Every bound value carries the type's cast — `$1::"plan"` for one value, `= any($1::"plan"[])` for an `in()` list bound as one array — so a comparison is made as the enum on every path. A label the type does not declare is refused by the server.
-- `asc()` / `desc()` order by the type's **declaration order** — `'free'` before `'pro'` because it was declared first — never alphabetically. The operators are the [Enum](./operators.md#enum) family.
+- `asc()` / `desc()` order by the type's **declaration order** — `'free'` before `'pro'` because it was declared first — never alphabetically. The operators are the [Enum](../query-builder/operators.md#enum) family.
 - The name may be schema-qualified — `enumType('app.plan', [...])` — and it is the type every cast names: there is no separate type-name override, so it must match the type as it exists in the database. The name, and its schema half, must be an identifier (letters, digits and underscores, not starting with a digit).
-- `enumType()` takes **no column-name argument**: the column is always named from its property under the table's [naming rule](./schema.md#column-naming).
+- `enumType()` takes **no column-name argument**: the column is always named from its property under the table's [naming rule](./declaring-tables.md#column-naming).
 - **`default(value)`** is checked against the values at declaration; an expression default is recorded as given.
 
 Each of these is refused with `SchemaDefinitionError` at declaration — the default outside the values, a name that is not an identifier, no values, an empty or NUL-bearing value, and a repeated value:
@@ -274,7 +300,7 @@ One helper per temporal SQL type, each carrying one datetime primitive — the S
 | `date()` | `date` | `LocalDate` | A calendar date. |
 | `time()` | `time` | `LocalTime` | A wall time. |
 
-The primitives are the framework's own ([The type model](../../datetime/type-model.md)); a row carries them back in exactly these shapes, and every one binds outward as a native temporal literal, never as JSON. The comparisons, the parts, `plus()` / `minus()` with a `Duration` and `atZone()` are the [Temporal](./operators.md#temporal) operator family.
+The primitives are the framework's own ([The type model](../../datetime/type-model.md)); a row carries them back in exactly these shapes, and every one binds outward as a native temporal literal, never as JSON. The comparisons, the parts, `plus()` / `minus()` with a `Duration` and `atZone()` are the [Temporal](../query-builder/operators.md#temporal) operator family.
 
 ```typescript
 // modules/Scheduling/Infrastructure/Persistence/Schema/EventsTable.ts
@@ -291,6 +317,36 @@ export const events = table('events', {
 ```
 
 The primitives carry **millisecond** precision while the server stores microseconds by default, and a server-generated value — `default(now())` included — is the one place that difference bites. The rule and its reasoning are on [Values and types › Temporal precision](../values-and-types.md#temporal-precision-declare-columns-at-precision-3): declare temporal columns at precision 3 in the database. `timestamptz(3)`, `timestamp(3)` and `time(3)` record that precision on the declaration as well, and the `timestamps()` helper declares it for you; the physical column must carry it.
+
+A precision is a whole number from 0 to 6, and anything else is refused at declaration; `date()` takes none:
+
+```
+Invalid schema definition: timestamptz() takes a fractional-seconds precision between 0 and 6 — received 7
+```
+
+### The timestamp helpers
+
+The timestamp helpers declare the conventional timestamp columns, spread into the column map:
+
+| Helper | Declares |
+|---|---|
+| `timestamps()` | `{ createdAt, updatedAt }`, each `timestamptz(3).default(now())` — nothing updates `updatedAt` on an update; set it in the `set()` that changes the row |
+| `softDeletes()` | `{ deletedAt }`, a `timestamptz(3).nullable()` — nothing filters a retired row out of a query; add the condition where it applies |
+
+```typescript
+// modules/Billing/Infrastructure/Persistence/Schema/CreditNotesTable.ts
+import { idPrimaryKey, numeric, softDeletes, table, text, timestamps } from 'voltis/database';
+
+export const creditNotes = table('credit_notes', {
+    id: idPrimaryKey(),
+    number: text().unique(),
+    total: numeric(12, 2),
+    ...timestamps(),       // createdAt, updatedAt
+    ...softDeletes(),      // deletedAt
+});
+```
+
+Each call hands back fresh declarations, so two tables spreading `timestamps()` share nothing. `TimestampColumns` and `SoftDeleteColumns`, exported as types, name the two spread shapes, for a column map that annotates them.
 
 ---
 
@@ -311,13 +367,13 @@ jsonb<UserSettings>().nullable();   // users.settings — UserSettings | null
 jsonb();                            // unknown
 ```
 
-`jsonb` and `json` share the family and differ in what the server offers them. `jsonb` has the full surface — leaves and paths, containment and key tests, rewrites in an update. `json` is deliberately narrower: path access, `arrayLength()` and `toJsonb()`, with every operator the server refuses on `json` typed away and refused again at the call. Prefer `jsonb()` unless the exact text of the document must be preserved. [JSON columns](./json.md#jsonb-and-json) owns all of it — the operators, the leaf casts, the shapes and the prototype-safe read. Both helpers carry `.encrypted()` ([Encrypted columns](./encrypted-columns.md#declaring)) and both may be `.array()` elements.
+`jsonb` and `json` share the family and differ in what the server offers them. `jsonb` has the full surface — leaves and paths, containment and key tests, rewrites in an update. `json` is deliberately narrower: path access, `arrayLength()` and `toJsonb()`, with every operator the server refuses on `json` typed away and refused again at the call. Prefer `jsonb()` unless the exact text of the document must be preserved. [JSON columns](../query-builder/json.md#jsonb-and-json) owns all of it — the operators, the leaf casts, the shapes and the prototype-safe read. Both helpers carry `.encrypted()` ([Encrypted columns](../query-builder/encrypted-columns.md#declaring)) and both may be `.array()` elements.
 
 ---
 
 ## Binary
 
-`bytea()` holds arbitrary bytes and arrives as a `Uint8Array` — concretely a Node `Buffer`, which is one ([Delegated types](../values-and-types.md#delegated-types-same-contract-driver-parsed)); a write takes a `Uint8Array` too. The family is **equality only** — the operators every column has, nothing more — and is the [Binary](./operators.md#binary) family. It is the honest home for data that is not text, NUL bytes included, and it may be declared as an array element (`bytea().array()`).
+`bytea()` holds arbitrary bytes and arrives as a `Uint8Array` — concretely a Node `Buffer`, which is one ([Delegated types](../values-and-types.md#delegated-types-same-contract-driver-parsed)); a write takes a `Uint8Array` too. The family is **equality only** — the operators every column has, nothing more — and is the [Binary](../query-builder/operators.md#binary) family. It is the honest home for data that is not text, NUL bytes included, and it may be declared as an array element (`bytea().array()`).
 
 ---
 
@@ -343,7 +399,7 @@ The dimension count must be a positive safe integer, or the declaration is refus
 Invalid schema definition: vector() needs a positive integer dimension count — received 0
 ```
 
-The declared count is then checked against every value bound for the column before the statement reaches the wire — the one client-side check the builder can make for a declaration. That check, the distance operators, `dimensions()` and nearest-neighbour ordering are on [Full-text search and vectors › Vectors](./full-text-and-vectors.md#vectors). A vector cannot be an array element, and a vector index is not yet declarable — see [Still not declarable](#still-not-declarable).
+The declared count is then checked against every value bound for the column before the statement reaches the wire — the one dimension check the builder makes. That check, the distance operators, `dimensions()` and nearest-neighbour ordering are on [Full-text search and vectors › Vectors](../query-builder/full-text-and-vectors.md#vectors). A vector cannot be an array element, and a vector index is not yet declarable — see [Still not declarable](#still-not-declarable).
 
 ---
 
@@ -368,13 +424,13 @@ Without a configuration, a search string parses under the **session's** `default
 Invalid schema definition: configuration() takes a non-empty text search configuration name without NUL characters
 ```
 
-`matches()`, the query parsers, ranking and headlines are on [Full-text search and vectors › Full-text search](./full-text-and-vectors.md#full-text-search). A `tsvector` cannot be an array element.
+`matches()`, the query parsers, ranking and headlines are on [Full-text search and vectors › Full-text search](../query-builder/full-text-and-vectors.md#full-text-search). A `tsvector` cannot be an array element.
 
 ---
 
 ## Encrypted columns
 
-`.encrypted()` on a text-family declaration (`text().encrypted()`) or a JSON one (`jsonb<Shape>().encrypted({ purpose })`) moves the column into the encrypted family: the cell type stays the plaintext's, the stored column is `text` holding the Encryption module's token, and the builder encrypts before a value is bound and decrypts as rows are assembled. It chains in any order with the shared modifiers — `text().encrypted().nullable()` and `text().nullable().encrypted()` are the same declaration — and an encrypted column carries no default, no primary key, no reference, no unique constraint or index, no generation expression, no `oneOf()`, no collation, no `varchar` length and no `array()`. What it can and cannot do, the purpose contract, the rename hazard and the `Lockbox` interop are all on [Encrypted columns](./encrypted-columns.md).
+`.encrypted()` on a text-family declaration (`text().encrypted()`) or a JSON one (`jsonb<Shape>().encrypted({ purpose })`) moves the column into the encrypted family: the cell type stays the plaintext's, the stored column is `text` holding the Encryption module's token, and the builder encrypts before a value is bound and decrypts as rows are assembled. It chains in any order with the shared modifiers — `text().encrypted().nullable()` and `text().nullable().encrypted()` are the same declaration — and an encrypted column carries no default, no primary key, no reference, no unique constraint or index, no generation expression, no `oneOf()`, no collation, no `varchar` length and no `array()`. What it can and cannot do, the purpose contract, the rename hazard and the `Lockbox` interop are all on [Encrypted columns](../query-builder/encrypted-columns.md).
 
 ---
 
@@ -385,17 +441,18 @@ A few facts stay **absent from the declaration surface** — not accepted and ig
 - **A vector index** — `index()` takes `btree`, `gin`, `gist`, `hash` and `brin`; pgvector's `hnsw` and `ivfflat` methods and their operator classes are not yet declarable.
 - **A second array dimension**, and a column-name override for an enum column.
 
-Each is a fact about the current builder, not a hidden default. The declaration is trusted, never checked against the catalogue — a column declared differently from the one the database holds surfaces later, as a server error or a failed decode, or not at all, as [Declaring tables](./schema.md#what-the-declaration-does-not-do) describes.
+Each is a fact about the current builder, not a hidden default. The declaration is trusted, never checked against the catalogue — a column declared differently from the one the database holds surfaces later, as a server error or a failed decode, or not at all, as [Declaring tables](./declaring-tables.md#what-the-declaration-does-not-do) describes.
 
 ---
 
 ## Related
 
-- [Declaring tables](./schema.md) — `table()`, column naming, primary keys, the `$` metadata and the `$row` / `$insert` / `$update` shapes these helpers feed.
-- [Constraints and indexes](./constraints-and-indexes.md) — `unique()`, `index()` and `references()` in full, and the table-level `index()`, `unique()`, `check()` and `foreignKey()` declarations.
-- [Generated and identity columns](./generated-and-identity-columns.md) — `identity()`, `generatedAs()`, and the `idPrimaryKey()` / `uuidPrimaryKey()` / `foreignId()` / `timestamps()` / `softDeletes()` helpers.
-- [Operators by family](./operators.md) — every operator a column's family exposes, one table per family.
-- [Expressions › Casting](./expressions.md#casting) — `cast(expression, integer())`: the column helpers as cast targets, and how a cast changes a value's family.
-- [Encrypted columns](./encrypted-columns.md) — `.encrypted()` in full: the purpose contract, what is refused and why, and working with the tokens yourself.
+- [Declaring tables](./declaring-tables.md) — `table()`, column naming, the `$` metadata and the `$row` / `$insert` / `$update` shapes these helpers feed.
+- [Keys and relations](./keys-and-relations.md) — primary keys, the `idPrimaryKey()` / `uuidPrimaryKey()` / `foreignId()` helpers, and `references()` in full.
+- [Constraints and indexes](./constraints-and-indexes.md) — `unique()` and `index()` on a column, and the table-level `index()`, `unique()`, `check()` and `foreignKey()` declarations.
+- [Generated and identity columns](./generated-and-identity-columns.md) — `identity()`, `generatedAs()`, and what a write may not set.
+- [Operators by family](../query-builder/operators.md) — every operator a column's family exposes, one table per family.
+- [Expressions › Casting](../query-builder/expressions.md#casting) — `cast(expression, integer())`: the column helpers as cast targets, and how a cast changes a value's family.
+- [Encrypted columns](../query-builder/encrypted-columns.md) — `.encrypted()` in full: the purpose contract, what is refused and why, and working with the tokens yourself.
 - [Values and types › The Postgres type map](../values-and-types.md#the-postgres-type-map) — the pinned parsers the cell types above follow, and why `int8` and `numeric` stay strings.
 - [Errors › `SchemaDefinitionError`](../errors.md#schemadefinitionerror) — the error every declaration refusal on this page raises, and where it surfaces.

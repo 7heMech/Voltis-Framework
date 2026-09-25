@@ -4,7 +4,7 @@ The query builder's two pagination terminals each take a request in place of an 
 
 This page owns the request forms' contract: which parameters are read, the per-call options, what a request is refused for and how, what passes through to the walk, and how to read a request yourself. The walk — ordering into a keyset, cursor protection, the offset window — is the [query builder's pagination page](../database/query-builder/pagination.md).
 
-The examples assume a `users` table declared with `table()` — see [Declaring tables](../database/query-builder/schema.md#declaring-a-table).
+The examples assume a `users` table declared with `table()` — see [Declaring tables](../database/schema/declaring-tables.md#declaring-a-table).
 
 ---
 
