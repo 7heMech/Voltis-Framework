@@ -5,7 +5,9 @@ import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDef
 import { TableConstraintResolver } from "@voltis/modules/Database/Schema/Constraints/TableConstraintResolver";
 import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
 import { check } from "@voltis/modules/Database/Schema/Helpers/check";
+import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
 import { foreignKey } from "@voltis/modules/Database/Schema/Helpers/foreignKey";
+import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { index } from "@voltis/modules/Database/Schema/Helpers/index";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
@@ -433,7 +435,7 @@ describe("TableConstraintResolver", () => {
         const longTable = table("a".repeat(60), { email: text() });
         const longResolver = new TableConstraintResolver(longTable);
 
-        test("a lifted unique → 'the generated unique constraint name … name it explicitly'", () => {
+        test("a table-level unique → 'the generated unique constraint name … name it explicitly'", () => {
             const error = captureSchemaDefinitionError(() => longResolver.resolve({ uniques: (reference) => [unique(reference.email)] }));
 
             expect(error.message).toContain(`the generated unique constraint name '${"a".repeat(60)}_email_key' is 70 bytes`);
@@ -446,6 +448,7 @@ describe("TableConstraintResolver", () => {
             const error = captureSchemaDefinitionError(() => longResolver.resolve({ indexes: (reference) => [index(reference.email)] }));
 
             expect(error.message).toContain(`the generated index name '${"a".repeat(60)}_email_idx' is 70 bytes`);
+            expect(error.message).toContain("name it explicitly with .name('…')");
             expect(error.tableName).toBe("a".repeat(60));
             expect(error.columnName).toBeNull();
         });
@@ -456,6 +459,7 @@ describe("TableConstraintResolver", () => {
             }));
 
             expect(error.message).toContain(`the generated foreign key name '${"a".repeat(60)}_email_fkey' is 71 bytes`);
+            expect(error.message).toContain("name it explicitly with .name('…')");
             expect(error.tableName).toBe("a".repeat(60));
             expect(error.columnName).toBeNull();
         });
@@ -469,34 +473,54 @@ describe("TableConstraintResolver", () => {
      * A column's own `.unique()`, `.index()` and `.references()` are
      * lifted to the table level by `table()` itself, not by the
      * resolver — a separate naming site that must reach the same
-     * factory, so a long table name is refused there with the same
-     * generated phrase and byte count.
+     * convention, so a long table name is refused there with the same
+     * generated phrase and byte count. Its advice is its own: no column
+     * modifier takes a name, so the refusal points at the table-level
+     * callback where `.name()` is available.
      */
-    describe("through table(), a column's own constraint lifted over a long table name is refused with the generated phrase", () => {
+    describe("through table(), a column's own constraint over a long table name is refused with the generated phrase and advice to move it to the table's callback", () => {
         const LONG_TABLE_NAME = "a".repeat(60);
+        const SHORTEN_ADVICE = "where .name('…') is available, or shorten the table or column name";
 
         test("text().unique() → 'the generated unique constraint name … is 70 bytes', attributed to the table and no column", () => {
             const error = captureSchemaDefinitionError(() => table(LONG_TABLE_NAME, { email: text().unique() }));
 
             expect(error.message).toContain(`the generated unique constraint name '${LONG_TABLE_NAME}_email_key' is 70 bytes`);
+            expect(error.message).toContain(`a column's own unique() cannot take a name, so declare the unique constraint in the table's uniques callback instead, ${SHORTEN_ADVICE}`);
+            expect(error.message).not.toContain("name it explicitly");
             expect(error.tableName).toBe(LONG_TABLE_NAME);
             expect(error.columnName).toBeNull();
         });
 
-        test("text().index() → 'the generated index name … is 70 bytes'", () => {
+        test("text().index() → 'the generated index name … is 70 bytes', pointing at the indexes callback", () => {
             const error = captureSchemaDefinitionError(() => table(LONG_TABLE_NAME, { email: text().index() }));
 
             expect(error.message).toContain(`the generated index name '${LONG_TABLE_NAME}_email_idx' is 70 bytes`);
+            expect(error.message).toContain(`a column's own index() cannot take a name, so declare the index in the table's indexes callback instead, ${SHORTEN_ADVICE}`);
+            expect(error.message).not.toContain("name it explicitly");
             expect(error.tableName).toBe(LONG_TABLE_NAME);
             expect(error.columnName).toBeNull();
         });
 
-        test("integer().references(…) → 'the generated foreign key name … is 73 bytes', over the SQL column name", () => {
+        test("integer().references(…) → 'the generated foreign key name … is 73 bytes', over the SQL column name, pointing at the foreignKeys callback", () => {
             const error = captureSchemaDefinitionError(() => table(LONG_TABLE_NAME, { userId: integer().references(() => users.id) }));
 
             expect(error.message).toContain(`the generated foreign key name '${LONG_TABLE_NAME}_user_id_fkey' is 73 bytes`);
+            expect(error.message).toContain(
+                `a column's own references() or foreignId() cannot take a name, so declare the foreign key in the table's foreignKeys callback instead, ${SHORTEN_ADVICE}`
+            );
+            expect(error.message).not.toContain("name it explicitly");
             expect(error.tableName).toBe(LONG_TABLE_NAME);
             expect(error.columnName).toBeNull();
+        });
+
+        test("foreignId(…) reaches the same refusal as references(), since it declares one", () => {
+            const owners = table("owners", { id: idPrimaryKey() });
+            const error = captureSchemaDefinitionError(() => table(LONG_TABLE_NAME, { ownerId: foreignId(() => owners.id) }));
+
+            expect(error.message).toContain(`the generated foreign key name '${LONG_TABLE_NAME}_owner_id_fkey' is 74 bytes`);
+            expect(error.message).toContain("a column's own references() or foreignId() cannot take a name");
+            expect(error.message).not.toContain("name it explicitly");
         });
 
         test("a lifted unique whose generated name is exactly 63 bytes lands on the definition under that name", () => {

@@ -51,7 +51,7 @@ Sweep the design document section by section and confirm every in-scope element 
 Every Voltis feature runs under two kernels, and they differ in exactly the ways that break naive plans. Check the plan against both:
 
 - **HTTP**: per-request `RequestScope` frames opened by the HttpKernel; streamed responses keep the frame alive until stream settlement; graceful shutdown runs the full coordinator (framework `shutdown()` hooks included).
-- **Console**: per-invocation frames opened by the ConsoleKernel (`runsInRequestScope = false` opts out — `serve` does); one-shot commands **never run `shutdown()` hooks** (entrypoints `process.exit`), so resources must be lazily acquired and timers unref'd or the process/test-runner hangs; non-serve boots have **no io surface** and a WARN console-transport floor, so boot-time information must flow through `log()` at levels that survive it.
+- **Console**: per-invocation frames opened by the ConsoleKernel (`runsInRequestScope = false` opts out — `serve` does); one-shot commands **do run the shutdown coordinator** (`runFromCommandLine()` awaits `shutdown()` before the entrypoint's `process.exit`), so a resource a command acquires is released by a framework `shutdown()` hook or by the command itself, and timers must still be unref'd because in-process `callCommand` callers and `bun test` never `process.exit`; non-serve boots have **no io surface** and a WARN console-transport floor, so boot-time information must flow through `log()` at levels that survive it.
 
 A plan that renders output, opens sockets, starts timers, or stores per-invocation state has channel-specific obligations on both sides. Name them.
 

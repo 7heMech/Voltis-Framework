@@ -246,6 +246,7 @@ When new documentation is added or existing docs are reorganized:
 - update this index file
 - add links to new pages
 - keep section groupings consistent (Getting Started, Architecture, Basics, Modules, etc.)
+- a module whose docs grow into nested clusters with their own `index.md` (`docs/database/schema/`, `docs/database/query-builder/`) gets one bullet per cluster here, linking its index — the cluster index is where the cluster's pages are enumerated
 
 ### Responsibility rule
 

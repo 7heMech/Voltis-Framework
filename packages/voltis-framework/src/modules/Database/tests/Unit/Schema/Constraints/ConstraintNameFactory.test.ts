@@ -13,8 +13,10 @@ import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/Expressi
  * units, so a name of thirty `é` reads as 30 to `.length` and 60 to
  * the server. Every over-limit case here states its byte arithmetic in
  * the title, and every refusal is pinned by the phrase its own site
- * emits: a generated name's advice differs by kind, and an explicit
- * name's refusal is a different sentence again. Every refusal,
+ * emits: a generated name's advice differs by kind and by where it was
+ * declared — a column's own fact takes no name, so its refusal cannot
+ * advise `.name()` — and an explicit name's refusal is a different
+ * sentence again. Every refusal,
  * generated or explicit, carries the table the name belongs to as
  * `tableName` — the factory is handed it, since a bare name says
  * nothing about where it was written — and never a column.
@@ -23,6 +25,35 @@ import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/Expressi
 const GENERATED_LIMIT_PHRASE = "over Postgres's 63-byte identifier limit, so it would be truncated";
 const EXPLICIT_LIMIT_PHRASE = "over Postgres's 63-byte identifier limit, so Postgres would truncate it; choose a shorter name";
 const NAME_IT_EXPLICITLY = "name it explicitly with .name('…')";
+
+/**
+ * A column's own `unique()`, `index()` and `references()` per row: the
+ * kind, the suffix its generated name ends in, the factory method, and
+ * the advice its refusal must give instead of `.name()`.
+ */
+const COLUMN_FACTS = [
+    [
+        "unique constraint",
+        "_key",
+        (tableName: string, columnName: string): string => ConstraintNameFactory.uniqueOnColumn(tableName, columnName),
+        "a column's own unique() cannot take a name, so declare the unique constraint in the table's uniques callback instead, " +
+            "where .name('…') is available, or shorten the table or column name",
+    ],
+    [
+        "index",
+        "_idx",
+        (tableName: string, columnName: string): string => ConstraintNameFactory.indexOnColumn(tableName, columnName),
+        "a column's own index() cannot take a name, so declare the index in the table's indexes callback instead, " +
+            "where .name('…') is available, or shorten the table or column name",
+    ],
+    [
+        "foreign key",
+        "_fkey",
+        (tableName: string, columnName: string): string => ConstraintNameFactory.foreignKeyOnColumn(tableName, columnName),
+        "a column's own references() or foreignId() cannot take a name, so declare the foreign key in the table's foreignKeys callback instead, " +
+            "where .name('…') is available, or shorten the table or column name",
+    ],
+] as const;
 
 /**
  * U+00E9 LATIN SMALL LETTER E WITH ACUTE, precomposed: one code
@@ -140,7 +171,7 @@ describe("ConstraintNameFactory", () => {
         });
     });
 
-    describe("the other generated kinds are bounded the same way, advising an explicit .name()", () => {
+    describe("the table-level generated kinds are bounded the same way, advising an explicit .name()", () => {
         test("unique: 57 ASCII + '_b_key' (6) = 63 bytes accepted; 58 → 64 refused as a 'unique constraint'", () => {
             expect(utf8ByteLength(ConstraintNameFactory.unique("a".repeat(57), ["b"]))).toBe(63);
 
@@ -182,6 +213,37 @@ describe("ConstraintNameFactory", () => {
             const error = captureSchemaDefinitionError(() => generate(tableName));
 
             expect(error.message).toContain(`the generated ${kind} name '${tableName}_b_`);
+            expect(error.tableName).toBe(tableName);
+            expect(error.columnName).toBeNull();
+        });
+    });
+
+    describe("a column's own unique(), index() and references() share the convention, but their refusal points at the table-level callback", () => {
+        test("each names one column exactly as the table-level form does", () => {
+            expect(ConstraintNameFactory.uniqueOnColumn("users", "email")).toBe("users_email_key");
+            expect(ConstraintNameFactory.uniqueOnColumn("users", "email")).toBe(ConstraintNameFactory.unique("users", ["email"]));
+            expect(ConstraintNameFactory.indexOnColumn("users", "email")).toBe("users_email_idx");
+            expect(ConstraintNameFactory.indexOnColumn("users", "email")).toBe(ConstraintNameFactory.index("users", ["email"]));
+            expect(ConstraintNameFactory.foreignKeyOnColumn("users", "team_id")).toBe("users_team_id_fkey");
+            expect(ConstraintNameFactory.foreignKeyOnColumn("users", "team_id")).toBe(ConstraintNameFactory.foreignKey("users", ["team_id"]));
+        });
+
+        test.each(COLUMN_FACTS)("a %s on a column: 63 bytes is accepted, 64 is refused at the same boundary as the table-level form", (_kind, suffix, generate) => {
+            const acceptedTableName = "a".repeat(63 - "_b".length - suffix.length);
+
+            expect(utf8ByteLength(generate(acceptedTableName, "b"))).toBe(63);
+
+            const error = captureSchemaDefinitionError(() => generate(`${acceptedTableName}a`, "b"));
+
+            expect(error.message).toContain(`'${acceptedTableName}a_b${suffix}' is 64 bytes — ${GENERATED_LIMIT_PHRASE}`);
+        });
+
+        test.each(COLUMN_FACTS)("a %s on a column over the limit advises the table-level callback, never .name() on the column", (kind, suffix, generate, advice) => {
+            const tableName = "a".repeat(64 - "_b".length - suffix.length);
+            const error = captureSchemaDefinitionError(() => generate(tableName, "b"));
+
+            expect(error.message).toContain(`the generated ${kind} name '${tableName}_b${suffix}' is 64 bytes — ${GENERATED_LIMIT_PHRASE}; ${advice}`);
+            expect(error.message).not.toContain(NAME_IT_EXPLICITLY);
             expect(error.tableName).toBe(tableName);
             expect(error.columnName).toBeNull();
         });

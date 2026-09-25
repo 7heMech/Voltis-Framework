@@ -10,10 +10,16 @@ import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/Expressi
  * which counts UTF-16 code units). A name over the limit is refused
  * rather than truncated: Postgres would silently shorten it, and a
  * second declaration truncating to the same prefix would collide.
+ *
+ * A column's own `unique()`, `index()` and `references()` are named
+ * through the `…OnColumn()` methods: the same convention, but their
+ * refusal cannot advise `.name()`, which no column modifier takes, so
+ * it points at the table-level callback that can carry a name.
  */
 export class ConstraintNameFactory
 {
     private static readonly IDENTIFIER_BYTE_LIMIT: number = 63;
+    private static readonly EXPLICIT_NAME_ADVICE: string = "name it explicitly with .name('…')";
     private static readonly encoder: TextEncoder = new TextEncoder();
 
     public static primaryKey(tableName: string): string
@@ -27,17 +33,63 @@ export class ConstraintNameFactory
 
     public static unique(tableName: string, columnNames: readonly string[]): string
     {
-        return ConstraintNameFactory.generated("unique constraint", `${tableName}_${columnNames.join("_")}_key`, tableName);
+        return ConstraintNameFactory.generated(
+            "unique constraint",
+            ConstraintNameFactory.uniqueName(tableName, columnNames),
+            ConstraintNameFactory.EXPLICIT_NAME_ADVICE,
+            tableName
+        );
     }
 
     public static index(tableName: string, labels: readonly string[]): string
     {
-        return ConstraintNameFactory.generated("index", `${tableName}_${labels.join("_")}_idx`, tableName);
+        return ConstraintNameFactory.generated(
+            "index",
+            ConstraintNameFactory.indexName(tableName, labels),
+            ConstraintNameFactory.EXPLICIT_NAME_ADVICE,
+            tableName
+        );
     }
 
     public static foreignKey(tableName: string, columnNames: readonly string[]): string
     {
-        return ConstraintNameFactory.generated("foreign key", `${tableName}_${columnNames.join("_")}_fkey`, tableName);
+        return ConstraintNameFactory.generated(
+            "foreign key",
+            ConstraintNameFactory.foreignKeyName(tableName, columnNames),
+            ConstraintNameFactory.EXPLICIT_NAME_ADVICE,
+            tableName
+        );
+    }
+
+    public static uniqueOnColumn(tableName: string, columnName: string): string
+    {
+        return ConstraintNameFactory.generated(
+            "unique constraint",
+            ConstraintNameFactory.uniqueName(tableName, [columnName]),
+            ConstraintNameFactory.columnFactAdvice("unique()", "unique constraint", "uniques"),
+            tableName
+        );
+    }
+
+    public static indexOnColumn(tableName: string, columnName: string): string
+    {
+        return ConstraintNameFactory.generated(
+            "index",
+            ConstraintNameFactory.indexName(tableName, [columnName]),
+            ConstraintNameFactory.columnFactAdvice("index()", "index", "indexes"),
+            tableName
+        );
+    }
+
+    /** A column's own `references()`, which `foreignId()` declares too. */
+    public static foreignKeyOnColumn(tableName: string, columnName: string): string
+    {
+        return ConstraintNameFactory.generated(
+            "foreign key",
+            ConstraintNameFactory.foreignKeyName(tableName, [columnName]),
+            ConstraintNameFactory.columnFactAdvice("references() or foreignId()", "foreign key", "foreignKeys"),
+            tableName
+        );
     }
 
     /** What an index item contributes to a generated name: a column's name, a function's name, `expr` for anything else — Postgres's own labelling. */
@@ -78,9 +130,30 @@ export class ConstraintNameFactory
         return name;
     }
 
-    private static generated(kind: string, name: string, tableName: string): string
+    private static uniqueName(tableName: string, columnNames: readonly string[]): string
     {
-        ConstraintNameFactory.requireGeneratedWithinLimit(kind, name, "name it explicitly with .name('…')", tableName);
+        return `${tableName}_${columnNames.join("_")}_key`;
+    }
+
+    private static indexName(tableName: string, labels: readonly string[]): string
+    {
+        return `${tableName}_${labels.join("_")}_idx`;
+    }
+
+    private static foreignKeyName(tableName: string, columnNames: readonly string[]): string
+    {
+        return `${tableName}_${columnNames.join("_")}_fkey`;
+    }
+
+    private static columnFactAdvice(modifier: string, kind: string, callbackName: string): string
+    {
+        return `a column's own ${modifier} cannot take a name, so declare the ${kind} in the table's ${callbackName} callback instead, ` +
+            "where .name('…') is available, or shorten the table or column name";
+    }
+
+    private static generated(kind: string, name: string, advice: string, tableName: string): string
+    {
+        ConstraintNameFactory.requireGeneratedWithinLimit(kind, name, advice, tableName);
 
         return name;
     }

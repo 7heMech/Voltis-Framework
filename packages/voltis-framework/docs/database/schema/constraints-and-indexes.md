@@ -92,7 +92,7 @@ Postgres's own convention, so a declared name and the name the server would have
 
 The names are built from the bare table name and the SQL column names. `.name(name)` replaces the default; `check()` always takes one.
 
-A name over Postgres's 63-byte identifier limit — measured in UTF-8 bytes — is refused rather than truncated, since the server would shorten it silently and two long names could collapse onto one prefix. A generated name that is too long asks for an explicit `.name()`; when it belongs to a column's own `unique()`, `index()` or `references()`, which take no name, declare that constraint in the table's callback instead, where `.name()` is available, or shorten the names it is built from.
+A name over Postgres's 63-byte identifier limit — measured in UTF-8 bytes — is refused rather than truncated, since the server would shorten it silently and two long names could collapse onto one prefix. A generated name that is too long is refused with advice that fits where it was declared. A table-level declaration's refusal asks for an explicit `.name()`. A column's own `unique()`, `index()` or `references()`, `foreignId()` included, takes no name, so its refusal asks you to declare it in the table's `uniques`, `indexes` or `foreignKeys` callback instead, where `.name()` is available, or to shorten the table or column name.
 
 Two declarations on one table resolving to one name are refused as well. When one of the two is a column's own `unique()`, `index()` or `references()` — a column-level `unique()` meeting a table-level `unique()` over the same column is the usual case — the message says so; when both are table-level declarations, it asks you to drop one or give one a different name. Either way, keep one or name one.
 

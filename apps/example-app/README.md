@@ -69,7 +69,7 @@ apps/example-app/
 │   ├── App.ts                Constructs the App and wires the per-channel kernels
 │   ├── HttpKernel.ts         HTTP-channel kernel: global middleware + exception handler mappings
 │   ├── JobKernel.ts          Job-channel kernel (placeholder until the Job runtime module lands)
-│   └── ConsoleKernel.ts      Console-channel kernel (placeholder until the Console runtime module lands)
+│   └── ConsoleKernel.ts      Console-channel kernel: explicit commands, exception handler mappings + aliases
 │
 ├── config/
 │   ├── app.ts                App name, environment, debug flag
@@ -162,7 +162,7 @@ modules/Calendar/
 │   │   │   └── CalendarEventRepositoryInterface.ts   Interface the Application layer depends on
 │   │   ├── Schema/
 │   │   │   └── CalendarEventsTable.ts     table() declaration — the row type is InferRow<typeof calendarEvents>
-│   │   ├── CalendarEventRepository.ts         Real database implementation
+│   │   ├── CalendarEventRepository.ts         Database implementation — a stub until the ORM phase
 │   │   └── InMemoryCalendarEventRepository.ts  In-memory implementation for testing
 │   ├── Providers/
 │   │   └── CalendarServiceProvider.ts  Composition root for the module's interface→concrete bindings

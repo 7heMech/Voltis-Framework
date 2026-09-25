@@ -274,13 +274,13 @@ export class TableDefinition
 
             if (definition.isUnique)
             {
-                uniqueConstraints.push({ name: ConstraintNameFactory.unique(this.name, [columnName]), columns: [column], nullsAreNotDistinct: false });
+                uniqueConstraints.push({ name: ConstraintNameFactory.uniqueOnColumn(this.name, columnName), columns: [column], nullsAreNotDistinct: false });
             }
 
             if (definition.isIndexed)
             {
                 indexes.push({
-                    name: ConstraintNameFactory.index(this.name, [columnName]),
+                    name: ConstraintNameFactory.indexOnColumn(this.name, columnName),
                     items: [{ expression: { kind: "column", table: this.name, column: columnName, property: propertyName }, direction: null, nulls: null }],
                     isUnique: false,
                     method: IndexMethod.Btree,
@@ -294,7 +294,7 @@ export class TableDefinition
                 const reference = definition.reference;
 
                 foreignKeys.push({
-                    name: ConstraintNameFactory.foreignKey(this.name, [columnName]),
+                    name: ConstraintNameFactory.foreignKeyOnColumn(this.name, columnName),
                     columns: [column],
                     target: () => [reference.target()],
                     onDelete: reference.onDelete,

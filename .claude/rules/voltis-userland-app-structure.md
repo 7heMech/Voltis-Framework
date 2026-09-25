@@ -10,12 +10,19 @@ bootstrap/
   App.ts              ← creates the App and wires the per-channel kernels
   HttpKernel.ts       ← HTTP-channel kernel: global middleware + exception handler mappings
   JobKernel.ts        ← Job-channel kernel (placeholder until the Job runtime module lands)
-  ConsoleKernel.ts    ← Console-channel kernel (placeholder until the Console runtime module lands)
+  ConsoleKernel.ts    ← Console-channel kernel: explicit commands, exception handler mappings + aliases
 config/
   app.ts
+  console.ts
   cors.ts
   database.ts
+  datetime.ts
+  encryption.ts
+  hashing.ts
+  http.ts
   logging.ts
+  pagination.ts
+  validation.ts
 env.schema.ts         ← typed env declarations, validated at boot
 shared/
   Application/
@@ -25,6 +32,7 @@ shared/
   Infrastructure/
     Persistence/
       Repository.ts   ← app-level base: holds the table reference, declares toDomain / toRow
+      Schema/         ← table() declarations no single module owns (create:table --shared), scanned by schema:validate
   Interface/
     Commands/
       ConsoleCommand.ts ← shared base class for CLI commands
@@ -127,7 +135,7 @@ Boot sequence: `register()` on ALL modules → `boot()` on ALL modules → serve
 
 ## Controller pattern
 
-Controllers use instance methods. The target route syntax is `CalendarController.index` — achieved via a `bindController()` framework utility (deferred until IoC container is built).
+Controllers use instance methods. `bindController()` from `voltis/http` exposes a controller definition's action methods as route references, so a route names one as `CalendarController.index`, and the container resolves the controller, with its constructor dependencies, to run it.
 
 ```typescript
 // modules/Calendar/Interface/Controllers/CalendarController.ts
@@ -143,11 +151,11 @@ export class CalendarControllerDefinition extends Controller {
 export const CalendarController = bindController(CalendarControllerDefinition);
 ```
 
-Route files accept either a controller action (target) or an inline closure (always valid):
+Route files accept either a bound controller action or an inline closure:
 
 ```typescript
-// TODO: router.get('/calendar', CalendarController.index)   ← target once DI is ready
-router.get('/calendar', (context) => { return context.response.json({ ... }); });  ← always valid
+router.get('/calendar', CalendarController.index);
+router.get('/health', (context) => { return context.response.json({ ... }); });
 ```
 
 ## CLI commands and jobs
@@ -184,13 +192,13 @@ CalendarEventRepository              ← holds calendarEvents, implements toDoma
 
 The framework base with `findById` / `save` / `delete` / `all` lands with the ORM phase and slots in above the shared base; until then the shared base is the top of the chain.
 
-Concrete repos always import from `@shared/Infrastructure/Persistence/Repository`, never from `voltis/database` directly.
+Concrete repos always extend `@shared/Infrastructure/Persistence/Repository`, never a `voltis/database` class directly; from `voltis/database` they import only types, such as `InferRow`.
 
 ## Import aliases
 
 | Alias | Maps to | Use for |
 |---|---|---|
-| `voltis/http`, `voltis/system`, `voltis/config`, `voltis/console`, `voltis/job`, `voltis/logging`, `voltis/exceptions`, `voltis/database`, `voltis/pagination` | Framework public API (one entry per channel/module) | Importing framework features |
+| `voltis/config`, `voltis/console`, `voltis/container`, `voltis/database`, `voltis/datetime`, `voltis/encryption`, `voltis/exceptions`, `voltis/hashing`, `voltis/http`, `voltis/job`, `voltis/logging`, `voltis/pagination`, `voltis/routing`, `voltis/security`, `voltis/server`, `voltis/storage`, `voltis/system`, `voltis/utilities`, `voltis/validation` | Framework public API (one entry per channel/module — the framework `package.json` `exports` map) | Importing framework features |
 | `@modules/*` | `./modules/*` | Cross-module imports |
 | `@shared/*` | `./shared/*` | Shared domain base classes |
 | `@config/*` | `./config/*` | Config files |
@@ -248,7 +256,7 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - **DTO** — a plain data transfer object used to pass data between layers (e.g. Application to Interface). Has no behaviour, no validation, no domain rules.
 - **Resource** — HTTP/API response transformer, lives in `Interface/Resources/` and is used by controllers to shape response payloads. Resources are not frontend assets and must not contain business logic.
 - **Facade** — a slot-backed abstract class of static methods fronting one of the module's services, in one of two lifetimes. The **singleton** family (`GlobalServiceSlot.forFacade({ facadeName, module, lifetime })` from `voltis/container` — the slot key, label, and boot hint are derived from the two names) fronts a **process-wide singleton**, bound eagerly in the module's `boot()` hook: `Cart.bind(await container.resolve(CartService))`. The **request-scoped** family (`RequestScopedServiceSlot.forFacade(...)`, scaffolded by `create:facade --request-scoped`) fronts a per-request service: it binds a *recipe* in `boot()` — `Visit.bind(CalendarVisit, container)` after `container.requestScoped(...)` in `register()` — and its async reads resolve one instance per request through the ambient request scope, failing loud outside one. A `GlobalServiceSlot` facade must never front a request-scoped service (resolved without a request store it silently degrades to per-call construction) — that is what the request-scoped family is for; small computed values can also ride the `Context` state map. Interface-layer ergonomics for route closures and glue code — Application and Domain layers keep constructor injection. Scaffolded by `create:facade`; lives in `Interface/Facades/` (or `shared/Interface/Facades/` via `--shared`).
-- **Schema** — the `table()` declarations under `Infrastructure/Persistence/Schema/`: THE place tables are declared (`bun voltis create:table` scaffolds one). An inline `table()` elsewhere is legal and typed but invisible to `bun voltis schema:validate`, which checks every declaration in that directory against the others — keep inline declarations for ad hoc use. Not a migration: nothing is emitted, and the database is kept in step by hand until DDL and migrations ship.
+- **Schema** — the `table()` declarations under `Infrastructure/Persistence/Schema/`: THE place tables are declared (`bun voltis create:table` scaffolds one). An inline `table()` elsewhere is legal and typed but invisible to `bun voltis schema:validate`, which checks every exported declaration in that directory against the others — keep inline declarations for ad hoc use. Schema files are imported bootless, so nothing in them calls `config()`, `env()`, `db()` or a facade at module scope. A table is declared once, by the module that owns it; another module imports that declaration, since a second `table()` for the same table is a `duplicate-table` finding. A foreign-key column carries its key's exact type — `foreignId()` beside the default `idPrimaryKey()` — and `schema:validate` does not compare the two. Not a migration: nothing is emitted, and the database is kept in step by hand until DDL and migrations ship.
 - **Application Command** — represents an intent to change state. Paired with a Handler that executes it. Lives in `Application/Commands/`. Application Commands never return domain data.
 - **Application Query** — represents a request to read state. Paired with a Handler that returns data. Lives in `Application/Queries/`. Queries never mutate state.
 - **CLI Command** — command-line entrypoint that lives in `Interface/Commands/` and delegates to application handlers or jobs. Not the same as an Application Command.
