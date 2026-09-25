@@ -134,6 +134,22 @@ A class instance that carries a request-bound helper (a link builder holding the
 
 `apps/example-app/scripts/e2e-build-smoke-test.ts` boots the minified example-app and asserts the query-builder demo's compiled declarations, statement text and bind counts against `demoUsers` / `demoTeams`. Check: any edit to an example-app schema declaration or demo route runs `bun run test:e2e:build`, never just `bun voltis build --minify`. Why it bites: a declaration change can pass every unit tier and still change the compiled text the harness pins.
 
+## 32. Database already reaches Validation at runtime, through Pagination
+
+`Database/DatabaseManager` and `Query/Builders/SelectQueryBuilder` import `Pagination/Request/PaginationRequestReader`, which imports Validation's `v`, `ValidationException` and message helpers — so the `voltis/database` barrel, `DatabaseManager`, `DatabaseConnection` and `QueryBuilderFactory` all lead back into `Validation/Fields`. Check: any Validation code that needs the Database module imports only files with no path back (`Database/Helpers/db`, the error classes, `Schema/TableReference`, the expression classes, `Query/Helpers/and`), takes the manager, connection and builders `import type`, keeps every such import in one seam class, and pins it with a boundary scan in the style of `Validation/tests/Unit/DateTimeFieldParserBoundary.test.ts`. Why it bites: the cycle loads today only because `v` builds its fields lazily; one top-level use inside the loop fails depending on which module loads first.
+
+## 33. A caught server error does not rescue the caller's transaction
+
+Any failed statement aborts the Postgres session: `Transactions/TransactionSession` marks it aborted, every later statement throws `TransactionAbortedError`, and a callback that returns normally is rolled back by `TransactionSettler` and rejects. Check: code that queries on a caller's behalf — a validation rule, a helper, an existence probe — never catches a server error to turn it into an ordinary outcome; it validates the value in JavaScript against the column's domain first (read from the column definition's recorded `sqlType` / `declaredDecode`) and lets server errors propagate. Why it bites: the catch looks like containment and passes every test outside a transaction, while inside one the caller's transaction is already doomed and the next statement becomes a 500.
+
+## 34. `ValidationContext` is rebuilt as literals
+
+`Validation/Contracts/ValidationContext` is exported, created once per run in `SchemaValidator.runWithMessages` (which every validation entry point passes through), and rebuilt as fresh object literals for nested schemas (`SchemaValidator`) and array items (`Fields/ArrayField`); test helpers (`ComparisonRules.test.ts`, `ValidationHelpers.test.ts`) build literals too. Check: a new member is required rather than optional, created in `runWithMessages`, and carried by spreading the parent context at both rebuild sites and in the helpers. Why it bites: an optional member missed at one rebuild site is silently dropped for exactly the nested and array values that exercise it.
+
+## 35. Validation schemas are built once, before the request is in reach
+
+A `RequestValidation` builds its `schema()` once per instance with no access to the request — `HttpRequest.validate` constructs the class bare — and for form bodies and console argv it is built before `prepare()` runs (JSON bodies build after). Check: a feature whose rules need per-request values (a route id, the current user, a tenant) states that those values are captured when the chain is built, so the schema is written inline where they are in scope, and never takes them from the payload. Why it bites: a value stashed in `prepare()` works for JSON posts and arrives `undefined` for form posts and argv, silently changing what the rule checks.
+
 ---
 
 ## How to extend this map
