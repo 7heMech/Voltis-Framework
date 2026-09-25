@@ -12,8 +12,9 @@ import type { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/Decla
  * driver would otherwise bend a value on its way out:
  *
  *  - `text`, `varchar`, `citext` and `uuid`: no NUL, which the server
- *    refuses, and well-formed UTF-16 — the driver would turn a lone
- *    surrogate into U+FFFD, so the check would ask about another string;
+ *    refuses, and well-formed UTF-16 — a lone surrogate has no UTF-8
+ *    form, so it never reaches the server as written: it arrives as
+ *    another string, or as bytes the server refuses;
  *  - `uuid`: PostgreSQL's `uuid_in` grammar — 32 hex digits, a hyphen
  *    allowed after any group of four, and optional matching braces;
  *  - `int2`, `int4` and `serial`: a safe integer within the type's range;

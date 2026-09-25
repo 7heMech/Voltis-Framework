@@ -333,6 +333,7 @@ describe("voltis/database export surface", () => {
             "ForeignKeyColumnsStep",
             "SchemaRegistry",
             "SchemaValidator",
+            "ColumnOwnership",
         ])
         {
             expect(internalName in databaseBarrel).toBe(false);

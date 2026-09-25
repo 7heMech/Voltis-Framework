@@ -49,6 +49,7 @@ type ScriptedOutcome =
     | { readonly kind: "result"; readonly result: DriverQueryResult }
     | { readonly kind: "failure"; readonly error: Error }
     | { readonly kind: "parameter-echo"; readonly columnName: string }
+    | { readonly kind: "computed"; readonly computeResult: (statement: CompiledStatement) => ScriptableQueryResult }
     | {
         readonly kind: "rows-then-failure";
         readonly result: DriverQueryResult;
@@ -184,6 +185,23 @@ export class FakeDriverConnection implements DriverConnection
     public scriptParameterEchoFor(textFragment: string, columnName: string = "echoed"): this
     {
         this.scriptedRules.push({ textFragment, outcome: { kind: "parameter-echo", columnName } });
+
+        return this;
+    }
+
+    /**
+     * Script a result COMPUTED from each matching statement — the
+     * lever for an answer that depends on the bound values, such as a
+     * table that holds some values and not others. The fake keeps no
+     * rows of its own: `computeResult` reads the statement and answers
+     * as the scenario's data would.
+     */
+    public scriptComputedResultFor(
+        textFragment: string,
+        computeResult: (statement: CompiledStatement) => ScriptableQueryResult
+    ): this
+    {
+        this.scriptedRules.push({ textFragment, outcome: { kind: "computed", computeResult } });
 
         return this;
     }
@@ -351,6 +369,11 @@ export class FakeDriverConnection implements DriverConnection
             };
         }
 
+        if (matchedRule.outcome.kind === "computed")
+        {
+            return FakeDriverConnection.completeScriptedResult(matchedRule.outcome.computeResult(statement));
+        }
+
         return matchedRule.outcome.result;
     }
 
@@ -475,6 +498,13 @@ export class FakeDriverConnection implements DriverConnection
                 rows: [{ [echoColumnName]: statement.parameters.at(0) ?? null }],
                 columnNames: [echoColumnName],
             };
+        }
+
+        if (matchedRule.outcome.kind === "computed")
+        {
+            const computedResult = FakeDriverConnection.completeScriptedResult(matchedRule.outcome.computeResult(statement));
+
+            return { kind: "batches", rows: computedResult.rows, columnNames: computedResult.columnNames };
         }
 
         return {

@@ -194,7 +194,7 @@ export class DatabaseRowProbe
         if (fieldKind === "string" && fitsStringField === false)
         {
             throw new QueryBuildError(
-                `${ruleName}() on a string field cannot check '${columnPath}', a ${definition.sqlType} column — ` +
+                `${ruleName}() on a string field cannot check the ${definition.sqlType} column '${columnPath}' — ` +
                 "a string field checks a text, varchar, citext or uuid column, or a plain bigint()"
             );
         }
@@ -202,7 +202,7 @@ export class DatabaseRowProbe
         if (fieldKind === "number" && fitsNumberField === false)
         {
             throw new QueryBuildError(
-                `${ruleName}() on a number field cannot check '${columnPath}', a ${definition.sqlType} column — ` +
+                `${ruleName}() on a number field cannot check the ${definition.sqlType} column '${columnPath}' — ` +
                 "a number field checks smallint(), integer(), serial(), or an int8 read with asNumber()"
             );
         }

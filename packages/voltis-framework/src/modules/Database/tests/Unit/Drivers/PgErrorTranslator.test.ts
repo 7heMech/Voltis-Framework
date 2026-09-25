@@ -8,6 +8,7 @@ import { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Int
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
+import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 
 const translator = new PgErrorTranslator();
@@ -135,6 +136,7 @@ describe("PgErrorTranslator", () => {
         test.each([
             ["57014", "canceling statement due to statement timeout"],
             ["55P03", "could not obtain lock on row"],
+            ["23505", "duplicate key value violates unique constraint \"users_email_key\""],
         ])("FATAL outranks the %s rung — a backend closing the connection is a loss whatever the state says", (sqlState, message) => {
             const translated = translateQuery(driverError(message, { code: sqlState, severity: "FATAL" }));
 
@@ -300,6 +302,79 @@ describe("PgErrorTranslator", () => {
         });
     });
 
+    describe("query-failure classification — the typed unique-violation rung", () => {
+        const DUPLICATE_EMAIL_STATEMENT: CompiledStatement = {
+            text: "insert into users (email) values ($1)",
+            parameters: ["taken@example.com"],
+        };
+
+        test("23505 constructs UniqueViolationError, carrying the constraint the server names in its own field", () => {
+            const original = driverError("duplicate key value violates unique constraint \"users_email_key\"", {
+                code: "23505",
+                severity: "ERROR",
+                constraint: "users_email_key",
+            });
+            const translated = translateQuery(original, DUPLICATE_EMAIL_STATEMENT);
+
+            expect(translated).toBeInstanceOf(UniqueViolationError);
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+
+            const violation = translated as UniqueViolationError;
+
+            expect(violation.code).toBe("database-unique-violation");
+            expect(violation.sqlState).toBe("23505");
+            expect(violation.constraintName).toBe("users_email_key");
+            expect(violation.sql).toBe(DUPLICATE_EMAIL_STATEMENT.text);
+            expect(violation.parameterCount).toBe(1);
+            expect(violation.cause).toBe(original);
+            expect(violation.message).toBe(
+                "Database unique violation (SQLSTATE 23505): duplicate key value violates unique constraint \"users_email_key\" " +
+                "— statement: insert into users (email) values ($1) — parameters: 1 (values withheld by Voltis)."
+            );
+        });
+
+        test("a 23505 without the constraint field is still typed, with constraintName null", () => {
+            const translated = translateQuery(driverError("duplicate key value violates unique constraint \"users_email_key\"", {
+                code: "23505",
+                severity: "ERROR",
+            }));
+
+            expect(translated).toBeInstanceOf(UniqueViolationError);
+            expect((translated as UniqueViolationError).constraintName).toBeNull();
+        });
+
+        test("an empty or non-string constraint field reads as no constraint name, never as a name", () => {
+            const emptyName = translateQuery(driverError("duplicate key", { code: "23505", severity: "ERROR", constraint: "" }));
+            const numericName = translateQuery(Object.assign(new Error("duplicate key"), { code: "23505", severity: "ERROR", constraint: 42 }));
+
+            expect((emptyName as UniqueViolationError).constraintName).toBeNull();
+            expect((numericName as UniqueViolationError).constraintName).toBeNull();
+        });
+
+        test("the constraint name comes from the field, never from the message — which is localised, and may name something else", () => {
+            const translated = translateQuery(driverError("doppelter Schlüsselwert verletzt Unique-Constraint \"message_named_key\"", {
+                code: "23505",
+                severity: "ERROR",
+                constraint: "field_named_key",
+            }));
+
+            expect((translated as UniqueViolationError).constraintName).toBe("field_named_key");
+        });
+
+        test("23503, another integrity-constraint state, stays a plain QueryExecutionError", () => {
+            const translated = translateQuery(driverError("insert or update on table \"posts\" violates foreign key constraint \"posts_user_id_fkey\"", {
+                code: "23503",
+                severity: "ERROR",
+                constraint: "posts_user_id_fkey",
+            }));
+
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect(translated).not.toBeInstanceOf(UniqueViolationError);
+            expect((translated as QueryExecutionError).code).toBe("database-query-failed");
+            expect((translated as QueryExecutionError).sqlState).toBe("23503");
+        });
+    });
+
     describe("query-failure classification — pg's code-less message shapes", () => {
         test("'Connection terminated' with no code classifies as connection loss", () => {
             const translated = translateQuery(driverError("Connection terminated unexpectedly"));
@@ -322,18 +397,20 @@ describe("PgErrorTranslator", () => {
     });
 
     describe("the SQLSTATE severity gate", () => {
-        test("a five-character code WITHOUT a severity is not a SQLSTATE — sqlState stays null", () => {
+        test("a five-character code WITHOUT a severity is not a SQLSTATE — sqlState stays null, and no typed class is built from it", () => {
             // Only a genuine Postgres server error carries `severity`;
             // a bare five-character `code` could be anything.
             const translated = translateQuery(driverError("duplicate key", { code: "23505" }));
 
             expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect(translated).not.toBeInstanceOf(UniqueViolationError);
             expect((translated as QueryExecutionError).sqlState).toBe(null);
         });
 
-        test("the same code WITH a severity is lifted as the SQLSTATE", () => {
+        test("the same code WITH a severity is lifted as the SQLSTATE, and gains its typed class", () => {
             const translated = translateQuery(driverError("duplicate key", { code: "23505", severity: "ERROR" }));
 
+            expect(translated).toBeInstanceOf(UniqueViolationError);
             expect((translated as QueryExecutionError).sqlState).toBe("23505");
         });
 
@@ -380,7 +457,10 @@ describe("PgErrorTranslator", () => {
             };
 
             const translated = translateQuery(
-                driverError("duplicate key", { code: "23505", severity: "ERROR" }),
+                driverError("insert or update on table \"users\" violates foreign key constraint \"users_team_id_fkey\"", {
+                    code: "23503",
+                    severity: "ERROR",
+                }),
                 statement
             ) as QueryExecutionError;
 
@@ -388,6 +468,33 @@ describe("PgErrorTranslator", () => {
             expect(translated.parameterCount).toBe(1);
             expect(translated.message).not.toContain(sentinelSecret);
             expect(translated.message).toContain("(values withheld by Voltis)");
+        });
+
+        test("a unique violation never carries the duplicated value — the server puts it in DETAIL, which is never read", () => {
+            // Postgres names the colliding value only in DETAIL
+            // ("Key (email)=(…) already exists."); the primary message
+            // and the constraint field name the constraint, never data.
+            const sentinelValue = "SENTINEL-DUPLICATED-VALUE";
+
+            const translated = translateQuery(
+                driverError("duplicate key value violates unique constraint \"users_email_key\"", {
+                    code: "23505",
+                    severity: "ERROR",
+                    detail: `Key (email)=(${sentinelValue}) already exists.`,
+                    constraint: "users_email_key",
+                }),
+                { text: "insert into users (email) values ($1)", parameters: [sentinelValue] }
+            ) as UniqueViolationError;
+
+            expect(translated).toBeInstanceOf(UniqueViolationError);
+            expect(translated.constraintName).toBe("users_email_key");
+
+            // Every field the error surfaces; the raw driver error rides
+            // `cause` for programmatic inspection only.
+            for (const surfacedField of [translated.message, translated.constraintName, translated.sql, translated.sqlState, translated.code])
+            {
+                expect(String(surfacedField)).not.toContain(sentinelValue);
+            }
         });
 
         test("the SERVER's primary message passes through verbatim — for the 22xxx family that includes the literal the server itself quotes", () => {
@@ -413,7 +520,7 @@ describe("PgErrorTranslator", () => {
 
         test("cause identity holds on every classification path", () => {
             const lostOriginal = driverError("gone", { code: "ECONNRESET" });
-            const queryOriginal = driverError("bad", { code: "23505", severity: "ERROR" });
+            const queryOriginal = driverError("bad", { code: "23503", severity: "ERROR" });
 
             expect((translateQuery(lostOriginal) as ConnectionLostError).cause).toBe(lostOriginal);
             expect((translateQuery(queryOriginal) as QueryExecutionError).cause).toBe(queryOriginal);
