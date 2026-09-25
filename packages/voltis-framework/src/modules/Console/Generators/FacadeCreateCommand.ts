@@ -44,9 +44,9 @@ export class FacadeCreateCommand extends Generator
         return "";
     }
 
-    protected interfaceKind(): string
+    protected targetDirectory(): readonly string[]
     {
-        return "Facades";
+        return ["Interface", "Facades"];
     }
 
     protected stubTemplate(rawInputValues: ParsedArgumentValues): string

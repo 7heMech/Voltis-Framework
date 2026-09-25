@@ -48,12 +48,12 @@ const READ_SIDE_APPLICATION_NAME = "voltis-live-qb-writes-read";
 const BOUND_SENTINEL = "ada.sentinel@example.com";
 
 const teams = table("voltis_live_qb_writes_teams", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     name: text(),
 });
 
 const members = table("voltis_live_qb_writes_members", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     email: text(),
     teamId: integer("team_id").nullable(),
     score: integer().default(7),

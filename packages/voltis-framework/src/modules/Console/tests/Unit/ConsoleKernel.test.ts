@@ -15,6 +15,7 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
 import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import type { Application } from "@voltis/modules/System/Application";
+import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
@@ -29,44 +30,6 @@ import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing
  * dispatch, and the alias / exception-chain cases dispatch only the
  * throwaway probe commands declared in this file.
  */
-type CapturedStreams = {
-    readonly streams: ConsoleIoStreams;
-    readonly stdout: () => string;
-    readonly stderr: () => string;
-};
-
-function createCapturedStreams(): CapturedStreams
-{
-    let stdoutText = "";
-    let stderrText = "";
-
-    const stdoutStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stdoutText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    const stderrStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stderrText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    return {
-        streams: { stdout: stdoutStream, stderr: stderrStream },
-        stdout: () => stdoutText,
-        stderr: () => stderrText,
-    };
-}
-
 function createKernel(streams: ConsoleIoStreams): ConsoleKernel
 {
     return new ConsoleKernel({
@@ -364,7 +327,7 @@ class SecondDuplicateCommand extends Command
 describe("ConsoleKernel", () => {
     describe("handle — list view", () => {
         test("no arguments renders the command list and exits 0", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernel(captured.streams);
 
             const exitCode = await kernel.handle([]);
@@ -376,7 +339,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("the explicit `list` command renders the same view and exits 0", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernel(captured.streams);
 
             const exitCode = await kernel.handle(["list"]);
@@ -386,7 +349,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("a bare --help (no command) falls through to the list view and exits 0", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernel(captured.streams);
 
             for (const helpFlag of ["--help", "-h"])
@@ -400,7 +363,7 @@ describe("ConsoleKernel", () => {
 
     describe("handle — per-command help", () => {
         test("`build --help` renders usage without running the build and exits 0", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernel(captured.streams);
 
             const exitCode = await kernel.handle(["build", "--help"]);
@@ -413,7 +376,7 @@ describe("ConsoleKernel", () => {
 
     describe("handle — unknown commands exit 1", () => {
         test("an unknown command reports it is not defined and exits 1", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernel(captured.streams);
 
             const exitCode = await kernel.handle(["frobnicate"]);
@@ -423,7 +386,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("a near-miss offers a did-you-mean suggestion for the real command", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernel(captured.streams);
 
             // "buil" is one edit away from "build" — inside the suggestion threshold.
@@ -434,7 +397,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("a bundle-without-manifest kernel appends rebuild guidance to the unknown-command error — a stale bundle must diagnose itself", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernelWith(captured.streams, {
                 compiledBundleLacksManifest: true,
             });
@@ -448,7 +411,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("without the bundle flag the unknown-command error carries no rebuild guidance", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernel(captured.streams);
 
             await kernel.handle(["ledger:record"]);
@@ -457,7 +420,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("terminal control characters in the unknown name are stripped from the echo — crafted argv cannot inject escape sequences", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernel(captured.streams);
 
             // ESC ] 0 ; … BEL is an OSC window-title sequence; only its
@@ -473,7 +436,7 @@ describe("ConsoleKernel", () => {
 
     describe("handle — parse failures exit 2 (INVALID), before the command runs", () => {
         test("a value-expecting option without a value renders the issue + usage and exits 2", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernel(captured.streams);
 
             const exitCode = await kernel.handle(["build", "--outdir"]);
@@ -484,7 +447,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("an unknown flag on a known command renders the issue and exits 2", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernel(captured.streams);
 
             const exitCode = await kernel.handle(["build", "--frobnicate"]);
@@ -494,7 +457,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("an escape sequence inside a rejected argv token is defanged in the issue echo", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernel(captured.streams);
 
             // `build` declares no positional arguments, so the token is
@@ -510,7 +473,7 @@ describe("ConsoleKernel", () => {
 
     describe("call — programmatic invocation", () => {
         test("returns the exit code without printing through process streams", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernel(captured.streams);
 
             const result = await kernel.call("frobnicate");
@@ -521,7 +484,7 @@ describe("ConsoleKernel", () => {
 
     describe("handle — dispatch failures before invocation resolve to exit codes, never rejections", () => {
         test("a command class that fails to load renders through the default handler and exits 1 — the promise resolves", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernelWith(captured.streams, {
                 commandManifest: createManifestWithUnloadableCommand(),
                 serviceContainer: createBrokenClassLoadingContainer(),
@@ -538,7 +501,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("call() resolves { exitCode: 1 } for the same class-load failure instead of rejecting", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernelWith(captured.streams, {
                 commandManifest: createManifestWithUnloadableCommand(),
                 serviceContainer: createBrokenClassLoadingContainer(),
@@ -556,7 +519,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("an aliased invocation dispatches the expanded target command and exits 0", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernelWith(captured.streams, {
                 serviceContainer: createFakeServiceContainer(),
                 explicitCommands: [AliasTargetCommand],
@@ -576,7 +539,7 @@ describe("ConsoleKernel", () => {
             // and a non-string command name leaks into the pipeline.
             for (const prototypeMemberToken of ["__proto__", "constructor", "toString"])
             {
-                const captured = createCapturedStreams();
+                const captured = CapturedConsoleStreams.create();
                 const kernel = createKernelWith(captured.streams, {
                     aliases: { sync: "alias:target" },
                 });
@@ -590,7 +553,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("a bootless alias to a manifest command reports the EXPANDED name in the needs-application error", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernelWith(captured.streams, {
                 commandManifest: createManifestWithUnloadableCommand(),
                 aliases: { stats: "report:stats" },
@@ -605,7 +568,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("an aliased invocation with --help renders help for the expanded target", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernelWith(captured.streams, {
                 commandManifest: createManifestWithUnloadableCommand(),
                 aliases: { stats: "report:stats" },
@@ -618,7 +581,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("an alias pointing at a name nothing defines reports the expanded name as unknown", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernelWith(captured.streams, {
                 aliases: { ghost: "missing:cmd" },
             });
@@ -632,7 +595,7 @@ describe("ConsoleKernel", () => {
 
     describe("handle — per-command help renders from the manifest grammar without loading the class", () => {
         test("`<manifest command> --help` succeeds even though the entry's classKey is unloadable", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
 
             // A container IS present, so dispatch would normally reach the
             // class loader — and this manifest entry's classKey points at
@@ -654,7 +617,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("--help on an unknown command still reports it is not defined and exits 1", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernel(captured.streams);
 
             const exitCode = await kernel.handle(["frobnicate", "--help"]);
@@ -666,7 +629,7 @@ describe("ConsoleKernel", () => {
 
     describe("handle — application-tier commands on the bootless tier exit 1", () => {
         test("a framework Application-tier command (serve) fails with the pinned guidance message", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernel(captured.streams);
 
             const exitCode = await kernel.handle(["serve"]);
@@ -678,7 +641,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("a manifest command without a container fails the same way instead of attempting a class load", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernelWith(captured.streams, {
                 commandManifest: createManifestWithUnloadableCommand(),
             });
@@ -692,7 +655,7 @@ describe("ConsoleKernel", () => {
 
     describe("constructor — explicit command registrations fail loud on name collisions", () => {
         test("an explicit command colliding with a framework command name throws DuplicateCommandNameError", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
 
             try
             {
@@ -709,7 +672,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("two explicit commands sharing one name throw DuplicateCommandNameError naming the shared name", () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
 
             try
             {
@@ -735,7 +698,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("a per-command static handler claims the exit code before any userland kernel mapping runs", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernelWith(captured.streams, {
                 serviceContainer: createFakeServiceContainer(),
                 explicitCommands: [ChainExplodingOwnHandlerCommand],
@@ -750,7 +713,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("without a per-command handler, the userland kernel mapping claims the exit code before the default", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernelWith(captured.streams, {
                 serviceContainer: createFakeServiceContainer(),
                 explicitCommands: [ChainExplodingCommand],
@@ -767,7 +730,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("with no handler anywhere, the framework default renders the original error and exits 1", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernelWith(captured.streams, {
                 serviceContainer: createFakeServiceContainer(),
                 explicitCommands: [ChainExplodingCommand],
@@ -780,7 +743,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("a crashing userland handler is contained — the crash is surfaced and the ORIGINAL error reaches the default", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernelWith(captured.streams, {
                 serviceContainer: createFakeServiceContainer(),
                 explicitCommands: [ChainExplodingCommand],
@@ -802,7 +765,7 @@ describe("ConsoleKernel", () => {
 
             try
             {
-                const captured = createCapturedStreams();
+                const captured = CapturedConsoleStreams.create();
                 const kernel = createKernelWith(captured.streams, {
                     serviceContainer: createFakeServiceContainer(),
                     application: createFakeApplication(),
@@ -843,7 +806,7 @@ describe("ConsoleKernel", () => {
 
             try
             {
-                const captured = createCapturedStreams();
+                const captured = CapturedConsoleStreams.create();
                 const kernel = createKernelWith(captured.streams, {
                     serviceContainer: createFakeServiceContainer(),
                     application: createFakeApplication(),
@@ -873,7 +836,7 @@ describe("ConsoleKernel", () => {
         });
 
         test("an AlreadyReportedError from the per-command layer is unwrapped — the default renders the ORIGINAL error", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const kernel = createKernelWith(captured.streams, {
                 serviceContainer: createFakeServiceContainer(),
                 explicitCommands: [ChainReportingOnlyCommand],

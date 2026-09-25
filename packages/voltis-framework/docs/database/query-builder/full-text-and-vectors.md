@@ -1,15 +1,15 @@
 # Full-text search and vectors
 
-The full-text and vector families carry operators that belong to them alone: `tsvector()` — PostgreSQL's full-text document type, searched with `matches()` and ranked with the `ts_rank` functions — and pgvector's `vector(n)`, compared by distance. Both are ordinary columns in a `table()` declaration, read back through the same rows as every other column, and every value you compare against travels as a bound parameter. Both also lean on the server: full-text on a text search configuration, vectors on the `vector` extension — and the builder emits no DDL, so the extension, the columns and any index are yours to create.
+The full-text and vector families carry operators that belong to them alone: `tsvector()` — PostgreSQL's full-text document type, searched with `matches()` and ranked with the `ts_rank` functions — and pgvector's `vector(n)`, compared by distance. Both are ordinary columns in a `table()` declaration, read back through the same rows as every other column, and every value you compare against travels as a bound parameter. Both also lean on the server: full-text on a text search configuration, vectors on the `vector` extension — and the builder emits no DDL, so the extension, the columns and any index are yours to create — an index can be declared on the table ([Constraints and indexes](../schema/constraints-and-indexes.md)), which records it without creating it.
 
 The examples on this page use one small table declared here in full:
 
 ```typescript
 // modules/Library/Infrastructure/Persistence/Schema/ArticlesTable.ts
-import { serial, table, text, tsvector, vector } from 'voltis/database';
+import { idPrimaryKey, table, text, tsvector, vector } from 'voltis/database';
 
 export const articles = table('articles', {
-    id: serial().primary(),
+    id: idPrimaryKey(),
     title: text(),
     body: text(),
     search: tsvector().configuration('english').nullable(),
@@ -25,7 +25,7 @@ export const articles = table('articles', {
 
 ### Declaring the configuration
 
-`tsvector()` declares the column; `.configuration('english')` pins the **text search configuration** every search string over it parses under. Without one, `matches(text)` parses under the session's `default_text_search_config`, which differs between servers — a column indexed under `'english'` stems *running* to *run*, and a search parsed under some other configuration stems differently and quietly finds nothing. Declare the configuration once and every `matches()` over the column agrees with the index. An empty or NUL-bearing name is refused at declaration with `SchemaDefinitionError` — see [Column types](./columns.md#full-text).
+`tsvector()` declares the column; `.configuration('english')` pins the **text search configuration** every search string over it parses under. Without one, `matches(text)` parses under the session's `default_text_search_config`, which differs between servers — a column indexed under `'english'` stems *running* to *run*, and a search parsed under some other configuration stems differently and quietly finds nothing. Declare the configuration once and every `matches()` over the column agrees with the index. An empty or NUL-bearing name is refused at declaration with `SchemaDefinitionError` — see [Column types](../schema/columns.md#full-text).
 
 The cell is typed `string` — the server's own text form, meant to be searched, not read.
 
@@ -161,7 +161,7 @@ limit $10
 
 ### Declaring
 
-`vector(n)` declares a pgvector column of `n` dimensions; the count must be a positive integer or the declaration is refused with `SchemaDefinitionError` — see [Column types](./columns.md#vectors). The `vector` extension must already exist in the database: the extension type's OID is assigned per database, which is why every vector cell is exchanged in pgvector's text form rather than pinned by type. No DDL is emitted for the extension, the column or an index — the builder trusts the declaration and never checks it against the catalogue.
+`vector(n)` declares a pgvector column of `n` dimensions; the count must be a positive integer or the declaration is refused with `SchemaDefinitionError` — see [Column types](../schema/columns.md#vectors). The `vector` extension must already exist in the database: the extension type's OID is assigned per database, which is why every vector cell is exchanged in pgvector's text form rather than pinned by type. No DDL is emitted for the extension, the column or an index — the builder trusts the declaration and never checks it against the catalogue.
 
 ### Values on the wire and back
 
@@ -226,7 +226,7 @@ const nearest = await db().from(articles)
 // → select …, "articles"."embedding" <-> $1::vector as "c2" from "articles" order by "articles"."embedding" <-> $2::vector asc limit $3
 ```
 
-A vector binds once per appearance — the select list and the ordering above bind it twice — so hold the query vector in a variable and pass it to both. Whether the ordering uses an index is the database's decision: an approximate-nearest-neighbour index is created outside the builder, which emits no index DDL.
+A vector binds once per appearance — the select list and the ordering above bind it twice — so hold the query vector in a variable and pass it to both. Whether the ordering uses an index is the database's decision: an approximate-nearest-neighbour index is created outside the builder, which emits no index DDL — and is not yet declarable either, since `index()` has no `hnsw` or `ivfflat` ([Column types — still not declarable](../schema/columns.md#still-not-declarable)).
 
 ### `dimensions()`
 
@@ -260,7 +260,7 @@ An encrypted column holds only ciphertext, which is random per write and matches
 
 ## Related
 
-- [Column types](./columns.md#full-text) — the `tsvector()` and `vector(n)` declarations beside every other family, and the declaration-time refusals.
+- [Column types](../schema/columns.md#full-text) — the `tsvector()` and `vector(n)` declarations beside every other family, and the declaration-time refusals.
 - [Operators by family](./operators.md#text) — the text family that `toTsVector()` belongs to, and how a derived value keeps its family's operators.
 - [Expressions](./expressions.md#casting) — `cast()`, the operators every column has, and output keys for a ranked or measured select list.
 - [Reading](./reading.md#ordering) — `orderBy()`, `limit()` and the terminals a nearest-neighbour or ranked query ends in.

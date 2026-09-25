@@ -5,6 +5,7 @@ import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/Con
 import { ProgressBar, type ProgressFallbackWriters } from "@voltis/modules/Console/Io/ProgressBar";
 import { Spinner, type SpinnerFallbackWriters } from "@voltis/modules/Console/Io/Spinner";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
+import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * The plain-line degradation paths of `Spinner` and `ProgressBar` —
@@ -71,44 +72,6 @@ function createProgressWriterLog(): ProgressWriterLog
     };
 
     return { writers: writers, events: events };
-}
-
-type CapturedStreams = {
-    readonly streams: ConsoleIoStreams;
-    readonly stdout: () => string;
-    readonly stderr: () => string;
-};
-
-function createCapturedStreams(): CapturedStreams
-{
-    let stdoutText = "";
-    let stderrText = "";
-
-    const stdoutStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stdoutText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    const stderrStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stderrText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    return {
-        streams: { stdout: stdoutStream, stderr: stderrStream },
-        stdout: () => stdoutText,
-        stderr: () => stderrText,
-    };
 }
 
 function createIo(verbosity: Verbosity, ansiMode: AnsiMode, streams: ConsoleIoStreams): ConsoleIo
@@ -218,7 +181,7 @@ describe("ProgressBar — plain-line mode (decorated: false)", () => {
 
 describe("ConsoleIo — spinner and progress degradation", () => {
     test("a non-TTY ansi-never io renders the spinner as plain start and outcome lines with no escapes", async () => {
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const io = createIo(Verbosity.Normal, AnsiMode.Never, captured.streams);
 
         const spinner = await io.spinner("Loading");
@@ -231,7 +194,7 @@ describe("ConsoleIo — spinner and progress degradation", () => {
     });
 
     test("ansi-always on a non-TTY stream still degrades to lines — decoration is gated on the TTY, not just ansi", async () => {
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const io = createIo(Verbosity.Normal, AnsiMode.Always, captured.streams);
 
         const spinner = await io.spinner("Loading");
@@ -245,7 +208,7 @@ describe("ConsoleIo — spinner and progress degradation", () => {
     });
 
     test("a spinner failure routes through the error verb onto stderr", async () => {
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const io = createIo(Verbosity.Normal, AnsiMode.Never, captured.streams);
 
         const spinner = await io.spinner("Connecting");
@@ -256,7 +219,7 @@ describe("ConsoleIo — spinner and progress degradation", () => {
     });
 
     test("spin resolves the work's value and reports success around it", async () => {
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const io = createIo(Verbosity.Normal, AnsiMode.Never, captured.streams);
 
         const result = await io.spin("Building", async () => 42);
@@ -266,7 +229,7 @@ describe("ConsoleIo — spinner and progress degradation", () => {
     });
 
     test("spin rethrows the work's original error after reporting failure", async () => {
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const io = createIo(Verbosity.Normal, AnsiMode.Never, captured.streams);
         const failure = new WorkProbeError("compile failed");
         let caught: unknown = null;
@@ -287,7 +250,7 @@ describe("ConsoleIo — spinner and progress degradation", () => {
     });
 
     test("a quiet io suppresses spinner start and success lines but still surfaces failure on stderr", async () => {
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const io = createIo(Verbosity.Quiet, AnsiMode.Never, captured.streams);
 
         const succeedingSpinner = await io.spinner("Silent work");
@@ -304,7 +267,7 @@ describe("ConsoleIo — spinner and progress degradation", () => {
     });
 
     test("a non-TTY progress bar degrades to a start line and a success finish line", async () => {
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const io = createIo(Verbosity.Normal, AnsiMode.Never, captured.streams);
 
         const progress = await io.progress(3, { label: "Migrating" });
@@ -315,7 +278,7 @@ describe("ConsoleIo — spinner and progress degradation", () => {
     });
 
     test("progress without a label falls back to the default \"Progress\" label", async () => {
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const io = createIo(Verbosity.Normal, AnsiMode.Never, captured.streams);
 
         const progress = await io.progress(2);

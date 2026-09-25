@@ -95,13 +95,15 @@ function registerDirectSqlRoutes(router: Router): void
             // framework ships them), never inline with request handling.
             await db().statement(
                 'create table if not exists voltis_scratch_demo '
-                + '(id serial primary key, note text not null, created_at timestamptz(3) not null default now())'
+                + '(id bigint generated always as identity primary key, note text not null, created_at timestamptz(3) not null default now())'
             );
 
             // A write with RETURNING, using named parameters — the house
             // default style. `returning *` is appended when the statement
-            // has no returning clause of its own.
-            const [insertedRow] = await db().insertReturning<{ id: number; note: string }>(
+            // has no returning clause of its own. The id is an int8
+            // identity, so raw SQL hands it back as a string — exact at
+            // any size.
+            const [insertedRow] = await db().insertReturning<{ id: string; note: string }>(
                 'insert into voltis_scratch_demo (note) values (:note)',
                 { note: `demo row inserted at ${Clock.now().toIso()}` }
             );
@@ -120,7 +122,7 @@ function registerDirectSqlRoutes(router: Router): void
         {
             await db().statement(
                 'create table if not exists voltis_scratch_demo '
-                + '(id serial primary key, note text not null, created_at timestamptz(3) not null default now())'
+                + '(id bigint generated always as identity primary key, note text not null, created_at timestamptz(3) not null default now())'
             );
 
             // 1. COMMIT — the callback's return value passes through.
@@ -128,7 +130,7 @@ function registerDirectSqlRoutes(router: Router): void
             //    the SAME transaction as the trx handle, no threading.
             const committedRow = await db().transaction(async (trx) =>
             {
-                const [insertedRow] = await trx.sql<{ id: number; note: string }>`
+                const [insertedRow] = await trx.sql<{ id: string; note: string }>`
                     insert into voltis_scratch_demo (note)
                     values (${'committed inside db().transaction()'})
                     returning id, note
@@ -240,7 +242,7 @@ function registerDirectSqlRoutes(router: Router): void
 async function ensureQueryBuilderDemoTables(): Promise<void>
 {
     await db().statement(demoTeamsCreateStatement(demoTeams.$name));
-    await db().statement(demoUsersCreateStatement(demoUsers.$name));
+    await db().statement(demoUsersCreateStatement(demoUsers.$name, demoTeams.$name));
 }
 
 /** The typed query builder over the two demo declarations. */

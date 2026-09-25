@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { archive, keyed, memberships, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { archive, articles, keyed, memberships, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
 import type { Instant } from "@voltis/modules/DateTime/Instant";
 import type { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import type { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
+import type { WritableKeys } from "@voltis/modules/Database/Schema/Types/WritableKeys";
 
 /**
  * The schema lenses: what a declaration says a ROW looks like, what an
@@ -110,13 +111,13 @@ type _UpdateOptionality = [
 
 // --- a primary key cannot be re-widened to nullable ---
 
-type PrimaryKeyColumn = ReturnType<ReturnType<typeof serial>["primary"]>;
+type PrimaryKeyColumn = ReturnType<ReturnType<typeof serial>["primaryKey"]>;
 
 type _PrimaryKeyStaysNotNull = [
-    // nullable() after primary() has nothing to chain on: its result type is never, and the call throws at declaration.
+    // nullable() after primaryKey() has nothing to chain on: its result type is never, and the call throws at declaration.
     Expect<Equal<ReturnType<PrimaryKeyColumn["nullable"]>, never>>,
 
-    // Without primary(), nullable() still hands back a declaration.
+    // Without primaryKey(), nullable() still hands back a declaration.
     Expect<Equal<[ReturnType<ReturnType<typeof integer>["nullable"]>] extends [never] ? true : false, false>>,
 ];
 
@@ -127,6 +128,53 @@ type _UndefinedIsNotAValue = [
     // is expressed by omitting the key, which is a different thing.
     Expect<Equal<null extends ArchiveRow["teamId"] ? true : false, true>>,
     Expect<Equal<undefined extends ArchiveRow["teamId"] ? true : false, false>>,
+];
+
+// --- a generated column is read back, never written ---
+
+type ArticlesRow = typeof articles.$row;
+type ArticlesInsert = typeof articles.$insert;
+type ArticlesUpdate = typeof articles.$update;
+
+/**
+ * Every column the database does not compute: the by-default identity,
+ * the plain columns and the defaulted audit pair.
+ */
+type ArticlesWritableKeys = "legacyNumber" | "title" | "score" | "createdAt" | "updatedAt";
+
+type _GeneratedRowShape = [
+    // A read hands every column back: the identity key (an int8 read
+    // as a number), the stored generation and the by-default identity.
+    Expect<Equal<ArticlesRow["id"], number>>,
+    Expect<Equal<ArticlesRow["slug"], string>>,
+    Expect<Equal<ArticlesRow["legacyNumber"], number>>,
+];
+
+type _GeneratedKeysLeaveTheWriteShapes = [
+    // A generated column has NO write key — not an optional one: the
+    // key is absent from both shapes, so naming it is a type error.
+    Expect<Equal<"id" extends keyof ArticlesInsert ? true : false, false>>,
+    Expect<Equal<"slug" extends keyof ArticlesInsert ? true : false, false>>,
+    Expect<Equal<"id" extends keyof ArticlesUpdate ? true : false, false>>,
+    Expect<Equal<"slug" extends keyof ArticlesUpdate ? true : false, false>>,
+
+    // A by-default identity is a defaulted key: optional on insert,
+    // present on update.
+    Expect<Equal<undefined extends ArticlesInsert["legacyNumber"] ? true : false, true>>,
+    Expect<Equal<"legacyNumber" extends keyof ArticlesUpdate ? true : false, true>>,
+
+    // A plain required column stays required.
+    Expect<Equal<undefined extends ArticlesInsert["title"] ? true : false, false>>,
+
+    // The update keys and the lens agree on exactly the writable set.
+    Expect<Equal<keyof ArticlesUpdate, ArticlesWritableKeys>>,
+    Expect<Equal<WritableKeys<typeof articles.$definitions>, ArticlesWritableKeys>>,
+
+    // The audit pair spreads in as optional Instants.
+    Expect<Equal<undefined extends ArticlesInsert["createdAt"] ? true : false, true>>,
+    Expect<Equal<undefined extends ArticlesInsert["updatedAt"] ? true : false, true>>,
+    Expect<Equal<Exclude<ArticlesInsert["createdAt"], undefined>, Instant>>,
+    Expect<Equal<Exclude<ArticlesInsert["updatedAt"], undefined>, Instant>>,
 ];
 
 // --- negatives: shapes the lenses must refuse ---
@@ -152,6 +200,22 @@ function insertNegatives(): void
     void undefinedCell;
 }
 
+/**
+ * Never called: the generated keys are absent from the lenses, so a
+ * literal naming one is refused at the shape.
+ */
+function generatedKeyNegatives(): void
+{
+    // @ts-expect-error — a generated column has no write key: the identity key is not in $insert.
+    const generatedInsertKey: typeof articles.$insert = { title: "t", id: 1 };
+
+    // @ts-expect-error — a generated column has no write key: the stored generation is not in $update.
+    const generatedUpdateKey: typeof articles.$update = { slug: "x" };
+
+    void generatedInsertKey;
+    void generatedUpdateKey;
+}
+
 describe("the schema lenses", () => {
     test("every compile-time pin above is enforced by the type checker, not by this runtime pass", () => {
         // Bun erases types, so this case only proves the module loaded
@@ -171,5 +235,13 @@ describe("the schema lenses", () => {
             compositeKeyInsert, updateOptionality, primaryKeyStaysNotNull, undefinedIsNotAValue,
         ].flat()).not.toContain(false);
         expect(typeof insertNegatives).toBe("function");
+
+        const generatedRowShape: _GeneratedRowShape = [true, true, true];
+        const generatedKeysLeaveTheWriteShapes: _GeneratedKeysLeaveTheWriteShapes = [
+            true, true, true, true, true, true, true, true, true, true, true, true, true,
+        ];
+
+        expect([generatedRowShape, generatedKeysLeaveTheWriteShapes].flat()).not.toContain(false);
+        expect(typeof generatedKeyNegatives).toBe("function");
     });
 });

@@ -28,14 +28,20 @@ export class ControllerCreateCommand extends Generator
         return "Controller";
     }
 
-    protected interfaceKind(): string
+    protected targetDirectory(): readonly string[]
     {
-        return "Controllers";
+        return ["Interface", "Controllers"];
     }
 
     protected stubTemplate(): string
     {
         return controllerStub;
+    }
+
+    /** The route step is an instruction, not a shell command. */
+    protected override nextStepsLead(): string
+    {
+        return "Next steps:";
     }
 
     protected override nextSteps(className: string, targetModuleName: string | null): readonly string[]

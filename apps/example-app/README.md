@@ -69,7 +69,7 @@ apps/example-app/
 │   ├── App.ts                Constructs the App and wires the per-channel kernels
 │   ├── HttpKernel.ts         HTTP-channel kernel: global middleware + exception handler mappings
 │   ├── JobKernel.ts          Job-channel kernel (placeholder until the Job runtime module lands)
-│   └── ConsoleKernel.ts      Console-channel kernel (placeholder until the Console runtime module lands)
+│   └── ConsoleKernel.ts      Console-channel kernel: explicit commands, exception handler mappings + aliases
 │
 ├── config/
 │   ├── app.ts                App name, environment, debug flag
@@ -91,7 +91,8 @@ apps/example-app/
 │   │   └── DomainEvent.ts    Base for domain events raised by aggregates
 │   ├── Infrastructure/
 │   │   └── Persistence/
-│   │       └── Repository.ts App-level base repository (extends the voltis/database base once the ORM phase ships it)
+│   │       ├── Repository.ts App-level base repository — holds the table reference, declares toDomain / toRow (the voltis/database base lands with the ORM phase)
+│   │       └── Schema/       Shared table() declarations, scanned by schema:validate like a module's
 │   └── Interface/
 │       ├── Commands/
 │       │   └── ConsoleCommand.ts        Base class for CLI commands
@@ -159,13 +160,9 @@ modules/Calendar/
 │   ├── Persistence/
 │   │   ├── Contracts/
 │   │   │   └── CalendarEventRepositoryInterface.ts   Interface the Application layer depends on
-│   │   ├── Models/
-│   │   │   └── CalendarEventModel.ts   Flat DB row shape — maps 1:1 with the database table
-│   │   ├── Migrations/
-│   │   │   └── 001_create_calendar_events.ts         Database migration for this module
 │   │   ├── Schema/
-│   │   │   └── calendar_events.ts     Declarative table shape for type-safe query building
-│   │   ├── CalendarEventRepository.ts         Real database implementation
+│   │   │   └── CalendarEventsTable.ts     table() declaration — the row type is InferRow<typeof calendarEvents>
+│   │   ├── CalendarEventRepository.ts         Database implementation — a stub until the ORM phase
 │   │   └── InMemoryCalendarEventRepository.ts  In-memory implementation for testing
 │   ├── Providers/
 │   │   └── CalendarServiceProvider.ts  Composition root for the module's interface→concrete bindings
@@ -202,18 +199,20 @@ modules/Calendar/
 
 ## Core concepts explained
 
-### Entity vs Model
+### Entity, row and model
 
-These are two different things that serve different purposes.
+Three words that are easy to blur.
 
-An **Entity** lives in the Domain layer. It contains business rules and behaviour. It has an identity (`id`) and can raise domain events. It has no knowledge of the database.
+An **Entity** lives in the Domain layer. It contains business rules and behaviour, has an identity (`id`), can raise domain events, and knows nothing about the database.
 
-A **Model** lives in Infrastructure. It is a flat, typed representation of a database row. It has no behaviour. The repository is the only place that knows about both — it uses `toDomain()` and `toModel()` to translate between them.
+A **row** is a table's persistence shape as its `table()` declaration infers it — `InferRow<typeof calendarEvents>` — never a hand-written class. The repository is the only place that knows both: it uses `toDomain()` and `toRow()` to translate between them.
+
+The **model** is the domain model as a layer — the M in MVC — not a class suffix. Voltis does not require ORM model classes: domain entities and value objects form the application's domain model, while the Schema declarations describe the database structure. The Calendar module maps out the shape this app is aiming for — the domain layer under `Domain/`, the repository translating rows to entities, and the table declaration under `Schema/` — even while the repository's query methods wait for the ORM phase.
 
 ```
-CalendarEvent (Domain/Entity)    — business rules, raises events
+CalendarEvent (Domain/Entity)                         — business rules, raises events
       ↕ translated by Repository
-CalendarEventModel (Infrastructure/Model)  — flat DB row shape
+InferRow<typeof calendarEvents> (Infrastructure/Schema)  — the flat row shape
 ```
 
 ### ValueObject
@@ -267,16 +266,20 @@ Domain events decouple reactions from the action itself. The entity knows nothin
 All repositories follow a fixed inheritance chain:
 
 ```
-voltis/database Repository           ←  findById, save, delete, all (from the framework)
+voltis/database Repository           ←  findById, save, delete, all — lands with the ORM phase
         ↓
-shared/Infrastructure/Persistence/Repository  ←  app-level extension point
+shared/Infrastructure/Persistence/Repository  ←  holds the table reference, declares toDomain / toRow
         ↓
-CalendarEventRepository              ←  declares table, implements toDomain + toModel
+CalendarEventRepository              ←  holds calendarEvents, implements toDomain + toRow
 ```
 
 Concrete repositories never import from `voltis/database` directly. They always extend the shared app base. This gives you one place to add app-wide behaviour like soft deletes or multi-tenancy.
 
 The in-memory repository (`InMemoryCalendarEventRepository`) implements the interface directly — it has no database infrastructure and stores `CalendarEvent` objects in a plain Map.
+
+### Declaring tables
+
+Tables are declared with `table()` under `Infrastructure/Persistence/Schema/`, one `<Name>Table.ts` per table exporting a camelCase reference (`CalendarEventsTable.ts` exports `calendarEvents`). That directory is the one `bun voltis schema:validate` scans, checking every declaration against the others — a table declared twice, a foreign key pointing at columns that are not a key, an enum type with two value lists. `bun voltis create:table <name> -m <Module>` scaffolds a file there (`--shared` for the shared tree, `--uuid` for a uuid key). An inline `table()` anywhere else is legal and typed but invisible to the scan — keep it for ad hoc use. Nothing emits DDL yet: the Postgres tables are kept in step with the declarations by hand until migrations ship. The framework's [Schema documentation](../../packages/voltis-framework/docs/database/schema/index.md) covers declarations, keys and relations, schema files and `schema:validate` in full.
 
 ---
 
@@ -293,7 +296,7 @@ Path aliases keep imports clean and prevent fragile deep relative paths like `..
 | `voltis/job`       | Framework job public API             | `JobKernelDefinition` and job types         |
 | `voltis/logging`   | Framework logging public API         | Logger, request logging middleware    |
 | `voltis/exceptions`| Framework exceptions public API      | `DomainException`, `AppException`, `ExceptionHandler` |
-| `voltis/database`  | Framework database public API        | Repository base class, query builder  |
+| `voltis/database`  | Framework database public API        | table(), the query builder, InferRow  |
 | `voltis/config`    | Framework config public API          | `config()`, `env()` accessors         |
 | `@modules/*`       | `./modules/*`                        | Importing from another module         |
 | `@shared/*`        | `./shared/*`                         | Importing shared domain primitives    |
@@ -312,7 +315,7 @@ Never use `@voltis/*` in userland — that alias is for internal framework code 
 | What                            | Convention                          | Example                                  |
 | ------------------------------- | ----------------------------------- | ---------------------------------------- |
 | Domain interfaces               | `Interface` suffix                  | `CalendarEventRepositoryInterface`       |
-| Models                          | `Model` suffix                      | `CalendarEventModel`                     |
+| Tables                          | `<Name>Table.ts`, camelCase export  | `CalendarEventsTable.ts` → `calendarEvents` |
 | Repositories                    | Named after what they persist       | `CalendarEventRepository`                |
 | In-memory repositories          | `InMemory` prefix                   | `InMemoryCalendarEventRepository`        |
 | External API adapters           | `Adapter` suffix                    | `GoogleCalendarAdapter`                  |

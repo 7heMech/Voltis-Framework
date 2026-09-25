@@ -248,6 +248,9 @@ modules/
       Persistence/
         Contracts/
           CalendarEventRepositoryInterface.ts
+        Schema/
+          CalendarEventsTable.ts
+        CalendarEventRepository.ts
         InMemoryCalendarEventRepository.ts
     Interface/
       Controllers/
@@ -261,6 +264,14 @@ modules/
 ```
 
 `Interface/Facades/` holds slot-backed static facades over the module's services — singleton or request-scoped — bound in the module's `boot()` hook and scaffolded by `create:facade` — see [Facades & Helpers](./facades-and-helpers.md).
+
+### Domain model, rows and tables
+
+Voltis does not require ORM model classes. The domain entities and value objects under `Domain/` form the application's domain model — the M in MVC — while the `table()` declarations under `Infrastructure/Persistence/Schema/` describe the database structure, with `shared/Infrastructure/Persistence/Schema/` holding the tables no single module owns.
+
+Between them sits the repository. A concrete repository extends the app's own base, `shared/Infrastructure/Persistence/Repository.ts` — `abstract class Repository<EntityType, RowType>`, declaring a `table` reference and the `toDomain` / `toRow` pair — and maps the table's inferred row, `InferRow<typeof calendarEvents>`, to and from the entity. The framework's own repository base, with `findById`, `save`, `delete` and `all`, is *coming soon* with the ORM, and will slot in above the app's base. A row is never a hand-written class, and nothing under a module is named `Model`.
+
+`Schema/` is the one place tables are declared — `bun voltis create:table` scaffolds one there ([Schema files](../database/schema/schema-files.md)), and `bun voltis schema:validate` checks every declaration in it against the others ([Validating schemas](../database/schema/validating-schemas.md)). The database itself is kept in step by hand until DDL and migrations ship ([Declaring tables — the database must match the declaration](../database/schema/declaring-tables.md#the-database-must-match-the-declaration)). The whole of it is the [Schema](../database/schema/index.md) section.
 
 ---
 
@@ -310,3 +321,4 @@ A module can ship config defaults via the optional `config()` hook. See [Module 
 - [Application boot](../system/application-boot.md) — the authoritative boot timeline these module hooks run within.
 - [Graceful shutdown](../system/shutdown.md) — the full teardown sequence the `shutdown()` hook runs inside, including `app.onShutdown(...)` for cleanup that belongs to no module.
 - [Framework modules](../architecture/framework-modules.md) — the framework-side counterpart to a userland module, with the same `register()` / `boot()` / `shutdown()` hook names.
+- [Schema](../database/schema/index.md) — the `table()` declarations under `Infrastructure/Persistence/Schema/`, the rows a repository maps, and `schema:validate`.

@@ -2,7 +2,7 @@
 
 The query builder is the typed way to write a statement: declare a table once with `table()`, and every query over it is checked before it runs — each column carries the operators of its type, each row arrives in the shape the declaration promises, and each value travels as a bound parameter. It compiles to the same `CompiledStatement` the [query verbs](../running-queries.md) and the [`sql` tag](../tagged-templates.md) run, routes by the same rules, and reports through the same errors, so it mixes freely with direct SQL in one codebase.
 
-It is built for PostgreSQL 18 or later — the floor the module boots against ([Monitoring — the boot health check](../monitoring.md#the-boot-health-check)) — and it emits statements only: no DDL, no migrations, no model layer. Those are later phases that build on these pages.
+It is built for PostgreSQL 18 or later — the floor the module boots against ([Monitoring — the boot health check](../monitoring.md#the-boot-health-check)) — and it emits statements only: no DDL, no migrations, no ORM. Those are later phases that build on these pages. The `table()` declarations every query is typed over have a section of their own, [Schema](../schema/index.md): a declaration records the keys, constraints, indexes and generated columns a table carries, and [`schema:validate`](../schema/validating-schemas.md) checks the declarations against each other.
 
 ---
 
@@ -35,11 +35,25 @@ Inside a `transaction()` callback a builder joins the transaction at its termina
 
 ## A quick tour
 
-Declare the tables once:
+Declare the tables once, one file per table ([Schema](../schema/index.md) covers declarations in full):
 
 ```typescript
-// modules/Accounts/Infrastructure/Persistence/Schema/AccountsTables.ts
-import { enumType, integer, jsonb, now, serial, table, text, timestamptz } from 'voltis/database';
+// modules/Accounts/Infrastructure/Persistence/Schema/TeamsTable.ts
+import { foreignId, idPrimaryKey, now, table, text, timestamptz } from 'voltis/database';
+import type { ReferencedColumn } from 'voltis/database';
+
+export const teams = table('teams', {
+    id: idPrimaryKey(),
+    name: text(),
+    parentId: foreignId((): ReferencedColumn => teams.id).nullable(),
+    createdAt: timestamptz().default(now()),
+});
+```
+
+```typescript
+// modules/Accounts/Infrastructure/Persistence/Schema/UsersTable.ts
+import { enumType, foreignId, idPrimaryKey, jsonb, now, table, text, timestamptz } from 'voltis/database';
+import { teams } from '@modules/Accounts/Infrastructure/Persistence/Schema/TeamsTable';
 
 type UserSettings = {
     theme: 'light' | 'dark';
@@ -48,19 +62,12 @@ type UserSettings = {
 
 export const planType = enumType('plan', ['free', 'pro']);
 
-export const teams = table('teams', {
-    id: serial().primary(),
-    name: text(),
-    parentId: integer().nullable(),
-    createdAt: timestamptz().default(now()),
-});
-
 export const users = table('users', {
-    id: serial().primary(),
-    email: text(),
+    id: idPrimaryKey(),
+    email: text().unique(),
     name: text().nullable(),
     plan: planType.default('free'),
-    teamId: integer().nullable().references(() => teams.id),
+    teamId: foreignId(() => teams.id).nullable(),
     settings: jsonb<UserSettings>().nullable(),
     createdAt: timestamptz().default(now()),
 });
@@ -124,10 +131,10 @@ const compiled = db().from(users).where(users.plan.eq('pro')).toSql();
 
 ## Requirements and what it is not
 
-- **The declaration is trusted, never verified.** Nothing compares a `table()` declaration with the database's catalogue — a wrong declaration surfaces as a server error, a failed decode, or not at all. The one client-side check is a vector's dimension count — on the way out and on the way back in.
-- **Extensions must exist.** `vector(n)` needs pgvector and `citext()` needs `citext` installed in the database; the builder emits no `create extension`.
+- **The declaration is trusted, never verified.** Nothing compares a `table()` declaration with the database's catalogue — a wrong declaration surfaces as a server error, a failed decode, or not at all ([Schema — requirements](../schema/index.md#requirements-and-what-it-is-not)). A vector's dimension count is checked on the way out and on the way back in.
+- **Extensions must exist.** `vector(n)` needs pgvector and `citext()` needs `citext` installed in the database; the builder emits no `create extension` ([Schema — requirements](../schema/index.md#requirements-and-what-it-is-not)).
 - **Encrypted columns and protected cursors use the app's `APP_KEY`** through the Encryption module — a rotation without the previous key listed breaks both ([Encrypted columns](./encrypted-columns.md#key-rotation), [Pagination](./pagination.md#cursors)).
-- **It is not an ORM, a migration tool or a schema introspector.** A `table()` declaration describes a table that must already exist; the ORM, migrations, introspection and other dialects are later phases that build on these pages.
+- **It is not an ORM, a migration tool or a schema introspector.** A `table()` declaration describes a table that must already exist — [keeping the database in step with it](../schema/declaring-tables.md#the-database-must-match-the-declaration) is yours to do; the ORM, [migrations](../schema/index.md#coming-later), introspection and other dialects are later phases that build on these pages.
 
 ---
 
@@ -141,8 +148,7 @@ The example app's `DatabaseDemo` module (`apps/example-app/modules/DatabaseDemo/
 
 **Declaring**
 
-- [Declaring tables](./schema.md) — `table()`, column naming, primary keys, the `$` metadata, the three row shapes, aliases, typed values lists and every declaration check.
-- [Column types](./columns.md) — every column helper by family with its cell type, the shared modifiers, arrays, the numeric decodes, enums, temporal kinds, JSON, vectors and full-text.
+- [Schema](../schema/index.md) — the `table()` declarations every query is typed over, in a section of their own: declaring tables, column types, keys and relations, constraints and indexes, generated and identity columns, schema files and `create:table`, and `schema:validate`.
 
 **Reading**
 

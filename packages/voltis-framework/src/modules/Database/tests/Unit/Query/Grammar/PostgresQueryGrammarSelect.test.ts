@@ -197,7 +197,7 @@ describe("PostgresQueryGrammar — select", () => {
         });
 
         test("a schema-qualified source emits both parts", () => {
-            const qualified = table("widgets", { id: serial().primary() }, { schema: "app" });
+            const qualified = table("widgets", { id: serial().primaryKey() }, { schema: "app" });
 
             expect(compiledFrom(selectFrom(qualified).node).statement.text).toContain("from \"app\".\"widgets\"");
         });

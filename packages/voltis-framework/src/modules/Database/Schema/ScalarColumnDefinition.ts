@@ -50,10 +50,16 @@ export abstract class ScalarColumnDefinition<State extends ColumnState, Family e
         "timestamptz",
     ]);
 
-    /** A fresh array declaration over this element type (one dimension); nullability and defaults are declared on the array, and the element's column-name override travels onto it. */
+    /**
+     * A fresh array declaration over this element type (one
+     * dimension). Nullability, defaults and every other fact are
+     * declared on the array, after `array()`; the element's column-name
+     * override alone travels onto it.
+     */
     public array(): ArrayColumnDefinition<Fresh<readonly State["type"][]>>
     {
         this.requireReadableArrayElement();
+        this.requireBareElement();
 
         return new ArrayColumnDefinition(this, { columnName: this.columnName });
     }
@@ -76,6 +82,44 @@ export abstract class ScalarColumnDefinition<State extends ColumnState, Family e
                 `an array element cannot carry the '${this.declaredDecode}' decode — a declared decode converts ONE cell, not ` +
                 `each element, so the elements would arrive undecoded under a type that says otherwise. Drop the decode and ` +
                 `convert the elements where you read them.`,
+                { tableName: null, columnName: null }
+            );
+        }
+    }
+
+    /**
+     * The array declaration is built fresh, carrying the element's
+     * column-name override and nothing else — a fact declared on the
+     * element would silently vanish. Refused instead: the fact belongs
+     * on the array.
+     */
+    private requireBareElement(): void
+    {
+        if (this.identityGeneration !== null)
+        {
+            throw new SchemaDefinitionError(
+                "array() cannot lift an identity column — an identity is one integer column with its own sequence, and an array of them has none",
+                { tableName: null, columnName: null }
+            );
+        }
+
+        const elementFacts: readonly (readonly [modifierName: string, isDeclared: boolean])[] = [
+            ["nullable()", this.isNullable],
+            ["default()", this.defaultValue !== null],
+            ["primaryKey()", this.isPrimary],
+            ["references()", this.reference !== null],
+            ["unique()", this.isUnique],
+            ["index()", this.isIndexed],
+            ["comment()", this.commentText !== null],
+            ["generatedAs()", this.generation !== null],
+        ];
+        const declaredFact = elementFacts.find(([, isDeclared]) => isDeclared);
+
+        if (declaredFact !== undefined)
+        {
+            throw new SchemaDefinitionError(
+                `array() lifts a bare element — '${declaredFact[0]}' was declared on the element; declare nullable(), default(), ` +
+                `primaryKey(), references(), unique(), index(), comment() and generatedAs() on the array, after array()`,
                 { tableName: null, columnName: null }
             );
         }

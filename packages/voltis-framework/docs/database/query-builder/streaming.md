@@ -4,7 +4,7 @@
 
 It is also the builder's sharpest edge. A stream holds a real connection open for as long as you iterate, and a suspended cursor is a live thing on the server with consequences an array result never has. Read [What a stream holds](#what-a-stream-holds--read-this-before-you-ship-one) before you ship one — it is the most important section on this page.
 
-The examples assume the `users` and `teams` tables from [Declaring tables](./schema.md#declaring-a-table).
+The examples assume the `users` and `teams` tables from [Declaring tables](../schema/declaring-tables.md#declaring-a-table).
 
 ---
 

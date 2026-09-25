@@ -72,6 +72,10 @@ export { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/After
 export { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
 export { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
 export { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
+export { ForeignKeyAction } from "@voltis/modules/Database/Types/ForeignKeyAction";
+export { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
+export { IdentityGeneration } from "@voltis/modules/Database/Types/IdentityGeneration";
+export { IndexMethod } from "@voltis/modules/Database/Types/IndexMethod";
 
 // Schema DSL — `table()` / `alias()` and the column builders. Every
 // declaration check runs at module load, never at first query; the
@@ -103,6 +107,15 @@ export { json } from "@voltis/modules/Database/Schema/Helpers/json";
 export { bytea } from "@voltis/modules/Database/Schema/Helpers/bytea";
 export { vector } from "@voltis/modules/Database/Schema/Helpers/vector";
 export { tsvector } from "@voltis/modules/Database/Schema/Helpers/tsvector";
+export { index } from "@voltis/modules/Database/Schema/Helpers/index";
+export { unique } from "@voltis/modules/Database/Schema/Helpers/unique";
+export { check } from "@voltis/modules/Database/Schema/Helpers/check";
+export { foreignKey } from "@voltis/modules/Database/Schema/Helpers/foreignKey";
+export { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+export { uuidPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/uuidPrimaryKey";
+export { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
+export { timestamps } from "@voltis/modules/Database/Schema/Helpers/timestamps";
+export { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
 
 // Expression helpers — combinators, aggregates, window functions,
 // scalar functions, the full-text parsers, the `excluded` /
@@ -173,6 +186,17 @@ export type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
 export type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 export type { InferUpdate } from "@voltis/modules/Database/Schema/Types/InferUpdate";
 export type { EncryptedColumnOptions } from "@voltis/modules/Database/Schema/Types/EncryptedColumnOptions";
+export type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/ReferenceOptions";
+export type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+export type { IdentityColumnOptions } from "@voltis/modules/Database/Schema/Types/IdentityColumnOptions";
+export type { GeneratedColumnOptions } from "@voltis/modules/Database/Schema/Types/GeneratedColumnOptions";
+export type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/GeneratedExpression";
+export type { IndexDefinition } from "@voltis/modules/Database/Schema/Constraints/IndexDefinition";
+export type { UniqueConstraintDefinition } from "@voltis/modules/Database/Schema/Constraints/UniqueConstraintDefinition";
+export type { CheckConstraintDefinition } from "@voltis/modules/Database/Schema/Constraints/CheckConstraintDefinition";
+export type { ForeignKeyDefinition } from "@voltis/modules/Database/Schema/Constraints/ForeignKeyDefinition";
+export type { TimestampColumns } from "@voltis/modules/Database/Schema/Types/TimestampColumns";
+export type { SoftDeleteColumns } from "@voltis/modules/Database/Schema/Types/SoftDeleteColumns";
 
 // Transaction options — TYPE-ONLY: userland annotates and passes
 // plain object literals; the runner validates them at the call site.

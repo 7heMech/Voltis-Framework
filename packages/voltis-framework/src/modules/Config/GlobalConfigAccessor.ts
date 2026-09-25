@@ -1,3 +1,4 @@
+import { ConfigNotBootstrappedError } from "@voltis/modules/Config/ConfigNotBootstrappedError";
 import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 
 /**
@@ -52,10 +53,7 @@ export function getGlobalConfigRepository(): ConfigRepository
 
     if (boundRepository === null)
     {
-        throw new Error(
-            "config() was called before the Config module finished bootstrapping. " +
-            "Ensure the Application has started booting before reading config at runtime."
-        );
+        throw new ConfigNotBootstrappedError("config");
     }
 
     return boundRepository;
@@ -93,10 +91,7 @@ export function getGlobalValidatedEnv(): Readonly<Record<string, unknown>>
 
     if (boundValidatedEnv === null)
     {
-        throw new Error(
-            "env() was called before environment schema validation completed. " +
-            "env() is only valid inside config/*.ts files during ConfigBootstrapper's load phase."
-        );
+        throw new ConfigNotBootstrappedError("env");
     }
 
     return boundValidatedEnv;

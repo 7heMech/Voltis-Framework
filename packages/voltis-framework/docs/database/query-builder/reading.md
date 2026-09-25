@@ -2,7 +2,7 @@
 
 `db().from(users)` opens a typed select over a declared table. Every clause you add — a join, a `where()`, an ordering — returns a **new** builder, so a query is a value you can branch and reuse, and nothing touches the database until a terminal runs it. This page is the read side of the builder: where rows come from, the shape they arrive in, joins and what they do to nullability, filtering, grouping, distinct, ordering, limits, the terminals, and where a read actually runs.
 
-The examples assume the `users` and `teams` tables from [Declaring tables](./schema.md#declaring-a-table).
+The examples assume the `users` and `teams` tables from [Declaring tables](../schema/declaring-tables.md#declaring-a-table).
 
 ---
 
@@ -40,7 +40,7 @@ const proposed = await db().from(incoming).get();
 // → readonly { email: string; seats: number }[]
 ```
 
-- `alias(table, name)` is covered on [Declaring tables — Aliases](./schema.md#aliases); `valuesSource(...)` on [Typed values lists](./schema.md#typed-values-lists).
+- `alias(table, name)` is covered on [Declaring tables — Aliases](../schema/declaring-tables.md#aliases); `valuesSource(...)` on [Typed values lists](../schema/declaring-tables.md#typed-values-lists).
 - `query.as('name')` is a named query: used on its own it inlines as a subquery, inside `with()` it is a CTE — see [Named queries as sources](./composing-queries.md#named-queries-as-sources).
 - `from()` exists on `db()`, on `DB`, on a named connection and on a transaction handle (`trx.from(users)`); the entry points are compared on [Where a query runs](./index.md#where-a-query-runs).
 

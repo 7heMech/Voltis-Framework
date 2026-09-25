@@ -33,9 +33,12 @@ export type StubTypeCheckResult =
  *   - Compiler options mirror the userland template
  *     (`packages/create-voltis/template/tsconfig.json`): the stub must
  *     compile under the settings a freshly scaffolded app actually uses.
- *     One deviation: `skipLibCheck` is enabled — declaration files of
- *     ambient dependencies are not what a stub check verifies, and
- *     checking them roughly doubles the run.
+ *     Resolution differs by necessity — the `voltis/*` and `@voltis/*`
+ *     aliases stand in for the app's `node_modules`, and the template's
+ *     own `@app/*` … `@bootstrap/*` aliases are absent, since only the
+ *     stubs are written. One checking deviation: `skipLibCheck` is
+ *     enabled — declaration files of ambient dependencies are not what
+ *     a stub check verifies, and checking them roughly doubles the run.
  *
  * A run invokes `tsc --noEmit` once over ALL provided stubs, so a suite
  * checking several stub families pays for a single compiler start-up.
@@ -90,9 +93,15 @@ export class GeneratedStubTypeChecker
 
         const projectTsconfig = {
             compilerOptions: {
+                // The template pins the ESNext lib: without it the default
+                // DOM lib loads, and its Request/Body types clash with Bun's
+                // in the framework's Http sources that voltis/http and
+                // voltis/database pull in.
+                lib: ["ESNext"],
                 target: "esnext",
                 module: "esnext",
                 moduleResolution: "bundler",
+                strict: true,
                 noImplicitOverride: true,
                 noEmit: true,
                 skipLibCheck: true,

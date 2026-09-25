@@ -1,8 +1,10 @@
 {
     "compilerOptions": {
+        "lib": ["ESNext"],
         "target": "esnext",
         "module": "esnext",
         "moduleResolution": "bundler",
+        "strict": true,
         "noImplicitOverride": true,
         "types": ["bun"],
         "paths": {

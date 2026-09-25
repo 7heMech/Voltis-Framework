@@ -4,7 +4,7 @@
 
 This page also owns the rules every keyset walk follows. `paginate()` walks by the same mechanism and its page links here for them.
 
-The examples assume the `users` and `teams` tables from [Declaring tables](./schema.md#declaring-a-table).
+The examples assume the `users` and `teams` tables from [Declaring tables](../schema/declaring-tables.md#declaring-a-table).
 
 ---
 
@@ -72,7 +72,7 @@ A keyset walk compares every row against the last row it saw — `(key) > (last 
 
 ### The source and its key
 
-- **`chunk()` needs a declared table as the query's first source, and that table needs a primary key** — it *is* the walk's key. A named query or a values list as the first source is refused: `chunk() needs a declared table as the query's first source — its primary key is the walk's key`; a table declared without a key: `chunk() needs a primary key on 'events' to walk by`. Declaring one is on [Declaring tables — Primary keys](./schema.md#primary-keys).
+- **`chunk()` needs a declared table as the query's first source, and that table needs a primary key** — it *is* the walk's key. A named query or a values list as the first source is refused: `chunk() needs a declared table as the query's first source — its primary key is the walk's key`; a table declared without a key: `chunk() needs a primary key on 'events' to walk by`. Declaring one is on [Keys and relations — primary keys](../schema/keys-and-relations.md#primary-keys).
 - **`paginate()` walks your `orderBy()`**, appending the first source's primary key as the tie-breaker unless the ordering already ends in it. A first source with no primary key — a named query, a values list, a keyless table — contributes no key of its own: its explicit ordering is walked as given (a keyless table's inner-joined tables still append their primary keys as tie-breakers), and it is refused only when there is no ordering at all. Both are on [Pagination — Ordering into a keyset](./pagination.md#ordering-into-a-keyset).
 - **A set operation cannot be walked** by either verb: `chunk() applies to a select — a set operation takes only ordering, limit and offset; apply it to a side before combining`. See [Composing queries — Set operations](./composing-queries.md#set-operations).
 - **`distinct` cannot be walked** by either verb — a batch or page is keyed by the source's own rows, which a distinct collapses: `chunk() cannot walk a distinct query — a batch is keyed by the source's own rows, which a distinct collapses`. `paginate()` refuses it too, with the way out named (de-duplicate inside a named query and walk over that); `paginateByOffset()` takes a distinct.
@@ -166,7 +166,7 @@ await db().from(users).where(users.plan.eq('free')).chunk(200, async (batch) =>
 }, { boundary: ChunkBoundary.Fixed });
 ```
 
-What `Fixed` excludes is everything beyond the boundary. With a serial primary key every row inserted during the walk lands there, so the walk covers exactly the rows that existed when it started. Under a custom key a row inserted mid-walk whose key falls **between** the cursor and the boundary is still visited — as it is under `Open`; neither setting looks behind the cursor.
+What `Fixed` excludes is everything beyond the boundary. With a key the database fills from a sequence, such as `idPrimaryKey()`, every row inserted during the walk lands there, so the walk covers exactly the rows that existed when it started. Under a custom key a row inserted mid-walk whose key falls **between** the cursor and the boundary is still visited — as it is under `Open`; neither setting looks behind the cursor.
 
 ---
 
@@ -256,7 +256,7 @@ What that buys against `stream()` — and what it costs — is set out on [Strea
 
 - [Streaming](./streaming.md) — `stream()`: one connection and one server-side cursor for the whole read, what a suspended cursor holds, and when to choose it over `chunk()`.
 - [Pagination](./pagination.md) — `paginate()` and `paginateByOffset()`: an ordering as a keyset, protected cursors, and the offset fallback for the shapes a keyset cannot walk.
-- [Declaring tables — Primary keys](./schema.md#primary-keys) — the key every walk is built on, and how to declare a composite one.
+- [Keys and relations — primary keys](../schema/keys-and-relations.md#primary-keys) — the key every walk is built on, and how to declare a composite one.
 - [Reading — Joins](./reading.md#joins) — what each join does to nullability and to the row shape the walk must see.
 - [Transactions — Options](../transactions.md#options) — `isolation`, `IsolationLevel.RepeatableRead` and the other settings a snapshot walk runs under.
 - [Values and types — Temporal precision](../values-and-types.md#temporal-precision-declare-columns-at-precision-3) — why a temporal boundary travels as the server's own text, and the millisecond ceiling of the datetime primitives.

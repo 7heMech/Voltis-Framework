@@ -56,7 +56,8 @@ bun voltis email:send 42 -Q priority --dry-run
 - [Prompts](./prompts.md) — interactive questions, non-interactive semantics, Ctrl+C cancellation, and auto-prompting for missing arguments.
 - [Exception handling](./exception-handling.md) — the console exception channel: per-command handlers, app-wide mappings, and the default handler's exit-code contract.
 - [Configuration](./configuration.md) — `config/console.ts`, the `CONSOLE_*` environment variables, the userland `ConsoleKernel` fields, and the global flags every command accepts.
-- [Generators](./generators.md) — `create:command`, `create:controller`, `create:facade`, `create:middleware`, and `create:request`.
+- [Generators](./generators.md) — `create:command`, `create:controller`, `create:facade`, `create:middleware`, `create:request`, and `create:table`: what each writes, the refusals, and writing your own.
+- [Validating schemas](../database/schema/validating-schemas.md) — `schema:validate`: the app's `table()` declarations checked against each other, bootless and from source.
 - [Key management](./key-management.md) — `key:generate` and `key:rotate`, and the guarantees of the `.env` editor behind them.
 - [Serve and production](./serve-and-production.md) — `voltis serve`, the two dispatch tiers, running commands from a compiled production bundle, and boot-log suppression.
 - [Detached server management](./detached-server.md) — `server:start` / `server:stop` / `server:status` / `server:restart`: running the HTTP server as a managed background process, the instance files, and the single-instance guard.

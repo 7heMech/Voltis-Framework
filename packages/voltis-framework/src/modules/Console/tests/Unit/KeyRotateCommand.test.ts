@@ -12,7 +12,7 @@ import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailed
 import { Input } from "@voltis/modules/Console/Input/Input";
 import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
 import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
+import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
@@ -22,6 +22,7 @@ import {
     resetGlobalLogger,
     setGlobalLogger,
 } from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * `voltis key:rotate` driven directly through `handle()` on the
@@ -33,44 +34,6 @@ import {
  */
 const APP_KEY_PREFIX = "base64:";
 
-type CapturedStreams = {
-    readonly streams: ConsoleIoStreams;
-    readonly stdout: () => string;
-    readonly stderr: () => string;
-};
-
-function createCapturedStreams(): CapturedStreams
-{
-    let stdoutText = "";
-    let stderrText = "";
-
-    const stdoutStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stdoutText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    const stderrStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stderrText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    return {
-        streams: { stdout: stdoutStream, stderr: stderrStream },
-        stdout: () => stdoutText,
-        stderr: () => stderrText,
-    };
-}
-
 type CommandHarness = {
     readonly execute: () => Promise<number>;
     readonly stdout: () => string;
@@ -79,7 +42,7 @@ type CommandHarness = {
 
 function createKeyRotateHarness(basePath: string, flags?: { readonly force?: boolean }): CommandHarness
 {
-    const captured = createCapturedStreams();
+    const captured = CapturedConsoleStreams.create();
 
     // Non-TTY captured streams force interactive === false — the
     // non-interactive branch is guaranteed, never environment-dependent.
@@ -112,8 +75,8 @@ function createKeyRotateHarness(basePath: string, flags?: { readonly force?: boo
 
     return {
         execute: () => command.handle(input),
-        stdout: captured.stdout,
-        stderr: captured.stderr,
+        stdout: () => captured.stdout(),
+        stderr: () => captured.stderr(),
     };
 }
 

@@ -27,7 +27,7 @@ const HELPER_DIRECTORIES: readonly string[] = ["Schema/Helpers", "Query/Helpers"
 
 /** Floors, so a directory that failed to read cannot pass this file over an empty set. */
 const MINIMUM_HELPER_COUNTS: Readonly<Record<string, number>> = {
-    "Schema/Helpers": 20,
+    "Schema/Helpers": 30,
     "Query/Helpers": 40,
 };
 

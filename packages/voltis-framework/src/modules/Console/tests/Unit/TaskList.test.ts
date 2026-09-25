@@ -4,6 +4,7 @@ import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
 import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
 import { TaskList, TaskListRenderMode, type TaskListFallbackWriters } from "@voltis/modules/Console/Io/TaskList";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
+import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * Multi-step orchestration behind `io.tasks()`.
@@ -52,44 +53,6 @@ function createWriterLog(): WriterLog
     };
 
     return { writers: writers, events: events };
-}
-
-type CapturedStreams = {
-    readonly streams: ConsoleIoStreams;
-    readonly stdout: () => string;
-    readonly stderr: () => string;
-};
-
-function createCapturedStreams(): CapturedStreams
-{
-    let stdoutText = "";
-    let stderrText = "";
-
-    const stdoutStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stdoutText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    const stderrStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stderrText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    return {
-        streams: { stdout: stdoutStream, stderr: stderrStream },
-        stdout: () => stdoutText,
-        stderr: () => stderrText,
-    };
 }
 
 /**
@@ -389,7 +352,7 @@ describe("TaskList", () => {
     describe("ConsoleIo.tasks — render-mode selection", () => {
         test("a quiet io selects silent mode: tasks run in order with no output on any stream", async () => {
             const order: string[] = [];
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createQuietIo(captured.streams);
             const capture = captureProcessStreams();
 
@@ -416,7 +379,7 @@ describe("TaskList", () => {
         });
 
         test("a quiet io still surfaces a task failure on stderr — quiet silences noise, never failures", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createQuietIo(captured.streams);
             const failure = new TaskProbeError("broken step");
             let caught: unknown = null;
@@ -448,7 +411,7 @@ describe("TaskList", () => {
             // the library entirely — previously `--no-ansi` task lists
             // leaked raw escape codes into pipes.
             const order: string[] = [];
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createNormalNonTtyIo(captured.streams);
             const capture = captureProcessStreams();
 
@@ -477,7 +440,7 @@ describe("TaskList", () => {
 
         test("a forced-ANSI non-TTY io selects simple mode and renders through listr2", async () => {
             const order: string[] = [];
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = createAnsiForcedNonTtyIo(captured.streams);
             const capture = captureProcessStreams();
 

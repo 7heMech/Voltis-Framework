@@ -124,6 +124,8 @@ The `dist/` directory is the only artefact you need to **deploy**. The `storage/
 
 The production bundle is **argv-aware**: `bun dist/main.compiled.js <command>` dispatches any console command (`key:rotate`, `list`, your own commands), and no arguments means `serve`. The console runtime therefore ships inside the bundle — but the third-party libraries behind its **interactive decoration** (the banner, spinners, progress bars, task lists, and interactive prompts) deliberately do not.
 
+One built-in command does not run from a bundle: `schema:validate` reads the app's schema files from source, so it runs in development and CI; from a deployed bundle, whose app root carries no source tree, it refuses and says so ([Validating schemas](../database/schema/validating-schemas.md)).
+
 `voltis build` automatically marks those decoration libraries as external, so their code is never inlined into `dist/main.compiled.js`. Three reasons:
 
 - **Some of them do not survive bundling.** They read asset files from their own package directory on disk at runtime — a bundled copy would look for files that no longer exist next to the bundle.

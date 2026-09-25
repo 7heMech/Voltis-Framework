@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { ConfigNotBootstrappedError } from "@voltis/modules/Config/ConfigNotBootstrappedError";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import {
     endConfigFileLoadingPhase,
@@ -22,10 +23,11 @@ describe("GlobalConfigAccessor", () => {
     });
 
     describe("global ConfigRepository binding", () => {
-        test("throws a descriptive error when getGlobalConfigRepository is called before any repository is installed", () => {
+        test("throws ConfigNotBootstrappedError, naming the config() helper, when getGlobalConfigRepository is called before any repository is installed", () => {
             resetGlobalConfigState();
 
-            expect(() => getGlobalConfigRepository()).toThrow(/bootstrapping/);
+            expect(() => getGlobalConfigRepository()).toThrow(ConfigNotBootstrappedError);
+            expect(() => getGlobalConfigRepository()).toThrow(/^config\(\) was called before the Config module finished bootstrapping/);
         });
 
         test("returns the previously installed ConfigRepository once setGlobalConfigRepository has been called", () => {
@@ -83,10 +85,11 @@ describe("GlobalConfigAccessor", () => {
     });
 
     describe("global validated-env binding", () => {
-        test("throws a descriptive error when getGlobalValidatedEnv is called before any env is installed", () => {
+        test("throws ConfigNotBootstrappedError, naming the env() helper, when getGlobalValidatedEnv is called before any env is installed", () => {
             resetGlobalConfigState();
 
-            expect(() => getGlobalValidatedEnv()).toThrow(/validation completed/);
+            expect(() => getGlobalValidatedEnv()).toThrow(ConfigNotBootstrappedError);
+            expect(() => getGlobalValidatedEnv()).toThrow(/^env\(\) was called before environment schema validation completed/);
         });
 
         test("returns the previously installed validated-env record once setGlobalValidatedEnv has been called", () => {

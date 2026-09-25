@@ -27,9 +27,9 @@ export class MiddlewareCreateCommand extends Generator
         return "Middleware";
     }
 
-    protected interfaceKind(): string
+    protected targetDirectory(): readonly string[]
     {
-        return "Middleware";
+        return ["Interface", "Middleware"];
     }
 
     protected stubTemplate(): string

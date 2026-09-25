@@ -53,7 +53,7 @@ const TOKYO: IanaTimeZone = "Asia/Tokyo" as IanaTimeZone;
 const LONDON: IanaTimeZone = "Europe/London" as IanaTimeZone;
 
 const scalars = table("voltis_live_qb_scalars", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     happenedAt: timestamptz("happened_at"),
     localAt: timestamp("local_at"),
     onDate: date("on_date"),
@@ -66,7 +66,7 @@ const scalars = table("voltis_live_qb_scalars", {
 });
 
 const keyed = table("voltis_live_qb_keyed", {
-    id: uuid().primary().default(uuidv7()),
+    id: uuid().primaryKey().default(uuidv7()),
     label: text(),
 });
 

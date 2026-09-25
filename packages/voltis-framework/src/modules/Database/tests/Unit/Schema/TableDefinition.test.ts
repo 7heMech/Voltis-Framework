@@ -1,15 +1,27 @@
 import { describe, expect, test } from "bun:test";
 
+import { BinaryOperator } from "@voltis/modules/Database/Query/Ast/BinaryOperator";
 import { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
+import { IndexMethod } from "@voltis/modules/Database/Types/IndexMethod";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
 import { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
+import { check } from "@voltis/modules/Database/Schema/Helpers/check";
+import { foreignKey } from "@voltis/modules/Database/Schema/Helpers/foreignKey";
+import { index } from "@voltis/modules/Database/Schema/Helpers/index";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "@voltis/modules/Database/Schema/Helpers/table";
+import { teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
+import { unique } from "@voltis/modules/Database/Schema/Helpers/unique";
 import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
+import type { Fresh } from "@voltis/modules/Database/Schema/Types/Fresh";
+import type { ReferencedColumn, ReferencesThunk } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { TableConstraints } from "@voltis/modules/Database/Schema/Types/TableConstraints";
 import type { TableDeclarationOptions } from "@voltis/modules/Database/Schema/Types/TableDeclarationOptions";
+import type { TextColumnDefinition } from "@voltis/modules/Database/Schema/Columns/TextColumnDefinition";
 
 /**
  * Every table-level rule fires at DECLARATION — module load — so each
@@ -61,6 +73,131 @@ function captureQueryBuildError(work: () => unknown): QueryBuildError
 function declareTable(name: string, definitions: ColumnDefinitions, options: TableDeclarationOptions = {}): TableDefinition
 {
     return new TableDefinition(name, definitions, options);
+}
+
+/**
+ * A `references()` thunk to `teams.id` that counts its calls: a
+ * declaration stores the thunk uncalled, and the lifted foreign key's
+ * `target()` is the one place it is meant to run — so the count is
+ * the proof of when it ran.
+ */
+class CountedReferenceThunk
+{
+    public calls: number = 0;
+
+    public readonly thunk: ReferencesThunk = (): ReferencedColumn =>
+    {
+        this.calls += 1;
+
+        return teams.id;
+    };
+}
+
+/**
+ * The table level of a table declared without any callback — what
+ * `withConstraints()` receives from an all-empty resolution.
+ */
+const NO_TABLE_LEVEL_CONSTRAINTS: TableConstraints = {
+    indexes: [],
+    uniqueConstraints: [],
+    checkConstraints: [],
+    foreignKeys: [],
+};
+
+/**
+ * The two remedies the distinct-name guard closes its message with,
+ * chosen by the colliding NAME: the column one when a fact lifted
+ * from a column's own `unique()` / `index()` / `references()` is one
+ * of the two colliding declarations — the declaration a reader is
+ * least likely to have in view — and the neutral one when neither is
+ * (two table-level declarations, or one against the primary key).
+ * Each case pins the whole tail so the wrong remedy cannot pass.
+ */
+const COLUMN_FACT_REMEDY = "— a column's own unique()/index()/references() already declares one; drop one of the two or name one explicitly with .name('…')";
+const NEUTRAL_REMEDY = "— drop one of the two, or give one a different name";
+
+/**
+ * The names a definition holds, list by list — the shape every
+ * "untouched" assertion compares.
+ */
+type ConstraintNames = {
+    readonly indexes: readonly string[];
+    readonly uniques: readonly string[];
+    readonly checks: readonly string[];
+    readonly foreignKeys: readonly string[];
+};
+
+function constraintNamesOf(definition: TableDefinition): ConstraintNames
+{
+    return {
+        indexes: definition.indexes.map((entry) => entry.name),
+        uniques: definition.uniqueConstraints.map((entry) => entry.name),
+        checks: definition.checkConstraints.map((entry) => entry.name),
+        foreignKeys: definition.foreignKeys.map((entry) => entry.name),
+    };
+}
+
+/**
+ * A table-level set as the resolver would hand it back — plain
+ * data, one entry per list — declared once so every case reads
+ * the same appended entries.
+ */
+function tableLevelConstraints(): TableConstraints
+{
+    return {
+        indexes: [{
+            name: "t_id_email_idx",
+            items: [
+                { expression: { kind: "column", table: "t", column: "id", property: "id" }, direction: null, nulls: null },
+                { expression: { kind: "column", table: "t", column: "email", property: "email" }, direction: "desc", nulls: null },
+            ],
+            isUnique: true,
+            method: IndexMethod.Btree,
+            condition: null,
+            includedColumns: [],
+        }],
+        uniqueConstraints: [{
+            name: "t_id_email_key",
+            columns: [{ propertyName: "id", columnName: "id" }, { propertyName: "email", columnName: "email" }],
+            nullsAreNotDistinct: true,
+        }],
+        checkConstraints: [{
+            name: "t_email_present",
+            condition: {
+                kind: "binary",
+                operator: BinaryOperator.NotEqual,
+                left: { kind: "column", table: "t", column: "email", property: "email" },
+                right: { kind: "bind", value: "", castTo: null },
+            },
+        }],
+        foreignKeys: [{
+            name: "t_id_fkey",
+            columns: [{ propertyName: "id", columnName: "id" }],
+            target: () => [teams.id],
+            onDelete: "restrict",
+            onUpdate: null,
+            deferrable: null,
+        }],
+    };
+}
+
+/**
+ * The definition every `withConstraints()` case extends: a keyed,
+ * commented table under a schema whose `email` column lifts a unique
+ * and an index, and whose `teamId` carries the counted thunk. The
+ * email declaration is handed back beside it so a case can assert
+ * the extended definition holds it by identity.
+ */
+function declareOriginal(probe: CountedReferenceThunk): { readonly original: TableDefinition; readonly emailDeclaration: TextColumnDefinition<Fresh<string>, "text"> }
+{
+    const emailDeclaration = text().unique().index();
+    const original = declareTable(
+        "t",
+        { id: serial().primaryKey(), email: emailDeclaration, teamId: integer().references(probe.thunk) },
+        { schema: "app", comment: "Registered accounts", connection: "analytics" }
+    );
+
+    return { original, emailDeclaration };
 }
 
 describe("TableDefinition", () => {
@@ -237,25 +374,25 @@ describe("TableDefinition", () => {
     });
 
     describe("the primary key", () => {
-        test(".primary() on one column resolves to that property", () => {
-            expect(declareTable("t", { id: serial().primary(), name: text() }).primaryKey).toEqual(["id"]);
+        test(".primaryKey() on one column resolves to that property", () => {
+            expect(declareTable("t", { id: serial().primaryKey(), name: text() }).primaryKey).toEqual(["id"]);
         });
 
-        test(".primary() implies not-null whichever order the modifiers are chained in", () => {
-            const afterNullable = declareTable("t", { id: integer().nullable().primary() });
-            const beforeNullable = declareTable("t", { id: integer().primary() });
+        test(".primaryKey() implies not-null whichever order the modifiers are chained in", () => {
+            const afterNullable = declareTable("t", { id: integer().nullable().primaryKey() });
+            const beforeNullable = declareTable("t", { id: integer().primaryKey() });
 
             expect(afterNullable.column("id").definition.isNullable).toBe(false);
             expect(beforeNullable.column("id").definition.isNullable).toBe(false);
         });
 
         test("several flagged columns resolve to a composite key in declaration order", () => {
-            const definition = declareTable("t", { b: integer().primary(), a: integer().primary() });
+            const definition = declareTable("t", { b: integer().primaryKey(), a: integer().primaryKey() });
 
             expect(definition.primaryKey).toEqual(["b", "a"]);
         });
 
-        test("the primaryKey option declares a composite key in the order given", () => {
+        test("the primaryKey setting declares a composite key in the order given", () => {
             expect(declareTable("t", { a: integer(), b: integer() }, { primaryKey: ["b", "a"] }).primaryKey).toEqual(["b", "a"]);
         });
 
@@ -264,29 +401,29 @@ describe("TableDefinition", () => {
         });
 
         test("declaring the key BOTH ways is refused — the two would silently disagree", () => {
-            const error = captureSchemaDefinitionError(() => declareTable("t", { a: serial().primary() }, { primaryKey: ["a"] }));
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: serial().primaryKey() }, { primaryKey: ["a"] }));
 
-            expect(error.message).toContain("declare the primary key once — either .primary() on a column or the primaryKey option, not both");
+            expect(error.message).toContain("declare the primary key once — either .primaryKey() on a column or the primaryKey setting, not both");
             expect(error.columnName).toBeNull();
         });
 
-        test("an empty primaryKey option is refused by its own guard, not read as 'no key'", () => {
+        test("an empty primaryKey setting is refused by its own guard, not read as 'no key'", () => {
             const error = captureSchemaDefinitionError(() => declareTable("t", { a: integer() }, { primaryKey: [] }));
 
-            expect(error.message).toContain("the primaryKey option needs at least one column");
+            expect(error.message).toContain("the primaryKey setting needs at least one column");
         });
 
-        test("a primaryKey option naming an undeclared property is refused, naming it", () => {
+        test("a primaryKey setting naming an undeclared property is refused, naming it", () => {
             const error = captureSchemaDefinitionError(() => declareTable("t", { a: integer() }, { primaryKey: ["b"] }));
 
-            expect(error.message).toContain("the primaryKey option names 'b', which is not a declared column");
+            expect(error.message).toContain("the primaryKey setting names 'b', which is not a declared column");
             expect(error.columnName).toBe("b");
         });
 
-        test("a primaryKey option naming the same property twice is refused by the duplicate guard", () => {
+        test("a primaryKey setting naming the same property twice is refused by the duplicate guard", () => {
             const error = captureSchemaDefinitionError(() => declareTable("t", { a: integer(), b: integer() }, { primaryKey: ["a", "a"] }));
 
-            expect(error.message).toContain("the primaryKey option names a column twice");
+            expect(error.message).toContain("the primaryKey setting names a column twice");
         });
     });
 
@@ -329,6 +466,502 @@ describe("TableDefinition", () => {
 
             expect(definition.columns.map((column) => column.propertyName)).toEqual(["constructor"]);
             expect(definition.hasColumn("constructor")).toBe(true);
+        });
+    });
+
+    describe("the comment and connection settings", () => {
+        test("both are recorded as declared", () => {
+            const definition = declareTable("t", { a: text() }, { comment: "Registered accounts", connection: "analytics" });
+
+            expect(definition.comment).toBe("Registered accounts");
+            expect(definition.connection).toBe("analytics");
+        });
+
+        test("both read null when absent, never an empty string", () => {
+            const definition = declareTable("t", { a: text() });
+
+            expect(definition.comment).toBeNull();
+            expect(definition.connection).toBeNull();
+        });
+
+        test("a comment is stored verbatim — a surrogate pair and a DEL are content, only NUL is refused", () => {
+            const comment = "Accounts \u{1F642} a\x7Fb";
+            const definition = declareTable("t", { a: text() }, { comment });
+
+            expect(definition.comment).toBe(comment);
+            expect("\u{1F642}".length).toBe(2);
+            expect("a\x7Fb".charCodeAt(1)).toBe(0x7f);
+        });
+
+        test("an empty comment is refused by the comment guard, naming the table and no column", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text() }, { comment: "" }));
+
+            expect(error.message).toContain("a table comment must be non-empty without NUL characters");
+            expect(error.tableName).toBe("t");
+            expect(error.columnName).toBeNull();
+        });
+
+        test("a NUL inside the comment is refused by the comment guard", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text() }, { comment: "a\x00b" }));
+
+            expect(error.message).toContain("a table comment must be non-empty without NUL characters");
+            expect(error.tableName).toBe("t");
+            expect("a\x00b".charCodeAt(1)).toBe(0);
+        });
+
+        test("an empty connection name is refused by the CONNECTION variant of the name guard — distinct from the table-name and schema-name phrases", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text() }, { connection: "" }));
+
+            expect(error.message).toContain("a connection name must be a non-empty identifier without NUL characters");
+            expect(error.message).not.toContain("a table name must");
+            expect(error.message).not.toContain("a schema name must");
+            expect(error.tableName).toBe("t");
+            expect(error.columnName).toBeNull();
+        });
+
+        test("a NUL inside the connection name is refused by the connection guard", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text() }, { connection: "ana\x00lytics" }));
+
+            expect(error.message).toContain("a connection name must be a non-empty identifier without NUL characters");
+            expect("ana\x00lytics".charCodeAt(3)).toBe(0);
+        });
+
+        // Each fixture carries every LATER fault as well, so the phrase
+        // that surfaces is the proof of which guard runs first.
+        test.each([
+            [
+                "the table name",
+                (): unknown => declareTable("", { a: text() }, { schema: "", comment: "", connection: "" }),
+                "a table name must be a non-empty identifier without NUL characters",
+            ],
+            [
+                "the '__proto__' table name",
+                (): unknown => declareTable("__proto__", { a: text() }, { schema: "", comment: "", connection: "" }),
+                "a table name cannot be '__proto__'",
+            ],
+            [
+                "the schema name",
+                (): unknown => declareTable("t", { a: text() }, { schema: "", comment: "", connection: "" }),
+                "a schema name must be a non-empty identifier without NUL characters",
+            ],
+            [
+                "the comment",
+                (): unknown => declareTable("t", { a: text() }, { comment: "", connection: "" }),
+                "a table comment must be non-empty without NUL characters",
+            ],
+            [
+                "the connection name",
+                (): unknown => declareTable("t", { a: text() }, { connection: "" }),
+                "a connection name must be a non-empty identifier without NUL characters",
+            ],
+        ])("the settings are judged in order — table name, '__proto__', schema, comment, connection — so a declaration faulty from %s onward reports that guard", (_, declaration, expectedPhrase) => {
+            const error = captureSchemaDefinitionError(declaration);
+
+            expect(error.message).toContain(expectedPhrase);
+        });
+
+        test("the settings are judged before the columns — an empty comment on a column-less table reports the comment", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", {}, { comment: "" }));
+
+            expect(error.message).toContain("a table comment must be non-empty without NUL characters");
+            expect(error.message).not.toContain("a table needs at least one column");
+        });
+    });
+
+    describe("the primary key's constraint name", () => {
+        test(".primaryKey() on a column derives '<table>_pkey'", () => {
+            expect(declareTable("t", { id: serial().primaryKey(), name: text() }).primaryKeyName).toBe("t_pkey");
+        });
+
+        test("the primaryKey setting derives ONE '<table>_pkey' — a composite key is still one constraint", () => {
+            expect(declareTable("t", { a: integer(), b: integer() }, { primaryKey: ["a", "b"] }).primaryKeyName).toBe("t_pkey");
+        });
+
+        test("a table without a key has no primary-key name, never a guessed one", () => {
+            expect(declareTable("t", { a: integer() }).primaryKeyName).toBeNull();
+        });
+
+        test("the name is never schema-qualified — a constraint lives inside its table's schema, so the schema is not part of the name", () => {
+            const definition = declareTable("users", { id: serial().primaryKey() }, { schema: "tenant_a" });
+
+            expect(definition.primaryKeyName).toBe("users_pkey");
+            expect(definition.primaryKeyName).not.toContain("tenant_a");
+        });
+    });
+
+    describe("constraints lifted from the columns' own modifiers", () => {
+        test("unique() lifts one unique constraint over the column, as an exact object", () => {
+            const definition = declareTable("t", { email: text().unique() });
+
+            expect(definition.uniqueConstraints).toEqual([
+                { name: "t_email_key", columns: [{ propertyName: "email", columnName: "email" }], nullsAreNotDistinct: false },
+            ]);
+        });
+
+        test("the lifted name is built from the SQL column name, never the property — a camel-cased property snake-cases into it", () => {
+            const definition = declareTable("t", { emailAddress: text().unique() });
+
+            expect(definition.uniqueConstraints).toEqual([
+                { name: "t_email_address_key", columns: [{ propertyName: "emailAddress", columnName: "email_address" }], nullsAreNotDistinct: false },
+            ]);
+        });
+
+        test("a column-name override names the lifted constraint, and the property is carried beside it", () => {
+            const definition = declareTable("t", { email: text("mail").unique() });
+
+            expect(definition.uniqueConstraints).toEqual([
+                { name: "t_mail_key", columns: [{ propertyName: "email", columnName: "mail" }], nullsAreNotDistinct: false },
+            ]);
+        });
+
+        test("index() lifts one btree index over the column, as an exact object — the item is the column's own node", () => {
+            const definition = declareTable("t", { email: text().index() });
+
+            expect(definition.indexes).toEqual([
+                {
+                    name: "t_email_idx",
+                    items: [{ expression: { kind: "column", table: "t", column: "email", property: "email" }, direction: null, nulls: null }],
+                    isUnique: false,
+                    method: IndexMethod.Btree,
+                    condition: null,
+                    includedColumns: [],
+                },
+            ]);
+        });
+
+        test("references() lifts one foreign key carrying the declared actions, with the omitted ones null", () => {
+            const definition = declareTable("t", { teamId: integer().references(() => teams.id, { onDelete: "cascade" }) });
+
+            expect(definition.foreignKeys).toHaveLength(1);
+
+            const { target, ...facts } = definition.foreignKeys[0];
+
+            expect(typeof target).toBe("function");
+            expect(facts).toEqual({
+                name: "t_team_id_fkey",
+                columns: [{ propertyName: "teamId", columnName: "team_id" }],
+                onDelete: "cascade",
+                onUpdate: null,
+                deferrable: null,
+            });
+        });
+
+        test("the column's thunk is still uncalled after the definition is built — lifting stores it, never runs it", () => {
+            const probe = new CountedReferenceThunk();
+
+            declareTable("t", { teamId: integer().references(probe.thunk) });
+
+            expect(probe.calls).toBe(0);
+        });
+
+        test("the lifted foreign key's target() runs the column's thunk once and hands back the referenced column as a one-item list", () => {
+            const probe = new CountedReferenceThunk();
+            const definition = declareTable("t", { teamId: integer().references(probe.thunk) });
+            const referenced = definition.foreignKeys[0].target();
+
+            expect(referenced).toHaveLength(1);
+            expect(referenced[0]).toBe(teams.id);
+            expect(probe.calls).toBe(1);
+        });
+
+        test("through table() with a constraint callback the thunk stays uncalled across BOTH constructions, and the final definition's target() runs it once", () => {
+            const probe = new CountedReferenceThunk();
+            const declared = table("t", { teamId: integer().references(probe.thunk), email: text() }, { indexes: (t) => [index(t.email)] });
+
+            expect(probe.calls).toBe(0);
+
+            const referenced = declared.$definition.foreignKeys[0].target();
+
+            expect(referenced).toHaveLength(1);
+            expect(referenced[0]).toBe(teams.id);
+            expect(probe.calls).toBe(1);
+        });
+
+        test("a column declaring all three facts lifts three objects, one into each list", () => {
+            const definition = declareTable("t", { teamId: integer().unique().index().references(() => teams.id) });
+
+            expect(constraintNamesOf(definition)).toEqual({
+                indexes: ["t_team_id_idx"],
+                uniques: ["t_team_id_key"],
+                checks: [],
+                foreignKeys: ["t_team_id_fkey"],
+            });
+        });
+
+        test("nothing lifts into checkConstraints — a column's oneOf() stays a column-level check", () => {
+            const definition = declareTable("t", { plan: text().oneOf(["free", "pro"]).unique().index() });
+
+            expect(definition.checkConstraints).toEqual([]);
+        });
+
+        test("facts lift in column declaration order, list by list", () => {
+            const definition = declareTable("t", {
+                b: text().unique().index(),
+                a: text().unique().index(),
+            });
+
+            expect(definition.uniqueConstraints.map((entry) => entry.name)).toEqual(["t_b_key", "t_a_key"]);
+            expect(definition.indexes.map((entry) => entry.name)).toEqual(["t_b_idx", "t_a_idx"]);
+        });
+    });
+
+    describe("every index and constraint name is distinct within the table", () => {
+        /*
+         * Each pin is the problem clause — the table and the colliding
+         * name — which only the distinct-name guard emits, followed by
+         * the whole remedy the guard chose for that name: the column
+         * one whenever a lifted fact is one of the two, the neutral one
+         * otherwise.
+         */
+        test("a column's unique() beside a table-level unique() over the same column resolve to one name and are refused", () => {
+            const error = captureSchemaDefinitionError(() => table("t", { email: text().unique() }, { uniques: (t) => [unique(t.email)] }));
+
+            expect(error.message).toContain("two indexes or constraints on 't' resolve to the name 't_email_key'");
+            expect(error.message).toEndWith(COLUMN_FACT_REMEDY);
+            expect(error.tableName).toBe("t");
+            expect(error.columnName).toBeNull();
+        });
+
+        test("a column's index() beside a table-level index() over the same column are refused under the '_idx' name", () => {
+            const error = captureSchemaDefinitionError(() => table("t", { email: text().index() }, { indexes: (t) => [index(t.email)] }));
+
+            expect(error.message).toContain("two indexes or constraints on 't' resolve to the name 't_email_idx'");
+            expect(error.message).toEndWith(COLUMN_FACT_REMEDY);
+            expect(error.tableName).toBe("t");
+        });
+
+        test("a column's references() beside a table-level foreignKey() over the same column are refused under the '_fkey' name", () => {
+            const error = captureSchemaDefinitionError(() => table(
+                "t",
+                { teamId: integer().references(() => teams.id) },
+                { foreignKeys: (t) => [foreignKey(t.teamId).references(() => [teams.id])] }
+            ));
+
+            expect(error.message).toContain("two indexes or constraints on 't' resolve to the name 't_team_id_fkey'");
+            expect(error.message).toEndWith(COLUMN_FACT_REMEDY);
+            expect(error.tableName).toBe("t");
+        });
+
+        test("a column-name override's lifted unique() collides with a table-level unique() under the OVERRIDE's name, and the column remedy still names the lifted fact", () => {
+            const error = captureSchemaDefinitionError(() => table("t", { email: text("mail").unique() }, { uniques: (t) => [unique(t.email)] }));
+
+            expect(error.message).toContain("two indexes or constraints on 't' resolve to the name 't_mail_key'");
+            expect(error.message).toEndWith(COLUMN_FACT_REMEDY);
+            expect(error.tableName).toBe("t");
+        });
+
+        test("an explicit index name equal to the primary key's is refused — the primary key shares the one namespace", () => {
+            const error = captureSchemaDefinitionError(() => table(
+                "t",
+                { id: serial().primaryKey(), email: text() },
+                { indexes: (t) => [index(t.email).name("t_pkey")] }
+            ));
+
+            expect(error.message).toContain("two indexes or constraints on 't' resolve to the name 't_pkey'");
+            expect(error.message).toEndWith(NEUTRAL_REMEDY);
+            expect(error.tableName).toBe("t");
+        });
+
+        test("the remedy is chosen by the colliding NAME — a primary-key collision on a table that also lifts a unique() keeps the neutral remedy", () => {
+            const error = captureSchemaDefinitionError(() => table(
+                "t",
+                { id: serial().primaryKey(), email: text().unique() },
+                { indexes: (t) => [index(t.email).name("t_pkey")] }
+            ));
+
+            expect(error.message).toContain("two indexes or constraints on 't' resolve to the name 't_pkey'");
+            expect(error.message).toEndWith(NEUTRAL_REMEDY);
+            expect(error.tableName).toBe("t");
+        });
+
+        test("a check() named like a lifted unique constraint is refused — the four lists share the namespace", () => {
+            const error = captureSchemaDefinitionError(() => table(
+                "t",
+                { email: text().unique(), loginCount: integer() },
+                { checks: (t) => [check("t_email_key", t.loginCount.gt(0))] }
+            ));
+
+            expect(error.message).toContain("two indexes or constraints on 't' resolve to the name 't_email_key'");
+            expect(error.message).toEndWith(COLUMN_FACT_REMEDY);
+            expect(error.tableName).toBe("t");
+        });
+
+        test("two check() declarations under one name are refused", () => {
+            const error = captureSchemaDefinitionError(() => table(
+                "t",
+                { loginCount: integer() },
+                { checks: (t) => [check("t_login_count_bounded", t.loginCount.gt(0)), check("t_login_count_bounded", t.loginCount.lt(100))] }
+            ));
+
+            expect(error.message).toContain("two indexes or constraints on 't' resolve to the name 't_login_count_bounded'");
+            expect(error.message).toEndWith(NEUTRAL_REMEDY);
+            expect(error.tableName).toBe("t");
+        });
+
+        test("two table-level unique() declarations over one column derive one name and are refused — with the neutral remedy, since neither is a column's own modifier", () => {
+            const error = captureSchemaDefinitionError(() => table("t", { a: text() }, { uniques: (t) => [unique(t.a), unique(t.a)] }));
+
+            expect(error.message).toContain("two indexes or constraints on 't' resolve to the name 't_a_key'");
+            expect(error.message).toEndWith(NEUTRAL_REMEDY);
+            expect(error.tableName).toBe("t");
+        });
+
+        test("two expression indexes both derive 't_expr_idx' and are refused with the neutral remedy — 'give one a different name' is the fix, since the label is fixed", () => {
+            const error = captureSchemaDefinitionError(() => table(
+                "t",
+                { loginCount: integer() },
+                { indexes: (t) => [index(t.loginCount.plus(1)), index(t.loginCount.minus(1))] }
+            ));
+
+            expect(error.message).toContain("two indexes or constraints on 't' resolve to the name 't_expr_idx'");
+            expect(error.message).toEndWith(NEUTRAL_REMEDY);
+            expect(error.tableName).toBe("t");
+            expect(error.columnName).toBeNull();
+        });
+
+        test("the joined-name ambiguity: a column 'a_b' with unique() and a table-level unique(t.a, t.b) both derive 't_a_b_key' and are refused", () => {
+            // The generated name joins column names with `_`, the same
+            // character a column name may contain — so two different
+            // column sets can spell one name, and the table refuses
+            // rather than letting Postgres see one object twice.
+            const error = captureSchemaDefinitionError(() => table(
+                "t",
+                { a: text(), b: text(), a_b: text().unique() },
+                { uniques: (t) => [unique(t.a, t.b)] }
+            ));
+
+            expect(error.message).toContain("two indexes or constraints on 't' resolve to the name 't_a_b_key'");
+            expect(error.message).toEndWith(COLUMN_FACT_REMEDY);
+            expect(error.tableName).toBe("t");
+        });
+
+        test("a unique() and an index() over one column do not collide — '_key' against '_idx'", () => {
+            const declared = table("t", { email: text().unique().index() });
+
+            expect(constraintNamesOf(declared.$definition)).toEqual({
+                indexes: ["t_email_idx"],
+                uniques: ["t_email_key"],
+                checks: [],
+                foreignKeys: [],
+            });
+        });
+
+        test("a unique INDEX beside a column's unique() does not collide — a unique index is still an '_idx'", () => {
+            const declared = table("t", { email: text().unique() }, { indexes: (t) => [index(t.email).unique()] });
+
+            expect(declared.$definition.indexes.map((entry) => [entry.name, entry.isUnique])).toEqual([["t_email_idx", true]]);
+            expect(declared.$definition.uniqueConstraints.map((entry) => entry.name)).toEqual(["t_email_key"]);
+        });
+
+        test("one explicit name on two tables is not a collision — the namespace is per table", () => {
+            const first = table("first", { loginCount: integer() }, { checks: (t) => [check("login_count_positive", t.loginCount.gt(0))] });
+            const second = table("second", { loginCount: integer() }, { checks: (t) => [check("login_count_positive", t.loginCount.gt(0))] });
+
+            expect(first.$definition.checkConstraints.map((entry) => entry.name)).toEqual(["login_count_positive"]);
+            expect(second.$definition.checkConstraints.map((entry) => entry.name)).toEqual(["login_count_positive"]);
+        });
+    });
+
+    describe("withConstraints()", () => {
+        test("hands back a NEW definition over the same declarations — name, schema, naming rule, primary key, comment and connection shared, each column's declaration by identity", () => {
+            const probe = new CountedReferenceThunk();
+            const { original, emailDeclaration } = declareOriginal(probe);
+            const extended = original.withConstraints(tableLevelConstraints());
+
+            expect(extended).not.toBe(original);
+            expect(extended.name).toBe("t");
+            expect(extended.schema).toBe("app");
+            expect(extended.columnNaming).toBe(original.columnNaming);
+            expect(extended.primaryKey).toEqual(["id"]);
+            expect(extended.primaryKeyName).toBe("t_pkey");
+            expect(extended.comment).toBe("Registered accounts");
+            expect(extended.connection).toBe("analytics");
+            expect(extended.columns.map((column) => [column.propertyName, column.columnName])).toEqual(original.columns.map((column) => [column.propertyName, column.columnName]));
+            expect(extended.column("email").definition).toBe(emailDeclaration);
+            expect(probe.calls).toBe(0);
+        });
+
+        test("recomputes the lifted set — equal objects to the original's, never the same ones", () => {
+            const { original } = declareOriginal(new CountedReferenceThunk());
+            const extended = original.withConstraints(tableLevelConstraints());
+
+            expect(extended.uniqueConstraints[0]).toEqual(original.uniqueConstraints[0]);
+            expect(extended.uniqueConstraints[0]).not.toBe(original.uniqueConstraints[0]);
+            expect(extended.indexes[0]).toEqual(original.indexes[0]);
+            expect(extended.indexes[0]).not.toBe(original.indexes[0]);
+            expect(extended.foreignKeys[0].name).toBe(original.foreignKeys[0].name);
+            expect(extended.foreignKeys[0]).not.toBe(original.foreignKeys[0]);
+        });
+
+        test("appends the table-level entries AFTER the lifted ones, list by list, by identity", () => {
+            const { original } = declareOriginal(new CountedReferenceThunk());
+            const appended = tableLevelConstraints();
+            const extended = original.withConstraints(appended);
+
+            expect(constraintNamesOf(extended)).toEqual({
+                indexes: ["t_email_idx", "t_id_email_idx"],
+                uniques: ["t_email_key", "t_id_email_key"],
+                checks: ["t_email_present"],
+                foreignKeys: ["t_team_id_fkey", "t_id_fkey"],
+            });
+            expect(extended.indexes[1]).toBe(appended.indexes[0]);
+            expect(extended.uniqueConstraints[1]).toBe(appended.uniqueConstraints[0]);
+            expect(extended.checkConstraints[0]).toBe(appended.checkConstraints[0]);
+            expect(extended.foreignKeys[1]).toBe(appended.foreignKeys[0]);
+        });
+
+        test("leaves the original's four lists untouched", () => {
+            const { original } = declareOriginal(new CountedReferenceThunk());
+            const namesBefore = constraintNamesOf(original);
+
+            original.withConstraints(tableLevelConstraints());
+
+            expect(constraintNamesOf(original)).toEqual(namesBefore);
+            expect(constraintNamesOf(original)).toEqual({
+                indexes: ["t_email_idx"],
+                uniques: ["t_email_key"],
+                checks: [],
+                foreignKeys: ["t_team_id_fkey"],
+            });
+        });
+
+        test("an all-empty set yields a definition carrying exactly the lifted constraints", () => {
+            const { original } = declareOriginal(new CountedReferenceThunk());
+            const extended = original.withConstraints(NO_TABLE_LEVEL_CONSTRAINTS);
+
+            expect(constraintNamesOf(extended)).toEqual(constraintNamesOf(original));
+        });
+
+        test("a table-level set colliding with a lifted name throws from the NEW construction, and the original stays intact", () => {
+            const { original } = declareOriginal(new CountedReferenceThunk());
+            const colliding: TableConstraints = {
+                ...NO_TABLE_LEVEL_CONSTRAINTS,
+                uniqueConstraints: [{ name: "t_email_key", columns: [{ propertyName: "email", columnName: "email" }], nullsAreNotDistinct: false }],
+            };
+            const error = captureSchemaDefinitionError(() => original.withConstraints(colliding));
+
+            expect(error.message).toContain("two indexes or constraints on 't' resolve to the name 't_email_key'");
+            expect(error.message).toEndWith(COLUMN_FACT_REMEDY);
+            expect(error.tableName).toBe("t");
+            expect(constraintNamesOf(original)).toEqual({
+                indexes: ["t_email_idx"],
+                uniques: ["t_email_key"],
+                checks: [],
+                foreignKeys: ["t_team_id_fkey"],
+            });
+        });
+
+        test("two calls yield two independent definitions, each with its own lists", () => {
+            const { original } = declareOriginal(new CountedReferenceThunk());
+            const first = original.withConstraints(tableLevelConstraints());
+            const second = original.withConstraints(tableLevelConstraints());
+
+            expect(first).not.toBe(second);
+            expect(first.indexes).not.toBe(second.indexes);
+            expect(first.uniqueConstraints).not.toBe(second.uniqueConstraints);
+            expect(first.checkConstraints).not.toBe(second.checkConstraints);
+            expect(first.foreignKeys).not.toBe(second.foreignKeys);
+            expect(constraintNamesOf(first)).toEqual(constraintNamesOf(second));
         });
     });
 });

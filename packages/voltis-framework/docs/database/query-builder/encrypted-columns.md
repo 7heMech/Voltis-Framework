@@ -6,11 +6,12 @@ A column declared `.encrypted()` is encrypted at rest without your code ever tou
 
 ## Declaring
 
-`.encrypted()` is a member of the text family (`text()`, `varchar()`, `citext()`, `uuid()`) and of the JSON family (`jsonb<Shape>()`, `json<Shape>()`). It takes an optional `EncryptedColumnOptions` — `{ purpose?: string }` — and comes before the shared modifiers, so a nullable encrypted column reads `text().encrypted().nullable()`:
+`.encrypted()` is a member of the text family (`text()`, `varchar()`, `citext()`, `uuid()`) and of the JSON family (`jsonb<Shape>()`, `json<Shape>()`). It takes an optional `EncryptedColumnOptions` — `{ purpose?: string }` — and chains in any order with the shared modifiers, so a nullable encrypted column reads `text().encrypted().nullable()` or `text().nullable().encrypted()`:
 
 ```typescript
 // modules/Accounts/Infrastructure/Persistence/Schema/JournalsTable.ts
-import { integer, jsonb, serial, table, text } from 'voltis/database';
+import { foreignId, idPrimaryKey, jsonb, table, text } from 'voltis/database';
+import { users } from '@modules/Accounts/Infrastructure/Persistence/Schema/UsersTable';
 
 type Mood = {
     score: number;
@@ -18,8 +19,8 @@ type Mood = {
 };
 
 export const journals = table('journals', {
-    id: serial().primary(),
-    userId: integer(),
+    id: idPrimaryKey(),
+    userId: foreignId(() => users.id).unique(),
     entry: text().encrypted(),
     mood: jsonb<Mood>().encrypted({ purpose: 'journals.mood' }).nullable(),
 });
@@ -33,7 +34,7 @@ What the declaration means:
 - **Encryption happens at the execution boundary.** The compiled statement carries the plaintext bind; the execution boundary replaces it with a token before the driver sees the statement, and the row assembler decrypts every projected cell whose column is encrypted. `null` is bound as SQL `NULL` and read back as `null` — there is nothing to encrypt, and a token would not be null.
 - **The purpose is derived unless you pin it.** `entry` above is sealed under `database.column:journals.entry`; `mood` under the explicit `journals.mood`. The full rule is under [The purpose contract](#the-purpose-contract).
 
-An encrypted declaration has no `array()`, and the array family has no `encrypted()` — neither exists to call. What it refuses to carry (a default, a primary key, a reference, a `oneOf()` refinement, an empty purpose) is listed with its messages below.
+An encrypted declaration has no `array()`, and the array family has no `encrypted()` — neither exists to call. What it refuses to carry (a default, a primary key, a reference, a unique constraint, an index, a generation expression, a `oneOf()` refinement, a collation, a `varchar` length, an empty purpose) is listed with its messages below.
 
 ---
 
@@ -72,8 +73,8 @@ const total = await db().from(journals).select(count(journals.entry).as('entries
 await db().update(journals).set({ entry: 'rewritten' }).where(journals.id.eq(entryId)).execute();
 
 await db().insert(journals)
-    .values({ id: entryId, userId: 1, entry: 'upserted' })
-    .onConflict(journals.id)
+    .values({ userId: 1, entry: 'upserted' })
+    .onConflict(journals.userId)
     .doUpdate({ set: { entry: excluded(journals.entry) } })
     .execute();
 ```
@@ -91,9 +92,17 @@ Ciphertext is randomised per write: two equal plaintexts are two different token
 - **A default**, given before or after `.encrypted()`: `an encrypted column cannot carry a default — the database would store that plaintext in the clear for every row that omits the column`.
 - **A primary key**: `an encrypted column cannot carry a primary key — ciphertext is random per write and identifies nothing`.
 - **A reference**: `an encrypted column cannot carry a reference — ciphertext is random per write and matches nothing`.
+- **A unique constraint**: `an encrypted column cannot carry a unique constraint — ciphertext is random per write, so equal plaintexts never collide and the constraint constrains nothing`.
+- **An index**: `an encrypted column cannot carry an index — ciphertext is random per write, so an index over it serves no lookup`.
+- **A generation expression**: `an encrypted column cannot carry a generation expression — the database would compute and store its value in the clear`.
 - **`oneOf([...])` then `.encrypted()`**: `oneOf() and encrypted() cannot combine — a check constraint over ciphertext checks nothing`.
+- **`collate()` then `.encrypted()`**: `collate() and encrypted() cannot combine — ciphertext is random per write, so a collation over it orders nothing`.
+- **`varchar(n)` then `.encrypted()`**: `varchar(255) and encrypted() cannot combine — the stored column is text holding a token longer than any plaintext; declare text().encrypted() instead`.
+- **The column in a table-level declaration** — `index()` and its `include()`, `unique()` and `foreignKey()`, each named in its own message: `index() cannot include the encrypted column 'entry' — ciphertext is random per write, so an index over it serves no lookup`; `unique() cannot include the encrypted column 'entry' — ciphertext is random per write, so a unique constraint over it constrains nothing`; `foreignKey() cannot include the encrypted column 'entry' — ciphertext is random per write, so a foreign key over it matches nothing`.
 - **An empty purpose, or one holding NUL**: `encrypted({ purpose }) needs a non-empty purpose without NUL characters`.
-- **A values list declaring one** is refused by `valuesSource()` itself — a values list binds its rows as written — with a `QueryBuildError`; the message is on [Declaring tables — typed values lists](./schema.md#typed-values-lists).
+- **A values list declaring one** is refused by `valuesSource()` itself — a values list binds its rows as written — with a `QueryBuildError`; the message is on [Declaring tables — typed values lists](../schema/declaring-tables.md#typed-values-lists).
+
+The default, key, reference, unique constraint, index and generation refusals hold in either chain order — the modifier before `.encrypted()` or after it. `oneOf()` and `collate()` are refused before it; after it, neither they nor `array()` exist on the declaration, and an array has no `encrypted()` of its own.
 
 ### In a query — `QueryBuildError`
 
@@ -125,7 +134,7 @@ Equal plaintexts never compare equal at the server, so a de-duplicating or group
 
 `unionAll()` is the one set operation allowed over an encrypted projection — it concatenates without testing equality.
 
-The same rule reaches an upsert's conflict target. **`onConflict(journals.entry)`** is refused at the type level and at the call — `onConflict() cannot target the encrypted column 'entry' of 'journals' — ciphertext is randomised per encryption, so equal plaintexts never collide on a unique index and the arm would never fire; keep a deterministic searchable column beside it, such as a keyed digest of the plaintext, and name that instead` — because a unique index over the token column sees a different token for every write of the same plaintext: the insert lands twice, the `do nothing` or `do update` arm never runs, and the logical uniqueness the index was meant to hold is silently gone. The remedy is a companion column that is deterministic for equal plaintexts — a keyed digest of the email, say — with the unique index on *it*, and `onConflict()` naming it. `onConflictOnConstraint(name)` names a constraint the builder cannot see into, so a constraint over an encrypted column is the same hazard unrefused: keep such constraints on the companion column too.
+The same rule reaches an upsert's conflict target. **`onConflict(journals.entry)`** is refused at the type level and at the call — `onConflict() cannot target the encrypted column 'entry' of 'journals' — ciphertext is randomised per encryption, so equal plaintexts never collide on a unique index and the arm would never fire; keep a deterministic searchable column beside it, such as a keyed digest of the plaintext, and name that instead` — because a unique index over the token column sees a different token for every write of the same plaintext: the insert lands twice, the `do nothing` or `do update` arm never runs, and the logical uniqueness the index was meant to hold is silently gone. The remedy is a companion column that is deterministic for equal plaintexts — a keyed digest of the email, say — with the unique index on *it*, and `onConflict()` naming it. A unique constraint or index declared on the encrypted column itself — `.unique()`, `.index()`, or the table-level forms — is refused at declaration for the same reason; one that exists only in the database is the same hazard unrefused, and `onConflictOnConstraint(name)` names a constraint the builder cannot see into: keep such constraints on the companion column too.
 
 ### Into a template
 
@@ -141,7 +150,7 @@ Where a search, an ordering or a report over the plaintext is genuinely needed, 
 
 ## The purpose contract
 
-Every token an encrypted column stores is sealed under an Encryption module purpose — the mechanism `Lockbox.forPurpose(...)` exposes, described on [Purposes](../../encryption/purposes.md). The column's purpose is either the one you pin with `encrypted({ purpose })`, used verbatim, or a default derived from the declaration's **SQL names** — the table name, the schema when the table declares one, and the column name after the table's [column naming](./schema.md#column-naming) has been applied:
+Every token an encrypted column stores is sealed under an Encryption module purpose — the mechanism `Lockbox.forPurpose(...)` exposes, described on [Purposes](../../encryption/purposes.md). The column's purpose is either the one you pin with `encrypted({ purpose })`, used verbatim, or a default derived from the declaration's **SQL names** — the table name, the schema when the table declares one, and the column name after the table's [column naming](../schema/declaring-tables.md#column-naming) has been applied:
 
 | Declaration | Purpose |
 |---|---|
@@ -221,11 +230,12 @@ The default purpose is built from the names — `database.column:<schema>.<table
 ```typescript
 // Illustrative — the column was declared `entry: text().encrypted()` and its rows are sealed
 // under 'database.column:journals.entry'; the property and the SQL column become `body`.
-import { integer, serial, table, text } from 'voltis/database';
+import { foreignId, idPrimaryKey, table, text } from 'voltis/database';
+import { users } from '@modules/Accounts/Infrastructure/Persistence/Schema/UsersTable';
 
 export const journals = table('journals', {
-    id: serial().primary(),
-    userId: integer(),
+    id: idPrimaryKey(),
+    userId: foreignId(() => users.id).unique(),
     body: text().encrypted({ purpose: 'database.column:journals.entry' }),
 });
 ```
@@ -347,9 +357,11 @@ Treat a dumped or rendered statement carrying an encrypted column as the sensiti
 
 ## Related
 
-- [Column types — encrypted columns](./columns.md#encrypted-columns) — where `.encrypted()` sits among the families and the shared modifiers.
+- [Column types — encrypted columns](../schema/columns.md#encrypted-columns) — where `.encrypted()` sits among the families and the shared modifiers.
 - [Writing — encrypted columns](./writing.md#encrypted-columns) — plain values in `values()` and `set()`, and why a source expression cannot fill one.
 - [Inspecting and explaining](./debugging.md#what-inspection-never-shows) — `toSql()`, `toDebugSql()` and `dump()` beside an encrypted bind.
 - [The Lockbox facade — `forPurpose`](../../encryption/lockbox.md#lockboxforpurposepurpose) — the manual path that reads and writes the same tokens.
 - [Purposes — renaming or rotating a purpose](../../encryption/purposes.md#renaming-or-rotating-a-purpose) — the migration patterns a pinned purpose eventually needs.
 - [Errors — `ColumnDecryptionError`](../errors.md#columndecryptionerror) — the resolution steps for each cause.
+- [Constraints and indexes](../schema/constraints-and-indexes.md) — why an encrypted column takes no unique constraint or index, and the table-level helpers that refuse one.
+- [Keys and relations — foreign keys](../schema/keys-and-relations.md#foreign-keys) — why an encrypted column carries no reference.

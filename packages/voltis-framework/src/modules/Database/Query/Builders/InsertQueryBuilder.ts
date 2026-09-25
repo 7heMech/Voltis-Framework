@@ -6,7 +6,7 @@ import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError
 import { ReturningQuery } from "@voltis/modules/Database/Query/Builders/ReturningQuery";
 import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
 import { WriteValueBinder } from "@voltis/modules/Database/Query/Builders/Internal/WriteValueBinder";
-import type { ColumnOfTarget, ReturningFamiliesOf, ReturningRowOf, SourceEntryOf, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { ColumnOfTarget, ReturningFamiliesOf, ReturningRowOf, SourceEntryOf, WritableColumnOfTarget, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
 import type { NoCiphertext } from "@voltis/modules/Database/Query/Expressions/Types/CiphertextMark";
 import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
 import type { DuplicateKeyGuard } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryGuards";
@@ -94,7 +94,7 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
     }
 
     /** `insert (columns) select …`: the select's flat row must be exactly the listed columns, in order. */
-    public columns<Columns extends readonly ColumnOfTarget<Target>[]>(...columns: Columns): InsertColumnsStep<Target, Columns>
+    public columns<Columns extends readonly WritableColumnOfTarget<Target>[]>(...columns: Columns): InsertColumnsStep<Target, Columns>
     {
         this.requireNoSource("columns()");
 
@@ -106,6 +106,7 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
         for (const column of columns)
         {
             this.requireOwnColumn(column, "columns()");
+            WriteValueBinder.requireWritable(this.target, column.$column, "columns()");
         }
 
         return new InsertColumnsStep(this, this.target, columns);
@@ -124,6 +125,7 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
     {
         this.requireNoSource("columns(...).from(select)");
         this.requireUnencryptedColumns(columnNames);
+        this.requireWritableColumns(columnNames);
 
         return this.derive({
             node: { ...this.node, columns: columnNames, select },
@@ -266,6 +268,22 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
                 `onConflict() cannot target the encrypted column '${column.$column}' of '${this.target.$alias}' — ciphertext is ` +
                 "randomised per encryption, so equal plaintexts never collide on a unique index and the arm would never fire; keep " +
                 "a deterministic searchable column beside it, such as a keyed digest of the plaintext, and name that instead"
+            );
+        }
+    }
+
+    /** The runtime twin of `WritableKeys` for the select form: the listed SQL names map back through the declaration, and a generated column has no insert key. */
+    private requireWritableColumns(columnNames: readonly string[]): void
+    {
+        const generatedColumn = this.target.$definition.columns.find(
+            (column) => column.definition.isGenerated && columnNames.includes(column.columnName)
+        );
+
+        if (generatedColumn !== undefined)
+        {
+            throw new QueryBuildError(
+                `columns(...).from(select) cannot set '${generatedColumn.propertyName}' of '${this.target.$alias}' — the database generates ` +
+                "its value; omit the key and read it back with returning()"
             );
         }
     }

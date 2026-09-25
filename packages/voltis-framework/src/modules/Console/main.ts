@@ -28,6 +28,7 @@ export { CommandValidation } from "@voltis/modules/Console/Validation/CommandVal
 export type { CommandValidationClass } from "@voltis/modules/Console/Validation/CommandValidation";
 
 export { Generator } from "@voltis/modules/Console/Generators/Generator";
+export type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
 
 export { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 export type {
@@ -65,3 +66,8 @@ export { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
 export { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
 export { PromptCancelledError } from "@voltis/modules/Console/Errors/PromptCancelledError";
 export { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInteractivePromptError";
+export { GeneratorPathEscapeError } from "@voltis/modules/Console/Errors/GeneratorPathEscapeError";
+export { GeneratorTargetExistsError } from "@voltis/modules/Console/Errors/GeneratorTargetExistsError";
+export { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
+export { NotAVoltisAppRootError } from "@voltis/modules/Console/Errors/NotAVoltisAppRootError";
+export { StubRenderingError } from "@voltis/modules/Console/Errors/StubRenderingError";

@@ -11,6 +11,7 @@ import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { valuesSource } from "@voltis/modules/Database/Schema/Helpers/valuesSource";
+import type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/GeneratedExpression";
 import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
 import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
 
@@ -19,10 +20,20 @@ import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol"
  * to give every cell a CAST — that is what lets Postgres type a values
  * list under binds, and what makes an enum column compare as the enum
  * rather than as text. Every row supplies every column, because a
- * values list has no defaults to fall back on.
+ * values list has no defaults to fall back on — and no table computes
+ * a cell, so a generated column has no place in one.
  */
 
 const dialect = new PostgresDialect();
+
+/**
+ * A generation expression, stored uncalled by `generatedAs()` — the
+ * body never runs at declaration.
+ */
+function lowerUserEmail(): GeneratedExpression<string>
+{
+    return users.email.lower();
+}
 
 function captureQueryBuildError(work: () => unknown): QueryBuildError
 {
@@ -204,6 +215,65 @@ describe("ValuesSource", () => {
 
             expect(spliced).toContain("\"incoming\"");
             expect(spliced).toContain("\"sku\"");
+        });
+    });
+
+    describe("a generated column has no place in a values list", () => {
+        test("an identity column is refused — a values list has no table to compute it", () => {
+            const error = captureQueryBuildError(() => valuesSource("incoming", { id: integer().identity() }, [{ id: 1 }]));
+
+            expect(error.message).toContain(
+                "a values source cannot declare a generated column — 'id' of 'incoming' would be computed by a table, and a values " +
+                "list has no table; declare it as a plain column"
+            );
+        });
+
+        test("a column carrying a generation expression is refused by the same guard, naming that column", () => {
+            const error = captureQueryBuildError(() =>
+                valuesSource("incoming", { slug: text().generatedAs(lowerUserEmail) }, [{ slug: "a-1" }])
+            );
+
+            expect(error.message).toContain("a values source cannot declare a generated column — 'slug' of 'incoming' would be computed by a table");
+        });
+
+        test("a by-default identity is accepted — it is an identity, not a generated column, so a supplied value is honest", () => {
+            const source = valuesSource("incoming", { id: integer().identity({ generation: "by default" }) }, [{ id: 1 }]);
+
+            expect(source.$columns.map((column) => column.$column)).toEqual(["id"]);
+            expect(source.$toSourceNode().rows).toEqual([[{ kind: "bind", value: 1, castTo: null }]]);
+        });
+
+        test("columns are judged in key order — the first generated column is the one named", () => {
+            const error = captureQueryBuildError(() =>
+                valuesSource("incoming", { first: integer().identity(), second: integer().identity() }, [{ first: 1, second: 2 }])
+            );
+
+            expect(error.message).toContain("'first' of 'incoming'");
+            expect(error.message).not.toContain("'second'");
+        });
+
+        /*
+         * The two refusals never compete on one column: an encrypted
+         * column refuses a generation expression at declaration, in
+         * either call order, so which guard runs first within a column
+         * is unobservable here. What is observable is that whole
+         * columns are judged in key order — the first offending column
+         * is named, whichever of the two refusals it trips.
+         */
+        test("an encrypted column and a generated column are judged in key order — whichever comes first is the refusal named", () => {
+            const encryptedKeyFirst = captureQueryBuildError(() =>
+                valuesSource("incoming", { a: text().encrypted(), b: integer().identity() }, [{ a: "x", b: 1 }])
+            );
+
+            expect(encryptedKeyFirst.message).toContain("a values source cannot declare an encrypted column — 'a' of 'incoming'");
+            expect(encryptedKeyFirst.message).not.toContain("generated column");
+
+            const generatedKeyFirst = captureQueryBuildError(() =>
+                valuesSource("incoming", { b: integer().identity(), a: text().encrypted() }, [{ b: 1, a: "x" }])
+            );
+
+            expect(generatedKeyFirst.message).toContain("a values source cannot declare a generated column — 'b' of 'incoming'");
+            expect(generatedKeyFirst.message).not.toContain("encrypted column");
         });
     });
 });

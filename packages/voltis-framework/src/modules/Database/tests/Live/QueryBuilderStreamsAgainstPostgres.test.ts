@@ -50,17 +50,17 @@ const APPLICATION_NAME = "voltis-live-qb-streams";
 const RIVAL_APPLICATION_NAME = "voltis-live-qb-streams-rival";
 
 const events = table("voltis_live_qb_stream_events", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     value: integer(),
 });
 
 /** Declared, never created: the shape a first pull meets when the table is not there. */
 const absent = table("voltis_live_qb_stream_absent", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
 });
 
 const poisoned = table("voltis_live_qb_stream_poison", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     happenedAt: timestamptz("happened_at"),
 });
 

@@ -46,34 +46,54 @@ async function assertVoltisAppRootExpectingError(basePath: string): Promise<NotA
     throw new Error("Expected assertVoltisAppRoot() to throw NotAVoltisAppRootError, but it resolved.");
 }
 
+function composePathExpectingEscapeError(composePath: () => string): GeneratorPathEscapeError
+{
+    try
+    {
+        composePath();
+    }
+    catch (error)
+    {
+        expect(error).toBeInstanceOf(GeneratorPathEscapeError);
+
+        return error as GeneratorPathEscapeError;
+    }
+
+    throw new Error("Expected the composed path to throw GeneratorPathEscapeError, but it resolved.");
+}
+
 describe("TargetPathResolver", () => {
     describe("target path building", () => {
-        test("moduleInterfacePath places an artefact under modules/<Module>/Interface/<Kind>/", () => {
+        test("modulePath places an artefact under modules/<Module>/<directory…>/ for any layer", () => {
             const resolver = new TargetPathResolver("/srv/app");
 
-            expect(resolver.moduleInterfacePath("Billing", "Commands", "SendEmailsCommand.ts"))
+            expect(resolver.modulePath("Billing", ["Interface", "Commands"], "SendEmailsCommand.ts"))
                 .toBe("/srv/app/modules/Billing/Interface/Commands/SendEmailsCommand.ts");
-            expect(resolver.moduleInterfacePath("Billing", "Controllers", "InvoiceController.ts"))
+            expect(resolver.modulePath("Billing", ["Interface", "Controllers"], "InvoiceController.ts"))
                 .toBe("/srv/app/modules/Billing/Interface/Controllers/InvoiceController.ts");
-            expect(resolver.moduleInterfacePath("Billing", "Middleware", "AuditMiddleware.ts"))
+            expect(resolver.modulePath("Billing", ["Interface", "Middleware"], "AuditMiddleware.ts"))
                 .toBe("/srv/app/modules/Billing/Interface/Middleware/AuditMiddleware.ts");
-            expect(resolver.moduleInterfacePath("Billing", "Requests", "CreateInvoiceRequest.ts"))
+            expect(resolver.modulePath("Billing", ["Interface", "Requests"], "CreateInvoiceRequest.ts"))
                 .toBe("/srv/app/modules/Billing/Interface/Requests/CreateInvoiceRequest.ts");
+            expect(resolver.modulePath("Billing", ["Infrastructure", "Persistence", "Schema"], "InvoicesTable.ts"))
+                .toBe("/srv/app/modules/Billing/Infrastructure/Persistence/Schema/InvoicesTable.ts");
         });
 
         test("a traversal in the module name is refused — the containment belt holds even if upstream validation loosens", () => {
             const resolver = new TargetPathResolver(tempBasePath);
 
-            expect(() => resolver.moduleInterfacePath("../../outside", "Commands", "EvilCommand.ts"))
+            expect(() => resolver.modulePath("../../outside", ["Interface", "Commands"], "EvilCommand.ts"))
+                .toThrow(GeneratorPathEscapeError);
+            expect(() => resolver.modulePath("Billing", ["..", "..", "outside"], "EvilCommand.ts"))
                 .toThrow(GeneratorPathEscapeError);
         });
 
         test("a traversal in the file name is refused on both the module and shared paths", () => {
             const resolver = new TargetPathResolver(tempBasePath);
 
-            expect(() => resolver.moduleInterfacePath("Billing", "Commands", "../../../../escape.ts"))
+            expect(() => resolver.modulePath("Billing", ["Interface", "Commands"], "../../../../escape.ts"))
                 .toThrow(GeneratorPathEscapeError);
-            expect(() => resolver.sharedInterfacePath("Commands", "../../../../escape.ts"))
+            expect(() => resolver.sharedPath(["Interface", "Commands"], "../../../../escape.ts"))
                 .toThrow(GeneratorPathEscapeError);
         });
 
@@ -83,23 +103,49 @@ describe("TargetPathResolver", () => {
             // comparison must catch exactly this.
             const resolver = new TargetPathResolver(tempBasePath);
 
-            expect(() => resolver.moduleInterfacePath("../modules-evil", "Commands", "EvilCommand.ts"))
+            expect(() => resolver.modulePath("../modules-evil", ["Interface", "Commands"], "EvilCommand.ts"))
                 .toThrow(GeneratorPathEscapeError);
         });
 
-        test("sharedInterfacePath places an artefact under shared/Interface/<Kind>/", () => {
+        test("sharedPath places an artefact under shared/<directory…>/ for any layer", () => {
             const resolver = new TargetPathResolver("/srv/app");
 
-            expect(resolver.sharedInterfacePath("Commands", "AuditLogCommand.ts"))
+            expect(resolver.sharedPath(["Interface", "Commands"], "AuditLogCommand.ts"))
                 .toBe("/srv/app/shared/Interface/Commands/AuditLogCommand.ts");
+            expect(resolver.sharedPath(["Infrastructure", "Persistence", "Schema"], "AuditsTable.ts"))
+                .toBe("/srv/app/shared/Infrastructure/Persistence/Schema/AuditsTable.ts");
+        });
+
+        test("a traversal in a directory segment is refused on the shared path — the shared/ branch is the containment root, not the app root", () => {
+            // The segments are the generator's own targetDirectory(): the
+            // framework's generators never traverse, but a custom
+            // generator's can, and the belt must hold on the shared branch
+            // exactly as it does on modules/.
+            const resolver = new TargetPathResolver("/srv/app");
+
+            const error = composePathExpectingEscapeError(
+                () => resolver.sharedPath(["..", "..", "outside"], "EvilTable.ts")
+            );
+
+            expect(error.code).toBe("generator-path-escape");
+            expect(error.message).toContain("Refusing to generate '/srv/outside/EvilTable.ts'");
+            expect(error.message).toContain("it resolves outside '/srv/app/shared'");
         });
 
         test("relativeToBase turns an absolute target back into an app-relative path for output lines", () => {
             const resolver = new TargetPathResolver("/srv/app");
-            const absoluteTarget = resolver.moduleInterfacePath("Billing", "Commands", "SendEmailsCommand.ts");
+            const absoluteTarget = resolver.modulePath("Billing", ["Interface", "Commands"], "SendEmailsCommand.ts");
 
             expect(resolver.relativeToBase(absoluteTarget))
                 .toBe("modules/Billing/Interface/Commands/SendEmailsCommand.ts");
+        });
+
+        test("relativeToBase over a shared schema target yields the shared/ path the table generator echoes", () => {
+            const resolver = new TargetPathResolver("/srv/app");
+            const absoluteTarget = resolver.sharedPath(["Infrastructure", "Persistence", "Schema"], "AuditsTable.ts");
+
+            expect(resolver.relativeToBase(absoluteTarget))
+                .toBe("shared/Infrastructure/Persistence/Schema/AuditsTable.ts");
         });
     });
 

@@ -219,7 +219,7 @@ describe("TaggedSqlCompiler — the splice protocol from the template side", () 
     });
 
     test("a schema-qualified table writes both parts", () => {
-        const qualified = table("widgets", { id: serial().primary() }, { schema: "app" });
+        const qualified = table("widgets", { id: serial().primaryKey() }, { schema: "app" });
 
         expect(compiler.compile(new SqlFragment(["select 1 from ", ""], [qualified as never])).text)
             .toBe("select 1 from \"app\".\"widgets\"");

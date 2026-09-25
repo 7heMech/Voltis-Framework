@@ -30,6 +30,7 @@ describe("voltis/database export surface", () => {
             "ConnectionFailedError",
             "ConnectionLostError",
             "ConnectionSide",
+            "ConstraintDeferrability",
             "CursorDirectionError",
             "DB",
             "DatabaseBootCheckFailedError",
@@ -44,6 +45,9 @@ describe("voltis/database export surface", () => {
             "DatabaseSsl",
             "DeadlockDetectedError",
             "EmptyResultError",
+            "ForeignKeyAction",
+            "IdentityGeneration",
+            "IndexMethod",
             "InvalidCursorError",
             "IsolationLevel",
             "LockNotAvailableError",
@@ -82,6 +86,7 @@ describe("voltis/database export surface", () => {
             "bytea",
             "caseWhen",
             "cast",
+            "check",
             "citext",
             "coalesce",
             "count",
@@ -95,8 +100,12 @@ describe("voltis/database export surface", () => {
             "excluded",
             "exists",
             "firstValue",
+            "foreignId",
+            "foreignKey",
             "genRandomUuid",
             "greatest",
+            "idPrimaryKey",
+            "index",
             "integer",
             "json",
             "jsonb",
@@ -125,6 +134,7 @@ describe("voltis/database export surface", () => {
             "rowNumber",
             "serial",
             "smallint",
+            "softDeletes",
             "sql",
             "stringAgg",
             "sum",
@@ -132,13 +142,16 @@ describe("voltis/database export surface", () => {
             "text",
             "time",
             "timestamp",
+            "timestamps",
             "timestamptz",
             "tsHeadline",
             "tsQuery",
             "tsRank",
             "tsRankCd",
             "tsvector",
+            "unique",
             "uuid",
+            "uuidPrimaryKey",
             "uuidv7",
             "valuesSource",
             "varchar",
@@ -183,6 +196,19 @@ describe("voltis/database export surface", () => {
         });
         expect(databaseBarrel.ChunkBoundary).toEqual({ Open: "open", Fixed: "fixed" });
         expect(databaseBarrel.ColumnNaming).toEqual({ SnakeCase: "snake-case", AsIs: "as-is" });
+        expect(databaseBarrel.ForeignKeyAction).toEqual({
+            Cascade: "cascade",
+            Restrict: "restrict",
+            SetNull: "set null",
+            SetDefault: "set default",
+            NoAction: "no action",
+        });
+        expect(databaseBarrel.ConstraintDeferrability).toEqual({
+            InitiallyImmediate: "initially immediate",
+            InitiallyDeferred: "initially deferred",
+        });
+        expect(databaseBarrel.IdentityGeneration).toEqual({ Always: "always", ByDefault: "by default" });
+        expect(databaseBarrel.IndexMethod).toEqual({ Btree: "btree", Gin: "gin", Gist: "gist", Hash: "hash", Brin: "brin" });
     });
 
     test("the tagged-template types are nameable from the barrel — and stay type-only, with no constructor leak", () => {
@@ -301,6 +327,11 @@ describe("voltis/database export surface", () => {
             "ColumnCipher",
             "EncryptedColumnDefinition",
             "EncryptedColumn",
+            "TableConstraintResolver",
+            "ConstraintNameFactory",
+            "ForeignKeyColumnsStep",
+            "SchemaRegistry",
+            "SchemaValidator",
         ])
         {
             expect(internalName in databaseBarrel).toBe(false);

@@ -207,6 +207,8 @@ export class UpdateQueryBuilder<Target extends WriteTarget, Sources extends read
 
         const reference = this.target.$column(column.$column);
 
+        WriteValueBinder.requireWritable(this.target, column.$column, verb);
+
         if ((reference instanceof NumericExpression) === false)
         {
             throw new QueryBuildError(`${verb} takes a numeric column — '${column.$column}' is not one`);

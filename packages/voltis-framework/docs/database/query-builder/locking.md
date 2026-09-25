@@ -2,7 +2,7 @@
 
 `lockForUpdate()` and its siblings add a row lock to a select — the `for update` / `for no key update` / `for share` / `for key share` clause — so the rows a transaction reads stay put until it settles: read a balance, then debit it, with no other transaction debiting in between. A lock is a fact of the **compiled statement**, not a routing nature: the builder records it, and the connection that would run the statement refuses it outside a transaction, because a lock released at statement end protects nothing. This page covers the strengths, the options, that requirement, what the terminals do under a lock, locks nested inside larger statements, the timeouts that bound a wait, and what cannot lock.
 
-The examples assume the `users` and `teams` tables from [Declaring tables](./schema.md#declaring-a-table).
+The examples assume the `users` and `teams` tables from [Declaring tables](../schema/declaring-tables.md#declaring-a-table).
 
 ---
 
@@ -185,10 +185,10 @@ The one exception is a lock nested inside a **write**. An `update`, `delete`, `i
 
 ```typescript
 // modules/Jobs/Infrastructure/Persistence/Schema/JobsTable.ts
-import { now, serial, table, text, timestamptz } from 'voltis/database';
+import { idPrimaryKey, now, table, text, timestamptz } from 'voltis/database';
 
 export const jobs = table('jobs', {
-    id: serial().primary(),
+    id: idPrimaryKey(),
     status: text().oneOf(['queued', 'running', 'done']),
     payload: text(),
     createdAt: timestamptz().default(now()),

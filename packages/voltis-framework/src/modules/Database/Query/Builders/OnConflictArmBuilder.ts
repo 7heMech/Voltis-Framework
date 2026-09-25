@@ -1,12 +1,15 @@
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { WriteValueBinder } from "@voltis/modules/Database/Query/Builders/Internal/WriteValueBinder";
 import type { AssignmentNode, OnConflictTargetNode } from "@voltis/modules/Database/Query/Ast/WriteNode";
-import type { ColumnOfTarget, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
+import type { WritableColumnOfTarget, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
 import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import type { InsertQueryBuilder } from "@voltis/modules/Database/Query/Builders/InsertQueryBuilder";
 import type { UpdateValues } from "@voltis/modules/Database/Query/Builders/Types/WriteValues";
 
-/** The `do update` arm: what to set, and the optional `where` that decides whether the conflicting row is updated at all. */
+/**
+ * The `do update` arm: what to set, and the optional `where` that
+ * decides whether the conflicting row is updated at all.
+ */
 export type OnConflictUpdate<Target extends WriteTarget> = {
     readonly set: UpdateValues<Target["$definitions"], Target["$alias"]>;
     readonly where?: Expression<boolean | null, Target["$alias"], boolean>;
@@ -59,8 +62,12 @@ export class OnConflictArmBuilder<Target extends WriteTarget>
         );
     }
 
-    /** `set column = excluded.column` for the listed columns — or, with none listed, every column the insert supplies except the conflict columns and the primary key. */
-    public doUpdateFromExcluded(...columns: readonly ColumnOfTarget<Target>[]): InsertQueryBuilder<Target>
+    /**
+     * `set column = excluded.column` for the listed columns — or, with
+     * none listed, every column the insert supplies except the conflict
+     * columns and the primary key.
+     */
+    public doUpdateFromExcluded(...columns: readonly WritableColumnOfTarget<Target>[]): InsertQueryBuilder<Target>
     {
         this.requireInsertSource();
 
@@ -88,7 +95,10 @@ export class OnConflictArmBuilder<Target extends WriteTarget>
         );
     }
 
-    /** The column set `excluded` can honestly supply is the insert's own, so the rows must be in place before the arm reads it. */
+    /**
+     * The column set `excluded` can honestly supply is the insert's own, so
+     * the rows must be in place before the arm reads it.
+     */
     private requireInsertSource(): void
     {
         if (this.insert.node.rows === null && this.insert.node.select === null)
@@ -99,8 +109,11 @@ export class OnConflictArmBuilder<Target extends WriteTarget>
         }
     }
 
-    /** A listed column: the target's own, and one the insert supplies — `excluded` holds a default for any other. */
-    private suppliedColumnName(column: ColumnOfTarget<Target>): string
+    /**
+     * A listed column: the target's own, and one the insert supplies —
+     * `excluded` holds a default for any other.
+     */
+    private suppliedColumnName(column: WritableColumnOfTarget<Target>): string
     {
         if (column.$table !== this.target.$alias)
         {
@@ -110,6 +123,8 @@ export class OnConflictArmBuilder<Target extends WriteTarget>
         }
 
         const columnName = WriteValueBinder.columnNameOf(this.target, column.$column);
+
+        WriteValueBinder.requireWritable(this.target, column.$column, "doUpdateFromExcluded()");
 
         if (this.insert.node.columns.includes(columnName) === false)
         {

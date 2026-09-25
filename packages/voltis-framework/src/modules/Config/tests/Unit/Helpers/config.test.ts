@@ -1,12 +1,35 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingError";
+import { ConfigNotBootstrappedError } from "@voltis/modules/Config/ConfigNotBootstrappedError";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { ConfigSetError } from "@voltis/modules/Config/ConfigSetError";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
 } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+
+/**
+ * Runs a read that must throw `ConfigNotBootstrappedError` and hands
+ * the error back typed, so the case can pin WHICH helper the error
+ * names — the accessor raises the same class for `config()` and
+ * `env()`, and "it threw" would pass for the wrong one.
+ */
+function captureConfigNotBootstrappedError(read: () => unknown): ConfigNotBootstrappedError
+{
+    try
+    {
+        read();
+    }
+    catch (thrown)
+    {
+        expect(thrown).toBeInstanceOf(ConfigNotBootstrappedError);
+
+        return thrown as ConfigNotBootstrappedError;
+    }
+
+    throw new Error("expected the read to throw ConfigNotBootstrappedError, but it returned");
+}
 
 describe("config() helper", () => {
     let repository: ConfigRepository;
@@ -104,6 +127,13 @@ describe("config() helper", () => {
             clearGlobalConfigState();
 
             expect(() => config("app.port")).toThrow(/bootstrapping/);
+            expect(() => config("app.port")).toThrow(ConfigNotBootstrappedError);
+
+            // The class is shared with the env() read, so the helper
+            // name is what proves the config() site raised it.
+            const error = captureConfigNotBootstrappedError(() => config("app.port"));
+
+            expect(error.helperName).toBe("config");
         });
     });
 

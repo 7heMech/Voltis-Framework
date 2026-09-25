@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
 import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
+import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import type { SpinnerHandle } from "@voltis/modules/Console/Io/Spinner";
 import type { OutputPreferences } from "@voltis/modules/Console/Io/OutputPreferences";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
@@ -12,6 +12,7 @@ import type {
     ShutdownStepName,
     ShutdownStepRecord,
 } from "@voltis/modules/System/Shutdown/ShutdownReport";
+import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * The operator-facing shutdown script: exactly which lines the reporter
@@ -35,44 +36,6 @@ type CapturedReporter = {
     readonly stderrLines: () => readonly string[];
 };
 
-type CapturedStreams = {
-    readonly streams: ConsoleIoStreams;
-    readonly stdout: () => string;
-    readonly stderr: () => string;
-};
-
-function createCapturedStreams(): CapturedStreams
-{
-    let stdoutText = "";
-    let stderrText = "";
-
-    const stdoutStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stdoutText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    const stderrStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stderrText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    return {
-        streams: { stdout: stdoutStream, stderr: stderrStream },
-        stdout: () => stdoutText,
-        stderr: () => stderrText,
-    };
-}
-
 function splitWrittenLines(text: string): readonly string[]
 {
     return text.split("\n").filter((line) => line.length > 0);
@@ -83,7 +46,7 @@ function createReporter(
     databaseShutdownReport: DatabaseShutdownReport | null = null
 ): CapturedReporter
 {
-    const captured = createCapturedStreams();
+    const captured = CapturedConsoleStreams.create();
 
     const preferences: OutputPreferences = {
         verbosity: verbosity,
@@ -96,8 +59,8 @@ function createReporter(
             new ConsoleIo(preferences, captured.streams),
             () => databaseShutdownReport
         ),
-        stdoutText: captured.stdout,
-        stderrText: captured.stderr,
+        stdoutText: () => captured.stdout(),
+        stderrText: () => captured.stderr(),
         stdoutLines: () => splitWrittenLines(captured.stdout()),
         stderrLines: () => splitWrittenLines(captured.stderr()),
     };
@@ -444,7 +407,7 @@ describe("ShutdownConsoleReporter", () => {
         });
 
         test("ticks arriving after the spinner handle is adopted update it in place — the live count refreshes without opening another line", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = new ConsoleIo(
                 { verbosity: Verbosity.Normal, interactive: false, ansiMode: AnsiMode.Never },
                 captured.streams
@@ -486,7 +449,7 @@ describe("ShutdownConsoleReporter", () => {
         });
 
         test("a spinner that fails to construct is reported as a comment line — never a silent failure, and the drain script still completes", async () => {
-            const captured = createCapturedStreams();
+            const captured = CapturedConsoleStreams.create();
             const io = new ConsoleIo(
                 { verbosity: Verbosity.Normal, interactive: false, ansiMode: AnsiMode.Never },
                 captured.streams

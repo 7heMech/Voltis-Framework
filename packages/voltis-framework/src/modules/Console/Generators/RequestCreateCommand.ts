@@ -27,9 +27,9 @@ export class RequestCreateCommand extends Generator
         return "Request";
     }
 
-    protected interfaceKind(): string
+    protected targetDirectory(): readonly string[]
     {
-        return "Requests";
+        return ["Interface", "Requests"];
     }
 
     protected stubTemplate(): string

@@ -52,7 +52,7 @@ Framework-owned services that need to be injectable in userland (via constructor
   - `container.registerFrameworkRequestScopedFactory(Constructor, factory, 'TypeName')` — for one instance per HTTP request
 - Factory callables receive a **`FactoryResolutionContext`** (import `FactoryResolutionContext` from `@voltis/modules/Container/Types/ServiceFactory` in framework modules, or from `voltis/container` in userland). Type the parameter explicitly (e.g. `context: FactoryResolutionContext`). It exposes `resolve`, the underlying `container`, and `requestScopedInstanceStore`. Do not name that parameter `container` — it is not a `ServiceContainer` (and would clash with the `register(container: ServiceContainer)` parameter name); use `context.resolve(...)` for dependencies, and `context.container` only when the full container API is required.
 - **Always pass an explicit `typeName` string literal** matching the TypeScript class name as written in userland type annotations. Never rely on `constructor.name` for framework registrations — minifiers mangle it.
-- Sub-folders within a module (e.g. `Database/QueryBuilder/`) do not get their own framework module files. All registrations for a top-level module live in a single `*FrameworkModule.ts`.
+- Sub-folders within a module (e.g. `Database/Query/`) do not get their own framework module files. All registrations for a top-level module live in a single `*FrameworkModule.ts`.
 - Add an instance of the new `*FrameworkModule` to the `frameworkModules` array in `src/modules/System/FrameworkModules.ts`. `Application` imports that array and passes it to the kernel automatically — no changes to userland call sites or `Application` itself are needed.
 
 ### Lifecycle hooks: `register` vs `boot`

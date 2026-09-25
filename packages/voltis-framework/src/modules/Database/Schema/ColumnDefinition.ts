@@ -1,13 +1,21 @@
 import { DeclaredDecode } from "@voltis/modules/Database/Schema/Types/DeclaredDecode";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { IdentityGeneration } from "@voltis/modules/Database/Types/IdentityGeneration";
+import { ReferentialActions } from "@voltis/modules/Database/Schema/Constraints/ReferentialActions";
 import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
 import type { ColumnDefault } from "@voltis/modules/Database/Schema/Types/ColumnDefault";
 import type { ColumnDefinitionPatch } from "@voltis/modules/Database/Schema/Types/ColumnDefinitionPatch";
 import type { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
+import type { ColumnReferenceFacts } from "@voltis/modules/Database/Schema/Types/ColumnReferenceFacts";
 import type { ColumnState } from "@voltis/modules/Database/Schema/Types/ColumnState";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { GeneratedColumnFacts } from "@voltis/modules/Database/Schema/Types/GeneratedColumnFacts";
+import type { GeneratedColumnOptions } from "@voltis/modules/Database/Schema/Types/GeneratedColumnOptions";
+import type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/GeneratedExpression";
 import type { Override } from "@voltis/modules/Database/Schema/Types/Override";
+import type { ReferenceOptions } from "@voltis/modules/Database/Schema/Types/ReferenceOptions";
 import type { ReferencesThunk } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { WithState } from "@voltis/modules/Database/Schema/Types/WithState";
 
 /**
  * A column declaration — immutable: every modifier clones through the
@@ -18,9 +26,13 @@ import type { ReferencesThunk } from "@voltis/modules/Database/Schema/Types/Refe
  * ONE place (`retype`).
  *
  * The family-specific modifiers (`oneOf`, `asNumber`, `enumType`'s
- * default check) sit on the family classes, so they come FIRST in a
- * chain: `text().oneOf([...]).nullable()`. The common modifiers return
- * the base type, so a family modifier placed after one is a type error.
+ * default check) sit on the family classes; the shared modifiers
+ * return the receiver's own class over the new state (`WithState`),
+ * so family and shared modifiers chain in either order —
+ * `text().oneOf([...]).nullable()` and `text().nullable().oneOf([...])`
+ * are the same declaration. The fact modifiers (`references`,
+ * `unique`, `index`, `comment`) rewrite no phantom and return the
+ * receiver's own type.
  */
 export abstract class ColumnDefinition<State extends ColumnState, Family extends ColumnFamily, SqlType extends string>
 {
@@ -36,7 +48,27 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
     public readonly isNullable: boolean;
     public readonly defaultValue: ColumnDefault | null;
     public readonly isPrimary: boolean;
-    public readonly referencedColumn: ReferencesThunk | null;
+
+    /** The `.references(...)` facts; `null` when the column references nothing. */
+    public readonly reference: ColumnReferenceFacts | null;
+
+    /** A unique constraint over this one column, declared through `.unique()`. */
+    public readonly isUnique: boolean;
+
+    /** A btree index over this one column, declared through `.index()`. */
+    public readonly isIndexed: boolean;
+
+    /** The column comment, or `null` when none is declared. */
+    public readonly commentText: string | null;
+
+    /** How an identity column takes its value; `null` when the column is not an identity. */
+    public readonly identityGeneration: IdentityGeneration | null;
+
+    /** The `.generatedAs(...)` facts; `null` when the database does not compute the column. */
+    public readonly generation: GeneratedColumnFacts | null;
+
+    /** `true` when the database generates the value — an identity generated always, or a generation expression — so no write may name the column. */
+    public readonly isGenerated: boolean;
     public readonly declaredDecode: DeclaredDecode;
 
     protected constructor(family: Family, sqlType: SqlType, patch: ColumnDefinitionPatch)
@@ -47,23 +79,40 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
         this.isNullable = patch.isNullable ?? false;
         this.defaultValue = patch.defaultValue ?? null;
         this.isPrimary = patch.isPrimary ?? false;
-        this.referencedColumn = patch.referencedColumn ?? null;
+        this.reference = patch.reference ?? null;
+        this.isUnique = patch.isUnique ?? false;
+        this.isIndexed = patch.isIndexed ?? false;
+        this.commentText = patch.commentText ?? null;
+        this.identityGeneration = patch.identityGeneration ?? null;
+        this.generation = patch.generation ?? null;
+        this.isGenerated = this.identityGeneration === IdentityGeneration.Always || this.generation !== null;
         this.declaredDecode = patch.declaredDecode ?? DeclaredDecode.None;
     }
 
     /**
      * The cell type gains `| null`; the insert shape makes the key
-     * optional. Refused after `primary()` — a primary key is never null,
-     * so the result type is `never` and the call throws at declaration.
+     * optional. Refused after `primaryKey()` — a primary key is never
+     * null, so the result type is `never` and the call throws at
+     * declaration — and after `identity()`, which implies not-null as
+     * well; that refusal is a runtime one, since the phantom state
+     * carries no identity flag.
      */
     public nullable(): State["primary"] extends true
         ? never
-        : ColumnDefinition<Override<State, { nullable: true }>, Family, SqlType>
+        : WithState<this, Override<State, { nullable: true }>>
     {
         if (this.isPrimary)
         {
             throw new SchemaDefinitionError(
-                "a primary key column cannot be nullable — primary() implies not-null, so drop the nullable() modifier",
+                "a primary key column cannot be nullable — primaryKey() implies not-null, so drop the nullable() modifier",
+                { tableName: null, columnName: null }
+            );
+        }
+
+        if (this.identityGeneration !== null)
+        {
+            throw new SchemaDefinitionError(
+                "an identity column cannot be nullable — identity() implies not-null, so drop the nullable() modifier",
                 { tableName: null, columnName: null }
             );
         }
@@ -75,12 +124,29 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
      * Recorded for the migrations phase and NOT applied client-side —
      * the database applies its own default when the column is omitted,
      * the only honest behaviour. The insert shape makes the key
-     * optional.
+     * optional. An identity column and a generated column take none:
+     * the sequence, or the expression, is what fills them.
      */
     public default(
         value: State["type"] | Expression<State["type"], never, boolean>
-    ): ColumnDefinition<Override<State, { hasDefault: true }>, Family, SqlType>
+    ): WithState<this, Override<State, { hasDefault: true }>>
     {
+        if (this.identityGeneration !== null)
+        {
+            throw new SchemaDefinitionError(
+                "an identity column cannot carry a default — its sequence is the default; drop default()",
+                { tableName: null, columnName: null }
+            );
+        }
+
+        if (this.generation !== null)
+        {
+            throw new SchemaDefinitionError(
+                "a generated column cannot carry a default — the database computes its value; drop default()",
+                { tableName: null, columnName: null }
+            );
+        }
+
         // The phantom cell type is a member of the value domain by
         // construction — the same widening the expression layer's bind
         // boundary performs.
@@ -92,15 +158,116 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
     }
 
     /** Records the primary key and implies not-null. */
-    public primary(): ColumnDefinition<Override<State, { primary: true; nullable: false }>, Family, SqlType>
+    public primaryKey(): WithState<this, Override<State, { primary: true; nullable: false }>>
     {
         return this.retype(this.cloneWith({ isPrimary: true, isNullable: false }));
     }
 
-    /** Recorded only in this phase — a thunk, so mutually referencing tables declare cleanly. */
-    public references(target: ReferencesThunk): ColumnDefinition<State, Family, SqlType>
+    /**
+     * The database computes the column from an expression over the
+     * row's other columns (`GENERATED ALWAYS AS (…)`): the key leaves
+     * the insert and update shapes and every write refuses it at build
+     * time, while a read hands the computed value back. The expression
+     * is a thunk, stored uncalled, because it names the table's own
+     * columns and the table reference does not exist while its columns
+     * are being declared — and, for the same reason, annotate its return
+     * type (`(): GeneratedExpression<string> => …`) when it names them,
+     * or the table's own type collapses to `any` while the compiler
+     * infers the body. Virtual unless `stored: true`. Recorded only.
+     */
+    public generatedAs(
+        expression: () => GeneratedExpression<State["type"]>,
+        options: GeneratedColumnOptions = {}
+    ): WithState<this, Override<State, { generated: true }>>
     {
-        return this.cloneWith({ referencedColumn: target });
+        if (typeof expression !== "function")
+        {
+            throw new SchemaDefinitionError(
+                `generatedAs() takes a thunk returning the generation expression — received ${expression === null ? "null" : typeof expression}`,
+                { tableName: null, columnName: null }
+            );
+        }
+
+        if (options.stored !== undefined && typeof options.stored !== "boolean")
+        {
+            throw new SchemaDefinitionError(
+                `generatedAs() takes stored as a boolean — received ${String(options.stored)}`,
+                { tableName: null, columnName: null }
+            );
+        }
+
+        if (this.identityGeneration !== null)
+        {
+            throw new SchemaDefinitionError(
+                "a column cannot be both an identity and generated — drop one of identity() and generatedAs()",
+                { tableName: null, columnName: null }
+            );
+        }
+
+        if (this.generation !== null)
+        {
+            throw new SchemaDefinitionError(
+                "generatedAs() is declared twice — a column has one generation expression",
+                { tableName: null, columnName: null }
+            );
+        }
+
+        if (this.defaultValue !== null)
+        {
+            throw new SchemaDefinitionError(
+                "a generated column cannot carry a default — the database computes its value; drop default()",
+                { tableName: null, columnName: null }
+            );
+        }
+
+        return this.retype(this.cloneWith({ generation: { expression, isStored: options.stored ?? false } }));
+    }
+
+    /**
+     * Records a foreign key, with its referential actions and
+     * deferrability. The target is a thunk, stored uncalled, so two
+     * tables that reference each other declare cleanly in either order;
+     * a thunk naming the column's own table — a tree's parent key —
+     * annotates its return as `ReferencedColumn`. Recorded only: no join
+     * is inferred from it and nothing is checked against the database.
+     * The column must carry the key's own type — `foreignId()` is that
+     * column for an `idPrimaryKey()` — since nothing compares the two,
+     * and Postgres accepts a narrower column until the key outgrows it.
+     */
+    public references(target: ReferencesThunk, options: ReferenceOptions = {}): this
+    {
+        if (typeof target !== "function")
+        {
+            throw new SchemaDefinitionError(
+                `references() takes a thunk returning the referenced column — received ${target === null ? "null" : typeof target}`,
+                { tableName: null, columnName: null }
+            );
+        }
+
+        return this.retype(this.cloneWith({ reference: { target, ...ReferentialActions.resolve(options) } }));
+    }
+
+    /** Records a unique constraint over this one column; recorded only, nothing is created. */
+    public unique(): this
+    {
+        return this.retype(this.cloneWith({ isUnique: true }));
+    }
+
+    /** Records a btree index over this one column; recorded only, nothing is created. */
+    public index(): this
+    {
+        return this.retype(this.cloneWith({ isIndexed: true }));
+    }
+
+    /** Records the column's comment; recorded only, nothing is emitted. */
+    public comment(text: string): this
+    {
+        if (text.length === 0 || text.includes("\0"))
+        {
+            throw new SchemaDefinitionError("comment() takes a non-empty comment without NUL characters", { tableName: null, columnName: null });
+        }
+
+        return this.retype(this.cloneWith({ commentText: text }));
     }
 
     protected abstract cloneWith(patch: ColumnDefinitionPatch): ColumnDefinition<State, Family, SqlType>;
@@ -112,7 +279,12 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
             isNullable: this.isNullable,
             defaultValue: this.defaultValue,
             isPrimary: this.isPrimary,
-            referencedColumn: this.referencedColumn,
+            reference: this.reference,
+            isUnique: this.isUnique,
+            isIndexed: this.isIndexed,
+            commentText: this.commentText,
+            identityGeneration: this.identityGeneration,
+            generation: this.generation,
             declaredDecode: this.declaredDecode,
         };
     }
@@ -133,9 +305,11 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
 
     /**
      * The ONE phantom re-typing site: a modifier's clone carries the
-     * same runtime fields, and only the declaration's phantom state (or
-     * its class, for a family modifier) changes — so the cast is of a
-     * phantom, never of a value.
+     * same runtime fields, and only the declaration's phantom state or
+     * its declared class changes — a state modifier rewrites the state
+     * over the receiver's family class, a family modifier lifts the
+     * class, a fact modifier keeps the receiver's own type — so the
+     * cast is of a phantom, never of a value.
      */
     protected retype<Retyped>(definition: ColumnDefinition<ColumnState, ColumnFamily, string>): Retyped
     {

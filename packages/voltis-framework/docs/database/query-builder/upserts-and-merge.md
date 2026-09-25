@@ -2,7 +2,7 @@
 
 Two statements reconcile incoming rows with the rows a table already holds. `insert(...).onConflict(...)` is the **upsert** — Postgres's `insert … on conflict`, which resolves every proposed row to exactly one outcome, inserted or updated or skipped, even under concurrent writers. `merge(target).using(source, on)` is the **set reconciliation** — a join between a source and the target, then one arm per row that updates, inserts, deletes or does nothing, with `mergeAction()` reporting which. This page covers both, and ends with why the builder never spells an upsert as a `merge`.
 
-The examples assume the `users` and `teams` tables from [Declaring tables](./schema.md#declaring-a-table). Both statements are writes: they compile to a `CompiledStatement` like every other verb, route to the write side and flag sticky read-your-writes — see [Writing — Where a write runs](./writing.md#where-a-write-runs).
+The examples assume the `users` and `teams` tables from [Declaring tables](../schema/declaring-tables.md#declaring-a-table). Both statements are writes: they compile to a `CompiledStatement` like every other verb, route to the write side and flag sticky read-your-writes — see [Writing — Where a write runs](./writing.md#where-a-write-runs).
 
 ---
 
@@ -16,7 +16,7 @@ An insert carries **at most one** `on conflict` clause, added after its rows. Th
 | `onConflictOnConstraint(name)` | `on conflict on constraint "users_email_key"` — for a constraint the columns alone cannot name | the same arms |
 | `onConflictDoNothing()` | `on conflict do nothing` — no target: a conflict with **any** unique or exclusion constraint skips the row | the insert itself, ready for `returning()` or `execute()` |
 
-`onConflict()` takes the target's own columns — a column of another table is refused at the call, exactly as `columns()` refuses it ([Writing — insert](./writing.md#insert)) — and never an encrypted one: randomised ciphertext never collides on a unique index, so the arm would never fire ([Encrypted columns — Anything that compares rows](./encrypted-columns.md#anything-that-compares-rows--querybuilderror)). A `do update` arm always has a target, because the server requires one; the bare form exists for `do nothing` alone. A target the server can infer no arbiter for — no unique index over exactly those columns, no constraint of that name — is the server's error, surfacing as [`QueryExecutionError`](../errors.md#queryexecutionerror).
+`onConflict()` takes the target's own columns — a column of another table is refused at the call, exactly as `columns()` refuses it ([Writing — insert](./writing.md#insert)) — and never an encrypted one: randomised ciphertext never collides on a unique index, so the arm would never fire ([Encrypted columns — Anything that compares rows](./encrypted-columns.md#anything-that-compares-rows--querybuilderror)). An identity key is a legitimate target: the arm names the column and sets nothing, so the rule that no write may set a generated column does not reach it. A `do update` arm always has a target, because the server requires one; the bare form exists for `do nothing` alone. A target the server can infer no arbiter for — no unique index over exactly those columns, no constraint of that name — is the server's error, surfacing as [`QueryExecutionError`](../errors.md#queryexecutionerror).
 
 ### `doNothing()` and `onConflictDoNothing()`
 
@@ -46,7 +46,7 @@ const created = await db().insert(users)
 
 ### `doUpdate({ set, where })`
 
-The `do update` arm rewrites the conflicting row. `set` is the update shape — plain values, `null`, expressions over the target — plus `excluded(column)`: the row that was **proposed** for insertion, which is how an incoming value reaches the existing row. The optional `where` decides, per conflicting row, whether the update happens at all; it may reference the target's columns and `excluded()`.
+The `do update` arm rewrites the conflicting row. `set` is the update shape — plain values, `null`, expressions over the target — plus `excluded(column)`: the row that was **proposed** for insertion, which is how an incoming value reaches the existing row. The optional `where` decides, per conflicting row, whether the update happens at all; it may reference the target's columns and `excluded()`. A generated column has no key in `set`, and one that arrives anyway is refused at the call: `doUpdate({ set }) cannot set 'id' of 'users' — the database generates its value; omit the key and read it back with returning()` ([Generated and identity columns](../schema/generated-and-identity-columns.md#what-a-write-may-not-do)).
 
 ```typescript
 // Illustrative — assumes the users and teams tables from Declaring tables
@@ -104,6 +104,7 @@ The column domain is the insert's **own** column list, and that is the whole des
 
 - **`excluded.<column>` for a column the insert leaves out holds that column's default**, not a proposed value. Copying every declared column would reset `settings`, `teamId` and `createdAt` on every conflict of an insert that supplied only `email`, `name` and `plan` — so the arm copies only what the insert supplies, and a listed column the insert does not supply is refused.
 - **The conflict columns and the primary key are never copied** in the no-argument form: the proposed row's key would move the existing row's. Under `onConflictOnConstraint(name)` the builder cannot know which columns the constraint covers, so only the primary key is left out and a supplied conflict column is copied too — list the columns when that matters.
+- **A generated column is never copied.** The insert's own column list cannot hold one — `values()` and `columns()` refuse it — and one named in the argument list is refused at the call, the types refusing it first.
 - **The rows come first.** The arm reads the insert's column list, so `values()` or `columns(...).from(select)` must precede `onConflict()`; a `columns(...).from(select)` insert supplies the listed columns.
 - **A multi-row insert supplies the union of its rows' columns**, and a row that omits one of them proposes that column's `default` — so the no-argument form copies that default onto the existing row when *that* row conflicts. Supply every column in every row, or list the columns.
 
@@ -139,6 +140,7 @@ Every check runs at the call, as a `QueryBuildError` whose message is `The query
 | A listed column the insert does not supply | `doUpdateFromExcluded() cannot copy 'name' — the insert does not supply it, so excluded.name would carry the column's default rather than a proposed value; add it to the insert, or set it with doUpdate({ set })` |
 | Nothing left to copy — every supplied column is a conflict column or in the primary key | `doUpdateFromExcluded() finds no column to update — every column the insert supplies is a conflict column or the primary key; list the columns explicitly` |
 | A column of another table | `doUpdateFromExcluded() takes columns of 'users' — received a column of 'teams'` |
+| A generated column — the types refuse it first | `doUpdateFromExcluded() cannot set 'id' of 'users' — the database generates its value; omit the key and read it back with returning()` |
 | `onConflict()` with no column | `onConflict() needs at least one column — use onConflictDoNothing() for the bare form` |
 | `onConflictOnConstraint('')`, or a name containing NUL | `onConflictOnConstraint() needs a non-empty constraint name without NUL characters` |
 | A second on-conflict clause on one insert | `an insert takes one on conflict clause` |
@@ -183,7 +185,7 @@ Under a `do nothing` arm the skipped row is absent from the result: `first()` is
 
 ## merge
 
-`merge(target).using(source, on)` compiles to `merge into … using … on …`. The target is a declared table or an alias of one; the source is any row source — a table, an alias, a named query or a typed values list ([Declaring tables — Typed values lists](./schema.md#typed-values-lists)); `on` is the join condition and may reference both. `using()` is the only step between `merge()` and the arms, because a merge needs its source and its join before any arm makes sense — and nothing runs until a terminal. The entry points are `db().merge(users)`, `DB.merge(users)`, a named connection, a transaction handle (`trx.merge(users)`), and `db().with(...).merge(users)` for a merge headed by CTEs ([Composing queries — Data-modifying CTEs](./composing-queries.md#data-modifying-ctes)).
+`merge(target).using(source, on)` compiles to `merge into … using … on …`. The target is a declared table or an alias of one; the source is any row source — a table, an alias, a named query or a typed values list ([Declaring tables — Typed values lists](../schema/declaring-tables.md#typed-values-lists)); `on` is the join condition and may reference both. `using()` is the only step between `merge()` and the arms, because a merge needs its source and its join before any arm makes sense — and nothing runs until a terminal. The entry points are `db().merge(users)`, `DB.merge(users)`, a named connection, a transaction handle (`trx.merge(users)`), and `db().with(...).merge(users)` for a merge headed by CTEs ([Composing queries — Data-modifying CTEs](./composing-queries.md#data-modifying-ctes)).
 
 ### The arms
 
@@ -227,7 +229,7 @@ The rules of the arms:
 
 - **Arms are repeatable and emitted in the order you add them.** For each candidate row the server sets the match once, then takes the **first** arm whose match and condition hold, and no other — so a conditional arm goes before the unconditional one for the same match, and `thenDoNothing()` keeps rows away from the arms after it. The reverse order is not merely pointless: an arm placed after an unconditional arm of the same match is refused by the server as `unreachable WHEN clause specified after unconditional WHEN clause` (SQLSTATE `42601`, a [`QueryExecutionError`](../errors.md#queryexecutionerror)).
 - **A condition narrows an arm** and may reference the target and the source: `whenMatched(users.plan.eq('free')).thenUpdate({ plan: incoming.plan })` emits `when matched and "users"."plan" = $7::"plan" then update set "plan" = "incoming"."plan"` after the `incoming` source above, whose cells take the first six binds.
-- **`thenUpdate(values)`** takes the update shape (`$update`): plain values, `null`, and expressions over the target **and** the source. **`thenInsert(values)`** takes the insert shape (`$insert`): plain values and expressions over the source — there is no target row yet — and on a target whose `$insert` has no required key, `thenInsert({})` is `insert default values`. Both follow the write-value rules: `undefined` is never a value, and an expression that may be null lands only on a nullable column ([Writing](./writing.md#insert)).
+- **`thenUpdate(values)`** takes the update shape (`$update`): plain values, `null`, and expressions over the target **and** the source. **`thenInsert(values)`** takes the insert shape (`$insert`): plain values and expressions over the source — there is no target row yet — and on a target whose `$insert` has no required key, `thenInsert({})` is `insert default values`. Both follow the write-value rules: `undefined` is never a value, an expression that may be null lands only on a nullable column ([Writing](./writing.md#insert)), and a generated column has no key in either shape — one that arrives anyway is refused naming the arm's call, `thenInsert() cannot set 'id' of 'users' — the database generates its value; omit the key and read it back with returning()`.
 - **Each arm offers only its legal actions** — `thenInsert()` exists on `whenNotMatched()` alone, `thenUpdate()` and `thenDelete()` on the other two — so an illegal action is a type error before it is anything else. A JavaScript caller that reaches past the types is refused at the call: `thenInsert() is not an action of a 'when matched' arm`.
 - **The join must produce at most one candidate row per target row.** When a target row joins more than one source row, the server uses one candidate and fails the next attempt to modify the same row — a repeated update or delete as a cardinality violation, a repeated insert as a uniqueness violation — so the source's join keys must be unique.
 - **A merge with no arm is refused.** At `execute()`, a `returning()` terminal, `returning().as()` or `explain({ analyzeAndWrite: true })`: `a merge needs at least one when arm before it can run`. Inspecting one — `toSql()`, `toDebugSql()`, `dump()`, a plain `explain()` — fails when the statement compiles: `a merge needs at least one when arm`.
@@ -296,7 +298,9 @@ So `merge` never backs an upsert in the builder: `insert(...).onConflict(...)` i
 ## Related
 
 - [Writing](./writing.md#insert) — `values()` and `columns(...).from(select)`, the rows an `on conflict` arm reads; `returning()` and where a write runs.
-- [Declaring tables — Typed values lists](./schema.md#typed-values-lists) — `valuesSource()`, the natural input to a merge, and every check it runs at declaration.
+- [Declaring tables — Typed values lists](../schema/declaring-tables.md#typed-values-lists) — `valuesSource()`, the natural input to a merge, and every check it runs at declaration.
 - [Composing queries — Data-modifying CTEs](./composing-queries.md#data-modifying-ctes) — `returning().as(name)` on an upsert or a merge, and `with(...).merge(target)`.
 - [Transactions](../transactions.md#automatic-retry) — what `retries` covers, and the transaction handle's `trx.merge(users)`.
 - [Errors — `QueryBuildError`](../errors.md#querybuilderror) — the class behind every refusal on this page.
+- [Constraints and indexes](../schema/constraints-and-indexes.md) — declaring the unique constraints and indexes `onConflict()` and `onConflictOnConstraint()` target.
+- [Generated and identity columns](../schema/generated-and-identity-columns.md#what-a-write-may-not-do) — the columns no arm may set, and the identity key `onConflict()` may still name.

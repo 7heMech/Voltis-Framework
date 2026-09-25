@@ -18,6 +18,7 @@ import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/R
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
+import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
@@ -194,39 +195,6 @@ class FrameObservingHandler extends ConsoleExceptionHandler
     }
 }
 
-type CapturedStreams = {
-    readonly streams: ConsoleIoStreams;
-    readonly stderr: () => string;
-};
-
-function createCapturedStreams(): CapturedStreams
-{
-    let stderrText = "";
-
-    const stdoutStream = {
-        isTTY: false,
-        write: function (): boolean
-        {
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    const stderrStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stderrText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    return {
-        streams: { stdout: stdoutStream, stderr: stderrStream },
-        stderr: () => stderrText,
-    };
-}
-
 function createKernelWith(streams: ConsoleIoStreams, overrides: Partial<ConsoleKernelOptions>): ConsoleKernel
 {
     return new ConsoleKernel({
@@ -288,7 +256,7 @@ describe("ConsoleKernel request scope (integration)", () => {
     });
 
     test("a command observes the console frame carrying its own CommandContext and the invocation's store", async () => {
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const kernel = createKernelWith(captured.streams, {
             serviceContainer: createTestServiceContainer(),
             explicitCommands: [ScopeProbeCommand],
@@ -315,7 +283,7 @@ describe("ConsoleKernel request scope (integration)", () => {
         const container = createContainerWithScopedSession();
         sessionSlot.bind(ScopedSession, container);
 
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const kernel = createKernelWith(captured.streams, {
             serviceContainer: container,
             explicitCommands: [SessionReadingCommand],
@@ -341,7 +309,7 @@ describe("ConsoleKernel request scope (integration)", () => {
         const container = createContainerWithScopedSession();
         sessionSlot.bind(ScopedSession, container);
 
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const kernel = createKernelWith(captured.streams, {
             serviceContainer: container,
             explicitCommands: [ClosureCapturingCommand],
@@ -367,7 +335,7 @@ describe("ConsoleKernel request scope (integration)", () => {
         const container = createContainerWithScopedSession();
         sessionSlot.bind(ScopedSession, container);
 
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const kernel = createKernelWith(captured.streams, {
             serviceContainer: container,
             explicitCommands: [ExplodingScopedCommand],
@@ -393,7 +361,7 @@ describe("ConsoleKernel request scope (integration)", () => {
         const container = createContainerWithScopedSession();
         sessionSlot.bind(ScopedSession, container);
 
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const kernel = createKernelWith(captured.streams, {
             serviceContainer: container,
             explicitCommands: [StaggeredSessionCommand],
@@ -427,7 +395,7 @@ describe("ConsoleKernel request scope (integration)", () => {
         const container = createContainerWithScopedSession();
         sessionSlot.bind(ScopedSession, container);
 
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const kernel = createKernelWith(captured.streams, {
             serviceContainer: container,
             explicitCommands: [DeferredReadCommand],
@@ -457,7 +425,7 @@ describe("ConsoleKernel request scope (integration)", () => {
         // ever runs bootless to observe a missing frame. Framework-tier
         // commands (generators, keys) are the only bootless executions,
         // and they run without a scope by design.
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const kernel = createKernelWith(captured.streams, {
             explicitCommands: [ScopeProbeCommand],
         });
@@ -474,7 +442,7 @@ describe("ConsoleKernel request scope (integration)", () => {
         // never settles must not sit inside a scope that would stay active
         // — its store never disposed — for the whole process. The opt-out
         // skips the store and the frame entirely.
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const kernel = createKernelWith(captured.streams, {
             serviceContainer: createTestServiceContainer(),
             explicitCommands: [LongRunningProbeCommand],
@@ -499,7 +467,7 @@ describe("ConsoleKernel request scope (integration)", () => {
         const container = createTestServiceContainer();
         container.dispose();
 
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const kernel = createKernelWith(captured.streams, {
             serviceContainer: container,
             explicitCommands: [ScopeProbeCommand],
@@ -526,7 +494,7 @@ describe("ConsoleKernel request scope (integration)", () => {
         const container = createTestServiceContainer();
         container.dispose();
 
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const kernel = createKernelWith(captured.streams, {
             serviceContainer: container,
             explicitCommands: [ExplodingScopedCommand],
@@ -555,7 +523,7 @@ describe("ConsoleKernel request scope (integration)", () => {
             channelContext: {},
         };
 
-        const captured = createCapturedStreams();
+        const captured = CapturedConsoleStreams.create();
         const kernel = createKernelWith(captured.streams, {
             serviceContainer: container,
             explicitCommands: [ScopeProbeCommand],

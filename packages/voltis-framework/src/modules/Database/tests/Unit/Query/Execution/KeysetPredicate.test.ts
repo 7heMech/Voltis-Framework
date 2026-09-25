@@ -25,7 +25,7 @@ import type { BindNode, ExpressionNode } from "@voltis/modules/Database/Query/As
  */
 
 const events = table("events", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     createdAt: timestamptz("created_at"),
     happenedAt: timestamp("happened_at"),
     happenedOn: date("happened_on"),

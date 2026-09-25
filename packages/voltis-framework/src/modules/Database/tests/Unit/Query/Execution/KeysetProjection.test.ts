@@ -36,7 +36,7 @@ import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/S
  */
 
 const events = table("events", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     createdAt: timestamptz("created_at"),
     rank: integer(),
     deletedAt: timestamptz("deleted_at").nullable(),

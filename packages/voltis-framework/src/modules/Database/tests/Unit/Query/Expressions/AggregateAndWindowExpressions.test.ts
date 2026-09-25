@@ -277,6 +277,22 @@ describe("aggregates", () => {
         });
 
         test.each([
+            ["lag", "lag", (): unknown => lag(users.journal as never)],
+            ["lead", "lead", (): unknown => lead(users.journal as never)],
+            ["firstValue", "first_value", (): unknown => firstValue(users.journal as never)],
+            ["lastValue", "last_value", (): unknown => lastValue(users.journal as never)],
+        ])("%s() refuses an encrypted column at the call, before over() — the refusal names the SQL function %p", (_label, functionName, work) => {
+            // The helper reads one row's cell from another row's
+            // position: over ciphertext that hands back a token typed
+            // as the plaintext, so the column is refused before any
+            // window spec exists.
+            const error = captureQueryBuildError(work);
+
+            expect(error.message).toContain(`${functionName}() cannot window over an encrypted column`);
+            expect(error.message).toContain("the database holds only its ciphertext");
+        });
+
+        test.each([
             ["a negative offset", -1, "lag() needs a non-negative integer offset — received -1"],
             ["a fractional offset", 1.5, "lag() needs a non-negative integer offset — received 1.5"],
         ])("lag() with %s is refused", (_label, offset, phrase) => {

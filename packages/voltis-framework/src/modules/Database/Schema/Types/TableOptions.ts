@@ -1,18 +1,30 @@
 import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
 import type { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
+import type { Table } from "@voltis/modules/Database/Schema/Types/Table";
+import type { TableConstraintCallbacks } from "@voltis/modules/Database/Schema/Types/TableConstraintCallbacks";
 
 /**
  * The third argument of `table()`. `primaryKey` is typed to the
  * declared property names, so a composite key naming an unknown column
- * is a compile error first and a `SchemaDefinitionError` second.
+ * is a compile error first and a `SchemaDefinitionError` second; the
+ * constraint callbacks receive the table reference typed over exactly
+ * these declarations.
  */
-export type TableOptions<Definitions extends ColumnDefinitions> = {
-    /** Schema qualification — an option, never parsed out of the table name. */
-    readonly schema?: string;
+export type TableOptions<Name extends string, Definitions extends ColumnDefinitions> =
+    & {
+        /** Schema qualification — an option, never parsed out of the table name. */
+        readonly schema?: string;
 
-    /** Omitted ≡ `ColumnNaming.SnakeCase`. */
-    readonly columnNaming?: ColumnNaming;
+        /** Omitted ≡ `ColumnNaming.SnakeCase`. */
+        readonly columnNaming?: ColumnNaming;
 
-    /** A composite primary key; `.primary()` on one column is the shorthand. */
-    readonly primaryKey?: readonly (keyof Definitions & string)[];
-};
+        /** A composite primary key; `.primaryKey()` on one column is the shorthand. */
+        readonly primaryKey?: readonly (keyof Definitions & string)[];
+
+        /** The table comment, recorded only. */
+        readonly comment?: string;
+
+        /** The connection the table lives on, recorded only: addressing one stays `db(name)`, and nothing enforces the setting yet. */
+        readonly connection?: string;
+    }
+    & TableConstraintCallbacks<Table<Name, Definitions>>;

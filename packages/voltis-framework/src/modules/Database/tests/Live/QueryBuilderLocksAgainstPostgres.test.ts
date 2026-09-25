@@ -46,13 +46,13 @@ const APPLICATION_NAME = "voltis-live-qb-locks";
 const RIVAL_APPLICATION_NAME = "voltis-live-qb-locks-rival";
 
 const rows = table("voltis_live_qb_locks_rows", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     teamId: integer("team_id"),
     value: integer(),
 });
 
 const teams = table("voltis_live_qb_locks_teams", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     name: text(),
 });
 

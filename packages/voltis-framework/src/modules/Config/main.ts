@@ -1,6 +1,8 @@
 export { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 export type { ConfigSetOptions } from "@voltis/modules/Config/ConfigRepository";
 export { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingError";
+export { ConfigNotBootstrappedError } from "@voltis/modules/Config/ConfigNotBootstrappedError";
+export type { ConfigHelperName } from "@voltis/modules/Config/ConfigNotBootstrappedError";
 export { ConfigNamespaceCollisionError } from "@voltis/modules/Config/ConfigNamespaceCollisionError";
 export { ConfigSetError } from "@voltis/modules/Config/ConfigSetError";
 export { EnvValidationError } from "@voltis/modules/Config/Env/EnvValidationError";

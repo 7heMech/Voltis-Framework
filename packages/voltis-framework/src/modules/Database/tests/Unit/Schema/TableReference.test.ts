@@ -7,12 +7,16 @@ import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
 import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
+import { index } from "@voltis/modules/Database/Schema/Helpers/index";
+import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { teams, tenantUsers, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
 import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
 import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol";
+import type { TableReference } from "@voltis/modules/Database/Schema/TableReference";
 
 /**
  * What `table()` hands userland: one column object per declared
@@ -20,9 +24,20 @@ import type { SqlSpliceable } from "@voltis/modules/Database/Sql/SpliceProtocol"
  * and the source node every later layer reads. The cipher purpose a
  * reference derives is pinned here because it is persisted inside
  * every token: changing how it is derived would strand stored rows.
+ *
+ * The two-phase `table()` is pinned here too — the provisional
+ * reference a constraint callback receives versus the final one it
+ * returns. What the callbacks may declare, and the names the table
+ * gives them, belong to the constraint and `TableDefinition` suites.
  */
 
 const dialect = new PostgresDialect();
+
+/**
+ * Every table reference a two-phase case's callback received, kept so
+ * the test can compare it with what `table()` returned.
+ */
+type HandedReferences = TableReference<string, ColumnDefinitions>[];
 
 function captureQueryBuildError(work: () => unknown): QueryBuildError
 {
@@ -250,13 +265,105 @@ describe("TableReference", () => {
         });
 
         test("a schema-qualified table writes both parts, each escaped", () => {
-            const qualified = table("users", { id: serial().primary() }, { schema: "app" });
+            const qualified = table("users", { id: serial().primaryKey() }, { schema: "app" });
 
             expect(spliceOf(qualified).text).toBe("\"app\".\"users\"");
         });
 
         test("an aliased table writes the alias clause the grammar emits in a from list", () => {
             expect(spliceOf(alias(users, "u")).text).toBe("\"users\" as \"u\"");
+        });
+    });
+
+    describe("the two-phase table() — a constraint callback sees a provisional reference", () => {
+        test("the reference handed to the callback is NOT the returned one, and its definition holds only the lifted entries", () => {
+            const handedReferences: HandedReferences = [];
+            const declared = table("t", { id: serial().primaryKey(), email: text().index(), name: text() }, {
+                indexes: (t) => {
+                    handedReferences.push(t);
+
+                    return [index(t.name)];
+                },
+            });
+            const provisional = handedReferences[0];
+
+            expect(handedReferences).toHaveLength(1);
+            expect(provisional).not.toBe(declared);
+            expect(provisional.$definition).not.toBe(declared.$definition);
+            expect(provisional.$definition.indexes.map((entry) => entry.name)).toEqual(["t_email_idx"]);
+            expect(declared.$definition.indexes.map((entry) => entry.name)).toEqual(["t_email_idx", "t_name_idx"]);
+        });
+
+        test("the provisional reference is a complete table — the callback writes its declarations against real column objects", () => {
+            const handedReferences: HandedReferences = [];
+
+            table("t", { id: serial().primaryKey(), email: text() }, {
+                indexes: (t) => {
+                    handedReferences.push(t);
+
+                    return [index(t.email)];
+                },
+            });
+
+            expect(handedReferences[0].$name).toBe("t");
+            expect(handedReferences[0].$alias).toBe("t");
+            expect(handedReferences[0].$column("email").$column).toBe("email");
+            expect(handedReferences[0].$primaryKey.map((column) => column.$column)).toEqual(["id"]);
+        });
+
+        test("the callback runs exactly once per table() call — the second phase reuses what the first resolved", () => {
+            let callbackRuns = 0;
+
+            table("t", { id: serial().primaryKey(), name: text() }, {
+                indexes: (t) => {
+                    callbackRuns += 1;
+
+                    return [index(t.name)];
+                },
+            });
+
+            expect(callbackRuns).toBe(1);
+        });
+
+        test("alias() of the final reference shares the SAME definition, so the resolved constraints ride along", () => {
+            const declared = table("t", { id: serial().primaryKey(), email: text().index(), name: text() }, {
+                indexes: (t) => [index(t.name)],
+            });
+            const aliased = alias(declared, "t2");
+
+            expect(aliased.$definition).toBe(declared.$definition);
+            expect(aliased.$definition.indexes.map((entry) => entry.name)).toEqual(["t_email_idx", "t_name_idx"]);
+        });
+
+        test("a callback returning nothing still yields a complete reference carrying the lifted set", () => {
+            const declared = table("t", { id: serial().primaryKey(), email: text().index().unique() }, { indexes: () => [] });
+
+            expect(declared.$definition.indexes.map((entry) => entry.name)).toEqual(["t_email_idx"]);
+            expect(declared.$definition.uniqueConstraints.map((entry) => entry.name)).toEqual(["t_email_key"]);
+            expect(declared.email.$column).toBe("email");
+            expect(declared.$primaryKey.map((column) => column.$column)).toEqual(["id"]);
+        });
+
+        test("$toSourceNode() carries no constraint facts — the query path reads none of them", () => {
+            const declared = table("t", {
+                id: serial().primaryKey(),
+                email: text().index().unique(),
+                teamId: integer().references(() => teams.id, { onDelete: "cascade" }),
+            }, {
+                indexes: (t) => [index(t.email.lower())],
+            });
+            const node = declared.$toSourceNode();
+
+            expect(Object.keys(node).sort()).toEqual(["alias", "columns", "kind", "name", "primaryKey", "schema"]);
+            expect(node.columns.map((column) => Object.keys(column).sort())).toEqual([
+                ["column", "decode", "family", "property"],
+                ["column", "decode", "family", "property"],
+                ["column", "decode", "family", "property"],
+            ]);
+            expect(JSON.stringify(node)).not.toContain("t_email_idx");
+            expect(JSON.stringify(node)).not.toContain("t_email_key");
+            expect(JSON.stringify(node)).not.toContain("t_team_id_fkey");
+            expect(JSON.stringify(node)).not.toContain("cascade");
         });
     });
 });

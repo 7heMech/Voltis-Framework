@@ -6,8 +6,10 @@ import { NotAVoltisAppRootError } from "@voltis/modules/Console/Errors/NotAVolti
 
 /**
  * Knows where generated artefacts land in the userland MVC+DDD layout:
- * `modules/<Module>/Interface/<Kind>/` for module-owned artefacts and
- * `shared/Interface/<Kind>/` for shared ones. Also owns module
+ * `modules/<Module>/<directory…>/` for module-owned artefacts and
+ * `shared/<directory…>/` for shared ones, the directory being whatever
+ * layer and kind the generator declares (`Interface/Commands`,
+ * `Infrastructure/Persistence/Schema`, …). Also owns module
  * discovery (a plain directory scan — no boot needed) and the
  * fail-loud "is this a Voltis app at all?" check.
  */
@@ -33,29 +35,32 @@ export class TargetPathResolver
         }
     }
 
-    public moduleInterfacePath(moduleName: string, interfaceKind: string, fileName: string): string
+    /** `modules/<Module>/<directorySegments…>/<fileName>`, held inside `modules/`. */
+    public modulePath(moduleName: string, directorySegments: readonly string[], fileName: string): string
     {
         return this.assertContainedIn(
             joinPath(this.basePath, "modules"),
-            joinPath(this.basePath, "modules", moduleName, "Interface", interfaceKind, fileName)
+            joinPath(this.basePath, "modules", moduleName, ...directorySegments, fileName)
         );
     }
 
-    public sharedInterfacePath(interfaceKind: string, fileName: string): string
+    /** `shared/<directorySegments…>/<fileName>`, held inside `shared/`. */
+    public sharedPath(directorySegments: readonly string[], fileName: string): string
     {
         return this.assertContainedIn(
             joinPath(this.basePath, "shared"),
-            joinPath(this.basePath, "shared", "Interface", interfaceKind, fileName)
+            joinPath(this.basePath, "shared", ...directorySegments, fileName)
         );
     }
 
     /**
      * Containment belt for the write boundary: a composed target must
      * stay inside the app branch it aims at (`modules/` or `shared/`).
-     * Upstream validation (class-name regex, module membership against
-     * real directories) makes an escape unconstructible today — the
-     * assertion exists so a future loosening of either validator can
-     * never silently become a write outside the intended tree.
+     * The framework's own generators never escape — the class-name
+     * regex and module membership against real directories keep them
+     * in — but a custom generator's `targetDirectory()` segments or
+     * `deriveClassName()` override can, and this check refuses the
+     * target before anything is written.
      */
     private assertContainedIn(containmentPath: string, candidatePath: string): string
     {

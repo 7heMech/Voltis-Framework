@@ -21,7 +21,8 @@ import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/Parse
  *    the raw name argument;
  * 3. resolve the target module — `--module=<Name>`, the only module
  *    when exactly one exists, or an interactive pick (`--shared`
- *    targets the shared tree for generators that support it);
+ *    targets the shared tree for generators that support it), and
+ *    place the file under the generator's target directory there;
  * 4. render the stub (string-constant templates, `{{ token }}`
  *    replacement, unknown tokens throw);
  * 5. run the write steps through `io.tasks()` — an existing target
@@ -43,8 +44,13 @@ export abstract class Generator extends Command
     /** Class-name suffix appended when absent — "Command", "Controller", ... */
     protected abstract classNameSuffix(): string;
 
-    /** The Interface/ subdirectory the artefact lands in — "Commands", "Controllers", ... */
-    protected abstract interfaceKind(): string;
+    /**
+     * The directory the artefact lands in, as segments under the module
+     * root or the shared root — `["Interface", "Commands"]`,
+     * `["Infrastructure", "Persistence", "Schema"]`, … — so a generator
+     * can target any layer of the userland layout, not only `Interface/`.
+     */
+    protected abstract targetDirectory(): readonly string[];
 
     /**
      * The stub template constant to render. Receives the invocation's
@@ -64,7 +70,7 @@ export abstract class Generator extends Command
         return { className: className };
     }
 
-    /** Whether `--shared` may target `shared/Interface/<kind>/` (commands only, by default off). */
+    /** Whether `--shared` may target the shared tree's equivalent of `targetDirectory()` (off by default). */
     protected supportsSharedTarget(): boolean
     {
         return false;
@@ -114,10 +120,13 @@ export abstract class Generator extends Command
             : await this.resolveTargetModule(rawValues.module, pathResolver);
 
         const targetAbsolutePath = targetModuleName === null
-            ? pathResolver.sharedInterfacePath(this.interfaceKind(), `${className}.ts`)
-            : pathResolver.moduleInterfacePath(targetModuleName, this.interfaceKind(), `${className}.ts`);
+            ? pathResolver.sharedPath(this.targetDirectory(), `${className}.ts`)
+            : pathResolver.modulePath(targetModuleName, this.targetDirectory(), `${className}.ts`);
 
-        const targetRelativePath = pathResolver.relativeToBase(targetAbsolutePath);
+        // The relative path is display-only — the task title, the success
+        // line and the exists error — so it is sanitised once here; the
+        // absolute path does the writing.
+        const targetRelativePath = this.io.sanitise(pathResolver.relativeToBase(targetAbsolutePath));
         const renderedStub = this.stubRenderer.render(
             this.stubTemplate(rawValues),
             this.stubTokens(className, targetModuleName)
@@ -163,7 +172,12 @@ export abstract class Generator extends Command
 
         if (nextStepCommands.length > 0)
         {
-            this.io.commandHint(nextStepCommands, { lead: this.nextStepsLead() });
+            // The hints embed the module name — a directory name read from
+            // disk — so each is sanitised at the echo.
+            this.io.commandHint(
+                nextStepCommands.map((nextStepCommand) => this.io.sanitise(nextStepCommand)),
+                { lead: this.nextStepsLead() }
+            );
         }
 
         return Command.SUCCESS;
@@ -236,9 +250,9 @@ export abstract class Generator extends Command
             if (discoveredModuleNames.includes(moduleOptionValue) === false)
             {
                 this.fail(
-                    `Module '${moduleOptionValue}' does not exist under modules/. ` +
+                    `Module '${this.io.sanitise(moduleOptionValue)}' does not exist under modules/. ` +
                     (discoveredModuleNames.length > 0
-                        ? `Available modules: ${discoveredModuleNames.join(", ")}.`
+                        ? `Available modules: ${this.io.sanitise(discoveredModuleNames.join(", "))}.`
                         : "No modules exist yet — create the module directory first.")
                 );
             }
@@ -258,7 +272,7 @@ export abstract class Generator extends Command
         {
             const onlyModuleName = discoveredModuleNames[0] as string;
 
-            this.io.comment(`Targeting the only module: ${onlyModuleName}`);
+            this.io.comment(`Targeting the only module: ${this.io.sanitise(onlyModuleName)}`);
 
             return onlyModuleName;
         }
@@ -268,6 +282,12 @@ export abstract class Generator extends Command
             throw new NonInteractivePromptError("--module");
         }
 
-        return this.io.suggest("Which module should this land in?", discoveredModuleNames);
+        // The choices are rendered, so they are sanitised for display; the
+        // pick is handed back as the directory is named on disk.
+        const displayNames = discoveredModuleNames.map((moduleName) => this.io.sanitise(moduleName));
+        const pickedDisplayName = await this.io.suggest("Which module should this land in?", displayNames);
+        const pickedIndex = displayNames.indexOf(pickedDisplayName);
+
+        return pickedIndex === -1 ? pickedDisplayName : (discoveredModuleNames[pickedIndex] as string);
     }
 }

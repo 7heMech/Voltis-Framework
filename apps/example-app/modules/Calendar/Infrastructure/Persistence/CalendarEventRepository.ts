@@ -1,32 +1,38 @@
 import { Repository } from '@shared/Infrastructure/Persistence/Repository';
+import { calendarEvents } from '@modules/Calendar/Infrastructure/Persistence/Schema/CalendarEventsTable';
 import type { CalendarEvent } from '@modules/Calendar/Domain/Entities/CalendarEvent';
 import type { CalendarEventRepositoryInterface } from './Contracts/CalendarEventRepositoryInterface';
-import { CalendarEventModel } from './Models/CalendarEventModel';
+import type { InferRow } from 'voltis/database';
+
+/**
+ * The calendar_events row as the declaration infers it — the
+ * persistence shape this repository translates to and from.
+ */
+type CalendarEventRow = InferRow<typeof calendarEvents>;
 
 export class CalendarEventRepository
-    extends Repository<CalendarEvent, CalendarEventModel>
+    extends Repository<CalendarEvent, CalendarEventRow>
     implements CalendarEventRepositoryInterface
 {
-    protected readonly table = 'calendar_events';
+    protected readonly table = calendarEvents;
 
-    protected toDomain(model: CalendarEventModel): CalendarEvent
+    protected toDomain(row: CalendarEventRow): CalendarEvent
     {
         // TODO: implement once CalendarEvent.reconstitute() and value objects are built
         throw new Error('Not yet implemented.');
     }
 
-    protected toModel(entity: CalendarEvent): CalendarEventModel
+    protected toRow(entity: CalendarEvent): CalendarEventRow
     {
         // TODO: implement once CalendarEvent value objects are built
         throw new Error('Not yet implemented.');
     }
 
-    // TODO: REMOVE findById, save, delete, all once voltis/database is implemented.
+    // TODO: REMOVE findById, save, delete, all once the ORM phase ships the framework's repository base.
     // These methods are temporary stubs to satisfy CalendarEventRepositoryInterface while
-    // the framework database module does not yet exist. Once voltis/database is built and
-    // shared/Infrastructure/Persistence/Repository.ts extends the framework base class,
-    // these will be provided automatically through the inheritance chain and must be deleted
-    // from this file — only toDomain(), toModel(), and the table declaration should remain.
+    // that base does not yet exist. Once it does and shared/Infrastructure/Persistence/Repository.ts
+    // extends it, these will be provided automatically through the inheritance chain and must be
+    // deleted from this file — only toDomain(), toRow(), and the table reference should remain.
 
     public async findById(id: string): Promise<CalendarEvent | null>
     {

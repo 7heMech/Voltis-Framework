@@ -72,7 +72,7 @@ A title or rationale comment that names the class an error CURRENTLY resolves to
 
 ## 16. Database module surface pins and containment scans
 
-`src/modules/Database/tests/Unit/` pins the module's surface mechanically, and several pins are **scans**, so a change trips them without naming any test: `DBFacade.test.ts` auto-enumerates `DatabaseConnection.prototype` against the `DB` statics both ways (a public method must land on BOTH classes in one change; new private prototype methods join `INTERNAL_PROTOTYPE_MEMBER_NAMES`; helper statics on `DB` are rejected by the inverse sweep); `ExportSurface.test.ts` pins the sorted value-export list, the as-const unions member-for-member (a test title counts them), type-only absence assertions, and an internals deny-list; `DatabaseErrors.test.ts` directory-scans `Errors/*.ts` against its catalogue (filename must equal className); `ShippedConfigParity.test.ts` byte-compares template ↔ example-app `config/database.ts`, so shipped-config edits must be byte-identical in both files; `TargetRedactionContainment.test.ts` greps raw file text **comment-blind** for `.password` / `ResolvedConnectionTarget` / `postgres://${` across non-test Database source, so even docblocks must avoid those substrings. Separately, the PR template mandates `bun run test:database:live` for any PR touching the module — a plan's verification cadence must run it even when no live tests change.
+`src/modules/Database/tests/Unit/` pins the module's surface mechanically, and several pins are **scans**, so a change trips them without naming any test: `DBFacade.test.ts` auto-enumerates `DatabaseConnection.prototype` against the `DB` statics both ways (a public method must land on BOTH classes in one change; new private prototype methods join `INTERNAL_PROTOTYPE_MEMBER_NAMES`; helper statics on `DB` are rejected by the inverse sweep); `ExportSurface.test.ts` pins the sorted value-export list, the as-const unions member-for-member, type-only absence assertions, and an internals deny-list; `DatabaseErrors.test.ts` directory-scans `Errors/*.ts` against its catalogue (filename must equal className); `ShippedConfigParity.test.ts` byte-compares template ↔ example-app `config/database.ts`, so shipped-config edits must be byte-identical in both files; `ShippedRepositoryParity.test.ts` does the same for `shared/Infrastructure/Persistence/Repository.ts`, and pins each tree's `Schema/` present through an empty `.gitkeep`, with nothing else in the template's; `TargetRedactionContainment.test.ts` greps raw file text **comment-blind** for `.password` / `ResolvedConnectionTarget` / `postgres://${` across non-test Database source, so even docblocks must avoid those substrings. Separately, the PR template mandates `bun run test:database:live` for any PR touching the module — a plan's verification cadence must run it even when no live tests change.
 
 ## 17. The Database transaction session's serialised queue
 
@@ -96,7 +96,7 @@ A family subclass that pins `code` with `as const` cannot be subclassed with a n
 
 ## 22. Public entry points enumerated outside code
 
-`.claude/rules/voltis-userland-app-structure.md`'s framework-API table lists every `voltis/*` subpath, and each module pins its own `package.json` `exports` entry with a `ServerPublicApi.test.ts`-style drift guard. A new entry point touches the rules table (the PR template's rules-sync line) and ships its own guard; nothing enumerates the full set, so a missing row is invisible to tests.
+`.claude/rules/voltis-userland-app-structure.md`'s framework-API table lists every `voltis/*` subpath in the framework `package.json` `exports` map. Only Server (`ServerPublicApi.test.ts`) and Pagination (`ExportSurface.test.ts`) pin their own `exports` entry with a drift guard. A new entry point touches the rules table (the PR template's rules-sync line) and should ship a guard of that shape; nothing enumerates the full set, so a missing row is invisible to tests.
 
 ## 23. Test-support docblocks that name config blocks
 
@@ -113,6 +113,26 @@ When a test helper's DEFAULT changes (test settings defaulting to `Plain` while 
 ## 26. Request-bound helpers on serialisable value objects
 
 A class instance that carries a request-bound helper (a link builder holding the `HttpRequest`) must hold it non-enumerably — an ES `#field` — because `response.xml()`'s builder, inspectors and `toEqual` walk own enumerable properties and ignore `toJSON()`; a TS `private` field is an ordinary enumerable property at runtime and would serialise the whole request.
+
+## 27. Helper files are named for their export, and the completeness pin carries floors
+
+`Database/tests/Unit/HelperExportCompleteness.test.ts` requires every file under `Database/Schema/Helpers` and `Database/Query/Helpers` to be exported from `main.ts` as `export { <fileName> } from ".../<fileName>"`, both directions, exactly once — so a helper named `index()` must live in `index.ts`, and `MINIMUM_HELPER_COUNTS` is a floor that stops being one unless it is raised as helpers land. Check: the file name equals the export, the barrel line is verbatim, the floor is raised. Why it bites: the pin is a scan, so a new helper trips it without naming any test, and a stale floor passes silently.
+
+## 28. Bootless commands that import userland source
+
+`schema:validate` is the one bootless command that imports userland source (`Console/SchemaValidation/SchemaSourceLoader`); the manifest reads command files through the AST without executing them, so no other bootless command can be broken by a userland file that needs a booted app. A bootless `import()` runs with no config tree, no `.env` and no bound facades, so an imported file that calls `config()`, `db()` or a facade at module scope throws — the loader classifies those through `BootlessAccessErrorSignatures` as the `import-needs-application` finding, distinct from a broken declaration. Check: a new bootless command that imports userland files reuses that classification rather than reporting the raw error. Why it bites: the raw error blames the file's declarations for a bootless-tier limitation.
+
+## 29. The column phantom state and the modifiers that construct rather than clone
+
+`ColumnState` has literal constructors in `Database/Schema/Types/Fresh.ts`, `Database/Schema/Types/Override.ts`, `StateOfCell` in `Database/Query/Builders/Types/NamedQueryColumns.ts`, and the spelled-out return types of `idPrimaryKey()` and `uuidPrimaryKey()`; its shape consumers are `InsertOf`, `UpdateOf`, the insert and update shapes in `WriteValues`, the required-keys derivation, and `WritableKeys` — the one reader of `generated`, which every write shape and `WriteScope` go through. A new phantom field lands in all of them or the shapes drift silently. Runtime facts travel through `ColumnDefinitionPatch`, `currentPatch()` and every `cloneWith()`, but `array()`, `oneOf()`, `encrypted()`, `collate()` and `configuration()` construct fresh definitions and carry only what they are told. A new family class must also be registered in `WithState`'s `FamilyDeclaration`, or the shared modifiers type it as the base class. Check: every literal constructor, every consumer, every constructing modifier, and the family registration. Why it bites: a dropped fact or a missing field fails no test and no type check.
+
+## 30. Console reaches into Database through pure classes, never `Internal/`
+
+`Console/Commands/ServeCommand.ts` imports the module-root `DatabaseManager`; the schema tooling (`Console/SchemaValidation/`, `SchemaValidateCommand`, `TableCreateCommand`) imports pure `Database/Schema/` classes and types — `SchemaRegistry`, `SchemaValidator`, `TableReference`, `TableDefinition`, `EnumColumnDefinition`, the finding types — and `SchemaDefinitionError`. Nothing in Console imports any module's `Internal/`, and `Database/Internal/` holds connection, config and routing wiring with no filesystem I/O. Check: a console feature that needs discovery or loading keeps that code in a Console support folder (`Console/Manifest/`, `Console/SchemaValidation/`) and imports only pure Database classes. Why it bites: the module-pattern rule discourages deep imports into another module's internals, and `Database/Schema/` is contractually pure, so I/O has nowhere honest to land inside Database.
+
+## 31. The e2e build harness probes the example-app's demo table declarations
+
+`apps/example-app/scripts/e2e-build-smoke-test.ts` boots the minified example-app and asserts the query-builder demo's compiled declarations, statement text and bind counts against `demoUsers` / `demoTeams`. Check: any edit to an example-app schema declaration or demo route runs `bun run test:e2e:build`, never just `bun voltis build --minify`. Why it bites: a declaration change can pass every unit tier and still change the compiled text the harness pins.
 
 ---
 

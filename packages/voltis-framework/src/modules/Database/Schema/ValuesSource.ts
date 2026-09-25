@@ -96,6 +96,14 @@ export class ValuesSource<Alias extends string, Definitions extends ColumnDefini
                 );
             }
 
+            if (definition.isGenerated)
+            {
+                throw new QueryBuildError(
+                    `a values source cannot declare a generated column — '${propertyName}' of '${alias}' would be computed by a table, and a ` +
+                    "values list has no table; declare it as a plain column"
+                );
+            }
+
             const column = ColumnReferenceFactory.create(
                 { tableAlias: alias, propertyName, columnName: propertyName },
                 definition,

@@ -53,7 +53,7 @@ const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
 const harness = new LiveDatabaseHarness();
 
 const events = table("voltis_live_keyset_events", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     createdAt: timestamptz("created_at"),
 });
 
@@ -153,7 +153,7 @@ async function walkForward(connection: DatabaseConnection, size: number, newestF
 
 /** The wider surface's own rows: four members, ordered the same way by every key they carry. */
 const members = table("voltis_live_keyset_members", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     name: text(),
     nullableScore: integer("nullable_score").nullable(),
     onDate: date("on_date"),
@@ -162,7 +162,7 @@ const members = table("voltis_live_keyset_members", {
 });
 
 const posts = table("voltis_live_keyset_posts", {
-    id: serial().primary(),
+    id: serial().primaryKey(),
     memberId: integer("member_id"),
 });
 

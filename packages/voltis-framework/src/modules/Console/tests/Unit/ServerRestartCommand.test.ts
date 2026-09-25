@@ -11,10 +11,11 @@ import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailed
 import { Input } from "@voltis/modules/Console/Input/Input";
 import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
 import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
-import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
+import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
 import type { StopReport } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
+import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
 
 /**
  * `voltis server:restart` driven directly through `handle()` on the
@@ -27,44 +28,6 @@ import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
  * stop/kill and launch behaviour belongs to the engine tests — nothing
  * here may spawn or signal a real server.
  */
-type CapturedStreams = {
-    readonly streams: ConsoleIoStreams;
-    readonly stdout: () => string;
-    readonly stderr: () => string;
-};
-
-function createCapturedStreams(): CapturedStreams
-{
-    let stdoutText = "";
-    let stderrText = "";
-
-    const stdoutStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stdoutText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    const stderrStream = {
-        isTTY: false,
-        write: function (chunk: string): boolean
-        {
-            stderrText += chunk;
-
-            return true;
-        },
-    } as unknown as NodeJS.WriteStream;
-
-    return {
-        streams: { stdout: stdoutStream, stderr: stderrStream },
-        stdout: () => stdoutText,
-        stderr: () => stderrText,
-    };
-}
-
 type CommandHarness = {
     readonly execute: () => Promise<number>;
     readonly stdout: () => string;
@@ -76,7 +39,7 @@ function createServerRestartHarness(
     flags?: { readonly entry?: string; readonly dist?: boolean; readonly timeout?: string }
 ): CommandHarness
 {
-    const captured = createCapturedStreams();
+    const captured = CapturedConsoleStreams.create();
 
     // Non-TTY captured streams force interactive === false and plain
     // (ANSI-free) output — message assertions match raw text.
@@ -109,8 +72,8 @@ function createServerRestartHarness(
 
     return {
         execute: () => command.handle(input),
-        stdout: captured.stdout,
-        stderr: captured.stderr,
+        stdout: () => captured.stdout(),
+        stderr: () => captured.stderr(),
     };
 }
 
@@ -172,7 +135,7 @@ type RenderStopOutcomeHarness = {
  */
 function createRenderStopOutcomeHarness(basePath: string): RenderStopOutcomeHarness
 {
-    const captured = createCapturedStreams();
+    const captured = CapturedConsoleStreams.create();
 
     const io = new ConsoleIo(
         { verbosity: Verbosity.Normal, interactive: false, ansiMode: AnsiMode.Never },
@@ -203,8 +166,8 @@ function createRenderStopOutcomeHarness(basePath: string): RenderStopOutcomeHarn
 
     return {
         renderStopOutcome: (report: StopReport) => renderer.renderStopOutcome(report),
-        stdout: captured.stdout,
-        stderr: captured.stderr,
+        stdout: () => captured.stdout(),
+        stderr: () => captured.stderr(),
     };
 }
 
