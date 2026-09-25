@@ -22,7 +22,7 @@ import { ValidationRun } from "@voltis/modules/Validation/ValidationRun";
  * a value in the shape can be any field type, including another
  * schema (nested objects) or an `ArrayField` of schemas.
  */
-export type SchemaShape = Record<string, FieldValidator<any, any, any>>;
+export type SchemaShape = Record<string, FieldValidator<unknown, boolean, boolean>>;
 
 /**
  * Composes a record of field validators into a single async schema.

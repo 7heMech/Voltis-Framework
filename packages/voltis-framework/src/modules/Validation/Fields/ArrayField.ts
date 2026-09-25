@@ -30,7 +30,7 @@ import {
  * paths.
  */
 export class ArrayField<
-    Item extends FieldValidator<any, any, any>,
+    Item extends FieldValidator<unknown, boolean, boolean>,
     IsOptional extends boolean = false,
     IsNullable extends boolean = false
 > extends FieldValidator<Array<InferFieldOutput<Item>>, IsOptional, IsNullable>
