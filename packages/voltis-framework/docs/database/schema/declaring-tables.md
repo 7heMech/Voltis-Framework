@@ -27,7 +27,7 @@ What to verify against the database for every declared table, since the declarat
 - table and column comments;
 - an encrypted column stored as `text`.
 
-Rendered DDL from the declarations, and migrations that apply it, are planned for a later release; until then the declaration is the checklist. Where the declarations live and how a table file is scaffolded is on [Schema files](./schema-files.md), and what the validation command checks on [Validating schemas](./validating-schemas.md); how the declared tables, their rows and the domain model relate is on [Modules — domain model, rows and tables](../../core-concepts/modules.md#domain-model-rows-and-tables).
+Migrations are coming: a later release will render DDL from the declarations and add migrations that apply it ([Schema — coming later](./index.md#coming-later)). Until then, the declaration is the checklist. Where the declarations live and how a table file is scaffolded is on [Schema files](./schema-files.md), and what the validation command checks on [Validating schemas](./validating-schemas.md); how the declared tables, their rows and the domain model relate is on [Modules — domain model, rows and tables](../../core-concepts/modules.md#domain-model-rows-and-tables).
 
 ---
 

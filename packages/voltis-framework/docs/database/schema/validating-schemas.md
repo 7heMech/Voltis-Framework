@@ -2,7 +2,7 @@
 
 **`schema:validate`** checks the app's `table()` declarations **against each other** — what no single `table()` call can check about itself: a table declared twice, a foreign key whose target is not another table's key, an enum type declared with two value lists, a schema file that fails to import. It runs bootless and from source, in development and CI, and touches no database.
 
-Whether the declarations match the database is yours to keep — [Declaring tables — the database must match the declaration](./declaring-tables.md#the-database-must-match-the-declaration) is the checklist.
+Whether the declarations match the database is yours to keep until [migrations](./index.md#coming-later) arrive — [Declaring tables — the database must match the declaration](./declaring-tables.md#the-database-must-match-the-declaration) is the checklist.
 
 ---
 

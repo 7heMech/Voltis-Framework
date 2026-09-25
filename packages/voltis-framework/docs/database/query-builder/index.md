@@ -134,7 +134,7 @@ const compiled = db().from(users).where(users.plan.eq('pro')).toSql();
 - **The declaration is trusted, never verified.** Nothing compares a `table()` declaration with the database's catalogue — a wrong declaration surfaces as a server error, a failed decode, or not at all ([Schema — requirements](../schema/index.md#requirements-and-what-it-is-not)). A vector's dimension count is checked on the way out and on the way back in.
 - **Extensions must exist.** `vector(n)` needs pgvector and `citext()` needs `citext` installed in the database; the builder emits no `create extension` ([Schema — requirements](../schema/index.md#requirements-and-what-it-is-not)).
 - **Encrypted columns and protected cursors use the app's `APP_KEY`** through the Encryption module — a rotation without the previous key listed breaks both ([Encrypted columns](./encrypted-columns.md#key-rotation), [Pagination](./pagination.md#cursors)).
-- **It is not an ORM, a migration tool or a schema introspector.** A `table()` declaration describes a table that must already exist — [keeping the database in step with it](../schema/declaring-tables.md#the-database-must-match-the-declaration) is yours to do; the ORM, migrations, introspection and other dialects are later phases that build on these pages.
+- **It is not an ORM, a migration tool or a schema introspector.** A `table()` declaration describes a table that must already exist — [keeping the database in step with it](../schema/declaring-tables.md#the-database-must-match-the-declaration) is yours to do; the ORM, [migrations](../schema/index.md#coming-later), introspection and other dialects are later phases that build on these pages.
 
 ---
 

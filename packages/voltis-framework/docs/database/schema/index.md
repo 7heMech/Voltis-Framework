@@ -2,7 +2,7 @@
 
 A **table declaration** is the typed source of truth that queries and repositories stand on. `table()` turns a plain object of column builders into a table reference: one typed column per property, the keys, constraints and indexes the table carries, and the row shapes every read and write is typed against. Everything the framework knows about your tables comes from these declarations.
 
-A declaration is checked when its file is imported, so a wrong one fails at module load, never at the first query, and `schema:validate` checks the declarations against each other. Nothing is checked against the database, and no DDL is emitted: a declaration describes a table that must already exist.
+A declaration is checked when its file is imported, so a wrong one fails at module load, never at the first query, and `schema:validate` checks the declarations against each other. Nothing is checked against the database, and no DDL is emitted: a declaration describes a table that must already exist, and keeping the two in step is yours until [migrations](#coming-later) arrive.
 
 ---
 
@@ -146,8 +146,23 @@ const members = await db().from(users)
 - **PostgreSQL 18 or later** — the floor the Database module boots against ([Monitoring — the boot health check](../monitoring.md#the-boot-health-check)).
 - **The declaration is trusted, never verified.** Nothing compares it with the database's catalogue — a wrong declaration surfaces as a server error, a failed decode, or not at all. [Declaring tables — the database must match the declaration](./declaring-tables.md#the-database-must-match-the-declaration) is the checklist.
 - **Extensions must exist.** `vector(n)` needs pgvector and `citext()` needs `citext` installed in the database; nothing emits `create extension`.
-- **It is not a migration tool or a schema introspector.** No DDL is emitted and no catalogue is read; migrations are a later phase that builds on these declarations.
+- **It is not a migration tool yet.** No DDL is emitted and no catalogue is read; migrations are coming, built on these declarations ([Coming later](#coming-later)).
 - **`schema:validate` runs from source.** It is a development and CI command; a production bundle carries no schema files to scan ([Validating schemas](./validating-schemas.md)).
+
+---
+
+## Coming later
+
+**Migrations are coming.** A later release will render DDL from the declarations and add migrations that apply it, so keeping the database in step is no longer a job done by hand. The plan is for the declarations to be the source of truth: you describe what the tables should look like, Voltis works out what has to change, and it writes that change as a migration file for you to review before it runs. Until then, [Declaring tables — the database must match the declaration](./declaring-tables.md#the-database-must-match-the-declaration) is the checklist.
+
+Also under consideration for the schema — ideas, not commitments:
+
+- **Checking the live database** — compare the declarations with the database, and report a missing table or a column that differs from its declaration.
+- **Inspecting the schema** — console commands that list the declared tables and show one in full, and the same view of the live database.
+- **A sharper `schema:validate`** — checking a foreign key's column types and column count against its target, and accepting a plain unique index as one.
+- **A runtime schema registry** — every declared table known to the application at boot, so code can look a table up without importing its file.
+- **Vector indexes** — pgvector's `hnsw` and `ivfflat` methods on `index()`, with their operator classes.
+- **More column types** — ranges, `inet`, `interval`, `char(n)` and a first-class `money` column, each with its own query-builder operators.
 
 ---
 
