@@ -68,6 +68,7 @@ describe("voltis/database export surface", () => {
             "TransactionOptionsInvalidError",
             "TransactionSettledError",
             "TransactionStreamOpenError",
+            "UniqueViolationError",
             "UnknownConnectionError",
             "UnrepresentableNumericValueError",
             "UnrepresentableTemporalValueError",

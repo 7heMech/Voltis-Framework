@@ -264,11 +264,9 @@ export class ArrayField<
             const itemRaw = rawValue[index];
             const itemPath = `${context.fieldPath}.${index}`;
             const itemContext: ValidationContext = {
+                ...context,
                 fieldPath: itemPath,
-                rootData: context.rootData,
                 attributeName: resolveAttributeName(itemPath, context.attributeOverrides),
-                attributeOverrides: context.attributeOverrides,
-                customMessages: context.customMessages,
             };
 
             const outcome = await this.itemValidator.runValidation(itemRaw, itemContext, errors, resolveNamedRule);

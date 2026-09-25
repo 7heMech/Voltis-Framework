@@ -5,6 +5,7 @@ import { findCustomMessage, matchesWildcardPattern } from "@voltis/modules/Valid
 import { describeComparand, resolveRefOrValue, walkPath } from "@voltis/modules/Validation/Helpers/resolveRefOrValue";
 import { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
+import { ValidationRun } from "@voltis/modules/Validation/ValidationRun";
 
 /**
  * Unit coverage for the small validation helpers (`messageFormatter`,
@@ -368,6 +369,7 @@ describe("resolveRefOrValue", () => {
             attributeName: "",
             attributeOverrides: {},
             customMessages: {},
+            validationRun: new ValidationRun(),
         };
     }
 

@@ -1,3 +1,4 @@
+import { ColumnOwnership } from "@voltis/modules/Database/Schema/ColumnOwnership";
 import { ColumnReferenceFactory } from "@voltis/modules/Database/Query/Expressions/Columns/ColumnReferenceFactory";
 import { ColumnSet } from "@voltis/modules/Database/Schema/ColumnSet";
 import { EncryptedColumnDefinition } from "@voltis/modules/Database/Schema/Columns/EncryptedColumnDefinition";
@@ -81,6 +82,8 @@ export class TableReference<Alias extends string, Definitions extends ColumnDefi
             );
 
             columnsByProperty.set(column.propertyName, reference);
+            // Stored erased, as the schema registry stores references: `$except`'s constraint makes the generics invariant.
+            ColumnOwnership.record(reference, this as unknown as TableReference<string, ColumnDefinitions>);
             Object.defineProperty(this, column.propertyName, { value: reference, enumerable: true, writable: false, configurable: false });
         }
 

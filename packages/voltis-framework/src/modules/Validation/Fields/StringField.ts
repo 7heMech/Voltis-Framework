@@ -1,5 +1,11 @@
 import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
+import { ColumnValueRule, ExistsRule, UniqueRule } from "@voltis/modules/Validation/Rules/DatabaseRules";
+import { DatabaseRowProbe } from "@voltis/modules/Validation/Internal/DatabaseRowProbe";
+import type { AcceptsFieldOutput } from "@voltis/modules/Validation/Types/AcceptsFieldOutput";
+import type { ExistsRuleOptions } from "@voltis/modules/Validation/Types/ExistsRuleOptions";
 import type { LengthRuleOptions } from "@voltis/modules/Validation/LengthUnit";
+import type { StringCheckColumn } from "@voltis/modules/Validation/Types/StringCheckColumn";
+import type { UniqueRuleOptions } from "@voltis/modules/Validation/Types/UniqueRuleOptions";
 import {
     AlphaDashRule,
     AlphaNumericRule,
@@ -242,6 +248,48 @@ export class StringField<IsOptional extends boolean = false, IsNullable extends 
     public slug(): this
     {
         this.pushRule(new SlugRule());
+        return this;
+    }
+
+    /**
+     * The value must not already be in `column` — a text column, or a
+     * plain `bigint()`, of a declared table. One query on the write side
+     * of the table's connection; `ignore` excludes the row being updated
+     * by its primary key, and `where` scopes the check to the table's own
+     * rows. A pre-check only: the table's unique constraint is what stops
+     * a duplicate insert. Put `.bail()` first and this rule last, so an
+     * invalid value never costs a query; a column or option the rule
+     * cannot check throws `QueryBuildError` here, when the chain is built.
+     */
+    public unique<Column extends StringCheckColumn>(
+        column: Column & AcceptsFieldOutput<Column, string>,
+        options: UniqueRuleOptions<Column["$table"]> = {}
+    ): this
+    {
+        const target = DatabaseRowProbe.resolveTarget("unique", "string", column, options.ignore, options.where);
+
+        this.pushRule(new ColumnValueRule(target));
+        this.pushRule(new UniqueRule(target));
+        return this;
+    }
+
+    /**
+     * The value must be in `column` — a text column, or a plain
+     * `bigint()`, of a declared table. One query on the write side of the
+     * table's connection; `where` scopes the check to the table's own
+     * rows. Put `.bail()` first and this rule last, so an invalid value
+     * never costs a query; a column or option the rule cannot check
+     * throws `QueryBuildError` here, when the chain is built.
+     */
+    public exists<Column extends StringCheckColumn>(
+        column: Column & AcceptsFieldOutput<Column, string>,
+        options: ExistsRuleOptions<Column["$table"]> = {}
+    ): this
+    {
+        const target = DatabaseRowProbe.resolveTarget("exists", "string", column, undefined, options.where);
+
+        this.pushRule(new ColumnValueRule(target));
+        this.pushRule(new ExistsRule(target));
         return this;
     }
 

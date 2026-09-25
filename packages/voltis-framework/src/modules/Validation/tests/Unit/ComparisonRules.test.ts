@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { Instant } from "voltis/datetime";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 import { v } from "@voltis/modules/Validation/Helpers/v";
+import { ValidationRun } from "@voltis/modules/Validation/ValidationRun";
 import {
     DeepEqualToRule,
     NotDeepEqualToRule,
@@ -271,6 +272,7 @@ function buildContext(rootData: unknown = {}): ValidationContext
         attributeName: "field",
         attributeOverrides: {},
         customMessages: {},
+        validationRun: new ValidationRun(),
     };
 }
 

@@ -35,6 +35,7 @@ export { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClo
 export { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 export { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 export { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
+export { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 export { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
 export { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
 export { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";

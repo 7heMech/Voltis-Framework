@@ -38,6 +38,7 @@ import { TransactionAbortedError } from "@voltis/modules/Database/Errors/Transac
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
+import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
 import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
 import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
@@ -197,6 +198,17 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
             new SerializationFailureError(
                 "could not serialize access due to read/write dependencies among transactions",
                 { sqlState: "40001", sql: "update stock set quantity = quantity - $1 where sku = $2", parameterCount: 2 },
+                options
+            ),
+    },
+    {
+        className: "UniqueViolationError",
+        errorClass: UniqueViolationError,
+        expectedCode: "database-unique-violation",
+        construct: (options) =>
+            new UniqueViolationError(
+                "duplicate key value violates unique constraint \"users_email_key\"",
+                { sqlState: "23505", sql: "insert into users (email) values ($1)", parameterCount: 1, constraintName: "users_email_key" },
                 options
             ),
     },

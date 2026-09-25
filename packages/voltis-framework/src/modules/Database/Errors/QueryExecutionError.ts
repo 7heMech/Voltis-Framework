@@ -5,10 +5,11 @@ import type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/Da
  * The server rejected or failed a statement — constraint violation,
  * syntax error, permission failure, statement timeout.
  *
- * `sqlState` carries the Postgres SQLSTATE (`"23505"` for a unique
- * violation, …) for programmatic handling; typed SQLSTATE subclasses
- * (`UniqueViolationError`, …) can be added non-breaking later because
- * the code is carried from day one.
+ * `sqlState` carries the Postgres SQLSTATE (`"23503"` for a foreign-key
+ * violation, …) for programmatic handling. The conditions with a
+ * handling of their own arrive as typed subclasses carrying the same
+ * fields — the retryable class-40 pair, the statement timeout, lock
+ * contention and a unique violation (`UniqueViolationError`).
  *
  * Redaction: what VOLTIS adds to the message and the public fields is
  * the SQL text and the parameter COUNT — never parameter values (they
@@ -27,9 +28,9 @@ export class QueryExecutionError extends DatabaseError
     public static override readonly displayName: string = "QueryExecutionError";
 
     // Declared as the closed union, not `string`: a subclass IS a
-    // QueryExecutionError, so the base's type must admit the class-40
-    // literals — while callers typed against the codes keep `===` and
-    // `switch` narrowing.
+    // QueryExecutionError, so the base's type must admit every typed
+    // subclass's literal — while callers typed against the codes keep
+    // `===` and `switch` narrowing.
     public override readonly code: DatabaseQueryFailureCode = "database-query-failed";
     public readonly sqlState: string | null;
     public readonly sql: string;

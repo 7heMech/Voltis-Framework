@@ -1,3 +1,5 @@
+import type { ValidationRun } from "@voltis/modules/Validation/ValidationRun";
+
 /**
  * The context passed to every rule and to the field validator's
  * runValidation. Carries:
@@ -15,6 +17,11 @@
  * - `customMessages` — caller-supplied `<fieldPath>.<ruleName>` overrides
  *   from `RequestValidation.messages()`. Wildcard keys (`tags.*.name.required`)
  *   are matched by the runner.
+ * - `validationRun` — the state that lasts this one run (the database
+ *   checks already started, shared by identical checks). Created once
+ *   per run by `SchemaValidator.runWithMessages`; a context built for a
+ *   nested schema or an array item spreads its parent so it carries the
+ *   same run.
  */
 export interface ValidationContext
 {
@@ -23,4 +30,5 @@ export interface ValidationContext
     readonly attributeName: string;
     readonly attributeOverrides: Readonly<Record<string, string>>;
     readonly customMessages: Readonly<Record<string, string>>;
+    readonly validationRun: ValidationRun;
 }

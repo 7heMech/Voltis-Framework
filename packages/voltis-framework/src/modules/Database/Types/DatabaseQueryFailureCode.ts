@@ -13,4 +13,5 @@ export type DatabaseQueryFailureCode =
     | "database-deadlock-detected"
     | "database-serialization-failure"
     | "database-statement-timeout"
-    | "database-lock-not-available";
+    | "database-lock-not-available"
+    | "database-unique-violation";
