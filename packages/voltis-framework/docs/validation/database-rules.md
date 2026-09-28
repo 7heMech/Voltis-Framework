@@ -225,20 +225,18 @@ const email = await context.request.body.as(
 
 ## Arrays
 
-A rule on an array's element checks every element, one query per distinct element, one after another:
+A rule on an array's element checks every element, one query per distinct element, one after another. Bound the array with `.max(n)`:
 
 ```typescript
 // Illustrative — assumes the users and teams tables from Declaring tables
 import { v } from 'voltis/validation';
 
 v.schema({
-    teamIds: v.array(v.number().bail().integer().exists(teams.id)),
+    teamIds: v.array(v.number().bail().integer().exists(teams.id)).max(50),
 });
 ```
 
-The bound on those queries is the framework's item cap, `validation.maxArrayItems`, 1000 by default. The cap is checked before any element is validated, so a longer array is refused without a query. Lower it in `config/validation.ts` if large arrays of checked values are not expected.
-
-`.max(n)` does not reduce the queries. Every element is checked before the array's own rules run, and a `.max(n)` below the cap does not lower the cap. A 1000-element array under `.max(50)` is checked in full before `.max(50)` rejects it. A `.max(n)` above the cap raises that field's ceiling to `n`, and its queries with it.
+An array longer than its declared bound is refused with that bound's own message before any element is checked, so it costs no queries. The bound is `.max(n)`, `.between(_, n)` or `.size(n)`. Without a declared bound, the limit is the framework's item cap, `validation.maxArrayItems` (1000 by default). That is also checked before any element, so a longer array is refused without a query. A `.max(n)` above the cap raises that field's ceiling to `n`, and the queries it allows with it. See [Schemas and fields — a declared bound is checked before the items](./schemas-and-fields.md#a-declared-bound-is-checked-before-the-items).
 
 `.unique()` means two different things around an array:
 

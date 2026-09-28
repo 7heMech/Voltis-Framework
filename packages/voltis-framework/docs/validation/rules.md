@@ -358,6 +358,8 @@ Like the other built-in messages (`required`, `type`, `null`), only `:attribute`
 
 An explicit `.max(n)`, `.between(_, n)`, or `.size(n)` higher than the framework default lifts the iteration cap for that field on a per-route basis — no global config change required. The cap is lifted upward but never lowered. See [Schemas and fields → Framework-level item cap](./schemas-and-fields.md#framework-level-item-cap) for the full rationale and interaction with the chainable rules.
 
+A declared upper bound is checked before the items as well. An array longer than its `.max(n)`, `.between(_, n)` or `.size(n)` fails with that rule's own message alone, and no item is validated — see [Schemas and fields → A declared bound is checked before the items](./schemas-and-fields.md#a-declared-bound-is-checked-before-the-items).
+
 ---
 
 ## `EnumField`
@@ -479,7 +481,10 @@ See [Database rules](./database-rules.md) for the options, which columns each fi
 
 ## Stub rules (coming soon)
 
-File-upload and phone-number validation are planned, and the names below are the rules they are expected to bring. Nothing is registered under these names today. `v.file()` and `v.phone()` reserve their places on the `v` namespace, and their rule methods throw until the implementations ship — see [Schemas and fields — file and phone](./schemas-and-fields.md#file-and-phone--coming-soon). A `.rule('image')` finds no rule, and the validation run throws: in a form request or a command validation, `No validation rule registered under the name 'image'.` It is a thrown error, not a validation failure.
+**Not yet implemented — planned for a future release.** File-upload and phone-number validation are coming, and the names below are the rules they are planned to bring. None of them works today:
+
+- **Nothing is registered under these names.** A `.rule('image')` finds no rule, and the validation run throws: in a form request or a command validation, `No validation rule registered under the name 'image'.` It is a thrown error, not a validation failure.
+- **`v.file()` and `v.phone()` only hold their places** on the `v` namespace. Their rule methods throw until the implementations ship — see [Schemas and fields — file and phone](./schemas-and-fields.md#file-and-phone--coming-soon).
 
 ### File rules (coming soon)
 

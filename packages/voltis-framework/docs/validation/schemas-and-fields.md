@@ -61,7 +61,7 @@ Every field type lives on the `v` namespace and returns a chainable validator.
 | `v.duration()` | `DurationField` | `Duration`                     | ISO 8601 duration (`P1DT2H` etc.). |
 | `v.password()` | `PasswordField` | `string`                        | String field plus password-composition checks. |
 | `v.file()`    | `FileField` *(stub)* | `UploadedFile`              | Coming soon — file-upload validation is planned. Calling chain methods throws today. |
-| `v.phone()`   | `PhoneField` *(stub)* | `string`                   | Deferred. `country()` / `e164()` throw today.       |
+| `v.phone()`   | `PhoneField` *(stub)* | `string`                   | Coming soon — phone-number validation is planned. `country()` / `e164()` throw today. |
 | `v.schema(shape)` | `SchemaValidator` | `InferSchema<Shape>`        | A schema **is** a field, so it nests anywhere a field is accepted. |
 
 See [Rules reference](./rules.md) for every rule on every field type.
@@ -384,7 +384,7 @@ Every `v.array(...)` field is also subject to a framework-level cap on the numbe
 
 This is a separate concern from the chainable `.max(n)` rule:
 
-- `.max(n)` is a **per-schema author-time choice** that produces a regular validation error when the array is longer than the configured maximum. It runs **after** per-item validation.
+- `.max(n)` is a **per-schema author-time choice** that produces a regular validation error when the array is longer than the configured maximum. It is checked **before** per-item validation too, so an array longer than the maximum is refused without validating a single item — see [A declared bound is checked before the items](#a-declared-bound-is-checked-before-the-items).
 - The framework cap is a **resource-safety guard** that applies to every array field — including optional `v.array(...)` fields with no explicit `.max(...)` — to prevent an unbounded per-item loop on a public endpoint from exhausting heap or saturating the event loop before the HTTP layer can respond.
 
 The cap is configured via `config/validation.ts` and defaults to **1 000 items**:
@@ -417,7 +417,22 @@ v.schema({
 
 With the default `validation.maxArrayItems: 1000`, this endpoint accepts payloads of up to 5 000 items even though the framework default is lower. No global config change required.
 
-The cap is lifted **upward** but never lowered. `.max(50)` against a framework cap of 1 000 keeps the cap at 1 000 — the schema's chainable rule still rejects arrays of 51-1 000 with its own `"Must have no more than 50 items."` message, so existing wording is preserved.
+The cap is lifted **upward** but never lowered. `.max(50)` against a framework cap of 1 000 keeps the cap at 1 000 — the schema's chainable rule still rejects arrays of 51-1 000 with its own `"Must have no more than 50 items."` message, so existing wording is preserved, and it rejects them before any item is validated.
+
+#### A declared bound is checked before the items
+
+An array longer than its declared upper bound is refused by its length rules alone, with their own messages and overrides, before any item is validated. The bound is `.max(n)`, `.between(_, n)` or `.size(n)`, or the smallest of them when several are declared. Items can be costly to check — a [database rule](./database-rules.md#arrays) runs a query per distinct item — and the bound refuses the array whatever its items hold.
+
+```typescript
+// Illustrative — assumes the teams table from Declaring tables
+// Three ids against .max(2): one error, and no id is looked up.
+v.schema({
+    teamIds: v.array(v.number().exists(teams.id)).max(2),
+});
+// → { "teamIds": ["Must have no more than 2 items."] }
+```
+
+An array within its bound has every item validated as before, and the other array-level rules — `.unique()`, and `.min(n)` or `.size(n)` on a shorter array — still run only once every item has passed.
 
 ---
 

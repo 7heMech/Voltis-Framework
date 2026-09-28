@@ -118,7 +118,7 @@ import { v } from 'voltis/validation';
 | `v.duration()`      | `DurationField`                  | ISO 8601 duration (`P1DT2H` etc.). Returns a `Duration`. |
 | `v.password()`      | `PasswordField`                  | String field plus composition checks.                |
 | `v.file()`          | `FileField` *(stub)*             | Coming soon — file-upload validation is planned.     |
-| `v.phone()`         | `PhoneField` *(stub)*            | Deferred.                                            |
+| `v.phone()`         | `PhoneField` *(stub)*            | Coming soon — phone-number validation is planned.    |
 | `v.schema(shape)`   | `SchemaValidator`                | Composes fields into a schema (which is itself a field). |
 | `v.ref(path)`       | `FieldReference`                 | Cross-field reference. See [Cross-field constraints](./cross-field.md). |
 | `v.validate(data, schema)`     | `Promise<TypedData>`  | Throws `ValidationException` (channel-agnostic) on failure. |
