@@ -375,6 +375,73 @@ describe("the database validation rules", () => {
             expect(database.statements()).toEqual([]);
         });
 
+        describe("a field chaining several database rules keeps one value check", () => {
+            // 40 000 fits an int8 key (teams.id) but not a smallint (accounts.score).
+            const FITS_INT8_NOT_INT2 = 40_000;
+
+            test("a value neither column can hold fails the field once, and nothing is sent", async () => {
+                const database = bindDatabase();
+
+                const errors = await errorsOf(v.schema({ value: v.number().exists(teams.id).unique(accounts.teamId) }), { value: 1.5 });
+
+                expect(errors).toEqual({ value: ["The value is invalid."] });
+                expect(database.statements()).toEqual([]);
+            });
+
+            test("a value one column can hold and the other cannot fails once — and only the column that can hold it is queried", async () => {
+                const database = bindDatabase().holdValues(FITS_INT8_NOT_INT2);
+
+                const errors = await errorsOf(v.schema({ value: v.number().exists(teams.id).unique(accounts.score) }), { value: FITS_INT8_NOT_INT2 });
+
+                expect(errors).toEqual({ value: ["The value is invalid."] });
+                expect(database.checks().map((check) => [check.text.includes("from \"teams\""), check.parameters])).toEqual([[true, [FITS_INT8_NOT_INT2]]]);
+            });
+
+            test("a string field's value neither column can hold fails once, and nothing is sent", async () => {
+                const database = bindDatabase();
+                const valueWithNul = "a\u0000b";
+
+                expect(valueWithNul.charCodeAt(1)).toBe(0);
+
+                const errors = await errorsOf(
+                    v.schema({ value: v.string().exists(accounts.email).unique(accounts.externalId) }),
+                    { value: valueWithNul }
+                );
+
+                expect(errors).toEqual({ value: ["The value is invalid."] });
+                expect(database.statements()).toEqual([]);
+            });
+
+            test("the one check keeps the first rule's place and bail: .bail() before the first rule stops the chain there", async () => {
+                const database = bindDatabase().holdValues(FITS_INT8_NOT_INT2);
+
+                const errors = await errorsOf(v.schema({ value: v.number().bail().exists(teams.id).unique(accounts.score) }), { value: FITS_INT8_NOT_INT2 });
+
+                expect(errors).toEqual({ value: ["The value is invalid."] });
+                expect(database.statements()).toEqual([]);
+            });
+
+            test("a when() branch adding a rule widens the branch's copy of the check only — the field outside the branch never checks the branch's column", async () => {
+                bindDatabase().holdValues(FITS_INT8_NOT_INT2);
+
+                const schema = v.schema({
+                    strict: v.boolean(),
+                    value: v.number().exists(teams.id).when("strict", {
+                        is: true,
+                        then: function(field) { return field.unique(accounts.score); },
+                    }),
+                });
+
+                const outsideBefore = await schema.validateWithoutThrow({ strict: false, value: FITS_INT8_NOT_INT2 });
+                const insideBranch = await schema.validateWithoutThrow({ strict: true, value: FITS_INT8_NOT_INT2 });
+                const outsideAfter = await schema.validateWithoutThrow({ strict: false, value: FITS_INT8_NOT_INT2 });
+
+                expect(outsideBefore.success).toBe(true);
+                expect(insideBranch.success === false && insideBranch.errors.all()).toEqual({ value: ["The value is invalid."] });
+                expect(outsideAfter.success).toBe(true);
+            });
+        });
+
         test("with .bail() before the rule the value check stops the chain, with the same one message", async () => {
             const database = bindDatabase();
 

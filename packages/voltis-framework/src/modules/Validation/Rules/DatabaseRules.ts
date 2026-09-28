@@ -5,32 +5,43 @@ import type { RuleResult, ValidationRule } from "@voltis/modules/Validation/Cont
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 
 /**
- * The value check `.unique()` and `.exists()` push just ahead of their
- * database rule, under the built-in `type` message key: a value the
- * checked column's type cannot hold fails the field here, and the
- * database rule never queries it. A statement the server rejects for
- * its value would abort a caller's transaction, so the value is judged
- * in JavaScript first.
+ * The value check ahead of a field's database rules, under the built-in
+ * `type` message key: a value one of the checked columns' types cannot
+ * hold fails the field here, and that column's rule never queries it.
+ * A statement the server rejects for its value would abort a caller's
+ * transaction, so the value is judged in JavaScript first.
+ *
+ * A field carries one value check however many database rules it
+ * chains, so a value fails it once: the first rule pushes it, and each
+ * later rule replaces it with one that also covers its own column.
+ * Covering builds a new check rather than widening this one, because a
+ * `.when()` branch starts from a copy of the field's rules and must
+ * never widen the original field's check.
  */
 export class ColumnValueRule implements ValidationRule<string | number>
 {
     public readonly name: string = "type";
 
-    private readonly target: DatabaseCheckTarget;
+    private readonly targets: readonly DatabaseCheckTarget[];
 
-    public constructor(target: DatabaseCheckTarget)
+    public constructor(targets: readonly DatabaseCheckTarget[])
     {
-        this.target = target;
+        this.targets = targets;
+    }
+
+    /** A check covering this one's columns and `target`'s. */
+    public covering(target: DatabaseCheckTarget): ColumnValueRule
+    {
+        return new ColumnValueRule([...this.targets, target]);
     }
 
     public validate(value: string | number): RuleResult
     {
-        if (ColumnValueDomain.accepts(value, this.target.sqlType, this.target.decode) === false)
-        {
-            return "The :attribute is invalid.";
-        }
+        const fitsEveryColumn = this.targets.every(
+            (target) => ColumnValueDomain.accepts(value, target.sqlType, target.decode)
+        );
 
-        return true;
+        return fitsEveryColumn ? true : "The :attribute is invalid.";
     }
 }
 

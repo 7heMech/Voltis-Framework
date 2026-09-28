@@ -2,6 +2,7 @@ import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
 import { ColumnValueRule, ExistsRule, UniqueRule } from "@voltis/modules/Validation/Rules/DatabaseRules";
 import { DatabaseRowProbe } from "@voltis/modules/Validation/Internal/DatabaseRowProbe";
 import type { AcceptsFieldOutput } from "@voltis/modules/Validation/Types/AcceptsFieldOutput";
+import type { DatabaseCheckTarget } from "@voltis/modules/Validation/Types/DatabaseCheckTarget";
 import type { ExistsRuleOptions } from "@voltis/modules/Validation/Types/ExistsRuleOptions";
 import type { LengthRuleOptions } from "@voltis/modules/Validation/LengthUnit";
 import type { StringCheckColumn } from "@voltis/modules/Validation/Types/StringCheckColumn";
@@ -268,7 +269,7 @@ export class StringField<IsOptional extends boolean = false, IsNullable extends 
     {
         const target = DatabaseRowProbe.resolveTarget("unique", "string", column, options.ignore, options.where);
 
-        this.pushRule(new ColumnValueRule(target));
+        this.pushValueCheck(target);
         this.pushRule(new UniqueRule(target));
         return this;
     }
@@ -288,9 +289,28 @@ export class StringField<IsOptional extends boolean = false, IsNullable extends 
     {
         const target = DatabaseRowProbe.resolveTarget("exists", "string", column, undefined, options.where);
 
-        this.pushRule(new ColumnValueRule(target));
+        this.pushValueCheck(target);
         this.pushRule(new ExistsRule(target));
         return this;
+    }
+
+    /**
+     * Pushes the field's one value check, or replaces the one an
+     * earlier database rule pushed with a check that also covers
+     * `target`'s column — see `ColumnValueRule`.
+     */
+    private pushValueCheck(target: DatabaseCheckTarget): void
+    {
+        for (const [entryIndex, entry] of this.validationRules.entries())
+        {
+            if (entry.rule instanceof ColumnValueRule)
+            {
+                this.validationRules[entryIndex] = { ...entry, rule: entry.rule.covering(target) };
+                return;
+            }
+        }
+
+        this.pushRule(new ColumnValueRule([target]));
     }
 
     protected override checkType(value: unknown): string | null
