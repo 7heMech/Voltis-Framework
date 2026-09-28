@@ -276,7 +276,7 @@ A check that cannot be answered says nothing about the user's input, so its fail
 
 | Failure | When |
 |---|---|
-| `GlobalServiceNotBoundError`, naming `db()` | the Database module is not bound, because the value is validated outside a booted application |
+| `GlobalServiceNotBoundError` (from `voltis/container`), naming `db()` | the Database module is not bound, because the value is validated outside a booted application |
 | [`DatabaseNotConfiguredError`](../database/errors.md#databasenotconfigurederror) | `database.default` is `null`, and the table names no connection |
 | [`UnknownConnectionError`](../database/errors.md#unknownconnectionerror) | the table's `connection` setting names a connection `config/database.ts` does not declare |
 | [`DatabaseClosedError`](../database/errors.md#databaseclosederror) | the database layer has already shut down |
@@ -334,6 +334,17 @@ The table's unique constraint is what stops the second insert. That insert fails
 - **PostgreSQL, through the Database module.** Each check is a query on one of your configured connections.
 - **A booted application when a value is validated.** The rules reach the database through `db()`, and building a chain needs no database.
 - **A database that matches the declaration.** The check queries the table and column by the names the declaration records. See [Declaring tables — the database must match the declaration](../database/schema/declaring-tables.md#the-database-must-match-the-declaration).
+
+---
+
+## Planned
+
+Not yet implemented:
+
+- **One query per rule for an array.** An array's elements checked with a single query per rule, in place of one query per distinct element.
+- **Concurrent async rules.** A schema's async rules, the database checks included, running in parallel across fields rather than one after another.
+- **A cap on concurrent async rules.** A limit on how many async rules one validation run starts at once, so concurrency cannot fan out into an unbounded number of queries.
+- **Under consideration:** an opt-in way to refuse text that is not well-formed, so a lone surrogate from user input fails as a field error rather than reaching the database layer.
 
 ---
 
