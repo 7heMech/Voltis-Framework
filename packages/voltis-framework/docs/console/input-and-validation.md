@@ -75,9 +75,32 @@ const data = await input.validate(AuditLedgerValidation);
 // data.year is number — typed from the schema, no casts
 ```
 
-The run is **memoised per validation class**: when the command also declares `static validation`, the explicit call reuses the pre-`handle()` run rather than validating twice.
+The run is **memoised for the class last validated**: when the command also declares `static validation`, the explicit call for that class reuses the pre-`handle()` run rather than validating twice. Validating another class in between replaces the memo.
 
 For typing helpers, `InferValidation<AuditLedgerValidation>` (from `voltis/validation`) names the validated payload type.
+
+### Database rules in a command
+
+The [database rules](../validation/database-rules.md) check a command's arguments exactly as they check a form request's fields. The argument is coerced first (`"7"` → `7`), so `v.number().exists(teams.id)` checks the number:
+
+```ts
+// Illustrative — assumes the users and teams tables from Declaring tables
+import { CommandValidation } from 'voltis/console';
+import { v } from 'voltis/validation';
+
+export class AssignTeamValidation extends CommandValidation
+{
+    public schema()
+    {
+        return v.schema({
+            email: v.string().bail().email().exists(users.email),
+            team: v.number().bail().integer().exists(teams.id),
+        });
+    }
+}
+```
+
+A failed check is a validation failure like any other, rendered with exit code `2`. The memo covers the checks too: a second `input.validate(AssignTeamValidation)` reuses the first run and queries nothing, unless another validation class was validated in between. The checks reach the database through `db()`, which a userland command can always use: it runs on the [application tier](./serve-and-production.md#the-two-dispatch-tiers), after the application boots.
 
 ## Coercion — strings in, types out
 
@@ -98,5 +121,6 @@ Command input is flat by nature — argv has no nested objects — so schemas fo
 - [Signatures](./signatures.md) — where the field names and their parse-level types come from.
 - [Form Requests](../validation/form-requests.md) — the shared `schema()` / `messages()` / `attributes()` / `prepare()` contract in full.
 - [Schemas and fields](../validation/schemas-and-fields.md) — every field type and rule available inside `schema()`.
+- [Database rules](../validation/database-rules.md) — `.unique()` and `.exists()`, checked against a table column in a command as in a request.
 - [Prompts](./prompts.md#auto-prompting-for-missing-arguments) — interactive answers are validated inline against the same declared class.
 - [Exception handling](./exception-handling.md) — how `ValidationException` becomes exit code `2`.

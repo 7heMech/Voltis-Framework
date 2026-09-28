@@ -98,6 +98,19 @@ Two declarations on one table resolving to one name are refused as well. When on
 
 ---
 
+## Unique constraints and the `.unique()` validation rule
+
+Two methods named `unique()` meet at a unique column, and they do different jobs:
+
+- **`text().unique()` in a declaration** records the unique constraint the database carries. The constraint is the guarantee: the server refuses a second row holding the value.
+- **`v.string().unique(users.email)` on a validation field** is the [database rule](../../validation/database-rules.md) that pre-checks the constraint. It runs one query, so a user is told their email is taken before an insert is tried.
+
+Keep both. The rule cannot replace the constraint, since two requests can pass the check at once. The constraint alone gives the loser a server error rather than a field error. When an insert loses the race, it fails with [`UniqueViolationError`](../errors.md#uniqueviolationerror). Its `constraintName` is the name the server reports. For `users.email` that is `users_email_key` when the database carries the [conventional name](#names), and for a unique index it is the index's name. The errors page shows how to turn it into the rule's 422.
+
+A rule scoped with `where` needs the constraint scoped the same way. A soft-delete scope needs a partial unique index, such as `index(customers.email).unique().where(customers.deletedAt.isNull())`. Otherwise the constraint refuses a value the rule let through.
+
+---
+
 ## What is checked, and where
 
 The declaration checks — the callback rules, the 63-byte limit, name collisions, the encrypted refusals, empty lists and values that are not plain columns — throw `SchemaDefinitionError` at module load, and are listed with their messages under [Declaring tables — declaration checks](./declaring-tables.md#declaration-checks). Whether a foreign key's target is another table's key is a question across declarations, answered by `schema:validate` — see [Keys and relations — what a foreign key may reference](./keys-and-relations.md#what-a-foreign-key-may-reference) and [Validating schemas](./validating-schemas.md).
@@ -115,3 +128,5 @@ A vector index is not yet declarable — `using()` has no `hnsw` or `ivfflat` �
 - [Validating schemas](./validating-schemas.md) — what `schema:validate` checks across the declarations these facts belong to.
 - [Encrypted columns](../query-builder/encrypted-columns.md#what-is-refused-and-why) — why an encrypted column takes no constraint or index.
 - [Upserts and merge](../query-builder/upserts-and-merge.md) — `onConflict(...columns)` targets a unique constraint or index by its columns, `onConflictOnConstraint(name)` by its name.
+- [Database rules](../../validation/database-rules.md) — the `.unique()` validation rule that pre-checks a unique constraint, and `.exists()`.
+- [Errors — `UniqueViolationError`](../errors.md#uniqueviolationerror) — the insert a unique constraint refuses, carrying the name the server reports for the constraint.

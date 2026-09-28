@@ -87,8 +87,9 @@ export class UniqueRule implements ValidationRule<string | number>
 /**
  * `.exists(column)` — the value must be in the column, such as a
  * foreign key's target. The check is one query on the write side,
- * shared by identical checks in the same validation run; a row deleted
- * between the check and the write still fails the write itself.
+ * shared by identical checks in the same validation run. A row deleted
+ * between the check and the write fails the write only when a foreign
+ * key protects the column.
  *
  * TODO(VOLT-537): an array's elements are checked one query each;
  * batch them into one `= any($1)` query per rule.

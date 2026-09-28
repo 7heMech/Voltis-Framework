@@ -38,7 +38,7 @@ else
 - `schema.validate(data)` — throws `ValidationException` on failure, returns the typed payload on success.
 - `schema.validateWithoutThrow(data)` — returns a discriminated `ValidationResult<TypedData>` (narrow with `result.success`).
 
-Both are `async` — schemas can contain async rules (like `email({ dns: true })` or a custom database `unique` check) so the public API is always Promise-returning. For sync-only schemas the overhead is just a microtask.
+Both are `async` — schemas can contain async rules (like `email({ dns: true })` or the [database rules](./database-rules.md) `.unique()` and `.exists()`) so the public API is always Promise-returning. For sync-only schemas the overhead is just a microtask.
 
 ---
 
@@ -609,5 +609,6 @@ You can declare a field of either type — `checkType()` does a basic shape chec
 ## What's next
 
 - **[Rules reference](./rules.md)** — every rule on every field type, including default messages and async-or-not.
+- **[Database rules](./database-rules.md)** — `.unique()` and `.exists()` on string and number fields, checked against a table column.
 - **[Cross-field constraints](./cross-field.md)** — `v.ref(...)`, `.when(...)`, and `.refine(...)`.
 - **[Messages and errors](./messages-and-errors.md)** — customising failure messages, the `ErrorBag`, and bail mechanics.

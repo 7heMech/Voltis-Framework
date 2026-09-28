@@ -21,7 +21,8 @@ A condensed lookup table for every rule, grouped by field type. The **Universal*
 | **`EnumField`** — [jump](#enumfield)                           | Universal chain only — the allowed-values check is built into `v.enum(values)` itself.                                                                                                                                                                                                                                                                                                                            |
 | **DateTime validators** — [jump](#datetime-validators)         | `v.instant({ format?, precision? })`, `v.localDate({ format? })`, `v.localTime({ format?, precision? })`, `v.localDateTime({ format?, precision? })`, `v.zonedDateTime({ format?, requireZoneSuffix? })`, `v.duration({ allowCalendarUnits? })`. Each supports `.after`, `.before`, `.afterOrEqual`, `.beforeOrEqual`, `.between` with bounds typed as the value, an ISO string, or `v.ref(...)`. See [DateTime validation](../datetime/validation.md) for the full surface.                                                                                                                                                                                                                                                                    |
 | **`PasswordField`** — [jump](#passwordfield)                   | `.min(n, options?)`, `.letters()`, `.mixedCase()`, `.numbers()`, `.symbols()`                                                                                                                                                                                                                                                                                                                                     |
-| **Stubs (coming soon)** — [jump](#stub-rules-coming-soon)      | Database: `unique`, `exists` · File: `image`, `mimes`, `mimeTypes`, `dimensions`, `fileSize`, `extensions` · Phone: `phone`                                                                                                                                                                                                                                                                                       |
+| **Database rules** — [jump](#database-rules)                   | `.unique(column, options?)`, `.exists(column, options?)` on `StringField` and `NumberField` — async, checked against a column of a `table()` declaration                                                                                                                                                                                                                                                          |
+| **Stubs (coming soon)** — [jump](#stub-rules-coming-soon)      | File: `image`, `mimes`, `mimeTypes`, `dimensions`, `fileSize`, `extensions` · Phone: `phone`                                                                                                                                                                                                                                                                                                                      |
 
 > `v / ref` means the parameter accepts either a literal value or a `v.ref('path')` — see [Cross-field constraints](./cross-field.md).
 
@@ -89,6 +90,8 @@ These fire from the framework itself (not from a rule class), but you can overri
 | `required`  | Field is `undefined` and `.required()` / no default.        | `The :attribute field is required.`      |
 | `null`      | Field is `null` and the field is not `.nullable()`.         | `This :attribute must not be null.`      |
 | `type`      | Field is the wrong runtime type (e.g. number on a string).  | Per-field — see each field's section.    |
+
+A [database rule's](#database-rules) value check reports under `type` too, with `The :attribute is invalid.`, when the value is one the checked column cannot hold.
 
 Example override in `RequestValidation.messages()`:
 
@@ -445,16 +448,38 @@ No "breached password" / remote API check is shipped — that's intentionally ou
 
 ---
 
+## Database rules
+
+`StringField` and `NumberField` check a value against a column of a `table()` declaration, with one query on the write side of the table's connection. The column is passed by reference (`users.email`), never by name:
+
+```typescript
+// Illustrative — assumes the users and teams tables from Declaring tables
+import { v } from 'voltis/validation';
+
+v.schema({
+    email:  v.string().bail().email().unique(users.email),
+    teamId: v.number().bail().integer().exists(teams.id),
+});
+```
+
+| Method                          | Default message                           | Async? |
+|---------------------------------|-------------------------------------------|--------|
+| `.unique(column, options?)`     | `The :attribute has already been taken.`  | Yes    |
+| `.exists(column, options?)`     | `The selected :attribute is invalid.`     | Yes    |
+
+- **`.unique()` options:** `ignore` (the primary key of the row being updated) and `where` (a boolean expression over the same table).
+- **`.exists()` options:** `where` alone.
+- **Which columns:** a string field checks `text`, `varchar`, `citext` and `uuid` columns and a plain `bigint()` or `bigserial()`; a number field checks `smallint()`, `integer()`, `serial()` and an int8 read as a number (`bigint().asNumber()`, which `idPrimaryKey()` and `foreignId()` declare). The types refuse the rest.
+- **The value check:** ahead of the query, a value the column cannot hold fails under `type` with `The :attribute is invalid.`, and is never sent.
+- **`.unique()` is a pre-check.** The table's unique constraint is what stops a duplicate insert.
+
+See [Database rules](./database-rules.md) for the options, which columns each field can check, the value check, and the duplicate-key race.
+
+---
+
 ## Stub rules (coming soon)
 
-The following rule names are registered in the framework's `RuleRegistry` and accessible via `.rule(name, parameters)` — but they currently throw at runtime because the work to implement them is still ahead. The chain-time API (`v.string().rule('unique', { table: 'users' })`) is stable, so only the rule body needs implementing once each one ships.
-
-### Database rules (coming soon)
-
-| Name      | Purpose                                                                                |
-|-----------|----------------------------------------------------------------------------------------|
-| `unique`  | The value is not already present in a database table column.                           |
-| `exists`  | The value matches an existing row in a database table column.                          |
+File-upload and phone-number validation are planned, and the names below are the rules they are expected to bring. Nothing is registered under these names today. `v.file()` and `v.phone()` reserve their places on the `v` namespace, and their rule methods throw until the implementations ship — see [Schemas and fields — file and phone](./schemas-and-fields.md#file-and-phone--coming-soon). A `.rule('image')` finds no rule, and the validation run throws: in a form request or a command validation, `No validation rule registered under the name 'image'.` It is a thrown error, not a validation failure.
 
 ### File rules (coming soon)
 
@@ -473,8 +498,6 @@ The following rule names are registered in the framework's `RuleRegistry` and ac
 |----------|----------------------------------------------------------|
 | `phone`  | The value is a valid phone number (format TBD).          |
 
-These names will not change. Once each implementation ships, the stubs become real rules with no userland API change.
-
 ---
 
 ## Custom rules
@@ -482,7 +505,18 @@ These names will not change. Once each implementation ships, the stubs become re
 For domain-specific validation, define a rule class and register it under a name:
 
 ```typescript
-v.string().required().email().rule('uniqueEmail', { table: 'users', column: 'email' });
+v.string().required().rule('postcode', { country: 'GB' });
 ```
 
 See [Custom rules](./custom-rules.md) for the full pattern (class definition, DI injection, service-provider registration).
+
+---
+
+## Related
+
+- [Schemas and fields](./schemas-and-fields.md) — the field types these rules chain onto, and presence, nullability and defaults.
+- [Database rules](./database-rules.md) — `.unique()` and `.exists()` in full: options, columns, the value check and the duplicate-key race.
+- [Messages and errors](./messages-and-errors.md) — overriding any default message here, `:placeholder` substitution, and `.bail()`.
+- [Cross-field constraints](./cross-field.md) — `v.ref(...)` for the comparison rules marked as accepting one.
+- [Custom rules](./custom-rules.md) — rules of your own, registered by name and resolved through the container.
+- [DateTime validation](../datetime/validation.md) — the datetime validators' full surface.

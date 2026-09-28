@@ -124,6 +124,8 @@ The views are memoised (`db().read === db().read`) and share everything with the
 
 On an entry with **no read side**, `db().read` still works and runs on the single pool — a pin states *intent*, and an unsplit entry satisfies it with the one pool it has. Code written with pins is therefore portable between split and unsplit configs.
 
+The [database validation rules](../validation/database-rules.md#where-the-check-runs) pin the same way: `.unique()` and `.exists()` run their check on the write side, because a lagging replica could answer from stale rows. It could pass a value the primary already holds, or miss a row just written. Inside a transaction the check joins it like any statement. The check is a read, so it never flags sticky.
+
 ---
 
 ## Tagged templates route write
@@ -183,4 +185,5 @@ In-process, `db().stats()` reports the two pools separately — `{ write, read }
 - [Pooling](./pooling.md) — each side's pool: sizing, healing, and the drain.
 - [Tagged templates](./tagged-templates.md) — the `sql` tag whose write-routing this page explains.
 - [Running queries](./running-queries.md) — the verbs whose names declare the write-or-read nature the routing rules act on.
+- [Database rules](../validation/database-rules.md) — the validation checks that read the write side, and join a transaction's session like any query.
 - [Query builder](./query-builder/index.md) — the builders whose nature is derived from the statement they compile, and the locking reads that need a transaction.

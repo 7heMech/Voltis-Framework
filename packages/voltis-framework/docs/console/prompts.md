@@ -77,7 +77,7 @@ The window is deliberately narrow — explicit over implicit:
 
 Question text resolves in priority order: the `promptText` entry, then the argument's declared `description`, then a plain `What is the <name>?`.
 
-When the command declares a [`CommandValidation`](./input-and-validation.md#commandvalidation), each answer is checked inline against the schema (errors filtered to the answered field) and re-asked on failure — a bad answer is caught at the prompt instead of failing the whole run afterwards. Prompting is UX sugar, not enforcement: the authoritative validation still runs before `handle()` exactly as if the values had been passed on the command line.
+When the command declares a [`CommandValidation`](./input-and-validation.md#commandvalidation), each answer is checked inline against the schema (errors filtered to the answered field) and re-asked on failure — a bad answer is caught at the prompt instead of failing the whole run afterwards. Each answer re-runs the whole schema, so a [database rule](../validation/database-rules.md) on an earlier field queries again with every later answer. Prompting is UX sugar, not enforcement: the authoritative validation still runs before `handle()` exactly as if the values had been passed on the command line.
 
 ---
 

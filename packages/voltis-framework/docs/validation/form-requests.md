@@ -289,12 +289,14 @@ A `*` segment expands to every index of the array at that position, and only spa
 
 #### Choosing where to dedupe arrays
 
-The framework exposes two `unique()` helpers and they're deliberately not the same:
+The framework exposes two array `unique()` helpers and they're deliberately not the same:
 
 - **`normalise().unique(path)`** runs before validation, uses `Set` identity equality, and is intended for primitive arrays (tags, ids, CSV-split strings). It silently collapses duplicates so the schema sees a clean array.
 - **`v.array(...).unique()`** on the schema chain handles **objects** properly — deep equality by default, plus `.unique(selector)` for projection (e.g. `.unique(attendee => attendee.email)`) and `.unique({ compare })` for a custom predicate. Crucially, it raises a `ValidationException` on duplicates instead of silently dropping them.
 
 Prefer the schema-side helper for arrays of objects. Silently dropping an object you can't compare structurally hides which entry the client meant to keep — better to fail loudly with a real validation message and let the client resubmit.
+
+Neither is the database rule of the same name. `.unique(column)` on a string or number field checks the value against a table column, so inside an array it checks each element against the table: `v.array(v.string().unique(users.email))`. The array's own `.unique()` compares the items with each other. Their messages are addressed apart — `emails.unique` for the array, `emails.*.unique` for its elements — see [Database rules — arrays](./database-rules.md#arrays).
 
 #### Side-by-side comparison
 

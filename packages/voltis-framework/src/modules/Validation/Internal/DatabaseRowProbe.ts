@@ -260,8 +260,9 @@ export class DatabaseRowProbe
     /**
      * `where` scopes the check, and may only reference the checked
      * column's table: the check selects from that table alone. A
-     * correlated subquery reports only its outer references and passes,
-     * as does a raw `sql` fragment, which reports none.
+     * correlated subquery reports only its outer references and passes.
+     * A raw `sql` fragment reports the tables of the columns it
+     * interpolates, and nothing of the SQL written as its text.
      */
     private static resolveWhereCondition(
         ruleName: string,

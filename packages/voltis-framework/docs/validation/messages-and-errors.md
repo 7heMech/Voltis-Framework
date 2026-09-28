@@ -46,7 +46,7 @@ public override messages(): Record<string, string>
 Keys follow `<fieldPath>.<ruleName>`:
 
 - `<fieldPath>` is the dot-notation path. Wildcards (`*`) match a single segment — see [Wildcard matching](#wildcard-matching).
-- `<ruleName>` is the rule's `name` property (`required`, `min`, `email`, `equalTo`, `notEqualTo`, `deepEquals`, `notDeepEquals`, `after`, etc.). Built-in field-level errors use the names `required`, `null`, `type`, `custom`, and (on `ArrayField` only) `maxArrayItems` for the framework-level item cap described in [Rules reference → ArrayField](./rules.md#framework-level-item-cap).
+- `<ruleName>` is the rule's `name` property (`required`, `min`, `email`, `equalTo`, `notEqualTo`, `deepEquals`, `notDeepEquals`, `after`, the [database rules'](./database-rules.md#messages) `unique` and `exists`, etc.). Built-in field-level errors use the names `required`, `null`, `type`, `custom`, and (on `ArrayField` only) `maxArrayItems` for the framework-level item cap described in [Rules reference → ArrayField](./rules.md#framework-level-item-cap). A database rule's value check also reports under `type`.
 
 Messages can include placeholder tokens — the framework substitutes them per failing rule.
 
@@ -299,11 +299,14 @@ v.string().required().min(2).email();
 A field-level `.bail()` only affects the rules on that one field — every other field in the schema is still validated and its errors still collected:
 
 ```typescript
+// Illustrative — assumes the users table from Declaring tables
 v.schema({
-    email: v.string().email().bail().unique(...), // skips unique() if email() fails
-    name:  v.string().min(3),                     // still runs regardless
+    email: v.string().bail().email().unique(users.email), // an invalid email never reaches unique()
+    name:  v.string().min(3),                              // still runs regardless
 });
 ```
+
+`.bail()` goes **before** the rule whose failure should stop the chain: in `v.string().email().bail().unique(users.email)`, `email()` sits ahead of the bail point, so a failed `email()` does not stop `unique()`, and its query runs anyway. Put `.bail()` first and a [database rule](./database-rules.md#put-bail-first) last, so an invalid value never costs a query.
 
 `.bail()` only affects the rules array. The earlier presence / null / type checks already short-circuit on failure regardless (a field that's missing or the wrong type can't have its other rules meaningfully run).
 

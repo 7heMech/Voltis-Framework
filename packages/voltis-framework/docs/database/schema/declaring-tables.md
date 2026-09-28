@@ -89,7 +89,7 @@ The settings object (its type is not exported — write it as a literal):
 | `columnNaming` | The property-to-column naming rule — [Column naming](#column-naming). Omitted ≡ `ColumnNaming.SnakeCase`. |
 | `primaryKey` | A composite primary key — [Keys and relations — primary keys](./keys-and-relations.md#primary-keys). |
 | `comment` | The table comment, recorded. |
-| `connection` | The connection the table is declared on, recorded only — addressing one stays `db(name)`, and nothing enforces the setting yet. |
+| `connection` | The connection the table is declared on. The query builder does not route by it — addressing a connection stays `db(name)` — but the [database validation rules](../../validation/database-rules.md#where-the-check-runs) read it to choose the connection their checks run on. |
 | `indexes`, `uniques`, `checks`, `foreignKeys` | Callbacks receiving a reference to the table being declared and returning table-level declarations — [Constraints and indexes](./constraints-and-indexes.md#table-level-declarations), and for `foreignKeys` [Keys and relations — composite foreign keys](./keys-and-relations.md#composite-foreign-keys). |
 
 ---
