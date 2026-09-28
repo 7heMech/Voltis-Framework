@@ -388,6 +388,26 @@ describe("KeysetPaginator", () => {
             expect(target.executedStatements).toHaveLength(statementsBefore);
         });
 
+        test("Regression: a PLAIN token edited to carry a lone surrogate is a bad token like any other — InvalidCursorError, never a statement sent a byte short", async () => {
+            // A JSON escape puts a lone surrogate into a decoded cell with
+            // no invalid bytes in the token itself. Bound, the driver sent
+            // it a byte short: the walk resumed from another boundary.
+            const target = walkingArchiveTarget();
+            const builders = buildersOver(target);
+            const minted = requireCursor((await builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2 })).nextCursor, "a next cursor");
+            const payload = JSON.parse(Buffer.from(minted, "base64url").toString("utf8")) as { cells: unknown[] };
+            const edited = Buffer.from(JSON.stringify({ ...payload, cells: ["7\uD800", ...payload.cells.slice(1)] })).toString("base64url") as Cursor;
+            const statementsBefore = target.executedStatements.length;
+
+            expect(Buffer.from(edited, "base64url").toString("utf8")).toContain("\\ud800");
+
+            const error = await captureRejection(() => builders.from(archive).orderBy(archive.id.asc()).paginate({ size: 2, after: edited }));
+
+            expect(error).toBeInstanceOf(InvalidCursorError);
+            expect(error.cause).toBeUndefined();
+            expect(target.executedStatements).toHaveLength(statementsBefore);
+        });
+
         test("a scope that is not a non-empty string is refused", async () => {
             const builders = buildersOver(walkingArchiveTarget());
             const error = await captureRejection(() =>

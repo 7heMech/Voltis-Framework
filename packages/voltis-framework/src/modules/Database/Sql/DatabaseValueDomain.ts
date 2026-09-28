@@ -21,6 +21,24 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  * as every path refuses it: `null` is SQL NULL. Each boundary throws
  * its own error class with the sentence composed here, so the wording
  * is one wording wherever a value is refused.
+ *
+ * A string must be well-formed UTF-16. A lone surrogate — half of a
+ * pair, left by text cut mid-character or sent as a JSON escape — has
+ * no UTF-8 form, so the driver cannot send it as written. It is
+ * refused, never repaired: a repaired value is not the one that was
+ * validated. The grammar re-checks every bind it emits
+ * (`StatementEmission.bind`), which covers the expressions that build
+ * their binds without consulting this judge.
+ *
+ * TODO: on Bun 1.3.14 `Buffer.byteLength` counts a lone surrogate as
+ * two bytes while the driver encodes it as three (U+FFFD), and pg
+ * sizes each bind by that count — so an unrefused one would arrive a
+ * byte short, or as bytes the server refuses (22021). Check with
+ * `bun -e 'console.log(Buffer.byteLength(String.fromCharCode(0xD800)))'`:
+ * 3 means Bun counts it correctly. Then correct this note and the one
+ * in Validation's `ColumnValueDomain`, and keep the refusal — a
+ * correctly counted lone surrogate still reaches the server silently
+ * as U+FFFD.
  */
 export class DatabaseValueDomain
 {
@@ -29,6 +47,7 @@ export class DatabaseValueDomain
         switch (typeof value)
         {
             case "string":
+                return value.isWellFormed();
             case "number":
             case "bigint":
             case "boolean":
@@ -59,6 +78,21 @@ export class DatabaseValueDomain
         return prototype === Object.prototype || prototype === null;
     }
 
+    /**
+     * Whether a bind is, or holds at any depth of an array, a string
+     * with a lone surrogate — text no UTF-8 can carry. A JSON document
+     * never does: serialising it escapes the surrogate.
+     */
+    public static holdsUnencodableText(value: unknown): boolean
+    {
+        if (typeof value === "string")
+        {
+            return value.isWellFormed() === false;
+        }
+
+        return Array.isArray(value) && value.some((element) => DatabaseValueDomain.holdsUnencodableText(element));
+    }
+
     /** Every element a value — an `in()` list, a positional parameter array. */
     public static isValueList(values: readonly unknown[]): values is readonly DatabaseValue[]
     {
@@ -84,6 +118,11 @@ export class DatabaseValueDomain
             return "a Promise";
         }
 
+        if (DatabaseValueDomain.holdsUnencodableText(value))
+        {
+            return typeof value === "string" ? "a string holding a lone surrogate" : "an array holding a string with a lone surrogate";
+        }
+
         if (Array.isArray(value))
         {
             return "an array holding a non-value element";
@@ -103,6 +142,12 @@ export class DatabaseValueDomain
         if (value instanceof Promise)
         {
             return "await it before binding";
+        }
+
+        if (DatabaseValueDomain.holdsUnencodableText(value))
+        {
+            return "a lone surrogate, half of a UTF-16 pair, has no UTF-8 form, so the text cannot be sent as written; check it " +
+                "with isWellFormed() before binding, or replace such characters deliberately with toWellFormed()";
         }
 
         return "a bind takes a primitive, null, a datetime primitive, a Date, bytes, an array of these, or a plain object for a JSON " +

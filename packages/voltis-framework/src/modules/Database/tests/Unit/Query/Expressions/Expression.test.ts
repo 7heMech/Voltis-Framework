@@ -141,8 +141,15 @@ describe("Expression", () => {
             expect(captureQueryBuildError(work).message).toContain("cannot be an operand");
         });
 
-        test("a bare value operand of the right kind passes — the funnel refuses kinds, never contents", () => {
-            expect(users.email.eq("\uD800").node).toMatchObject({ right: { kind: "bind", value: "\uD800" } });
+        test("a bare value operand of the right kind passes — the funnel refuses kinds, not what the text says", () => {
+            expect(users.email.eq("\u{1F642} and more").node).toMatchObject({ right: { kind: "bind", value: "\u{1F642} and more" } });
+        });
+
+        test("Regression: a string holding a lone surrogate is refused at the funnel — it has no UTF-8 form, and was sent a byte short", () => {
+            const error = captureQueryBuildError(() => users.email.eq("a\uD800b"));
+
+            expect(error.message).toContain("a string holding a lone surrogate is not a database value");
+            expect(error.message).toContain("has no UTF-8 form");
         });
     });
 

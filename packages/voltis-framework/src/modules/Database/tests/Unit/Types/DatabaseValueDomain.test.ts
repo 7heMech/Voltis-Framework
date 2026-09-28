@@ -149,7 +149,7 @@ describe("DatabaseValueDomain — the runtime judge every bind boundary consults
             ["a nested array", [[1], [2]]],
             ["an array holding null", [1, null]],
             ["a plain object", { a: 1 }],
-            ["a lone surrogate string", "\uD800"],
+            ["a string holding an astral emoji — a whole surrogate pair", "smile \u{1F642}"],
         ])("%s is a database value", (_label, value) => {
             expect(DatabaseValueDomain.isValue(value)).toBe(true);
         });
@@ -170,6 +170,18 @@ describe("DatabaseValueDomain — the runtime judge every bind boundary consults
             ["an array holding a promise", [Promise.resolve(1)]],
         ])("%s is not a database value", (_label, value) => {
             expect(DatabaseValueDomain.isValue(value)).toBe(false);
+        });
+
+        test.each([
+            ["a lone high surrogate", "\uD800"],
+            ["a lone low surrogate mid-string", "a\uDC00b"],
+            ["a pair in the wrong order", "\uDC00\uD800"],
+            ["an emoji cut in half at the end", "cut \uD83D"],
+            ["an array holding one", ["ok", "\uDFFF"]],
+            ["a nested array holding one", [["ok"], ["\uD800"]]],
+        ])("Regression: %s is not a database value — UTF-8 cannot carry it, and the driver sent it a byte short", (_label, value) => {
+            expect(DatabaseValueDomain.isValue(value)).toBe(false);
+            expect(DatabaseValueDomain.holdsUnencodableText(value)).toBe(true);
         });
 
         test("an object carrying a toPostgres() hook is still a class instance, not a document", () => {
@@ -210,6 +222,41 @@ describe("DatabaseValueDomain — the runtime judge every bind boundary consults
 
         test("a bare primitive of the wrong kind names its typeof", () => {
             expect(DatabaseValueDomain.describe(Symbol("s"))).toBe("a symbol");
+        });
+
+        test("text holding a lone surrogate names the problem and both remedies, and never echoes the text", () => {
+            const secretWithSurrogate = "sk_live_SENTINEL\uD800";
+
+            expect(DatabaseValueDomain.describe(secretWithSurrogate)).toBe("a string holding a lone surrogate");
+            expect(DatabaseValueDomain.describe(["ok", secretWithSurrogate])).toBe("an array holding a string with a lone surrogate");
+            expect(DatabaseValueDomain.remedy(secretWithSurrogate)).toContain("has no UTF-8 form");
+            expect(DatabaseValueDomain.remedy(secretWithSurrogate)).toContain("isWellFormed()");
+            expect(DatabaseValueDomain.remedy(secretWithSurrogate)).toContain("toWellFormed()");
+            expect(DatabaseValueDomain.refusal(secretWithSurrogate)).not.toContain("SENTINEL");
+        });
+    });
+
+    describe("holdsUnencodableText()", () => {
+        test("is false for well-formed text of every shape — whole pairs, joined sequences, combining marks, the empty string", () => {
+            for (const value of ["", "plain", "\u{1F642}", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", "cafe\u{301}", ["\u{1F44D}\u{1F3FD}"]])
+            {
+                expect(DatabaseValueDomain.holdsUnencodableText(value)).toBe(false);
+            }
+        });
+
+        test("is false for a JSON document holding one — serialising it escapes the surrogate, so the document is sendable", () => {
+            const document = { note: "a\uD800b" };
+
+            expect(DatabaseValueDomain.holdsUnencodableText(document)).toBe(false);
+            expect(DatabaseValueDomain.isValue(document)).toBe(true);
+            expect(JSON.stringify(document)).toBe("{\"note\":\"a\\ud800b\"}");
+        });
+
+        test("is false for every non-text value", () => {
+            for (const value of [1, 1n, true, null, new Uint8Array([0xED, 0xA0, 0x80])])
+            {
+                expect(DatabaseValueDomain.holdsUnencodableText(value)).toBe(false);
+            }
         });
     });
 });

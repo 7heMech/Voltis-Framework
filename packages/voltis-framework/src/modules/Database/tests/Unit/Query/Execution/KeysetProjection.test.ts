@@ -275,6 +275,10 @@ describe("KeysetProjection", () => {
             ["a numeric key handed a boolean", users.id.asc().node, true],
             ["a text key handed a number", users.email.asc().node, 1],
             ["an enum key handed a number", users.plan.asc().node, 1],
+            ["a text key handed text holding a lone surrogate", users.email.asc().node, "a\uD800b"],
+            ["a temporal key handed text holding a lone surrogate", users.createdAt.asc().node, "2026-01-01\uDC00"],
+            ["a numeric key handed int8 text holding a lone surrogate", users.bigCount.asc().node, "7\uD800"],
+            ["a derived key handed text holding a lone surrogate", coalesce(users.name, "").asc().node, "\uD800"],
         ])("%s is refused as one detail-free InvalidCursorError", (_label, key, cell) => {
             const error = captureInvalidCursor(() => KeysetProjection.requireCellKinds([key], [cell], [users]));
 
