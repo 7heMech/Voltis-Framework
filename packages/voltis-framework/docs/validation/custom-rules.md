@@ -311,6 +311,17 @@ The `postcode` rule's `validate()` is async, so the controller's `request.valida
 
 ---
 
+## Stub rule names
+
+File-upload and phone-number validation are planned, and these names belong to their rules:
+
+- **File:** `image`, `mimes`, `mimeTypes`, `dimensions`, `fileSize`, `extensions`.
+- **Phone:** `phone`.
+
+None of them is registered today, so nothing stops a custom rule from taking one. Choose another name, so your rule cannot collide with the built-in rule when it ships. With nothing registered under the name, `.rule('image')` throws `No validation rule registered under the name 'image'.` See [Rules reference — stub rules](./rules.md#stub-rules-coming-soon) for what each one checks.
+
+---
+
 ## Related
 
 - [Rules reference](./rules.md) — every built-in rule, before you write one of your own.
