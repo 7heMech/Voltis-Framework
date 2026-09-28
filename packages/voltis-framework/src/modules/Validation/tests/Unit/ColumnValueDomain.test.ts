@@ -218,6 +218,30 @@ describe("ColumnValueDomain", () => {
             expect(ColumnValueDomain.accepts("99999999999999999999999", sqlType, "none")).toBe(false);
         });
 
+        test.each(["int8", "bigserial"])("%s refuses a million significant digits without parsing them — the digits are counted first", (sqlType: string) => {
+            // BigInt()'s decimal parse is quadratic in the digit count: at
+            // this length it throws a RangeError, and below that limit it
+            // blocks the event loop for seconds. Handed to it, this value
+            // fails the case with a throw or a timeout, never a slow pass.
+            const millionDigits = "9".repeat(1_000_000);
+
+            expect(ColumnValueDomain.accepts(millionDigits, sqlType, "none")).toBe(false);
+            expect(ColumnValueDomain.accepts(`-${millionDigits}`, sqlType, "none")).toBe(false);
+            // Twenty significant digits, the first count past int8's nineteen.
+            expect(ColumnValueDomain.accepts("10000000000000000000", sqlType, "none")).toBe(false);
+        });
+
+        test.each(["int8", "bigserial"])("%s reads past a million leading zeros, as the server does — zeros never count towards int8's digits", (sqlType: string) => {
+            const millionZeros = "0".repeat(1_000_000);
+
+            expect(ColumnValueDomain.accepts(`${millionZeros}7`, sqlType, "none")).toBe(true);
+            expect(ColumnValueDomain.accepts(millionZeros, sqlType, "none")).toBe(true);
+            // The minimum's digits are one past the maximum's, so the sign
+            // must survive the zeros being read past.
+            expect(ColumnValueDomain.accepts(`-${millionZeros}9223372036854775808`, sqlType, "none")).toBe(true);
+            expect(ColumnValueDomain.accepts(`${millionZeros}9223372036854775808`, sqlType, "none")).toBe(false);
+        });
+
         test.each(["int8", "bigserial"])("%s refuses every non-canonical spelling, including forms the server itself would read", (sqlType: string) => {
             // The server accepts surrounding whitespace, a plus sign, a
             // `0x` prefix and digit-group underscores; the field takes

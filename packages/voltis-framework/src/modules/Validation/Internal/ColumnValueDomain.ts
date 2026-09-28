@@ -26,8 +26,12 @@ export class ColumnValueDomain
 {
     private static readonly UUID_INPUT: RegExp = /^(?:\{[0-9a-f]{4}(?:-?[0-9a-f]{4}){7}\}|[0-9a-f]{4}(?:-?[0-9a-f]{4}){7})$/i;
     private static readonly DECIMAL_DIGITS: RegExp = /^-?\d+$/;
+    private static readonly LEADING_ZEROS: RegExp = /^0+(?=\d)/;
     private static readonly INT8_MINIMUM: bigint = -9_223_372_036_854_775_808n;
     private static readonly INT8_MAXIMUM: bigint = 9_223_372_036_854_775_807n;
+
+    /** The digit count of int8's limits, -9223372036854775808 and 9223372036854775807. */
+    private static readonly INT8_DIGIT_COUNT: number = 19;
 
     public static accepts(value: unknown, sqlType: string, decode: DeclaredDecode): boolean
     {
@@ -74,9 +78,32 @@ export class ColumnValueDomain
             return typeof value === "bigint" && ColumnValueDomain.isWithinInt8(value);
         }
 
-        return typeof value === "string"
-            && ColumnValueDomain.DECIMAL_DIGITS.test(value)
-            && ColumnValueDomain.isWithinInt8(BigInt(value));
+        return typeof value === "string" && ColumnValueDomain.isInt8DigitString(value);
+    }
+
+    /**
+     * Decimal digits within int8. Leading zeros are read past, as the
+     * server reads them, and digits beyond int8's count are refused
+     * before `BigInt()` parses anything: its parse is quadratic in the
+     * digit count and throws past a length the runtime sets, so input
+     * of any length must cost one linear pass.
+     */
+    private static isInt8DigitString(value: string): boolean
+    {
+        if (ColumnValueDomain.DECIMAL_DIGITS.test(value) === false)
+        {
+            return false;
+        }
+
+        const isNegative = value.startsWith("-");
+        const significantDigits = value.slice(isNegative ? 1 : 0).replace(ColumnValueDomain.LEADING_ZEROS, "");
+
+        if (significantDigits.length > ColumnValueDomain.INT8_DIGIT_COUNT)
+        {
+            return false;
+        }
+
+        return ColumnValueDomain.isWithinInt8(BigInt(isNegative ? `-${significantDigits}` : significantDigits));
     }
 
     private static isWithinInt8(value: bigint): boolean
