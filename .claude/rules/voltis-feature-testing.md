@@ -82,7 +82,7 @@ The escape hatch is for when boot becomes genuinely expensive — e.g. once a re
 - Boot fixtures through the **`Support/` harness** (`FeatureApp.boot` / `FeatureApp.serve`), not by hand — it owns boot, port-0 serve, and teardown.
 - Feature tests own their bootable-app fixtures **locally** in `tests/Feature/fixtures/` — a coherent, complete mock app (the shape of `System/tests/fixtures/app/`).
 - **Do not cross-import another module's `tests/fixtures/`.** Those are private fragments tuned for that module's own tests — they are not bootable apps, and coupling to them gives one fixture two masters and breaks both suites on change.
-- Share genuinely reusable material through `src/modules/Testing/Internal/` — the sanctioned shared location — never by importing across module test directories.
+- Share genuinely reusable material through `src/modules/Testing/Internal/` — the sanctioned shared location — never by importing across module test directories. This applies to the harness itself: a `Support/` class another tier also needs (a spawned-process primitive, an app-boot helper) moves to `Testing/Internal/` and is bound here, the way `FeatureFixtureComposer` binds `FixtureComposer`, rather than being copied into a module's test file — see *Reuse before building* in the internal testing rules.
 
 ## Composed fixtures — state the delta, inherit the floor
 
