@@ -40,7 +40,7 @@ FROM ubuntu:26.04
 
 # --- Versions ----------------------------------------------------------------
 ARG NODE_MAJOR=24
-ARG BUN_VERSION=1.3.14
+ARG BUN_VERSION=1.4.2
 ARG PG_MAJOR=18
 
 # --- Database bootstrap ------------------------------------------------------
