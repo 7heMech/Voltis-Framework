@@ -30,12 +30,15 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  * (`StatementEmission.bind`), which covers the expressions that build
  * their binds without consulting this judge.
  *
- * TODO: on Bun 1.3.14 `Buffer.byteLength` counts a lone surrogate as
- * two bytes while the driver encodes it as three (U+FFFD), and pg
- * sizes each bind by that count — so an unrefused one would arrive a
- * byte short, or as bytes the server refuses (22021). Check with
- * `bun -e 'console.log(Buffer.byteLength(String.fromCharCode(0xD800)))'`:
- * 3 means Bun counts it correctly. Then correct this note and the one
+ * TODO(VOLT-545): on Bun 1.3.14 `Buffer.byteLength` counts a lone
+ * surrogate as two bytes while the driver encodes it as three
+ * (U+FFFD), and pg sizes each bind by that count — so an unrefused one
+ * would arrive a byte short, or as bytes the server refuses (22021).
+ * Bun fixed this in 1.4.0 (oven-sh/bun#35606, fixed by
+ * oven-sh/bun#32784). When the framework moves to Bun 1.4 or later,
+ * confirm with
+ * `bun -e 'console.log(Buffer.byteLength(String.fromCharCode(0xD800)))'`
+ * (3 means Bun counts it correctly), then correct this note and the one
  * in Validation's `ColumnValueDomain`, and keep the refusal — a
  * correctly counted lone surrogate still reaches the server silently
  * as U+FFFD.
