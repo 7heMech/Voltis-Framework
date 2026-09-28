@@ -10,9 +10,15 @@ import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/Postgr
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
+import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { db } from "@voltis/modules/Database/Helpers/db";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { table } from "@voltis/modules/Database/Schema/Helpers/table";
+import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
@@ -35,14 +41,38 @@ const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
 const harness = new LiveDatabaseHarness();
 
 /**
+ * The declared table the unique-violation case writes through, so the
+ * constraint it matches is the one the declaration names.
+ */
+const uniqueMembers = table("voltis_live_trx_unique_members", {
+    id: idPrimaryKey(),
+    email: text().unique(),
+});
+
+/** The unique constraint `uniqueMembers` declares over its email — a fixture mistake if absent. */
+function declaredEmailConstraintName(): string
+{
+    const [emailConstraint] = uniqueMembers.$definition.uniqueConstraints;
+
+    if (emailConstraint === undefined)
+    {
+        throw new Error("expected 'voltis_live_trx_unique_members' to declare a unique constraint over its email, but it declares none");
+    }
+
+    return emailConstraint.name;
+}
+
+/**
  * One framework connection over the suite database, shut down in
  * `finally` so no case leaves pools (and their real sockets) behind.
  * Each case passes a distinct applicationName so the server's own
  * view (`pg_stat_activity`) can be filtered to that case's backends.
+ * The manager rides along for the cases that bind it to the global
+ * slot and work through `db()`.
  */
 async function withLiveConnection<ReturnType>(
     applicationName: string,
-    work: (connection: DatabaseConnection) => Promise<ReturnType>,
+    work: (connection: DatabaseConnection, manager: DatabaseManager) => Promise<ReturnType>,
     entryOverrides: Partial<DatabaseConnectionConfig> = {}
 ): Promise<ReturnType>
 {
@@ -69,7 +99,7 @@ async function withLiveConnection<ReturnType>(
 
     try
     {
-        return await work(manager.connection());
+        return await work(manager.connection(), manager);
     }
     finally
     {
@@ -126,6 +156,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+    resetGlobalDatabaseManager();
     await harness.stop();
 });
 
@@ -221,6 +252,72 @@ describe("transactions against voltis_test", () => {
 
             const survivingRows = await harness.adminExecute("select label from voltis_live_trx_savepoint order by label");
             expect(survivingRows.rows).toEqual([{ label: "kept-first" }, { label: "kept-second" }]);
+        });
+
+        liveTest("a duplicate insert inside savepoint() is caught OUTSIDE the scope as UniqueViolationError naming the declared constraint — the transaction carries on and commits", async () => {
+            // The savepoint form of turning a write that lost the race to
+            // a duplicate into the unique() rule's field error (a 422):
+            // the insert that can collide runs in a savepoint, so its
+            // failure rolls back to the savepoint instead of dooming the
+            // transaction, and the caller matches the error by the
+            // constraint the declaration names.
+            await harness.adminExecuteRaw(`
+                create table voltis_live_trx_unique_members (
+                    id bigint generated always as identity primary key,
+                    email text not null unique
+                );
+                insert into voltis_live_trx_unique_members (email) values ('taken@example.com');
+            `);
+
+            const scopeFailure = await withLiveConnection("voltis-live-trx-unique", async (_connection, manager) =>
+            {
+                setGlobalDatabaseManager(manager);
+
+                try
+                {
+                    return await db().transaction(async (transaction) =>
+                    {
+                        await transaction.insert(uniqueMembers).values({ email: "first@example.com" }).execute();
+
+                        let caughtOutsideTheScope: unknown = null;
+                        try
+                        {
+                            await transaction.savepoint(async () =>
+                            {
+                                await transaction.insert(uniqueMembers).values({ email: "taken@example.com" }).execute();
+                            });
+                        }
+                        catch (thrown)
+                        {
+                            caughtOutsideTheScope = thrown;
+                        }
+
+                        // A statement after the scope succeeds: the
+                        // transaction is healthy again.
+                        await transaction.insert(uniqueMembers).values({ email: "after@example.com" }).execute();
+
+                        return caughtOutsideTheScope;
+                    });
+                }
+                finally
+                {
+                    resetGlobalDatabaseManager();
+                }
+            });
+
+            expect(scopeFailure).toBeInstanceOf(UniqueViolationError);
+            expect((scopeFailure as UniqueViolationError).code).toBe("database-unique-violation");
+            expect((scopeFailure as UniqueViolationError).sqlState).toBe("23505");
+            expect((scopeFailure as UniqueViolationError).constraintName).toBe(declaredEmailConstraintName());
+
+            // Committed: the rows around the scope survive, the duplicate
+            // never landed.
+            const committedRows = await harness.adminExecute("select email from voltis_live_trx_unique_members order by id");
+            expect(committedRows.rows).toEqual([
+                { email: "taken@example.com" },
+                { email: "first@example.com" },
+                { email: "after@example.com" },
+            ]);
         });
 
         liveTest("swallowing a real failure aborts the transaction — the next statement throws the typed error carrying the server's 23505", async () => {

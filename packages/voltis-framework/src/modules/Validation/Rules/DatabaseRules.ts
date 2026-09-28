@@ -1,62 +1,124 @@
+import { ColumnValueDomain } from "@voltis/modules/Validation/Internal/ColumnValueDomain";
+import { DatabaseRowProbe } from "@voltis/modules/Validation/Internal/DatabaseRowProbe";
+import type { DatabaseCheckTarget } from "@voltis/modules/Validation/Types/DatabaseCheckTarget";
 import type { RuleResult, ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
+import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 
 /**
- * Stub rule classes for DB-backed validation. Real implementations are
- * deferred until the Database module ships — at that point each rule
- * will constructor-inject a `DatabaseConnection` and execute a real
- * existence query.
+ * The value check ahead of a field's database rules, under the built-in
+ * `type` message key: a value one of the checked columns' types cannot
+ * hold fails the field here, and that column's rule never queries it.
+ * A statement the server rejects for its value would abort a caller's
+ * transaction, so the value is judged in JavaScript first.
  *
- * The stubs are present today so that:
- *  - The chain-time API (`v.string().rule('unique', { ... })`) is stable
- *    once the Database module lands; only the rule body changes.
- *  - Userland that wires one of these rules into a schema sees the
- *    field marked invalid with an explanatory message, rather than
- *    the validation pipeline crashing under an unhandled rejection.
- *
- * The stubs return a failure string per the `ValidationRule` contract
- * — rules never throw on validation failure. The deferred message is
- * intentionally explicit so the cause is obvious in any 422 response
- * that surfaces it.
- *
- * TODO(VOLT-261): Implement DB validation rules once the Database
- * module lands. Each rule constructor-injects a `DatabaseConnection`,
- * captures its chain-time parameters in `configure()`, and runs a
- * real existence query inside an async `validate()`. The async
- * pipeline already supports this (rules may return a `Promise<RuleResult>`)
- * — only the rule bodies need filling in. Likely additions beyond
- * `unique` / `exists`: `differentFrom` (column value must not equal
- * another row's), `existsScoped` (existence within a tenant / soft-
- * deleted filter), `belongsTo` (foreign-key resolves and is owned by
- * the current user), and a `dbEnum` shape for runtime-loaded
- * enumeration tables.
+ * A field carries one value check however many database rules it
+ * chains, so a value fails it once: the first rule pushes it, and each
+ * later rule replaces it with one that also covers its own column.
+ * Covering builds a new check rather than widening this one, because a
+ * `.when()` branch starts from a copy of the field's rules and must
+ * never widen the original field's check.
  */
-
-export class UniqueRule implements ValidationRule<string>
+export class ColumnValueRule implements ValidationRule<string | number>
 {
-    public readonly name: string = "unique";
+    public readonly name: string = "type";
 
-    public configure(_parameters: Record<string, unknown>): void
+    private readonly targets: readonly DatabaseCheckTarget[];
+
+    public constructor(targets: readonly DatabaseCheckTarget[])
     {
-        // Parameters captured at chain time will be retained here once the
-        // Database module is wired in.
+        this.targets = targets;
     }
 
-    public validate(): RuleResult
+    /** A check covering this one's columns and `target`'s. */
+    public covering(target: DatabaseCheckTarget): ColumnValueRule
     {
-        return "Database-backed validation is not yet available — awaiting the Database module.";
+        return new ColumnValueRule([...this.targets, target]);
+    }
+
+    public validate(value: string | number): RuleResult
+    {
+        const fitsEveryColumn = this.targets.every(
+            (target) => ColumnValueDomain.accepts(value, target.sqlType, target.decode)
+        );
+
+        return fitsEveryColumn ? true : "The :attribute is invalid.";
     }
 }
 
-export class ExistsRule implements ValidationRule<string>
+/**
+ * `.unique(column)` — the value must not already be in the column. A
+ * pre-check: two requests can both pass it, and only the table's unique
+ * constraint stops the second insert, which then fails with
+ * `UniqueViolationError`. The check is one query on the write side,
+ * shared by identical checks in the same validation run.
+ *
+ * TODO(VOLT-537): an array's elements are checked one query each;
+ * batch them into one `= any($1)` query per rule.
+ */
+export class UniqueRule implements ValidationRule<string | number>
+{
+    public readonly name: string = "unique";
+
+    private readonly target: DatabaseCheckTarget;
+
+    public constructor(target: DatabaseCheckTarget)
+    {
+        this.target = target;
+    }
+
+    public async validate(value: string | number, context: ValidationContext): Promise<RuleResult>
+    {
+        // Outside the column's domain the value check beside this rule
+        // has already failed the field, and no row can hold the value.
+        if (ColumnValueDomain.accepts(value, this.target.sqlType, this.target.decode) === false)
+        {
+            return true;
+        }
+
+        const rowExists = await context.validationRun.shareDatabaseCheck(
+            ["unique", this.target.column, this.target.ignoreValue, this.target.where, value],
+            () => DatabaseRowProbe.hasRow(this.target, value)
+        );
+
+        return rowExists ? "The :attribute has already been taken." : true;
+    }
+}
+
+/**
+ * `.exists(column)` — the value must be in the column, such as a
+ * foreign key's target. The check is one query on the write side,
+ * shared by identical checks in the same validation run. A row deleted
+ * between the check and the write fails the write only when a foreign
+ * key protects the column.
+ *
+ * TODO(VOLT-537): an array's elements are checked one query each;
+ * batch them into one `= any($1)` query per rule.
+ */
+export class ExistsRule implements ValidationRule<string | number>
 {
     public readonly name: string = "exists";
 
-    public configure(_parameters: Record<string, unknown>): void
+    private readonly target: DatabaseCheckTarget;
+
+    public constructor(target: DatabaseCheckTarget)
     {
+        this.target = target;
     }
 
-    public validate(): RuleResult
+    public async validate(value: string | number, context: ValidationContext): Promise<RuleResult>
     {
-        return "Database-backed validation is not yet available — awaiting the Database module.";
+        // Outside the column's domain the value check beside this rule
+        // has already failed the field; there is nothing to look up.
+        if (ColumnValueDomain.accepts(value, this.target.sqlType, this.target.decode) === false)
+        {
+            return true;
+        }
+
+        const rowExists = await context.validationRun.shareDatabaseCheck(
+            ["exists", this.target.column, this.target.ignoreValue, this.target.where, value],
+            () => DatabaseRowProbe.hasRow(this.target, value)
+        );
+
+        return rowExists ? true : "The selected :attribute is invalid.";
     }
 }

@@ -14,8 +14,10 @@ import type { DatabaseQueryBuildCode } from "@voltis/modules/Database/Types/Data
  * key, a join shape the walk cannot carry, an `explain` option the
  * statement cannot take). A few can only be judged once rows are
  * back and carry the same class: the row assembler's `__proto__`
- * backstop and a page's cursor being minted. The problem names the
- * offending call or option, never a bound value.
+ * backstop and a page's cursor being minted. The database validation
+ * rules raise it too, when `.unique()` or `.exists()` is handed a
+ * column or option it cannot check. The problem names the offending
+ * call or option, never a bound value.
  */
 export class QueryBuildError extends DatabaseError
 {

@@ -7,6 +7,8 @@ import {
     LocalDateField,
     LocalDateTimeField,
     LocalTimeField,
+    NumberField,
+    StringField,
     v,
     ZonedDateTimeField,
 } from "voltis/validation";
@@ -14,12 +16,16 @@ import type {
     DateTimeBetweenOptions,
     DateTimeComparand,
     DurationFieldOptions,
+    ExistsRuleOptions,
     InstantFieldOptions,
     LocalDateFieldOptions,
     LocalDateTimeFieldOptions,
     LocalTimeFieldOptions,
+    UniqueRuleOptions,
     ZonedDateTimeFieldOptions,
 } from "voltis/validation";
+
+import { accounts, teams } from "@voltis/modules/Testing/Internal/Database/ValidationRuleTestSchema";
 
 describe("Public API — datetime field option types are exported from voltis/validation", () =>
 {
@@ -232,5 +238,46 @@ describe("Public API — datetime comparand types are exported from voltis/valid
 
         expect(passing.success).toBe(true);
         expect(failing.success).toBe(false);
+    });
+});
+
+describe("Public API — database rule option types are exported from voltis/validation", () =>
+{
+    // `.unique(column, options)` and `.exists(column, options)` take
+    // these as their second parameter, so userland helpers that build
+    // the options once — a soft-delete scope shared by several forms,
+    // the ignore of the row being edited — need them in scope from the
+    // one sanctioned import path. Their generic is the checked table's
+    // alias: the options are typed against that table, which is what
+    // lets the compiler refuse a `where` over another table.
+    //
+    // Building the chain queries nothing, so no database is needed here.
+
+    test("UniqueRuleOptions is usable in a userland helper signature, for both options", () =>
+    {
+        function uniqueAccountEmail(options: UniqueRuleOptions<"accounts">): StringField
+        {
+            return v.string().unique(accounts.email, options);
+        }
+
+        function liveAccountsExcept(accountId: number): UniqueRuleOptions<"accounts">
+        {
+            return { ignore: accountId, where: accounts.deletedAt.isNull() };
+        }
+
+        expect(uniqueAccountEmail({})).toBeInstanceOf(StringField);
+        expect(uniqueAccountEmail(liveAccountsExcept(42))).toBeInstanceOf(StringField);
+    });
+
+    test("ExistsRuleOptions is usable in a userland helper signature", () =>
+    {
+        function activeTeamOptions(): ExistsRuleOptions<"teams">
+        {
+            return { where: teams.archivedAt.isNull() };
+        }
+
+        const field: NumberField = v.number().exists(teams.id, activeTeamOptions());
+
+        expect(field).toBeInstanceOf(NumberField);
     });
 });

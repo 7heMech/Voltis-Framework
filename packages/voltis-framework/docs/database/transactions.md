@@ -139,6 +139,7 @@ await db().transaction(async (trx) => {
 - **Nested options must agree.** A nested `transaction()` cannot change the physical transaction it joins: `isolation`, `readOnly`, `deferrable`, the timeouts, and the hook-failure mode must be absent or equal to the transaction's resolved values — a mismatch throws, naming the option and both values.
 - **Swallowing a failure inside a scope still exits aborted.** If `work` catches its own statement failure and returns anyway, the scope's state was rolled back with the savepoint — so `savepoint()` throws [`TransactionAbortedError`](./errors.md#transactionabortederror) rather than hand back a value built on work that no longer exists. When the swallowed failure was itself a retryable class-40 error, the scope throws the **cause itself** instead of the wrapper — so a swallowed deadlock still reaches the [`retries`](#automatic-retry) rule exactly like an unswallowed one. Let the failure propagate to the scope boundary; that is what the boundary is for.
 - **Deadlocks and serialisation failures pierce every scope.** They taint the whole physical transaction — savepoint recovery cannot clear them — so they propagate to the outermost caller, where `retries` can re-run the unit.
+- **A duplicate insert is recovered like any other failure.** A [`UniqueViolationError`](./errors.md#uniqueviolationerror) inside the scope rolls back to the savepoint; catch it around the `savepoint()` call, matched by its `constraintName`, and the transaction carries on.
 
 ---
 

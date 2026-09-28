@@ -38,6 +38,7 @@ import { TransactionAbortedError } from "@voltis/modules/Database/Errors/Transac
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
+import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
 import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
 import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
@@ -173,8 +174,8 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         expectedCode: "database-query-failed",
         construct: (options) =>
             new QueryExecutionError(
-                "duplicate key value violates unique constraint",
-                { sqlState: "23505", sql: "insert into users (email) values ($1)", parameterCount: 1 },
+                "insert or update on table \"posts\" violates foreign key constraint \"posts_user_id_fkey\"",
+                { sqlState: "23503", sql: "insert into posts (user_id) values ($1)", parameterCount: 1 },
                 options
             ),
     },
@@ -197,6 +198,17 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
             new SerializationFailureError(
                 "could not serialize access due to read/write dependencies among transactions",
                 { sqlState: "40001", sql: "update stock set quantity = quantity - $1 where sku = $2", parameterCount: 2 },
+                options
+            ),
+    },
+    {
+        className: "UniqueViolationError",
+        errorClass: UniqueViolationError,
+        expectedCode: "database-unique-violation",
+        construct: (options) =>
+            new UniqueViolationError(
+                "duplicate key value violates unique constraint \"users_email_key\"",
+                { sqlState: "23505", sql: "insert into users (email) values ($1)", parameterCount: 1, constraintName: "users_email_key" },
                 options
             ),
     },
@@ -388,6 +400,9 @@ describe("Database module errors", () => {
                 new DeadlockDetectedError("deadlock detected", queryStatementDetails).code;
             const serializationCode: "database-serialization-failure" =
                 new SerializationFailureError("could not serialize access", queryStatementDetails).code;
+            const uniqueViolationCode: "database-unique-violation" =
+                new UniqueViolationError("duplicate key value", { ...queryStatementDetails, constraintName: null }).code;
+            const uniqueViolationAsFamilyCode: DatabaseQueryFailureCode = uniqueViolationCode;
             const familyCode: DatabaseQueryFailureCode =
                 new QueryExecutionError("query failed", queryStatementDetails).code;
             const buildFamilyCode: DatabaseQueryBuildCode = new QueryBuildError("values() was given no rows").code;
@@ -395,6 +410,7 @@ describe("Database module errors", () => {
 
             expect(deadlockCode).toBe("database-deadlock-detected");
             expect(serializationCode).toBe("database-serialization-failure");
+            expect(uniqueViolationAsFamilyCode).toBe("database-unique-violation");
             expect(familyCode).toBe("database-query-failed");
             expect(buildFamilyCode).toBe("database-query-build-invalid");
             expect(directionCode).toBe("database-cursor-direction");
@@ -633,16 +649,16 @@ describe("Database module errors", () => {
     describe("QueryExecutionError — server failures with redacted parameters", () => {
         test("with a SQLSTATE the message carries it parenthesised, plus statement and parameter count", () => {
             const error = new QueryExecutionError(
-                "duplicate key value violates unique constraint",
-                { sqlState: "23505", sql: "insert into users (email) values ($1)", parameterCount: 1 }
+                "insert or update on table \"posts\" violates foreign key constraint \"posts_user_id_fkey\"",
+                { sqlState: "23503", sql: "insert into posts (user_id) values ($1)", parameterCount: 1 }
             );
 
             expect(error.message).toBe(
-                "Database query failed (SQLSTATE 23505): duplicate key value violates unique constraint " +
-                "— statement: insert into users (email) values ($1) — parameters: 1 (values withheld by Voltis)."
+                "Database query failed (SQLSTATE 23503): insert or update on table \"posts\" violates foreign key constraint \"posts_user_id_fkey\" " +
+                "— statement: insert into posts (user_id) values ($1) — parameters: 1 (values withheld by Voltis)."
             );
-            expect(error.sqlState).toBe("23505");
-            expect(error.sql).toBe("insert into users (email) values ($1)");
+            expect(error.sqlState).toBe("23503");
+            expect(error.sql).toBe("insert into posts (user_id) values ($1)");
             expect(error.parameterCount).toBe(1);
         });
 
@@ -739,6 +755,41 @@ describe("Database module errors", () => {
         });
     });
 
+    describe("UniqueViolationError — the duplicate-key race's typed identity", () => {
+        test("keeps the family template under its own label, and names the constraint as a field", () => {
+            const error = new UniqueViolationError(
+                "duplicate key value violates unique constraint \"users_email_key\"",
+                { sqlState: "23505", sql: "insert into users (email) values ($1)", parameterCount: 1, constraintName: "users_email_key" }
+            );
+
+            expect(error.message).toBe(
+                "Database unique violation (SQLSTATE 23505): duplicate key value violates unique constraint \"users_email_key\" " +
+                "— statement: insert into users (email) values ($1) — parameters: 1 (values withheld by Voltis)."
+            );
+            expect(error.constraintName).toBe("users_email_key");
+        });
+
+        test("a violation whose constraint the server did not name carries null, never an empty name", () => {
+            const error = new UniqueViolationError(
+                "duplicate key value violates unique constraint",
+                { sqlState: "23505", sql: "insert into users (email) values ($1)", parameterCount: 1, constraintName: null }
+            );
+
+            expect(error.constraintName).toBeNull();
+        });
+
+        test("subclassing adds identity without forking the family — existing QueryExecutionError handling keeps matching", () => {
+            const error = new UniqueViolationError(
+                "duplicate key value violates unique constraint \"users_email_key\"",
+                { sqlState: "23505", sql: "select 1", parameterCount: 0, constraintName: "users_email_key" }
+            );
+
+            expect(error).toBeInstanceOf(QueryExecutionError);
+            expect(error.sqlState).toBe("23505");
+            expect(error.sql).toBe("select 1");
+        });
+    });
+
     describe("TransactionAbortedError — the honest 25P02 surface", () => {
         test("names the connection and teaches both remedies: let the callback throw, or savepoint the fallible step", () => {
             const error = new TransactionAbortedError("primary");
@@ -751,8 +802,8 @@ describe("Database module errors", () => {
 
         test("carries the ORIGINAL failure as cause — the 25P02 noise must never bury what actually failed", () => {
             const originalFailure = new QueryExecutionError(
-                "duplicate key value violates unique constraint",
-                { sqlState: "23505", sql: "insert into users (email) values ($1)", parameterCount: 1 }
+                "insert or update on table \"posts\" violates foreign key constraint \"posts_user_id_fkey\"",
+                { sqlState: "23503", sql: "insert into posts (user_id) values ($1)", parameterCount: 1 }
             );
             const error = new TransactionAbortedError("primary", { cause: originalFailure });
 

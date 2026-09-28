@@ -245,6 +245,33 @@ describe("FakeDriverCursor", () => {
             expect((await cursor.read()).rows).toEqual([{ echoed: "carried" }]);
         });
 
+        test("a computed result answers each statement from its own binds, through execute() and the cursor path alike", async () => {
+            const heldIds = new Set<unknown>([7]);
+            const connection = new FakeDriverConnection().scriptComputedResultFor("select exists", (statement) => ({
+                rows: [{ exists: heldIds.has(statement.parameters.at(0)) }],
+                affectedCount: 1,
+            }));
+
+            const heldAnswer = await connection.execute({ text: "select exists (…)", parameters: [7] });
+            const missingAnswer = await connection.execute({ text: "select exists (…)", parameters: [8] });
+            const cursor = await connection.openCursor({ text: "select exists (…)", parameters: [7] }, 10);
+
+            expect(heldAnswer.rows).toEqual([{ exists: true }]);
+            expect(heldAnswer.columnNames).toEqual(["exists"]);
+            expect(missingAnswer.rows).toEqual([{ exists: false }]);
+            expect((await cursor.read()).rows).toEqual([{ exists: true }]);
+        });
+
+        test("a computed result that throws rejects execute() with that error, as a failing statement would", async () => {
+            const computedFailure = new Error("the scenario refuses this statement");
+            const connection = new FakeDriverConnection().scriptComputedResultFor("select exists", () =>
+            {
+                throw computedFailure;
+            });
+
+            expect(await captureRejection(() => connection.execute({ text: "select exists (…)", parameters: [] }))).toBe(computedFailure);
+        });
+
         test("an unscripted statement's cursor serves the connection's default result", async () => {
             const connection = new FakeDriverConnection().scriptDefaultResult({ rows: [{ fallback: true }], affectedCount: 1 });
             const cursor = await connection.openCursor({ text: "select anything", parameters: [] }, 10);

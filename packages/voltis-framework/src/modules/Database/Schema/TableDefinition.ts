@@ -47,7 +47,12 @@ export class TableDefinition
     public readonly primaryKeyName: string | null;
     public readonly comment: string | null;
 
-    /** The connection the table is declared on; recorded only, nothing enforces it. */
+    /**
+     * The connection the table is declared on. The query builder does
+     * not route by it — addressing a connection stays `db(name)` — but
+     * the database validation rules read it to choose the connection
+     * their checks run on.
+     */
     public readonly connection: string | null;
     public readonly indexes: readonly ResolvedIndex[];
     public readonly uniqueConstraints: readonly ResolvedUniqueConstraint[];

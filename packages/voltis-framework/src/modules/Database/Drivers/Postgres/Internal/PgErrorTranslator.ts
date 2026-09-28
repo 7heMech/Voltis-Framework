@@ -5,6 +5,7 @@ import { LockNotAvailableError } from "@voltis/modules/Database/Errors/LockNotAv
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
+import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 
 /**
@@ -103,13 +104,14 @@ export class PgErrorTranslator
             parameterCount: statement.parameters.length,
         };
 
-        // The retryable class-40 pair and the two timeout conditions get
-        // their typed identity here — one terminal rung each on the
-        // SQLSTATE alone, consistent with the evidence ladder (message
-        // text never steers). `40003` (statement_completion_unknown)
-        // stays deliberately untyped: completion is UNKNOWN, so
-        // re-running it is never safe. `57014` and `55P03` are typed for
-        // identity only — neither is retryable by policy.
+        // The retryable class-40 pair, the two timeout conditions and a
+        // unique violation get their typed identity here — one terminal
+        // rung each on the SQLSTATE alone, consistent with the evidence
+        // ladder (message text never steers). `40003`
+        // (statement_completion_unknown) stays deliberately untyped:
+        // completion is UNKNOWN, so re-running it is never safe.
+        // `57014`, `55P03` and `23505` are typed for identity only —
+        // none is retryable by policy.
         if (failureDetails.sqlState === "40P01")
         {
             return new DeadlockDetectedError(serverMessage, failureDetails, { cause: error });
@@ -128,6 +130,19 @@ export class PgErrorTranslator
         if (failureDetails.sqlState === "55P03")
         {
             return new LockNotAvailableError(serverMessage, failureDetails, { cause: error });
+        }
+
+        // The constraint's name comes from the server error's own field,
+        // never from the (localised) message text. It is an identifier
+        // the schema declared; the duplicate value appears only in
+        // DETAIL, which stays inside `cause`.
+        if (failureDetails.sqlState === "23505")
+        {
+            return new UniqueViolationError(
+                serverMessage,
+                { ...failureDetails, constraintName: PgErrorTranslator.readStringProperty(error, "constraint") },
+                { cause: error }
+            );
         }
 
         return new QueryExecutionError(serverMessage, failureDetails, { cause: error });

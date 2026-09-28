@@ -166,6 +166,7 @@ The rules, all enforced at compile time (before anything reaches the server), ea
 - **Every placeholder must have a key.** An unmatched `:name` fails, listing the keys you *did* provide — key names only, never values.
 - **Every key must have a placeholder.** An unused key fails too: a silently-ignored parameter is almost always a typo'd placeholder.
 - **`undefined` is not a value.** Use `null` for SQL `NULL`; an `undefined` named value fails loudly. See [Values and types](./values-and-types.md#the-value-domain).
+- **A string must be well-formed.** A string holding a lone surrogate — half of a UTF-16 pair, with no UTF-8 form — fails naming the parameter, alone or inside an array. See [Values and types — Unicode and encoding](./values-and-types.md#unicode-and-encoding).
 
 ### Positional parameters
 
@@ -175,7 +176,7 @@ The rules, all enforced at compile time (before anything reaches the server), ea
 await DB.select('select * from orders where tenant_id = $1 and status = $2', [7, 'open']);
 ```
 
-An `undefined` element — including the hole in `[1, , 3]` — fails loudly, naming the position.
+An `undefined` element — including the hole in `[1, , 3]` — fails loudly, naming the position, and so does a string holding a lone surrogate.
 
 ### One mode per statement
 

@@ -68,6 +68,7 @@ describe("voltis/database export surface", () => {
             "TransactionOptionsInvalidError",
             "TransactionSettledError",
             "TransactionStreamOpenError",
+            "UniqueViolationError",
             "UnknownConnectionError",
             "UnrepresentableNumericValueError",
             "UnrepresentableTemporalValueError",
@@ -332,6 +333,7 @@ describe("voltis/database export surface", () => {
             "ForeignKeyColumnsStep",
             "SchemaRegistry",
             "SchemaValidator",
+            "ColumnOwnership",
         ])
         {
             expect(internalName in databaseBarrel).toBe(false);

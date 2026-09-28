@@ -165,6 +165,12 @@ export class KeysetProjection
             return false;
         }
 
+        // A lone surrogate is no key's value: no stored text holds one.
+        if (typeof cell === "string" && cell.isWellFormed() === false)
+        {
+            return false;
+        }
+
         if (key.temporalKind !== null)
         {
             return typeof cell === "string";

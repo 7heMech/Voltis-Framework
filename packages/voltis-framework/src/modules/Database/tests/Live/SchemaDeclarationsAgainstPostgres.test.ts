@@ -4,6 +4,7 @@ import { Instant } from "@voltis/modules/DateTime/Instant";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
+import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
 import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import { check } from "@voltis/modules/Database/Schema/Helpers/check";
@@ -183,6 +184,23 @@ function primaryKeyNameOf(definition: TableDefinition): string
     }
 
     return definition.primaryKeyName;
+}
+
+/**
+ * The name of the first unique constraint a table declares — a table
+ * declaring none is a fixture mistake here, never a missing name to
+ * compare.
+ */
+function firstUniqueConstraintNameOf(definition: TableDefinition): string
+{
+    const [firstUniqueConstraint] = definition.uniqueConstraints;
+
+    if (firstUniqueConstraint === undefined)
+    {
+        throw new Error(`expected '${definition.name}' to declare a unique constraint, but it declares none`);
+    }
+
+    return firstUniqueConstraint.name;
 }
 
 /**
@@ -433,9 +451,13 @@ describe("schema declarations against Postgres", () => {
                 };
             });
 
-            expect(rejection).toBeInstanceOf(QueryExecutionError);
-            expect((rejection as QueryExecutionError).sqlState).toBe("23505");
-            expect((rejection as QueryExecutionError).message).toContain("voltis_live_schema_invites_code_key");
+            expect(rejection).toBeInstanceOf(UniqueViolationError);
+            expect((rejection as UniqueViolationError).sqlState).toBe("23505");
+
+            // The server's own constraint field names the constraint the
+            // declaration derived — compared as a field, never read out
+            // of the (localised) message.
+            expect((rejection as UniqueViolationError).constraintName).toBe(firstUniqueConstraintNameOf(invites.$definition));
             expect(stillUsable).toBe(1);
         });
 

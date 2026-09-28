@@ -24,7 +24,12 @@ export type TableOptions<Name extends string, Definitions extends ColumnDefiniti
         /** The table comment, recorded only. */
         readonly comment?: string;
 
-        /** The connection the table lives on, recorded only: addressing one stays `db(name)`, and nothing enforces the setting yet. */
+        /**
+         * The connection the table lives on. The query builder does not
+         * route by it — addressing one stays `db(name)` — but the database
+         * validation rules read it to choose the connection their checks
+         * run on.
+         */
         readonly connection?: string;
     }
     & TableConstraintCallbacks<Table<Name, Definitions>>;

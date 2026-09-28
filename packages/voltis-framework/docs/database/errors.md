@@ -235,12 +235,13 @@ treat this as "the application is stopping".
 | Fires when | The **server** rejected or aborted a statement — syntax errors, constraint violations, cancelled statements, permission failures, or stacked multi-statement text through the single-statement verbs (SQLSTATE `42601`; the extended protocol executes none of it). The connection survives and returns to the pool. |
 
 ```
-Database query failed (SQLSTATE 23505): duplicate key value violates unique
-constraint "users_email_key" — statement: insert into users (email) values ($1)
-— parameters: 1 (values withheld by Voltis).
+Database query failed (SQLSTATE 23503): insert or update on table "users"
+violates foreign key constraint "users_team_id_fkey" — statement: insert into
+"users" ("email", "team_id") values ($1, $2) — parameters: 2 (values withheld
+by Voltis).
 ```
 
-**Resolution:** `sqlState` is the branch point — Postgres SQLSTATE codes are stable and documented (`23505` unique violation, `57014` statement-timeout cancellation, …); the server's message plus the statement text localise the fault. The raw driver error rides `cause`. The suffix states Voltis's own conduct: no bound value is ever appended — but the server's message before it may quote one for input-syntax errors, per the [family caveat](#errors) above.
+**Resolution:** `sqlState` is the branch point — Postgres SQLSTATE codes are stable and documented (`23503` foreign-key violation, `23502` not-null violation, `42P01` undefined table, …); the server's message plus the statement text localise the fault. The conditions with a handling of their own arrive as the typed subclasses below instead — [`DeadlockDetectedError`](#deadlockdetectederror), [`SerializationFailureError`](#serializationfailureerror), [`StatementTimeoutError`](#statementtimeouterror), [`LockNotAvailableError`](#locknotavailableerror) and [`UniqueViolationError`](#uniqueviolationerror) — each still a `QueryExecutionError`, so `instanceof QueryExecutionError` keeps matching them. The raw driver error rides `cause`. The suffix states Voltis's own conduct: no bound value is ever appended — but the server's message before it may quote one for input-syntax errors, per the [family caveat](#errors) above.
 
 ### `DeadlockDetectedError`
 
@@ -313,6 +314,49 @@ or give up.
 ```
 
 **Resolution:** the message names the three honest choices — wait (drop `noWait`, or raise `lock_timeout`), take what is free (`skipLocked`, the queue-worker pattern), or give up and tell the caller the row is busy. Retrying immediately without one of those changes usually just loses the race again.
+
+### `UniqueViolationError`
+
+| | |
+|---|---|
+| `code` | `"database-unique-violation"` |
+| Extends | `QueryExecutionError` — same fields (`sqlState`, `sql`, `parameterCount`), plus `constraintName: string \| null` |
+| Fires when | SQLSTATE `23505`: the statement would have stored a value that a unique constraint or unique index already holds — typically an insert that lost a race to a duplicate after the [`.unique()` validation rule](../validation/database-rules.md) passed. `constraintName` is the violated constraint's name as the server reports it — for a unique index, the index's name — or `null` when the server's error names none. |
+
+```
+Database unique violation (SQLSTATE 23505): duplicate key value violates
+unique constraint "users_email_key" — statement: insert into "users"
+("email", "name") values ($1, $2) — parameters: 2 (values withheld by Voltis).
+```
+
+**Resolution:** not retryable — re-running the statement meets the same row. `constraintName` is an identifier the schema declared, never a value: the duplicate value appears only in the server's DETAIL, which stays inside `cause`. The server reports the name the database carries, which is the declared one when the database matches the declaration: `<table>_<column>_key` by the [naming convention](./schema/constraints-and-indexes.md#names), so `users_email_key` for `email: text().unique()`, the name `.name()` gave, or, for a unique index (a partial one included), the index's name. Compare it with that name, and turn the write that lost the race into the same field error the `.unique()` rule reports:
+
+```typescript
+// Illustrative — assumes the users table from Declaring tables
+import { db, UniqueViolationError } from 'voltis/database';
+import { ValidationException } from 'voltis/validation';
+
+try
+{
+    await db().insert(users).values({ email, name }).execute();
+}
+catch (error)
+{
+    if (error instanceof UniqueViolationError && error.constraintName === 'users_email_key')
+    {
+        throw new ValidationException({ email: ['The email has already been taken.'] }, undefined, { cause: error });
+    }
+
+    throw error;
+}
+```
+
+The `ValidationException` renders as the same 422 the rule gives — copy the rule's message, or your `messages()` override of it, so the two read alike.
+
+- **Inside a transaction, the violation aborts the transaction.** Let the error leave the callback and catch it outside `transaction()`: the whole transaction rolls back, and the catch above turns the error into the 422. When the transaction must carry on past the duplicate, run the insert in [`trx.savepoint(...)`](./transactions.md#savepoints--partial-failure-without-losing-the-transaction) and put the `try` / `catch` around the `savepoint()` call — the scope rolls back to the savepoint, and the transaction continues.
+- **A deferred unique constraint fails at `COMMIT`,** so only a catch outside the transaction sees it. Under serialisable isolation, losing the race can surface as a retryable [`SerializationFailureError`](#serializationfailureerror) instead.
+- **Skipping a duplicate needs no pre-check:** `insert(users).values({ email, name }).onConflict(users.email).doNothing().returning(users.id).first()` resolves to `null` when the email was already taken — see [Upserts and merge](./query-builder/upserts-and-merge.md#donothing-and-onconflictdonothing). Under the default read-committed isolation it aborts nothing; a conflict on another unique constraint still raises, and under repeatable read or serialisable a conflict with a row the snapshot cannot see raises a `SerializationFailureError`.
+- **`.exists()` has the same window, and only a foreign key closes it.** With one, a write that references a row deleted after the check fails with a plain `QueryExecutionError`, SQLSTATE `23503`. Without one, the write succeeds.
 
 ### `EmptyResultError`
 
@@ -423,7 +467,7 @@ Voltis).
 |---|---|
 | `code` | `"database-sql-compilation-failed"` |
 | Fields | `parameterName: string \| null` |
-| Fires when | A statement failed **client-side, before anything reached the server** — an unmatched or unused `:name`, an `undefined` value or interpolation, a value outside the database value domain (a class instance, a promise, a function — anything the driver would otherwise serialise as a JSON document), `$n` mixed into named mode, an invalid `identifier()`. |
+| Fires when | A statement failed **client-side, before anything reached the server** — an unmatched or unused `:name`, an `undefined` value or interpolation, a value outside the database value domain (a class instance or a promise, which the driver would otherwise serialise as a JSON document, a function, or a string holding a lone surrogate), `$n` mixed into named mode, an invalid `identifier()`. The query builder raises it too, as a statement compiles, for a lone surrogate in a bind it did not judge at the call — full-text search text, a JSON key or path, a `stringAgg()` delimiter, an encrypted column's cell — naming the placeholder: `Bound parameter $2 is a string holding a lone surrogate, not a database value — …`. See [Values and types — the value domain](./values-and-types.md#the-value-domain). |
 
 ```
 Named parameter :tenantId has no matching key in the parameters object.
@@ -458,13 +502,13 @@ Invalid schema definition for table 'users', column 'user_id': properties 'userI
 |---|---|
 | `code` | `"database-query-build-invalid"` — declared as the family's `DatabaseQueryBuildCode` union, which also admits `CursorDirectionError`'s own literal |
 | Fields | none — the message carries the problem |
-| Fires when | A builder was asked for something it cannot compile, or that would silently mislead. At the call: an option outside its honest domain (a negative `limit`, a non-integer page size, `noWait` beside `skipLocked`), a `null` comparand or a `null` inside an `in()` list, an empty combinator, an `undefined` value, `when()` given a non-boolean, `orderBy()` or `reorder()` given something that is not an ordering expression, `__proto__` as an output key or as a source's alias, `excluded()` or `mergeAction()` outside the clause that gives them meaning, a `jsonb` operator on a `json` column, a lock on a query that is then streamed, every operation an [encrypted column](./query-builder/encrypted-columns.md#what-is-refused-and-why) refuses (a comparison by value or an ordering — on the column, on `excluded()` of it or on a `single()` selecting it — an expression over it, an aggregate, a window, a grouping, an `onConflict()` target), a generated column in a write — `values()`, `set()`, `increment()` / `decrement()`, `columns()`, an upsert's `doUpdate({ set })` or `doUpdateFromExcluded()`, a merge's `thenInsert()` / `thenUpdate()` — and, in a typed values list, a generated column or an alias or column named `__proto__`. When the statement compiles — from a terminal, `toSql()` or a splice alike: `distinctOn()` not leading the ordering, an `update` with no `set()`, an insert with no rows, a `columns(...).from(select)` whose select does not produce the listed columns in order. When a walk is planned: a keyset ordered by an expression that can be `NULL` (row comparison against `NULL` loses rows silently), `chunk()` over a source with no primary key, `paginate()` over an unordered one or a joined table without one, a join shape the walk cannot carry, `distinct` under `paginate()`. And `explain({ analyze: true })` on a write, or `explain()` on `truncate`. |
+| Fires when | A builder was asked for something it cannot compile, or that would silently mislead. At the call: an option outside its honest domain (a negative `limit`, a non-integer page size, `noWait` beside `skipLocked`), a `null` comparand or a `null` inside an `in()` list, an empty combinator, an `undefined` value, a string holding a lone surrogate (outside an encrypted column's cell), `when()` given a non-boolean, `orderBy()` or `reorder()` given something that is not an ordering expression, `__proto__` as an output key or as a source's alias, `excluded()` or `mergeAction()` outside the clause that gives them meaning, a `jsonb` operator on a `json` column, a lock on a query that is then streamed, every operation an [encrypted column](./query-builder/encrypted-columns.md#what-is-refused-and-why) refuses (a comparison by value or an ordering — on the column, on `excluded()` of it or on a `single()` selecting it — an expression over it, an aggregate, a window, a grouping, an `onConflict()` target), a generated column in a write — `values()`, `set()`, `increment()` / `decrement()`, `columns()`, an upsert's `doUpdate({ set })` or `doUpdateFromExcluded()`, a merge's `thenInsert()` / `thenUpdate()` — and, in a typed values list, a generated column or an alias or column named `__proto__`. When the statement compiles — from a terminal, `toSql()` or a splice alike: `distinctOn()` not leading the ordering, an `update` with no `set()`, an insert with no rows, a `columns(...).from(select)` whose select does not produce the listed columns in order. When a walk is planned: a keyset ordered by an expression that can be `NULL` (row comparison against `NULL` loses rows silently), `chunk()` over a source with no primary key, `paginate()` over an unordered one or a joined table without one, a join shape the walk cannot carry, `distinct` under `paginate()`. And `explain({ analyze: true })` on a write, or `explain()` on `truncate`. The database validation rules raise it as their chain is built, when `.unique()` or `.exists()` is handed a column or option it cannot check; [Database rules](../validation/database-rules.md#misuse-fails-when-the-chain-is-built) lists every one. |
 
 ```
 The query cannot be built: chunk() needs a primary key on 'events' to walk by
 ```
 
-**Resolution:** a call-site bug in every case, and the message names both the refusal and the way to express what you meant. Nothing here is a runtime condition — the same builder fails the same way every time. Each refusal is documented on the page that owns the feature: [Declaring tables](./schema/declaring-tables.md#typed-values-lists), [Generated and identity columns](./schema/generated-and-identity-columns.md#what-a-write-may-not-do), [Upserts and merge](./query-builder/upserts-and-merge.md), [Reading](./query-builder/reading.md), [Composing queries](./query-builder/composing-queries.md), [Expressions](./query-builder/expressions.md), [Writing](./query-builder/writing.md), [Locking reads](./query-builder/locking.md), [Chunking](./query-builder/chunking.md#what-every-keyset-walk-requires), [Pagination](./query-builder/pagination.md) and [Inspecting and explaining](./query-builder/debugging.md).
+**Resolution:** a call-site bug in every case, and the message names both the refusal and the way to express what you meant. Nothing here is a server condition. Most refusals fail the same way every time. The value refusals (a `null`, an `undefined`, a lone surrogate) depend on the value bound. A lone surrogate can arrive in user input, so check untrusted text with `isWellFormed()` before it reaches the builder ([Values and types — Unicode and encoding](./values-and-types.md#unicode-and-encoding)). Each refusal is documented on the page that owns the feature: [Declaring tables](./schema/declaring-tables.md#typed-values-lists), [Generated and identity columns](./schema/generated-and-identity-columns.md#what-a-write-may-not-do), [Upserts and merge](./query-builder/upserts-and-merge.md), [Reading](./query-builder/reading.md), [Composing queries](./query-builder/composing-queries.md), [Expressions](./query-builder/expressions.md), [Writing](./query-builder/writing.md), [Locking reads](./query-builder/locking.md), [Chunking](./query-builder/chunking.md#what-every-keyset-walk-requires), [Pagination](./query-builder/pagination.md), [Inspecting and explaining](./query-builder/debugging.md), [Values and types](./values-and-types.md#the-value-domain) for the value domain, and [Database rules](../validation/database-rules.md#misuse-fails-when-the-chain-is-built) for the validation rules' refusals.
 
 ### `UnrestrictedWriteError`
 
@@ -748,6 +792,7 @@ The `InvalidCursorError` branch serves the options form of `paginate()`. The req
 | `SerializationFailureError` | `database-serialization-failure` |
 | `StatementTimeoutError` | `database-statement-timeout` |
 | `LockNotAvailableError` | `database-lock-not-available` |
+| `UniqueViolationError` | `database-unique-violation` |
 | `EmptyResultError` | `database-empty-result` |
 | `RecordNotFoundError` | `database-record-not-found` |
 | `AmbiguousColumnError` | `database-ambiguous-column` |
@@ -768,13 +813,15 @@ The `InvalidCursorError` branch serves the options form of `paginate()`. The req
 | `TransactionOptionsInvalidError` | `database-transaction-options-invalid` |
 | `AfterCommitHookError` | `database-after-commit-hook-failed` |
 
-The query-failure family's codes are also published as a closed union type, `DatabaseQueryFailureCode` (from `voltis/database`): `QueryExecutionError` declares its `code` as the union — a typed SQLSTATE subclass IS a `QueryExecutionError`, so the base's type admits the subclass literals — and each subclass narrows to its own literal, keeping `===` and `switch` narrowing intact for code typed against the codes. The union covers the subclasses beside the base: the class-40 retryable pair, the statement timeout and the unavailable lock.
+The query-failure family's codes are also published as a closed union type, `DatabaseQueryFailureCode` (from `voltis/database`): `QueryExecutionError` declares its `code` as the union — a typed SQLSTATE subclass IS a `QueryExecutionError`, so the base's type admits the subclass literals — and each subclass narrows to its own literal, keeping `===` and `switch` narrowing intact for code typed against the codes. The union covers the subclasses beside the base: the class-40 retryable pair, the statement timeout, the unavailable lock and the unique violation.
 
 ---
 
 ## Related
 
 - [Transactions](./transactions.md) — the aborted-state story behind `TransactionAbortedError`, settlement behind `TransactionSettledError`, and the retry policy the class-40 pair feeds.
+- [Database rules](../validation/database-rules.md) — the `.unique()` validation rule whose race `UniqueViolationError` settles, and the rules' own `QueryBuildError` refusals.
+- [Values and types](./values-and-types.md#the-value-domain) — the value domain `SqlCompilationError` and `QueryBuildError` hold your values and parameters to, and the lone-surrogate refusal every bind shares.
 - [Running queries](./running-queries.md#parameters) — the compile-time rules behind `SqlCompilationError`, and the verbs behind `EmptyResultError` and `AmbiguousColumnError`.
 - [Pooling](./pooling.md) — the acquire flow behind `ConnectionAcquireTimeoutError`, and the drain behind `PoolClosedError`.
 - [Monitoring](./monitoring.md#the-boot-health-check) — the check behind `DatabaseBootCheckFailedError`.

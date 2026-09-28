@@ -142,6 +142,8 @@ export type { RuleClass } from "@voltis/modules/Validation/Registry/RuleRegistry
 // `.email(options)` calls programmatically
 export type { EmailOptions } from "@voltis/modules/Validation/Rules/StringRules";
 export type { DeepEqualOptions } from "@voltis/modules/Validation/Rules/ComparisonRules";
+export type { UniqueRuleOptions } from "@voltis/modules/Validation/Types/UniqueRuleOptions";
+export type { ExistsRuleOptions } from "@voltis/modules/Validation/Types/ExistsRuleOptions";
 
 // String length-counting unit — supplied per-rule as the second
 // argument to `StringField.min/.max/.size` and `PasswordField.min`.

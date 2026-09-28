@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { DB } from "@voltis/modules/Database/DB";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { UnrestrictedWriteError } from "@voltis/modules/Database/Errors/UnrestrictedWriteError";
 import { backendStates, captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -30,7 +31,8 @@ import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnec
  * The constraint failures are here for the other half of the
  * contract: a violation comes back with the server's own message and
  * SQLSTATE, its statement's text with placeholders, and no bound
- * value — and the connection survives it.
+ * value — and the connection survives it. A duplicate key comes back
+ * typed, as `UniqueViolationError` naming the violated constraint.
  *
  * Runs only under the open gate (`bun run test:database:live`); under
  * `test:all` every case skips and the hooks return before any socket.
@@ -179,23 +181,54 @@ describe("query-builder writes against Postgres", () => {
     });
 
     describe("what the server refuses", () => {
-        liveTest.each([
-            ["a duplicate key", "23505", async (connection: DatabaseConnection): Promise<unknown> =>
-                await connection.insert(members).values({ email: BOUND_SENTINEL }).execute()],
-            ["a foreign key with no parent", "23503", async (connection: DatabaseConnection): Promise<unknown> =>
-                await connection.insert(members).values({ email: "orphan@example.com", teamId: 9_999 }).execute()],
-        ])("%s comes back as %s, redacted, and the connection survives it", async (_label, sqlState, write) => {
+        liveTest("a duplicate key comes back as UniqueViolationError naming the violated constraint, redacted, and the connection survives it", async () => {
             await harness.adminExecute("insert into voltis_live_qb_writes_members (email) values ($1)", [BOUND_SENTINEL]);
 
             const { rejection, stillUsable } = await withConnection(async (connection) => ({
-                rejection: await captureRejection(() => write(connection)),
+                rejection: await captureRejection(() => connection.insert(members).values({ email: BOUND_SENTINEL }).execute()),
+                stillUsable: await connection.from(members).count(),
+            }));
+
+            expect(rejection).toBeInstanceOf(UniqueViolationError);
+
+            // Still a QueryExecutionError, so a catch written for the
+            // family keeps matching the typed subclass.
+            expect(rejection).toBeInstanceOf(QueryExecutionError);
+
+            const violation = rejection as UniqueViolationError;
+
+            expect(violation.code).toBe("database-unique-violation");
+            expect(violation.sqlState).toBe("23505");
+
+            // The name comes from the server error's own constraint
+            // field — the key the DDL above lets the server name — and
+            // the duplicate value stays in DETAIL, inside `cause`.
+            expect(violation.constraintName).toBe("voltis_live_qb_writes_members_email_key");
+            expect(violation.message).toStartWith(
+                "Database unique violation (SQLSTATE 23505): duplicate key value violates unique constraint "
+                    + "\"voltis_live_qb_writes_members_email_key\""
+            );
+            expect(violation.sql).toContain("$1");
+            expect(violation.message).not.toContain(BOUND_SENTINEL);
+            expect(stillUsable).toBe(1);
+        });
+
+        liveTest("a foreign key with no parent comes back as a plain QueryExecutionError 23503 — never the unique-violation subclass — redacted, and the connection survives it", async () => {
+            await harness.adminExecute("insert into voltis_live_qb_writes_members (email) values ($1)", [BOUND_SENTINEL]);
+
+            const { rejection, stillUsable } = await withConnection(async (connection) => ({
+                rejection: await captureRejection(
+                    () => connection.insert(members).values({ email: "orphan@example.com", teamId: 9_999 }).execute()
+                ),
                 stillUsable: await connection.from(members).count(),
             }));
 
             expect(rejection).toBeInstanceOf(QueryExecutionError);
-            expect((rejection as QueryExecutionError).sqlState).toBe(sqlState);
+            expect(rejection).not.toBeInstanceOf(UniqueViolationError);
+            expect((rejection as QueryExecutionError).code).toBe("database-query-failed");
+            expect((rejection as QueryExecutionError).sqlState).toBe("23503");
             expect((rejection as QueryExecutionError).sql).toContain("$1");
-            expect((rejection as Error).message).not.toContain(BOUND_SENTINEL);
+            expect((rejection as Error).message).not.toContain("orphan@example.com");
             expect(stillUsable).toBe(1);
         });
 

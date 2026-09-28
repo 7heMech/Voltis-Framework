@@ -4,7 +4,7 @@ Voltis ships a first-party validation module designed around three principles:
 
 - **Schema-first** — you declare the shape of valid input as data, not as imperative checks scattered through controllers.
 - **Fully type-inferred** — every schema produces a TypeScript output type automatically, so your controller receives a typed payload with zero casts.
-- **Chainable and async by default** — every field's rules read like a fluent sentence, every entry point returns a `Promise`, and async rules (DNS lookups, database `unique` checks, etc.) compose cleanly into the same pipeline.
+- **Chainable and async by default** — every field's rules read like a fluent sentence, every entry point returns a `Promise`, and async rules (DNS lookups, the database `.unique()` and `.exists()` checks, etc.) compose cleanly into the same pipeline.
 
 It is designed for the common modern shape: a Form Request class describes the schema and any overrides, the controller calls `await context.request.validate(MyRequest)`, and the framework either hands the controller a typed validated payload or throws a `ValidationException` that the HTTP layer renders as a 422 response automatically.
 
@@ -18,6 +18,7 @@ It is designed for the common modern shape: a Form Request class describes the s
 - Every entry point is async. Userland always `await`s.
 - Errors land in a structured `ErrorBag` with flat (`all()`) and nested (`nested()`) views — the flat shape is what the framework's `ValidationException` carries to the 422 response.
 - Cross-field constraints are first-class via `v.ref('path')` for comparison rules. `.refine(...)` is reserved for whole-shape predicates that can't be expressed as a single comparison.
+- Database rules check a value against a column of a `table()` declaration: `v.string().unique(users.email)` and `v.number().exists(teams.id)`, typed by the column itself.
 - Custom rules are class-based and resolved through the DI container so they can constructor-inject framework services (database connection, mailer, etc.).
 
 ---
@@ -117,7 +118,7 @@ import { v } from 'voltis/validation';
 | `v.duration()`      | `DurationField`                  | ISO 8601 duration (`P1DT2H` etc.). Returns a `Duration`. |
 | `v.password()`      | `PasswordField`                  | String field plus composition checks.                |
 | `v.file()`          | `FileField` *(stub)*             | Coming soon — file-upload validation is planned.     |
-| `v.phone()`         | `PhoneField` *(stub)*            | Deferred.                                            |
+| `v.phone()`         | `PhoneField` *(stub)*            | Coming soon — phone-number validation is planned.    |
 | `v.schema(shape)`   | `SchemaValidator`                | Composes fields into a schema (which is itself a field). |
 | `v.ref(path)`       | `FieldReference`                 | Cross-field reference. See [Cross-field constraints](./cross-field.md). |
 | `v.validate(data, schema)`     | `Promise<TypedData>`  | Throws `ValidationException` (channel-agnostic) on failure. |
@@ -139,6 +140,7 @@ It lives in the Validation module — not in `voltis/http` — so non-HTTP code 
 - **[Form Requests](./form-requests.md)** — the `RequestValidation` pattern, `schema()` / `messages()` / `attributes()` / `prepare()` overrides, and the controller integration.
 - **[Schemas and fields](./schemas-and-fields.md)** — every field type, `.required()` / `.optional()` / `.nullable()` / `.default()` semantics, nested schemas, and arrays of objects.
 - **[Rules reference](./rules.md)** — the complete list of every rule on every field type with default messages and async-or-not.
+- **[Database rules](./database-rules.md)** — `.unique()` and `.exists()` against a column of a `table()` declaration: options, the value check, and the duplicate-key race.
 - **[Cross-field constraints](./cross-field.md)** — `v.ref(...)`, `.when(...)`, and `.refine(...)` (last-resort escape hatch).
 - **[Messages and errors](./messages-and-errors.md)** — custom messages, placeholder substitution, the `ErrorBag`, and bail mechanics.
 - **[Custom rules](./custom-rules.md)** — defining rule classes, registering them, and DI-injected dependencies.
@@ -149,7 +151,7 @@ It lives in the Validation module — not in `voltis/http` — so non-HTTP code 
 
 ### Async by default
 
-Every entry point returns a `Promise`. Sync rules just don't `await` anything internally, so the runtime overhead is negligible — but the single async API means an `email({ dns: true })` rule, a future database `unique` check, and a sync `.min(5)` all compose into the same pipeline with no API split.
+Every entry point returns a `Promise`. Sync rules just don't `await` anything internally, so the runtime overhead is negligible — but the single async API means an `email({ dns: true })` rule, a database `.unique()` check, and a sync `.min(5)` all compose into the same pipeline with no API split.
 
 ### `RequestValidation` vs `v.validate()`
 

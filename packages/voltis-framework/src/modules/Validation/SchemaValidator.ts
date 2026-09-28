@@ -13,6 +13,7 @@ import { RuleRunner } from "@voltis/modules/Validation/RuleRunner";
 import type { SchemaRefinement } from "@voltis/modules/Validation/Refinement/SchemaRefinement";
 import type { InferSchema, InferSchemaOutput } from "@voltis/modules/Validation/Types/InferSchema";
 import { failure, success, type ValidationResult } from "@voltis/modules/Validation/ValidationResult";
+import { ValidationRun } from "@voltis/modules/Validation/ValidationRun";
 
 /**
  * The shape map a `SchemaValidator` accepts: a record of field
@@ -21,7 +22,7 @@ import { failure, success, type ValidationResult } from "@voltis/modules/Validat
  * a value in the shape can be any field type, including another
  * schema (nested objects) or an `ArrayField` of schemas.
  */
-export type SchemaShape = Record<string, FieldValidator<any, any, any>>;
+export type SchemaShape = Record<string, FieldValidator<unknown, boolean, boolean>>;
 
 /**
  * Composes a record of field validators into a single async schema.
@@ -239,6 +240,7 @@ export class SchemaValidator<
             attributeName: "",
             attributeOverrides: attributeOverrides,
             customMessages: customMessages,
+            validationRun: new ValidationRun(),
         };
 
         const outcome = await this.runValidation(coercedData, rootContext, errors, resolveNamedRule);
@@ -405,8 +407,8 @@ export class SchemaValidator<
                 ? fieldName
                 : `${context.fieldPath}.${fieldName}`;
             const childContext: ValidationContext = {
+                ...context,
                 fieldPath: childPath,
-                rootData: context.rootData,
                 attributeName: resolveAttributeName(childPath, mergedAttributes),
                 attributeOverrides: mergedAttributes,
                 customMessages: mergedCustomMessages,

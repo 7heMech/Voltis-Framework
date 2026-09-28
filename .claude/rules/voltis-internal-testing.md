@@ -232,6 +232,15 @@ Feel free to extend or improve internal helpers.
 
 Do not place actual module tests here.
 
+### Reuse before building — infrastructure is shared, set-up stays local
+
+New test infrastructure is welcome, but the first move is always to look for what already exists and extend it. Most test work should be additive: a new suite reuses the harnesses, fakes and fixtures the tree already has, and only builds something new when nothing fits.
+
+- **Set-up code belongs in the test file**: the `describe`'s own helpers, a `beforeEach` that binds a fake, a function that composes one scenario. That is a test's business and stays beside it.
+- **Infrastructure is built to be shared, from the start.** A class that spawns a process, boots an app, fakes a driver, or holds a database — anything a second suite could plausibly need — never lives inside a test file. The feature tier's `tests/Feature/Support/` serves the feature tier; anything a suite in another tier or module also needs moves to `Testing/Internal/`, so every suite can use it and it is maintained from one place. That is the `FixtureComposer` shape: the primitive in `Testing/Internal/Fixtures/`, bound per tier (`FeatureFixtureComposer`).
+- **Never duplicate a helper into a second test file.** When an existing helper does not quite fit, extend it or promote it; a copy with a few differences is two helpers to keep in step, which is the failure mode this rule exists to prevent.
+- **Shared infrastructure carries its own unit test**, the way `tests/Feature/Support/SubprocessApp.test.ts` covers `SubprocessApp`.
+
 ## Test file design
 
 - One test file per meaningful component or topic
@@ -302,7 +311,7 @@ The Database module has a third module-local test category beside `Unit/` and `I
 
 - **The suite OWNS the `voltis_test` database** (the dev container's second database; `voltis_dev` is the developer's inspection playground and tests never touch it). Ownership means: `LiveDatabaseHarness` (`Testing/Internal/Database/`) pre-cleans the database on every `start()` and cleans again on `stop()` unless the keep flag is set — so a kept (or crashed) run can never fail a later one. The reset is SCHEMA-level (terminate other sessions, drop extra schemas, drop-and-recreate `public`); the database itself is never dropped. Suite tables use a `voltis_live_*` naming convention so leftovers are self-describing.
 - **All live traffic goes through the module's own `PostgresDriver`** via the harness (`adminExecute`, `openConnection`, `connectionConfigEntry`, `terminateBackend`, …) — one source of coordinates, and `pg` stays contained to its one adapter.
-- **Live cases that need a whole application boot the composed `live-app` fixture** (`Database/tests/fixtures/live-app`, composed via a module-bound `FixtureComposer`): each scenario's `config/database.ts` is generated from `harness.connectionConfigEntry(...)` so the voltis_test coordinates never fork away from the harness's own, and cases that spawn the fixture as a real OS process use the file's own local spawn helper — the feature tier's `Support/` classes are never imported across tiers.
+- **Live cases that need a whole application boot the composed `live-app` fixture** (`Database/tests/fixtures/live-app`, composed via a module-bound `FixtureComposer`): each scenario's `config/database.ts` is generated from `harness.connectionConfigEntry(...)` so the voltis_test coordinates never fork away from the harness's own. Cases that spawn the fixture as a real OS process use a shared spawn primitive, never a helper class written inside the test file — see *Reuse before building* above. The two `SpawnedLiveApp` copies the live tier carries today are the duplication that rule now forbids, and they are consolidated into `Testing/Internal/` by a tracked follow-up.
 - **No slow-gating inside the live tier** — live cases are inherently socket-bound and only run by explicit invocation; `VOLTIS_TEST_SLOW` never applies there.
 
 ## Happy paths, error paths, and edge cases

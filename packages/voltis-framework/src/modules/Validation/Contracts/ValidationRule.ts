@@ -28,7 +28,7 @@ export type RuleOutcome = RuleResult | Promise<RuleResult>;
  * - `configure(parameters)` is called by the framework when a rule is
  *   resolved by name from the `RuleRegistry` — it lets the rule receive
  *   the per-call parameters supplied at the chain site
- *   (`v.string().rule('unique', { table: 'users' })`).
+ *   (`v.string().rule('postcode', { country: 'GB' })`).
  */
 export interface ValidationRule<Input>
 {
