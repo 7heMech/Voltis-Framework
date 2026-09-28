@@ -8,6 +8,7 @@ import {
 } from "@voltis/modules/Validation/FieldValidator";
 import type { InferFieldOutput } from "@voltis/modules/Validation/Types/InferSchema";
 import { getGlobalMaxArrayItems } from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
+import { RuleRunner, type RuleEntry } from "@voltis/modules/Validation/RuleRunner";
 import {
     BetweenLengthArrayRule,
     MaxLengthArrayRule,
@@ -55,6 +56,16 @@ export class ArrayField<
      * window without changing the cap-exceeded error wording.
      */
     private explicitMaxLength: number | null = null;
+
+    /**
+     * The smallest upper-length bound declared by `.max(n)`,
+     * `.between(_, n)` or `.size(n)` — `null` if none has been set.
+     * An array longer than it is refused with this field's length
+     * rules before any item is validated: an item can be costly to
+     * check (a database rule runs a query each), and the bound refuses
+     * the array whatever its items hold.
+     */
+    private declaredUpperBound: number | null = null;
 
     public constructor(itemValidator: Item)
     {
@@ -111,22 +122,33 @@ export class ArrayField<
 
     public max(maximum: number): this
     {
+        const rule = new MaxLengthArrayRule(maximum);
+
         this.explicitMaxLength = maximum;
-        this.pushRule(new MaxLengthArrayRule(maximum) as never);
+        this.declareUpperBound(maximum);
+        this.pushRule(rule as never);
         return this;
     }
 
     public between(low: number, high: number): this
     {
+        // Built first: an inverted range throws here, before the field
+        // records a bound no rule would enforce.
+        const rule = new BetweenLengthArrayRule(low, high);
+
         this.explicitMaxLength = high;
-        this.pushRule(new BetweenLengthArrayRule(low, high) as never);
+        this.declareUpperBound(high);
+        this.pushRule(rule as never);
         return this;
     }
 
     public size(exact: number): this
     {
+        const rule = new SizeArrayRule(exact);
+
         this.explicitMaxLength = exact;
-        this.pushRule(new SizeArrayRule(exact) as never);
+        this.declareUpperBound(exact);
+        this.pushRule(rule as never);
         return this;
     }
 
@@ -230,11 +252,9 @@ export class ArrayField<
         }
 
         // Resource-safety guard: refuse to iterate before the framework-level
-        // cap. The chainable `.max(n)` / `.between(_, n)` / `.size(n)` rules
-        // are per-schema author-time choices that run AFTER per-item
-        // validation, so they don't protect against an oversized input on
-        // their own. This cap runs BEFORE the loop and applies even to
-        // optional `v.array(...)` fields with no explicit upper bound.
+        // cap. This cap runs BEFORE the loop and applies even to optional
+        // `v.array(...)` fields with no explicit upper bound; a declared
+        // bound is checked next, before the loop as well.
         //
         // The cap is lifted (but never lowered) by an explicit declared
         // maximum: a route that legitimately needs to accept up to 5 000
@@ -253,6 +273,18 @@ export class ArrayField<
         {
             const overLimitFallback = `The :attribute field cannot contain more than ${effectiveCap} items.`;
             errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "maxArrayItems", overLimitFallback));
+            return { kind: "error" };
+        }
+
+        // An array longer than its declared bound is refused by the
+        // length rules alone, with their own messages and overrides,
+        // before any item is validated — the bound refuses it whatever
+        // its items hold, so their checks (a query each, for a database
+        // rule) would be paid for nothing. The length rules read only
+        // `.length`, so the unvalidated items are safe to hand them.
+        if (this.declaredUpperBound !== null && rawValue.length > this.declaredUpperBound)
+        {
+            await new RuleRunner().run(this.lengthRuleEntries(), rawValue as Array<InferFieldOutput<Item>>, context, errors);
             return { kind: "error" };
         }
 
@@ -408,13 +440,13 @@ export class ArrayField<
     }
 
     /**
-     * Carry `explicitMaxLength` onto a `.when(...)` clone so the
-     * iteration-cap behaviour matches the original field even after
-     * conditional re-shaping. Without this override, `.when()` would
-     * silently drop the lifted cap and a 5 000-item endpoint would
-     * regress to the framework default the moment a `.when(...)`
-     * branch is taken — a hidden footgun that surfaces only in
-     * production traffic.
+     * Carry `explicitMaxLength` and `declaredUpperBound` onto a
+     * `.when(...)` clone so the iteration-cap and declared-bound
+     * behaviour match the original field even after conditional
+     * re-shaping. Without this override, `.when()` would silently drop
+     * the lifted cap and a 5 000-item endpoint would regress to the
+     * framework default the moment a `.when(...)` branch is taken — a
+     * hidden footgun that surfaces only in production traffic.
      */
     protected override copyBaseStateInto(target: FieldValidator<Array<InferFieldOutput<Item>>, IsOptional, IsNullable>): void
     {
@@ -423,6 +455,24 @@ export class ArrayField<
         if (target instanceof ArrayField)
         {
             target.explicitMaxLength = this.explicitMaxLength;
+            target.declaredUpperBound = this.declaredUpperBound;
         }
+    }
+
+    /** Records an upper-length bound, keeping the smallest one declared. */
+    private declareUpperBound(bound: number): void
+    {
+        this.declaredUpperBound = this.declaredUpperBound === null ? bound : Math.min(this.declaredUpperBound, bound);
+    }
+
+    /** This field's `.min()`, `.max()`, `.between()` and `.size()` entries, in chain order. */
+    private lengthRuleEntries(): readonly RuleEntry<Array<InferFieldOutput<Item>>>[]
+    {
+        return this.validationRules.filter((entry) =>
+            entry.rule instanceof MinLengthArrayRule
+            || entry.rule instanceof MaxLengthArrayRule
+            || entry.rule instanceof BetweenLengthArrayRule
+            || entry.rule instanceof SizeArrayRule
+        );
     }
 }

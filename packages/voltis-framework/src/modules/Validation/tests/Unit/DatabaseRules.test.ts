@@ -529,6 +529,15 @@ describe("the database validation rules", () => {
             expect(database.checks().map((check) => check.parameters)).toEqual([[decomposed]]);
         });
 
+        test("an array longer than its .max(n) is refused before any element is checked — nothing is sent", async () => {
+            const database = bindDatabase();
+
+            const errors = await errorsOf(v.schema({ teamIds: v.array(v.number().exists(teams.id)).max(2) }), { teamIds: [7, 8, 9] });
+
+            expect(errors).toEqual({ teamIds: ["Must have no more than 2 items."] });
+            expect(database.statements()).toEqual([]);
+        });
+
         test("NaN never reaches a check — the number field's own type check refuses it first", async () => {
             const database = bindDatabase();
 
