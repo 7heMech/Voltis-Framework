@@ -39,7 +39,7 @@ export type EventStreamCallback = (stream: EventStreamWriter) => void | Promise<
  *     the stream is armed (inside the handler) is captured and explicitly
  *     re-entered around the producer's start, so request-scoped facades
  *     and the per-request instance store stay reachable for the stream's
- *     whole life. Explicit by design: current Bun happens to restore the
+ *     whole life. Explicit by design: Bun 1.4.2 happens to restore the
  *     construction-time async context around underlying-source callbacks,
  *     but no spec mandates that, and this contract must not hang on an
  *     undocumented engine nicety. The kernel keeps the request's store

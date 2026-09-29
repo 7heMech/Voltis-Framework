@@ -107,7 +107,7 @@ Four layers share the work. You configure one number; the layers exist so the li
 | **Declared-size check** | After routing, before middleware — without buffering a byte | A body whose `Content-Length` honestly declares more than the effective limit |
 | **Body-read check** | The moment any buffered body read materialises the bytes — before any parsing or validation | A body whose `Content-Length` was absent (chunked transfer) or untruthful |
 | **Streamed per-chunk check** | On every chunk a [`request.bodyStream()`](./request-body-streaming.md) consumer reads | A streamed body crossing the effective limit — rejected mid-stream, within one chunk of the limit, without materialising the rest |
-| **Bun transport ceiling** | At the transport, before the framework runs | Anything beyond `max(http.maxBodySize, largest route override)` — see [the server ceiling](#the-transport-ceiling) |
+| **Bun transport ceiling** | At the transport — before the framework runs for a declared size, mid-read for a chunked body | Anything beyond `max(http.maxBodySize, largest route override)` — see [the server ceiling](#the-transport-ceiling) |
 
 Three properties are worth internalising:
 
@@ -116,6 +116,8 @@ Three properties are worth internalising:
 - **Middleware is protected too.** The declared-size check runs and the body-read layer is armed **before** the middleware stack, so middleware that reads the body gets the same guarantees as handlers.
 
 The boundary is inclusive: a body of exactly the effective limit is allowed.
+
+The responses below come from a route with a 2 MiB limit on a server whose [transport ceiling](#the-transport-ceiling) sits above the 5 MiB body, because another route declares a larger limit. Beyond the ceiling, Bun answers first with its own terse `413`.
 
 ```bash
 # Declared oversized (Content-Length) — rejected before any buffering:
@@ -139,7 +141,7 @@ Each layer's message names its own path — "declared", "The request body of N b
 
 ## The 413 response
 
-Both framework layers throw `PayloadTooLargeException` (exported from `voltis/http`), which renders through the standard negotiated error pipeline:
+Every framework layer throws `PayloadTooLargeException` (exported from `voltis/http`), which renders through the standard negotiated error pipeline:
 
 - **JSON clients** (`Accept: application/json`, AJAX) receive the stable error envelope:
 
@@ -149,7 +151,7 @@ Both framework layers throw `PayloadTooLargeException` (exported from `voltis/ht
 
 - **Browsers / HTML clients** receive the framework's built-in error page with the same message.
 
-Like every 4xx, the rejection is **not logged** by the default exception handler — an attacker posting oversized bodies cannot flood your logs. If you want custom rendering or reporting (an abuse signal, say), map it like any other HTTP exception:
+Like every 4xx, the rejection is **not logged** by the default exception handler — an attacker posting oversized bodies cannot flood your logs (one current exception is listed under [Caveats and current limits](#caveats-and-current-limits)). If you want custom rendering or reporting (an abuse signal, say), map it like any other HTTP exception:
 
 ```typescript
 // bootstrap/HttpKernel.ts (excerpt) — Illustrative: assumes your own handler class.
@@ -162,7 +164,12 @@ At server start, Voltis forwards a single hard ceiling to Bun's HTTP runtime (`m
 
 > ceiling = max(`http.maxBodySize`, the largest route `.maxBodySize(...)` override)
 
-The ceiling makes a generous upload route *admissible at the transport* while the kernel still enforces each route's own effective limit. A request beyond the ceiling is rejected by Bun itself with a terse `413` — the framework (and therefore the negotiated JSON envelope) never runs for those. In practice clients only see Bun's terse form for bodies beyond your largest configured limit; everything between an effective limit and the ceiling gets the framework's response.
+The ceiling makes a generous upload route *admissible at the transport* while the kernel still enforces each route's own effective limit. Bun answers a body beyond the ceiling itself, with a terse `413` rather than the framework's negotiated envelope (verified on Bun 1.4.2):
+
+- A body whose `Content-Length` declares more than the ceiling is refused before the framework runs.
+- A chunked body is cut off as it crosses the ceiling. Bun never hands over a byte past it: the read in progress fails, whether buffered or streamed, and Bun answers the client with its own `413`. Whatever the framework renders for that request afterwards is discarded.
+
+In practice clients only see Bun's terse form for bodies beyond your largest configured limit; everything between an effective limit and the ceiling gets the framework's response. On a route whose own limit *is* the ceiling, every oversized body gets the terse form.
 
 ---
 
@@ -170,8 +177,9 @@ The ceiling makes a generous upload route *admissible at the transport* while th
 
 - **The buffered accessors materialise the full body before your handler reads it.** `json()`, `text()`, and friends buffer once and memoise; the cap bounds how large that buffer can be. For payloads that should never be buffered at all, [`request.bodyStream()`](./request-body-streaming.md) reads chunk by chunk under the same per-route limit, with memory bounded to the limit plus one in-flight chunk.
 - **On the buffered path, chunked or untruthfully-declared bodies transiently buffer up to the ceiling, not the route's limit.** The body-read check fires on actual bytes *after* they arrive, so a chunked body can occupy up to the transport ceiling in memory before its `413` — parsing and validation are still fully protected by the route's effective limit. The streamed path does not share this gap: its per-chunk check rejects the moment the effective limit is crossed. Bringing the same mid-buffer rejection to the buffered accessors is planned.
+- **A buffered read cut off at the transport ceiling is logged as an error.** The client receives Bun's terse `413`, but the framework treats the failed read as an unhandled error and logs an error-level entry for a `500` that is never sent. Streamed reads (`request.bodyStream()`) map the same cut-off to `PayloadTooLargeException` and log nothing. Mapping the buffered path the same way is planned.
 - **One generous route raises the transport ceiling for transient buffering everywhere.** Declaring `.maxBodySize(ByteSize.gibibytes(1))` on an upload route lifts the ceiling to 1 GiB server-wide — every other route still rejects at its own effective limit before parsing, but a chunked body aimed at any route can buffer up to the ceiling first. Keep the largest override as small as the feature genuinely needs.
-- **The limit is method-blind, but enforcement needs something to measure.** A request declaring a `Content-Length` over the effective limit is rejected regardless of method — `GET` included — and so is any body actually read by middleware or a handler. A chunked body that **no code ever reads** is never measured by the framework: the request is served normally, with Bun's transport ceiling bounding what arrives on the wire and nothing ever parsed. A bodyless request can never trip the limit.
+- **The limit is method-blind, but enforcement needs something to measure.** A request declaring a `Content-Length` over the effective limit is rejected regardless of method — `GET` included — and so is any body actually read by middleware or a handler. A chunked body that **no code ever reads** is never measured by the framework, and nothing in it is ever parsed. Bun still counts it at the transport: a response sent before the body crosses the ceiling goes out normally, but once the body crosses the ceiling Bun answers with its own terse `413` instead. A bodyless request can never trip the limit.
 - **`validation.maxArrayItems` is a different guard, and both matter.** The body cap bounds *bytes buffered and parsed*; the validation cap bounds *iteration* over already-parsed arrays. A 50 MiB JSON object with a three-element array is the body cap's problem; a 100 KiB body with a million-element array is the validation cap's.
 
 ---

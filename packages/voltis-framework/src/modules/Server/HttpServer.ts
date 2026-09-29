@@ -640,9 +640,10 @@ export class HttpServer
      * the global `http.maxBodySize` raised to the largest per-route
      * `.maxBodySize(...)` override, so a generous upload route is
      * admissible at the transport while every route still gets its own
-     * effective limit from the kernel. Bun enforces the ceiling on both
-     * declared Content-Length and streamed (chunked) bodies, rejecting
-     * with a terse 413 before the fetch handler runs.
+     * effective limit from the kernel. Bun answers a body beyond the
+     * ceiling with its own terse 413 (verified on 1.4.2): a declared
+     * Content-Length over it before the fetch handler runs, and a chunked
+     * body by rejecting the read that would cross it.
      *
      * `null` (no `http.maxBodySize` configured — headless boots only)
      * omits the option, leaving Bun's built-in default in charge.

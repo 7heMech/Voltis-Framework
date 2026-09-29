@@ -6,19 +6,23 @@ import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
  * limit for the matched route — the route's `.maxBodySize(...)` override
  * when declared, otherwise the global `http.maxBodySize` config value.
  *
- * The framework raises it from three places: the kernel's `Content-Length`
- * pre-check (an honestly-declared oversized body is rejected before
- * anything is buffered); the body-read layer in `HttpRequestBody` (a body
- * whose `Content-Length` was absent or untruthful is rejected after
- * buffering but before any parsing or validation runs); and the per-chunk
- * tally in `RequestBodyStream` (a `request.bodyStream()` consumer crossing
- * the limit mid-stream is rejected before the overrunning chunk is
- * delivered, without buffering the rest).
+ * The framework raises it at each layer of that limit: the kernel's
+ * `Content-Length` pre-check (an honestly-declared oversized body is
+ * rejected before anything is buffered); the body-read layer in
+ * `HttpRequestBody` (a body whose `Content-Length` was absent or
+ * untruthful is rejected after buffering but before any parsing or
+ * validation runs); and the per-chunk tally in `RequestBodyStream` (a
+ * `request.bodyStream()` consumer crossing the limit mid-stream is
+ * rejected before the overrunning chunk is delivered, without buffering
+ * the rest).
  *
  * Renders as HTTP 413 Payload Too Large (RFC 9110: "Content Too Large").
- * Note that Bun's transport-level `maxRequestBodySize` ceiling produces
- * its own terse 413 without ever invoking the framework — this exception
- * covers the framework-enforced per-route limits beneath that ceiling.
+ * Bun's transport-level `maxRequestBodySize` ceiling answers a body
+ * beyond it with its own terse 413 instead: before the framework runs
+ * for a declared `Content-Length`, and mid-read for a chunked body.
+ * `RequestBodyStream` maps that mid-read rejection to this exception
+ * too, but the client already has Bun's answer by then — this
+ * exception's response covers the per-route limits beneath the ceiling.
  */
 export class PayloadTooLargeException extends HttpException
 {

@@ -1605,10 +1605,10 @@ describe("HttpServer bind failures", () => {
         expect(portInUseError.port).toBe(occupiedPort);
         expect(portInUseError.message).toContain(`127.0.0.1:${occupiedPort}`);
 
-        // The message names every cause the runtime cannot distinguish —
-        // Bun reports occupied port, unassignable hostname, and
-        // privileged port with the same code, so claiming only one would
-        // send an operator hunting a process that may not exist.
+        // The message names every cause the code may stand for — on macOS
+        // (Bun 1.4.2) an occupied port, an unassignable address and an
+        // unresolvable hostname all report EADDRINUSE, so claiming only
+        // one would send an operator hunting a process that may not exist.
         expect(portInUseError.message).toContain("already in use by another process");
         expect(portInUseError.message).toContain("not assignable on this machine");
         expect(portInUseError.message).toContain("elevated privileges");
@@ -1623,10 +1623,11 @@ describe("HttpServer bind failures", () => {
 
     test("a non-EADDRINUSE bind failure rethrows untouched — the mapping never wraps a failure it does not understand", () => {
         // Fault injection at the private factory seam, like the rejected-
-        // stop proxy above: on Bun 1.3.14 every socket-level listen
-        // failure — occupied port, invalid hostname, privileged port — is
-        // reported with code EADDRINUSE, so no public-surface input can
-        // reach the pass-through branch.
+        // stop proxy above: on macOS (Bun 1.4.2) every listen failure
+        // probed reports EADDRINUSE, so no public-surface input reaches the
+        // pass-through branch there. On Linux 1.4.2 an unassignable address
+        // (EADDRNOTAVAIL) and an unresolvable hostname (ENOENT) do reach
+        // it; the seam keeps this case deterministic on both platforms.
         const server = buildServer(new Router(), null);
         const nativeBindRefusal = Object.assign(
             new Error("listen EACCES: permission denied 127.0.0.1:80"),

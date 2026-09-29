@@ -79,7 +79,7 @@ router.get('/search', async (context) => {
 The framework owns this signal and aggregates every disconnect source behind it, which gives it two fidelity tiers:
 
 - **On streamed responses it is first-class.** Consumer cancellation (the runtime's guaranteed disconnect path) and failed SSE heartbeat writes both fire it, in addition to the runtime's native signal.
-- **On buffered responses it is best-effort** — only the native runtime signal feeds it. On current Bun this fires promptly on disconnect, but it carries no framework-side guarantee.
+- **On buffered responses it is best-effort** — only the native runtime signal feeds it. On Bun 1.4.2 this fires promptly on disconnect, but it carries no framework-side guarantee.
 
 It never fires on normal completion — a request that finishes cleanly simply has a signal that never aborted. Inside a stream callback, `stream.signal` is the same instance, so producers do not need to reach back to the request.
 

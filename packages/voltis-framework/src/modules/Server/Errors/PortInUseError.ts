@@ -7,14 +7,15 @@ export type PortInUseErrorOptions = {
 };
 
 /**
- * Thrown when the HTTP server cannot bind its address. The runtime
- * reports every socket-level bind failure with the same code, so the
- * cause may be an address held by a foreign process, a hostname this
- * machine cannot assign, or a privileged port — the message names all
- * three rather than asserting a cause the runtime cannot prove, and
- * carries the native error so nothing is lost to the wrapping. The
- * single-instance guard runs before the bind, so a genuine holder is
- * never another instance of this application.
+ * Thrown when the HTTP server's bind fails with EADDRINUSE. That code
+ * does not always identify the cause: on macOS (verified on Bun 1.4.2)
+ * an occupied port, an unassignable address and an unresolvable
+ * hostname all report it. So the message names every likely cause
+ * rather than asserting one the runtime cannot prove, and carries the
+ * native error so nothing is lost to the wrapping. On Linux (1.4.2) the
+ * address and hostname failures report their own codes and are
+ * rethrown unwrapped. The single-instance guard runs before the bind,
+ * so a genuine holder is never another instance of this application.
  */
 export class PortInUseError extends ServerError
 {
@@ -33,7 +34,7 @@ export class PortInUseError extends ServerError
         super(
             `Cannot bind the HTTP server to ${options.hostname}:${options.port} — the address is already ` +
             `in use by another process, the hostname is not assignable on this machine, or the port ` +
-            `requires elevated privileges (below 1024); the runtime reports all three the same way. ` +
+            `requires elevated privileges (below 1024); the runtime does not always tell these apart. ` +
             `If a detached Voltis server might be running from this directory, 'bun voltis server:status' ` +
             `will say; a foreign holder shows with 'lsof -i :${options.port}'; otherwise check ` +
             `APP_HOSTNAME and APP_PORT. Native error: ${nativeErrorMessage}`,

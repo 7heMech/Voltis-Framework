@@ -1984,7 +1984,7 @@ describe("StreamedResponseBody", () =>
     {
         test("the producer runs inside the frame captured when the stream was armed — never the consumer's ambient scope", async () =>
         {
-            // The explicit re-entry is the contract under test: current Bun
+            // The explicit re-entry is the contract under test: Bun 1.4.2
             // happens to restore the construction-time async context around
             // underlying-source callbacks, but consuming inside a DIFFERENT
             // frame is the case native propagation cannot be trusted to

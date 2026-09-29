@@ -7,11 +7,11 @@ import { FeatureTestHarness } from "../Support/FeatureTestHarness";
  *
  * The composed lifecycle app sets `http.maxBodySize` to 1024 bytes. At boot
  * the framework forwards that ceiling to `Bun.serve`'s `maxRequestBodySize`,
- * so a body exceeding it is rejected by Bun at the transport layer with a
- * terse 413 — before the Voltis fetch handler (and therefore the framework's
- * own negotiated 413 renderer) ever runs. These tests pin that behaviour at
- * the edge: an under-cap body reaches the handler and round-trips, an
- * over-cap body is stopped at the transport.
+ * so a body whose declared `Content-Length` exceeds it is rejected by Bun at
+ * the transport layer with a terse 413 — before the Voltis fetch handler (and
+ * therefore the framework's own negotiated 413 renderer) ever runs. These
+ * tests pin that behaviour at the edge: an under-cap body reaches the handler
+ * and round-trips, an over-cap body is stopped at the transport.
  */
 describe("HTTP request body size limit (feature)", () => {
     FeatureTestHarness.installIsolation();

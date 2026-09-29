@@ -14,7 +14,7 @@ Boots the application, binds the HTTP server, and prints the startup summary:
 ╭─ Voltis ────────────────────────────────╮
 │   Local     http://0.0.0.0:8080/        │
 │   Env       development                 │
-│   Version   voltis 0.0.0 · bun 1.3.14   │
+│   Version   voltis 0.0.0 · bun 1.4.2    │
 │   Press Ctrl+C to stop                  │
 ╰─────────────────────────────────────────╯
 ```

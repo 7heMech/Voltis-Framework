@@ -34,8 +34,12 @@ type BodyChunkReader = {
  *   kernel-armed effective limit (`.maxBodySize(...)` override or the
  *   global `http.maxBodySize`); the first chunk that pushes the tally
  *   over throws `PayloadTooLargeException` (413) and is never delivered.
- *   On Bun 1.3.14 the transport ceiling does NOT bound streamed chunked
- *   reads, so this check is the only mid-stream enforcement.
+ *   Bun's transport ceiling bounds streamed reads too (verified on
+ *   1.4.2): it never hands over a byte past `maxRequestBodySize` and
+ *   rejects the read instead, which `normaliseSourceFailure` maps to the
+ *   same exception. On a route whose limit equals the ceiling that
+ *   rejection always arrives first; this check enforces every limit
+ *   below it.
  * - **Disconnect-aware** — a native read rejection is treated as
  *   client-disconnect evidence: the composite `RequestAbortBroker` is
  *   aborted (idempotently) and the read rejects with the canonical
@@ -194,14 +198,15 @@ export class RequestBodyStream implements AsyncIterable<Uint8Array>
 
     /**
      * Start the native read and let the composite disconnect signal win
-     * the race. Bun 1.3.14 does reject a pending read when the connection
-     * dies, but the native signal's reliability varies across runtimes
-     * (oven-sh/bun#4517) — racing the framework's own signal guarantees a
-     * dead connection can never leave a `for await` hanging, whichever
-     * evidence source fires first. The listener is per-read and removed
-     * on every outcome, and the read is only started once its handlers
-     * can be attached, so no rejection ever goes unobserved. On an
-     * already-aborted signal no read is started at all.
+     * the race. Bun 1.4.2 rejects a pending read when the connection dies,
+     * just after firing the native signal, but the native signal's
+     * reliability has varied across runtimes (oven-sh/bun#4517) — racing
+     * the framework's own signal guarantees a dead connection can never
+     * leave a `for await` hanging, whichever evidence source fires
+     * first. The listener is per-read and removed on every outcome, and
+     * the read is only started once its handlers can be attached, so no
+     * rejection ever goes unobserved. On an already-aborted signal no
+     * read is started at all.
      */
     private async raceReadAgainstDisconnect(reader: BodyChunkReader): Promise<BodyChunkReadResult>
     {
@@ -239,16 +244,16 @@ export class RequestBodyStream implements AsyncIterable<Uint8Array>
     /**
      * Fold a native read failure into the framework's semantics. A
      * rejection carrying Bun's transport-ceiling message becomes the same
-     * `PayloadTooLargeException` the framework cap throws (forward
-     * compatibility — newer Bun errors streamed reads at
-     * `maxRequestBodySize`; 1.3.14 does not enforce it mid-stream at
-     * all). Everything else is client-disconnect evidence — the inbound
+     * `PayloadTooLargeException` the framework cap throws: Bun 1.4.2
+     * withholds any chunk that would cross `maxRequestBodySize`, rejects
+     * the read instead, and answers the client with its own terse 413.
+     * Everything else is client-disconnect evidence — the inbound
      * mirror of the response engine treating stream cancellation as
      * disconnect: the broker is aborted (idempotent, first reason wins)
      * and the canonical `signal.reason` is rethrown, which the kernel's
      * quiet-abort suppression already recognises. Even a malformed chunked
-     * frame surfaces here as a closed connection — Bun answers the client
-     * with a 400 Bad Request itself and tears the connection down.
+     * frame surfaces here as a closed connection: on 1.4.2 Bun answers the
+     * client with a 400 Bad Request itself and tears the connection down.
      */
     private async normaliseSourceFailure(error: unknown): Promise<unknown>
     {
@@ -273,8 +278,8 @@ export class RequestBodyStream implements AsyncIterable<Uint8Array>
     private isTransportCeilingRejection(error: unknown): boolean
     {
         // Matches Bun's own runtime message ("Request body exceeded
-        // maxRequestBodySize") — a string Bun controls, so the match is
-        // minification-safe on the framework side.
+        // maxRequestBodySize", verified on 1.4.2) — a string Bun controls,
+        // so the match is minification-safe on the framework side.
         return error instanceof Error && error.message.includes("maxRequestBodySize");
     }
 
