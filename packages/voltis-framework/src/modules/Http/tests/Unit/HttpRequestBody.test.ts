@@ -1226,7 +1226,9 @@ describe("HttpRequestBody", () =>
             const streamed = body.openStream(RequestAbortBroker.standalone());
             const caught = await captureRejection((async function()
             {
-                for await (const _ of streamed) { /* consume */ }
+                const chunks = streamed[Symbol.asyncIterator]();
+
+                while ((await chunks.next()).done !== true) { /* consume */ }
             })());
 
             expect(caught).toBeInstanceOf(PayloadTooLargeException);
