@@ -62,10 +62,11 @@ export const envSchema = defineEnvSchema({
     TRUSTED_PROXY_REAL_IP:   { type: 'boolean', default: false },
     TRUSTED_PROXY_MAX_HOPS:  { type: 'number',  default: 0 },
 
-    // HTTP — request-body size cap in bytes (default 16 MiB). Forwarded to
-    // Bun.serve's maxRequestBodySize transport ceiling and enforced
-    // per-request by the kernel; oversized bodies are rejected with 413
-    // before handlers or validation run. Consumed by config/http.ts.
+    // HTTP — request-body size cap in bytes (default 16 MiB). Sets
+    // Bun.serve's maxRequestBodySize transport ceiling (a fixed margin above
+    // the largest limit) and is enforced per-request by the kernel; oversized
+    // bodies are rejected with 413 before handlers or validation run.
+    // Consumed by config/http.ts.
     HTTP_MAX_BODY_SIZE: { type: 'number', default: 16777216 },
 
     // HTTP — SSE heartbeat interval in milliseconds for response.eventStream()

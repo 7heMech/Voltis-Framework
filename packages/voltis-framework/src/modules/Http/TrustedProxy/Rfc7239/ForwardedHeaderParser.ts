@@ -1,3 +1,4 @@
+import { ForwardedElement } from "@voltis/modules/Http/TrustedProxy/Rfc7239/ForwardedElement";
 import { ParsedForwarded } from "@voltis/modules/Http/TrustedProxy/Rfc7239/ParsedForwarded";
 
 /**
@@ -18,11 +19,17 @@ import { ParsedForwarded } from "@voltis/modules/Http/TrustedProxy/Rfc7239/Parse
  * `X-Forwarded-For` (left = client). Parameter names (`for`, `proto`,
  * `host`, `by`) are case-insensitive.
  *
- * Never throws: a malformed element or pair is skipped, mirroring the
- * forgiving normalisation the `X-Forwarded-*` path applies to bad hops.
- * Commas and semicolons inside a quoted-string (e.g.
- * `for="[2001:db8::1]:443"`) are respected by a quote-aware scan rather
- * than a naive split.
+ * Every element comes back as its own {@link ForwardedElement}, values
+ * intact: this class tokenises, and the resolver decides which element's
+ * values to honour by walking them from the trusted peer inward. An
+ * element that declares no recognised pair is kept as an empty element
+ * rather than dropped — to the resolver it is a hop that names nothing,
+ * which ends the verifiable chain, exactly as `for=unknown` does.
+ *
+ * Never throws: a malformed pair is skipped, mirroring the forgiving
+ * normalisation the `X-Forwarded-*` path applies to bad hops. Commas and
+ * semicolons inside a quoted-string (e.g. `for="[2001:db8::1]:443"`) are
+ * respected by a quote-aware scan rather than a naive split.
  */
 export class ForwardedHeaderParser
 {
@@ -30,50 +37,27 @@ export class ForwardedHeaderParser
     {
         if (headerValue === null)
         {
-            return new ParsedForwarded([], null, null);
+            return new ParsedForwarded([]);
         }
 
-        const elements = ForwardedHeaderParser.splitTopLevel(headerValue, ",");
-        const forNodes: string[] = [];
-        let proto: string | null = null;
-        let host: string | null = null;
-
-        for (const element of elements)
+        const elements = ForwardedHeaderParser.splitTopLevel(headerValue, ",").map((element) =>
         {
             const pairs = ForwardedHeaderParser.parseElement(element);
 
-            const forValue = pairs.get("for");
+            return new ForwardedElement(
+                ForwardedHeaderParser.declaredValue(pairs.get("for")),
+                ForwardedHeaderParser.declaredValue(pairs.get("proto")),
+                ForwardedHeaderParser.declaredValue(pairs.get("host"))
+            );
+        });
 
-            if (forValue !== undefined && forValue.length > 0)
-            {
-                forNodes.push(forValue);
-            }
+        return new ParsedForwarded(elements);
+    }
 
-            // proto / host come from the client-most (first) element that
-            // declares them — matching X-Forwarded-Proto / -Host leftmost
-            // semantics.
-            if (proto === null)
-            {
-                const protoValue = pairs.get("proto");
-
-                if (protoValue !== undefined && protoValue.length > 0)
-                {
-                    proto = protoValue;
-                }
-            }
-
-            if (host === null)
-            {
-                const hostValue = pairs.get("host");
-
-                if (hostValue !== undefined && hostValue.length > 0)
-                {
-                    host = hostValue;
-                }
-            }
-        }
-
-        return new ParsedForwarded(forNodes, proto, host);
+    /** A parameter's value when the element declares it non-empty, else `null`. */
+    private static declaredValue(value: string | undefined): string | null
+    {
+        return value !== undefined && value.length > 0 ? value : null;
     }
 
     private static parseElement(element: string): Map<string, string>

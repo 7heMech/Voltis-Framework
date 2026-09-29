@@ -57,9 +57,10 @@ export type HttpConfigShape = {
      * Routes may override it with `.maxBodySize(...)` — stricter or
      * larger. The transport ceiling passed to `Bun.serve`
      * (`maxRequestBodySize`) is computed at boot as the LARGEST of this
-     * value and every route override, so a generous upload route never
-     * loosens the limit the kernel enforces on other routes: each
-     * request is checked against its own route's effective limit
+     * value and every route override, plus a fixed 4 MiB margin that
+     * keeps the framework's own 413 ahead of Bun's, so a generous upload
+     * route never loosens the limit the kernel enforces on other routes:
+     * each request is checked against its own route's effective limit
      * (route override, or this value) and rejected with
      * `413 Payload Too Large` before handlers or validation run.
      */

@@ -15,8 +15,8 @@ export function registerLifecycleRoutes(router: Router): void
     // where the kernel must strip the body but keep status and headers.
     router.get("/resource", LifecycleController.resource);
 
-    // GET /whoami — the proxy-aware client IP and scheme threaded from the
-    // real socket into the request.
+    // GET /whoami — the proxy-aware client IP, scheme, host and port,
+    // resolved from the real socket and any trusted forwarded headers.
     router.get("/whoami", LifecycleController.whoami);
 
     // GET /scope-token — a token from a request-scoped service, so two

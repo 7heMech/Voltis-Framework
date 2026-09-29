@@ -39,6 +39,8 @@ export class LifecycleControllerDefinition extends Controller
         return context.response.json({
             ip: context.request.clientIp(),
             scheme: context.request.scheme(),
+            host: context.request.host(),
+            port: context.request.port(),
         });
     }
 

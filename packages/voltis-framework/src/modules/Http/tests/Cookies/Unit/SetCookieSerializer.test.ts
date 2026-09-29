@@ -351,18 +351,38 @@ describe("SetCookieSerializer", () =>
     {
         test("includes an Expires attribute when an expiry Instant is supplied", () =>
         {
-            // Bun owns the exact date spelling; we assert only that an Expires=
-            // attribute is present carrying the Unix-epoch moment. The precise
-            // wire spelling is Bun's concern, not the serializer's contract.
+            // Bun renders the date; this case pins only that an Expires=
+            // attribute carrying the Unix-epoch moment is present. The exact
+            // spelling is pinned by the IMF-fixdate case below.
             const header = SetCookieSerializer.serialize("session", "abc123", baselineAttributes({
                 expires: Instant.fromEpochMilliseconds(0),
             }));
 
             expect(header).toContain("Expires=");
             // The epoch-0 instant is 1 Jan 1970; assert the year survives so a
-            // regression that dropped or mis-derived the date is caught without
-            // pinning Bun's full date format.
+            // regression that dropped or mis-derived the date is caught.
             expect(header).toContain("1970");
+        });
+
+        test("renders Expires as an RFC 6265 IMF-fixdate — the right weekday, zero-padded fields, and GMT", () =>
+        {
+            // Regression: on Bun 1.3.14 the rendered date carried the wrong
+            // weekday and a "-0000" zone, which RFC 6265's sane-cookie-date
+            // (an IMF-fixdate) does not allow — a browser may then misread
+            // the expiry. The dates span different weekdays, a leap day and
+            // a pre-epoch instant, so neither a mis-derived weekday nor an
+            // unpadded field can pass.
+            function renderedExpires(expires: Instant): string | undefined
+            {
+                const header = SetCookieSerializer.serialize("session", "abc123", baselineAttributes({ expires: expires }));
+
+                return header.match(/Expires=([^;]+)/)?.[1];
+            }
+
+            expect(renderedExpires(Instant.fromEpochMilliseconds(0))).toBe("Thu, 01 Jan 1970 00:00:00 GMT");
+            expect(renderedExpires(Instant.fromIso("2026-10-01T12:00:00Z"))).toBe("Thu, 01 Oct 2026 12:00:00 GMT");
+            expect(renderedExpires(Instant.fromIso("2028-02-29T08:05:09Z"))).toBe("Tue, 29 Feb 2028 08:05:09 GMT");
+            expect(renderedExpires(Instant.fromEpochMilliseconds(-1000))).toBe("Wed, 31 Dec 1969 23:59:59 GMT");
         });
 
         test("derives the Expires moment from the Instant's epoch, not a fixed constant", () =>

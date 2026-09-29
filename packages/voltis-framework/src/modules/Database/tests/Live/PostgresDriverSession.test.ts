@@ -287,25 +287,17 @@ describe("PostgresDriver session establishment against voltis_test", () => {
         }
     });
 
-    liveTest("ssl 'verify-full' with a ca that did not sign the server's certificate — rejection where the runtime verifies, the pinned Bun gap on linux", async () => {
+    liveTest("ssl 'verify-full' with a ca that did not sign the server's certificate is rejected — the chain has no path to the supplied anchor", async () => {
         // The explicit ca REPLACES the runtime's default trust store
-        // (node:tls semantics), so a verifying runtime must reject
-        // the server's self-signed chain here regardless of what the
-        // machine's own store trusts.
+        // (node:tls semantics), so the server's self-signed chain must
+        // be rejected here regardless of what the machine's own store
+        // trusts.
         //
-        // Bun 1.3.14 on LINUX does not enforce that verification on
-        // the socket-upgrade path pg uses: wrong ca, verify-ca, and
-        // even a hostname mismatch all connect anyway, while the same
-        // Bun on macOS rejects them correctly. The fork below pins
-        // BOTH truths platform-by-platform, so this case fails loud
-        // the moment Bun starts verifying on linux — the signal to
-        // delete the carve-out and assert rejection everywhere.
-        //
-        // TODO(VOLT-448): Bun 1.4 is out and plausibly carries the
-        // fix — explore upgrading. Once the container run of the
-        // live suite fails on this case (a verifying runtime),
-        // delete the linux fork so the rejection is asserted on
-        // every platform.
+        // Regression: Bun up to 1.3.14 skipped this verification on
+        // Linux for the socket-upgrade path pg uses
+        // (oven-sh/bun#33846), so a verify mode connected as if it
+        // were 'require'. Asserted on every platform, so a runtime
+        // that drops verification again fails here.
         let observedOutcome: "rejected" | "resolved" = "rejected";
         let observedReason: unknown = null;
 
@@ -322,28 +314,17 @@ describe("PostgresDriver session establishment against voltis_test", () => {
             observedReason = thrown;
         }
 
-        if (process.platform === "linux")
-        {
-            expect(observedOutcome).toBe("resolved");
-        }
-        else
-        {
-            expect(observedOutcome).toBe("rejected");
-            expect(observedReason).toBeInstanceOf(ConnectionFailedError);
-            // The TLS layer's own wording, spelled as Node emits it:
-            // the self-signed certificate has no chain to the
-            // supplied anchor.
-            expect((observedReason as ConnectionFailedError).message).toContain("self signed certificate");
-        }
+        expect(observedOutcome).toBe("rejected");
+        expect(observedReason).toBeInstanceOf(ConnectionFailedError);
+        // The TLS layer's own wording, spelled as Node emits it: the
+        // self-signed certificate has no chain to the supplied anchor.
+        expect((observedReason as ConnectionFailedError).message).toContain("self signed certificate");
     });
 
-    liveTest("ssl 'require' WITH a ca verifies the chain — libpq's sslmode=require + sslrootcert upgrade, with the same pinned Bun gap on linux", async () => {
+    liveTest("ssl 'require' WITH a ca verifies the chain — libpq's sslmode=require + sslrootcert upgrade rejects a chain the anchor did not sign", async () => {
         // A trust anchor under 'require' upgrades it to verify-ca
         // semantics, so a chain the anchor did not sign must reject
-        // exactly like the verify-full case above — and it shares that
-        // case's VOLT-448 platform fork: delete this fork together with
-        // the one above when the container run fails on a verifying
-        // runtime.
+        // exactly like the verify-full case above — on every platform.
         let observedOutcome: "rejected" | "resolved" = "rejected";
         let observedReason: unknown = null;
 
@@ -360,16 +341,9 @@ describe("PostgresDriver session establishment against voltis_test", () => {
             observedReason = thrown;
         }
 
-        if (process.platform === "linux")
-        {
-            expect(observedOutcome).toBe("resolved");
-        }
-        else
-        {
-            expect(observedOutcome).toBe("rejected");
-            expect(observedReason).toBeInstanceOf(ConnectionFailedError);
-            expect((observedReason as ConnectionFailedError).message).toContain("self signed certificate");
-        }
+        expect(observedOutcome).toBe("rejected");
+        expect(observedReason).toBeInstanceOf(ConnectionFailedError);
+        expect((observedReason as ConnectionFailedError).message).toContain("self signed certificate");
     });
 
     liveTest("executeRaw multi-statement text executes EVERY statement — proven by effect, not just settlement", async () => {

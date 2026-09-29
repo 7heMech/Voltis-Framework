@@ -7,8 +7,8 @@ export const httpConfig: HttpConfigShape = {
     // request-body cap and the only required value in this file. Oversized
     // bodies are rejected with 413 Payload Too Large before handlers or
     // validation run. Routes may override with .maxBodySize(...) (stricter
-    // or larger); the Bun transport ceiling is raised to the largest route
-    // override at boot.
+    // or larger); the Bun transport ceiling is set a fixed margin above the
+    // largest route override at boot.
     maxBodySize: env<number>('HTTP_MAX_BODY_SIZE', ByteSize.mebibytes(16)),
 
     // '' (default) => direct-connection mode: no proxies trusted, forwarded

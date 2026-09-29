@@ -60,9 +60,9 @@ Both throw if read before `app.run()` has bound the listener — there is no add
 
 The listener also receives a hard cap on request-body size, derived from your app's [request size limits](../core-concepts/http/request-size-limits.md):
 
-> ceiling = max(`http.maxBodySize`, the largest route `.maxBodySize(...)` override)
+> ceiling = max(`http.maxBodySize`, the largest route `.maxBodySize(...)` override) + 4 MiB
 
-The ceiling is computed once at start and forwarded to Bun's `maxRequestBodySize`, so a generous upload route is admissible at the transport while the kernel still enforces each route's own effective limit per request. A body beyond the ceiling is rejected by Bun itself with a terse `413` before the framework runs; everything between a route's effective limit and the ceiling receives the framework's negotiated `413` instead. The cap is configured in `config/http.ts` (env var `HTTP_MAX_BODY_SIZE`), not under `app.*`.
+The ceiling is computed once at start and forwarded to Bun's `maxRequestBodySize`, so a generous upload route is admissible at the transport while the kernel still enforces each route's own effective limit per request. The fixed 4 MiB margin keeps the framework's negotiated `413` answering ahead of Bun's — see [the transport ceiling](../core-concepts/http/request-size-limits.md#the-transport-ceiling). A body beyond the ceiling gets Bun's own terse `413` — refused before the framework runs when its `Content-Length` declares the size, cut off mid-read when it arrives chunked; everything between a route's effective limit and the ceiling receives the framework's negotiated `413` instead. The cap is configured in `config/http.ts` (env var `HTTP_MAX_BODY_SIZE`), not under `app.*`.
 
 ## Streaming and long-lived connections
 

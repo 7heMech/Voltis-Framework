@@ -208,4 +208,41 @@ describe("HTTP streamed response bodies over the wire (feature)", () => {
         expect(bufferedResponse.headers.get("Content-Type")).toContain("application/json");
         expect(await bufferedResponse.json()).toEqual({ ok: true, kind: "buffered" });
     });
+
+    test("a producer that fails before its first chunk reaches the client as a failed transfer — never as a complete, empty response", async () => {
+        const featureApp = await FeatureApp.serve("http-streaming");
+
+        // Regression guard for a runtime fault fixed in Bun 1.4.1: a body
+        // stream that errored before its first byte was sent as a complete,
+        // empty response, passing a crashed producer off as an empty
+        // success. The failure may surface as the fetch rejecting (nothing
+        // was sent) or as the body read rejecting (headers went out first);
+        // both are failed transfers. Only a body that reads to a clean end
+        // breaks the contract.
+        const transferOutcome = await featureApp.fetch("/stream/fails-before-first-chunk").then(
+            async function(response): Promise<string>
+            {
+                try
+                {
+                    await response.text();
+
+                    return "body read to a clean end";
+                }
+                catch
+                {
+                    return "body read failed";
+                }
+            },
+            function(): string
+            {
+                return "fetch failed";
+            }
+        );
+
+        expect(transferOutcome).not.toBe("body read to a clean end");
+
+        // The crashed producer never wedges the app.
+        const followUp = await featureApp.fetch("/buffered");
+        expect(await followUp.json()).toEqual({ ok: true, kind: "buffered" });
+    });
 });

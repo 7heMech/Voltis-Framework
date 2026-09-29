@@ -62,7 +62,7 @@ The `http-drain` step is stream-aware — it distinguishes new arrivals, finite 
 
 ### New arrivals are refused
 
-The instant the drain begins, the server answers every new request `503 Service Unavailable` with `Retry-After: 1` and `Connection: close`, before any framework work runs. This includes requests arriving on **already-established keep-alive connections** — Bun's graceful stop closes the listener but still delivers requests on connections that were open before the stop, so the refusal guard (not the listener close) is what actually ends service. `Connection: close` makes the client's transport drop the connection after the refusal; `Retry-After: 1` tells well-behaved clients and load balancers the condition is retryable — against the replacement instance in a rolling deploy.
+The instant the drain begins, the listener stops accepting connections and every **idle keep-alive connection** is closed, so no new request can start on a connection that was sitting between requests. A request can still reach the server after that — most often one whose bytes were already on the wire when the drain began — and the server answers it `503 Service Unavailable` with `Retry-After: 1` and `Connection: close`, before any framework work runs. `Connection: close` makes the client's transport drop the connection after the refusal; `Retry-After: 1` tells well-behaved clients and load balancers the condition is retryable — against the replacement instance in a rolling deploy.
 
 ### Event streams are ended proactively
 
@@ -79,10 +79,10 @@ A window of `0` skips the wait entirely: new work is refused and in-flight work 
 When the window expires, the drain terminates whatever is left:
 
 - **Buffered requests** have their request signal aborted with the framework's server-shutdown reason. A handler that unwinds because of that abort is *not* treated as an application failure — no error-level log, no exception-handler dispatch. Its still-connected client receives the same **`503` + `Retry-After: 1`** as the refusal path, because a drain-killed request is retryable by definition. (Contrast: a handler unwound by a **client disconnect** produces an empty `500` placeholder — nobody is left on that socket to read anything, so the status is bookkeeping only.)
-- **Finite streams** (downloads, NDJSON exports) are errored server-side rather than closed, so the framework never stamps a cut-off body as complete. One honest caveat about what the *client* sees is below.
-- **A handler that ignores its aborted signal** cannot be cancelled — JavaScript has no preemption. The drain waits one further grace second, logs a warning naming the count still pending, and moves on. The [overall watchdog](#failure-and-timeout-semantics) remains the hard backstop.
+- **Finite streams** (downloads, NDJSON exports) are errored server-side rather than closed, so the framework never stamps a cut-off body as complete — the client sees the transfer fail (the connection is reset; `curl` exits non-zero), never a normal end of body it could mistake for a whole download.
+- **A handler that ignores its aborted signal** cannot be cancelled — JavaScript has no preemption. Aborted handlers get one further grace second to unwind and answer; after that, every connection still open is force-closed and the drain logs a warning naming how many requests were still pending. The handler itself runs on until it finishes, but its client is released and shutdown moves on. The [overall watchdog](#failure-and-timeout-semantics) remains the hard backstop.
 
-> **Caveat — terminated downloads look complete to clients (Bun).** When the drain errors a finite stream at the deadline, Bun (verified on 1.3.14) ends the chunked response body *cleanly* on the wire: the client sees a normal end-of-body, not a network error — `curl` exits `0`. The server logs the truncation, but a client cannot detect it from the transport alone. If your application streams files where integrity matters, send a `Content-Length` up front where the size is known, or verify downloads at the application level (checksums, manifest sizes). This is a runtime behaviour, not a framework choice — tracked upstream in [oven-sh/bun#36477](https://github.com/oven-sh/bun/issues/36477); the framework's server-side doctrine (error, never close, a cut-off stream) is in place so the correct client-visible signal appears as soon as the runtime carries it.
+The grace second always comes before the force-close, so a handler that respects its signal is never cut off mid-answer: its client receives the retryable `503` + `Retry-After: 1` rather than a reset connection.
 
 ### What the drain means for your handlers
 
@@ -283,7 +283,6 @@ On a timed-out run the final line becomes `✗ Shutdown timed out after 30.0s du
 
 The honest list of what the shutdown lifecycle does not cover yet:
 
-- **Terminated finite streams reach clients as a clean end-of-body** on the current Bun runtime — see the [caveat above](#at-the-deadline-remaining-work-is-terminated). Integrity-critical downloads should be verifiable at the application level.
 - **No per-channel drain coordination.** Jobs, queues, and events do not exist yet; when the Job runtime lands, its worker drain will slot in as a step between app callbacks and module hooks (module `shutdown()` hooks are the seam today).
 - **No kernel-level hooks.** `KernelDefinition` has `boot()` but deliberately no `shutdown()` — teardown belongs to module hooks and `onShutdown` callbacks for now.
 - **No readiness-probe integration.** The framework does not expose a "draining" health endpoint for load balancers to poll; orchestrator endpoint removal and the drain run independently.

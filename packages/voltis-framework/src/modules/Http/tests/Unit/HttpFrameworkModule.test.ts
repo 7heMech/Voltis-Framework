@@ -21,7 +21,7 @@ import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Con
 /**
  * Boot-time validation of the `http` config namespace. `config/http.ts`
  * is a required file and `maxBodySize` is its one required VALUE — the
- * number forwarded to `Bun.serve`'s transport ceiling and enforced
+ * number that sets `Bun.serve`'s transport ceiling and is enforced
  * per-request by the kernel. These tests pin the fail-loud contract:
  * a missing FILE is `HttpConfigMissingError`, while a present file with
  * a missing or malformed `maxBodySize` is `InvalidBodySizeLimitError` —

@@ -3,6 +3,7 @@ import { IpAddress } from "@voltis/modules/Http/TrustedProxy/Ip/IpAddress";
 import { ResolvedForwarding } from "@voltis/modules/Http/TrustedProxy/ResolvedForwarding";
 import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
 import { ForwardedFacts } from "@voltis/modules/Http/TrustedProxy/ForwardedFacts";
+import { ForwardedHop } from "@voltis/modules/Http/TrustedProxy/ForwardedHop";
 import { ForwardedHeaderParser } from "@voltis/modules/Http/TrustedProxy/Rfc7239/ForwardedHeaderParser";
 import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
 
@@ -22,6 +23,28 @@ export type ResolveInput = {
 };
 
 /**
+ * The outcome of the forwarded-chain walk: the resolved client, the
+ * client-first chain, and the hop whose forwarded values are honoured —
+ * the one written by the outermost trusted proxy the walk could reach
+ * (`null` when nothing was forwarded).
+ */
+type ClientResolution = {
+    readonly clientIp: string | null;
+    readonly clientIps: readonly string[];
+    readonly honouredHop: ForwardedHop | null;
+};
+
+/**
+ * The forwarded proto, host and port the overlay honours, selected once
+ * per resolution from the honoured hop and the header-wide facts.
+ */
+type ForwardedValues = {
+    readonly proto: string | null;
+    readonly host: string | null;
+    readonly port: string | null;
+};
+
+/**
  * Resolves a request's effective client IP, scheme, host, port, and
  * external base path from the `X-Forwarded-*` family or the RFC 7239
  * `Forwarded` header, gated by the trusted-proxy policy.
@@ -35,6 +58,26 @@ export type ResolveInput = {
  * forwarded-reading helpers are only reachable from the trusted branch,
  * so no header can influence the result on the untrusted path. This is
  * the whole defence against IP / scheme / host spoofing.
+ *
+ * ## Which forwarded value is honoured (security-critical)
+ *
+ * A forwarded value is only as trustworthy as the proxy that wrote it,
+ * and a client can send forwarded headers of its own that every proxy
+ * then carries along. Proxies append: each one writes to the right of
+ * what it received, so a client's values sit LEFT of every trusted
+ * proxy's. Resolution therefore reads from the right — from the trusted
+ * peer inward — and never past the outermost trusted proxy's
+ * contribution:
+ *
+ *   - the client is the first hop from the right that a trusted proxy
+ *     named and that is not itself a trusted proxy ({@link walkForwardedChain});
+ *   - RFC 7239 `proto` / `host` come from the element that named the
+ *     client — written by the outermost trusted proxy — never from an
+ *     element to its left, which only the client could have written;
+ *   - the legacy `X-Forwarded-Proto` / `-Host` / `-Port` values, which
+ *     carry no per-hop identity, resolve to their LAST value: the one the
+ *     nearest trusted proxy wrote, whether it replaced the header, added
+ *     a line, or appended a value ({@link lastForwardedToken}).
  *
  * Built once at boot from an immutable {@link TrustedProxyConfiguration}
  * and threaded into each request by the server. {@link disabled} returns
@@ -83,10 +126,11 @@ export class ForwardedHeaderResolver
         }
 
         const facts = this.gatherForwardedFacts(input);
-        const resolvedClient = this.resolveClientIps(input, facts);
-        const scheme = this.resolveScheme(input, facts);
-        const host = this.canonicaliseHost(this.resolveHost(input, facts));
-        const port = this.resolvePort(input, facts, scheme);
+        const resolvedClient = this.resolveClient(input, facts);
+        const forwarded = this.selectForwardedValues(facts, resolvedClient.honouredHop);
+        const scheme = this.resolveScheme(input, forwarded);
+        const host = this.canonicaliseHost(this.resolveHost(input, forwarded));
+        const port = this.resolvePort(input, forwarded, scheme);
         const prefix = this.resolvePrefix(input);
 
         return new ResolvedForwarding(
@@ -212,27 +256,34 @@ export class ForwardedHeaderResolver
     /**
      * Gather the forwarded facts from whichever source the policy selects:
      * the RFC 7239 `Forwarded` header, or the `X-Forwarded-*` family. The
-     * downstream peel / overlay logic is source-agnostic.
+     * downstream chain walk / overlay logic is source-agnostic. An RFC 7239
+     * element becomes one hop carrying its own proto / host / port; a
+     * legacy hop names a node only, with proto / host / port gathered
+     * header-wide as each header's last value.
      */
     private gatherForwardedFacts(input: ResolveInput): ForwardedFacts
     {
         if (this.configuration.honoursRfc7239ForwardedHeader)
         {
-            const parsed = ForwardedHeaderParser.parse(input.headers.get("Forwarded"));
-
-            return new ForwardedFacts(
-                this.capForwardedForChain(parsed.forNodes),
-                parsed.proto,
-                parsed.host,
-                parsed.host === null ? null : this.extractHostPort(parsed.host)
+            const hops = ForwardedHeaderParser.parse(input.headers.get("Forwarded")).elements.map((element) =>
+                new ForwardedHop(
+                    element.forNode,
+                    element.proto,
+                    element.host,
+                    element.host === null ? null : this.extractHostPort(element.host)
+                )
             );
+
+            return new ForwardedFacts(this.capForwardedForChain(hops), null, null, null);
         }
 
+        const hops = this.gatherForwardedForChain(input.headers).map((node) => ForwardedHop.forNodeOnly(node));
+
         return new ForwardedFacts(
-            this.capForwardedForChain(this.gatherForwardedForChain(input.headers)),
-            this.firstForwardedToken(input.headers.get("X-Forwarded-Proto")),
-            this.firstForwardedToken(input.headers.get("X-Forwarded-Host")),
-            this.firstForwardedToken(input.headers.get("X-Forwarded-Port"))
+            this.capForwardedForChain(hops),
+            this.lastForwardedToken(input.headers.get("X-Forwarded-Proto")),
+            this.lastForwardedToken(input.headers.get("X-Forwarded-Host")),
+            this.lastForwardedToken(input.headers.get("X-Forwarded-Port"))
         );
     }
 
@@ -269,27 +320,30 @@ export class ForwardedHeaderResolver
     }
 
     /**
-     * Bound the for-chain to `maxForwardedForHops` (when set), keeping the
+     * Bound the chain to `maxForwardedForHops` (when set), keeping the
      * hops CLOSEST to the server (rightmost) and dropping the excess
      * client-asserted left padding. Bounds parsing work against a forged
      * multi-kilobyte chain without rejecting the request.
      */
-    private capForwardedForChain(forChain: readonly string[]): readonly string[]
+    private capForwardedForChain(hops: readonly ForwardedHop[]): readonly ForwardedHop[]
     {
         const maxHops = this.configuration.maxForwardedForHops;
 
-        if (maxHops > 0 && forChain.length > maxHops)
+        if (maxHops > 0 && hops.length > maxHops)
         {
-            return forChain.slice(forChain.length - maxHops);
+            return hops.slice(hops.length - maxHops);
         }
 
-        return forChain;
+        return hops;
     }
 
-    private resolveClientIps(
-        input: ResolveInput,
-        facts: ForwardedFacts
-    ): { clientIp: string | null; clientIps: readonly string[] }
+    /**
+     * Resolve the client and the hop whose forwarded values are honoured.
+     * When `for` is not trusted, or nothing was forwarded, the peer is the
+     * client and the honoured hop is the nearest one — the rightmost,
+     * which the peer wrote when it appended its element.
+     */
+    private resolveClient(input: ResolveInput, facts: ForwardedFacts): ClientResolution
     {
         const rawPeerIp = input.rawPeerIp;
 
@@ -297,82 +351,119 @@ export class ForwardedHeaderResolver
         // defensive regardless.
         if (rawPeerIp === null)
         {
-            return { clientIp: null, clientIps: [] };
+            return { clientIp: null, clientIps: [], honouredHop: null };
         }
 
-        if (this.configuration.trustsForwardedFor() === false)
+        if (this.configuration.trustsForwardedFor() === false || facts.hops.length === 0)
         {
-            return { clientIp: rawPeerIp, clientIps: [rawPeerIp] };
+            const nearestHop = facts.hops.length > 0 ? facts.hops[facts.hops.length - 1] : null;
+
+            return { clientIp: rawPeerIp, clientIps: [rawPeerIp], honouredHop: nearestHop };
         }
 
-        if (facts.forChain.length === 0)
-        {
-            return { clientIp: rawPeerIp, clientIps: [rawPeerIp] };
-        }
-
-        const clientIps = this.normaliseAndFilterChain(facts.forChain, rawPeerIp);
-        const clientIp = clientIps.length > 0 ? clientIps[0] : rawPeerIp;
-
-        return { clientIp: clientIp, clientIps: clientIps };
+        return this.walkForwardedChain(facts.hops, rawPeerIp);
     }
 
     /**
-     * The forwarded-for peeling: walks the chain (with the known socket
-     * peer appended on the right) from right to left, peeling off every
-     * trusted-proxy hop; the first untrusted hop is the real client.
-     * Returns the result CLIENT-FIRST. When every hop is trusted (an
-     * all-internal chain) the left-most trusted hop is returned as a
-     * best-effort client.
+     * The forwarded-chain walk. Hops run client-first, with the socket
+     * peer as the implicit rightmost hop, and each hop was written by the
+     * hop to its right. Walking right to left from the trusted peer, every
+     * trusted-proxy hop is peeled; the first hop naming an address that is
+     * not a trusted proxy is the real client, and that hop — written by
+     * the outermost trusted proxy — is the one whose forwarded values are
+     * honoured. The result is CLIENT-FIRST, with the client-asserted
+     * addresses to the client's left kept for {@link ResolvedForwarding.clientIps}.
+     *
+     * A hop that names no usable address — `unknown`, an obfuscated `_id`,
+     * an element without `for`, or anything unparseable — ENDS the walk:
+     * the proxy that wrote it did not identify its own peer, so nothing to
+     * its left can be attributed to a trusted proxy, and the client
+     * resolves to that reporting proxy. Skipping such a hop would read the
+     * next hop left, which only the client could have written. When every
+     * hop is trusted (an all-internal chain) the leftmost trusted hop is
+     * the best-effort client and its hop the honoured one.
      */
-    private normaliseAndFilterChain(forwardedForHops: readonly string[], rawPeerIp: string): readonly string[]
+    private walkForwardedChain(hops: readonly ForwardedHop[], rawPeerIp: string): ClientResolution
     {
-        const hops = [...forwardedForHops, rawPeerIp];
-        const normalised: Array<{ text: string; address: IpAddress }> = [];
+        let reportingProxyIp = rawPeerIp;
 
-        for (const rawHop of hops)
+        for (let index = hops.length - 1; index >= 0; index--)
         {
-            const bareHop = this.normaliseHop(rawHop);
+            const hop = hops[index];
+            const hopAddress = this.parseHopAddress(hop.node);
 
-            if (bareHop === null)
+            if (hopAddress === null)
             {
+                return { clientIp: reportingProxyIp, clientIps: [reportingProxyIp], honouredHop: hop };
+            }
+
+            if (this.configuration.isTrustedProxy(hopAddress.address))
+            {
+                reportingProxyIp = hopAddress.text;
                 continue;
             }
 
-            const address = IpAddress.tryParse(bareHop);
-
-            if (address === null)
-            {
-                continue;
-            }
-
-            normalised.push({ text: bareHop, address: address });
+            return {
+                clientIp: hopAddress.text,
+                clientIps: [hopAddress.text, ...this.clientAssertedAddressesLeftOf(hops, index)],
+                honouredHop: hop,
+            };
         }
 
-        let firstTrustedIp: string | null = null;
+        return { clientIp: reportingProxyIp, clientIps: [reportingProxyIp], honouredHop: hops[0] };
+    }
 
-        for (let index = normalised.length - 1; index >= 0; index--)
+    /**
+     * The addresses the chain carries to the LEFT of the client, nearest
+     * first — the client-asserted, less-trustworthy hops `clientIps`
+     * exposes after the client itself. Unparseable entries are left out of
+     * this informational list; they decide nothing.
+     */
+    private clientAssertedAddressesLeftOf(hops: readonly ForwardedHop[], clientIndex: number): readonly string[]
+    {
+        const addresses: string[] = [];
+
+        for (let index = clientIndex - 1; index >= 0; index--)
         {
-            const entry = normalised[index];
+            const hopAddress = this.parseHopAddress(hops[index].node);
 
-            if (this.configuration.isTrustedProxy(entry.address))
+            if (hopAddress !== null)
             {
-                firstTrustedIp = entry.text;
-                continue;
+                addresses.push(hopAddress.text);
             }
-
-            const clientAndLeft = normalised.slice(0, index + 1).map((item) => item.text);
-            clientAndLeft.reverse();
-
-            return clientAndLeft;
         }
 
-        return firstTrustedIp === null ? [] : [firstTrustedIp];
+        return addresses;
+    }
+
+    /**
+     * The address a hop names, normalised to a bare IP with its parsed
+     * form, or `null` when the hop names nothing usable.
+     */
+    private parseHopAddress(node: string | null): { readonly text: string; readonly address: IpAddress } | null
+    {
+        if (node === null)
+        {
+            return null;
+        }
+
+        const bareHop = this.normaliseHop(node);
+
+        if (bareHop === null)
+        {
+            return null;
+        }
+
+        const address = IpAddress.tryParse(bareHop);
+
+        return address === null ? null : { text: bareHop, address: address };
     }
 
     /**
      * Normalise one forwarded-for hop to a bare IP string, or `null` if it
      * is not an address. Strips IPv6 brackets and any trailing `:port`,
-     * and drops the RFC 7239 obfuscated (`_id`) and `unknown` tokens.
+     * and yields `null` for the RFC 7239 obfuscated (`_id`) and `unknown`
+     * tokens.
      */
     private normaliseHop(rawHop: string): string | null
     {
@@ -429,29 +520,46 @@ export class ForwardedHeaderResolver
         return value;
     }
 
-    private resolveScheme(input: ResolveInput, facts: ForwardedFacts): HttpScheme
+    /**
+     * The forwarded proto, host and port to honour. An RFC 7239 hop
+     * carries its own, written by the trusted proxy that named the client;
+     * a value it omits falls through to the header-wide fact, which is
+     * `null` for that source, so it reaches the local fact and never
+     * another element. Legacy hops carry none, so the header-wide facts —
+     * each `X-Forwarded-*` header's last value — apply.
+     */
+    private selectForwardedValues(facts: ForwardedFacts, honouredHop: ForwardedHop | null): ForwardedValues
+    {
+        return {
+            proto: honouredHop?.proto ?? facts.proto,
+            host: honouredHop?.host ?? facts.host,
+            port: honouredHop?.port ?? facts.port,
+        };
+    }
+
+    private resolveScheme(input: ResolveInput, forwarded: ForwardedValues): HttpScheme
     {
         if (this.configuration.trustsForwardedProto() === false)
         {
             return input.localScheme;
         }
 
-        if (facts.proto === null)
+        if (forwarded.proto === null)
         {
             return input.localScheme;
         }
 
-        return facts.proto.toLowerCase() === "https" ? HttpScheme.Https : HttpScheme.Http;
+        return forwarded.proto.toLowerCase() === "https" ? HttpScheme.Https : HttpScheme.Http;
     }
 
-    private resolveHost(input: ResolveInput, facts: ForwardedFacts): string | null
+    private resolveHost(input: ResolveInput, forwarded: ForwardedValues): string | null
     {
         if (this.configuration.trustsForwardedHost() === false)
         {
             return input.localHost;
         }
 
-        if (facts.host === null)
+        if (forwarded.host === null)
         {
             return input.localHost;
         }
@@ -459,14 +567,14 @@ export class ForwardedHeaderResolver
         // The effective host is allowlist-validated eagerly by the kernel's
         // trusted-host firewall (when an allowlist is configured); this
         // method only resolves the value.
-        return this.stripHostPort(facts.host);
+        return this.stripHostPort(forwarded.host);
     }
 
-    private resolvePort(input: ResolveInput, facts: ForwardedFacts, resolvedScheme: HttpScheme): number | null
+    private resolvePort(input: ResolveInput, forwarded: ForwardedValues, resolvedScheme: HttpScheme): number | null
     {
-        if (this.configuration.trustsForwardedPort() && facts.port !== null)
+        if (this.configuration.trustsForwardedPort() && forwarded.port !== null)
         {
-            const parsedPort = this.parsePort(facts.port);
+            const parsedPort = this.parsePort(forwarded.port);
 
             if (parsedPort !== null)
             {
@@ -480,7 +588,7 @@ export class ForwardedHeaderResolver
         // resolved proto FACT — a present-but-empty forwarded proto leaves
         // resolveScheme on the local scheme, so the local port must win too
         // rather than the scheme default.
-        const protoHonoured = this.configuration.trustsForwardedProto() && facts.proto !== null;
+        const protoHonoured = this.configuration.trustsForwardedProto() && forwarded.proto !== null;
 
         if (protoHonoured)
         {
@@ -535,16 +643,27 @@ export class ForwardedHeaderResolver
         return normalised === "/" ? "" : normalised;
     }
 
-    private firstForwardedToken(headerValue: string | null): string | null
+    /**
+     * The LAST comma-separated value of a legacy `X-Forwarded-Proto` /
+     * `-Host` / `-Port` header — the one the nearest trusted proxy wrote.
+     * Repeated header lines reach the handler joined in wire order, the
+     * client's line first, and a proxy that appends a value writes it
+     * last, so the last value is the proxy's whether it replaced the
+     * header, added a line, or appended to one; a client-supplied first
+     * value is never read. An empty last value counts as absent rather
+     * than falling back leftwards.
+     */
+    private lastForwardedToken(headerValue: string | null): string | null
     {
         if (headerValue === null)
         {
             return null;
         }
 
-        const firstToken = headerValue.split(",")[0].trim();
+        const tokens = headerValue.split(",");
+        const lastToken = tokens[tokens.length - 1].trim();
 
-        return firstToken.length > 0 ? firstToken : null;
+        return lastToken.length > 0 ? lastToken : null;
     }
 
     private stripHostPort(host: string): string

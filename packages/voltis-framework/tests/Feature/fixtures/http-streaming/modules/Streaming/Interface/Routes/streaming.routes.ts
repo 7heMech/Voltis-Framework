@@ -15,14 +15,18 @@ export function registerStreamingRoutes(router: Router): void
     // GET|HEAD /stream/head-probe?key=K — streaming route for the HEAD-discard proof.
     router.get("/stream/head-probe", StreamingController.headProbe);
 
+    // GET /stream/fails-before-first-chunk — a producer that throws before writing.
+    router.get("/stream/fails-before-first-chunk", StreamingController.failBeforeFirstChunk);
+
     // GET /stream/probe?key=K — JSON snapshot of the probe record for a key.
     router.get("/stream/probe", StreamingController.probe);
 
     // GET /buffered — ordinary JSON response on the same app.
     router.get("/buffered", StreamingController.buffered);
 
-    // POST /stream/upload?key=K — streamed request-body consumption
-    // recording chunk sizes, bytesRead, and completion.
+    // POST /stream/upload?key=K[&pauseMs=N] — streamed request-body
+    // consumption recording chunk sizes, bytesRead, and completion;
+    // `pauseMs` makes the reader pause after every chunk.
     router.post("/stream/upload", StreamingController.upload);
 
     // POST /stream/upload-capped?key=K — the same consumption behind an

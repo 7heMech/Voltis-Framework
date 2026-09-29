@@ -61,7 +61,7 @@ jobs:
       # is checked out: `issue_comment` gates the commenter, so a maintainer typing the
       # command on a fork PR runs that contributor's branch here.
       - name: Install dependencies
-        run: bun install --ignore-scripts
+        run: bun install --frozen-lockfile --ignore-scripts
 
       # Whole-project check by design: tsc --noEmit validates the framework package's
       # entire source and test tree, so type drift in untouched files still fails here.

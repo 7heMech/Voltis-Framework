@@ -816,6 +816,103 @@ describe("HttpRequestBody", () =>
         });
     });
 
+    describe("a read Bun cuts off at its transport ceiling", () =>
+    {
+        // Bun rejects a buffered read with this exact error once the body
+        // crosses `maxRequestBodySize` (verified on 1.4.2), after answering
+        // the client with its own terse 413.
+        const bunCeilingMessage = "Request body exceeded maxRequestBodySize";
+
+        // A body whose read fails part-way with `readFailure` — the shape
+        // Bun hands the framework when the transport cuts a body off.
+        function requestWhoseReadFails(readFailure: unknown, contentType: string = "application/json"): Request
+        {
+            return new Request("https://voltis.test/items", {
+                method: "POST",
+                headers: { "Content-Type": contentType },
+                body: new ReadableStream<Uint8Array>({
+                    start: function(controller)
+                    {
+                        controller.enqueue(new TextEncoder().encode("{\"partial\":"));
+                    },
+                    pull: function(controller)
+                    {
+                        controller.error(readFailure);
+                    },
+                }),
+            });
+        }
+
+        test("unwinds as PayloadTooLargeException naming the transport ceiling, with Bun's error kept as cause", async () =>
+        {
+            const bunRejection = new Error(bunCeilingMessage);
+            const body = new HttpRequestBody(requestWhoseReadFails(bunRejection));
+            body.applyMaxBytes(512);
+
+            const failure = await captureRejection(body.bytes());
+
+            // Regression: this rejection once escaped unmapped, and the kernel
+            // logged it as an unhandled error-level 500 the client never saw.
+            expect(failure).toBeInstanceOf(PayloadTooLargeException);
+            expect((failure as PayloadTooLargeException).message).toContain("server-wide transport ceiling");
+            expect((failure as PayloadTooLargeException).cause).toBe(bunRejection);
+        });
+
+        test("json() reports it as the 413, never a malformed-body 400 — the cut-off body never reaches the parser", async () =>
+        {
+            const body = new HttpRequestBody(requestWhoseReadFails(new Error(bunCeilingMessage)));
+
+            const failure = await captureRejection(body.json());
+
+            expect(failure).toBeInstanceOf(PayloadTooLargeException);
+            expect(failure).not.toBeInstanceOf(MalformedBodyException);
+        });
+
+        test("formData() maps it the same way — every buffered accessor funnels through the one read", async () =>
+        {
+            const body = new HttpRequestBody(requestWhoseReadFails(
+                new Error(bunCeilingMessage),
+                "application/x-www-form-urlencoded"
+            ));
+
+            expect(await captureRejection(body.formData())).toBeInstanceOf(PayloadTooLargeException);
+        });
+
+        test("is mapped with no framework cap armed too — Bun's own default ceiling still bounds a headless boot", async () =>
+        {
+            const body = new HttpRequestBody(requestWhoseReadFails(new Error(bunCeilingMessage)));
+
+            expect(await captureRejection(body.text())).toBeInstanceOf(PayloadTooLargeException);
+        });
+
+        test("a client disconnect's AbortError propagates as the same instance, for the kernel's quiet-abort path", async () =>
+        {
+            const disconnect = new DOMException("The connection was closed.", "AbortError");
+            const body = new HttpRequestBody(requestWhoseReadFails(disconnect));
+
+            expect(await captureRejection(body.bytes())).toBe(disconnect);
+        });
+
+        test("any other read failure propagates untouched rather than being claimed as a 413", async () =>
+        {
+            const unrelatedFailure = new TypeError("the upstream source broke");
+            const body = new HttpRequestBody(requestWhoseReadFails(unrelatedFailure));
+
+            expect(await captureRejection(body.bytes())).toBe(unrelatedFailure);
+        });
+
+        test("the mapped rejection memoises — a later read of the same body rethrows the same 413", async () =>
+        {
+            const body = new HttpRequestBody(requestWhoseReadFails(new Error(bunCeilingMessage)));
+
+            const firstFailure = await captureRejection(body.text());
+            const secondFailure = await captureRejection(body.bytes());
+
+            expect(firstFailure).toBeInstanceOf(PayloadTooLargeException);
+            expect(secondFailure).toBe(firstFailure);
+        });
+    });
+
     describe("deep-frozen immutable parsed body (json / xml)", () =>
     {
         test("json() returns a structure frozen at every depth — nested objects and arrays included", async () =>
@@ -1129,7 +1226,9 @@ describe("HttpRequestBody", () =>
             const streamed = body.openStream(RequestAbortBroker.standalone());
             const caught = await captureRejection((async function()
             {
-                for await (const _ of streamed) { /* consume */ }
+                const chunks = streamed[Symbol.asyncIterator]();
+
+                while ((await chunks.next()).done !== true) { /* consume */ }
             })());
 
             expect(caught).toBeInstanceOf(PayloadTooLargeException);

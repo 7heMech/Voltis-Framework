@@ -102,9 +102,11 @@ Use `clientIp()` for rate-limit keys, audit logs, geo-fencing, and anything clie
 
 ### How the client IP is resolved
 
-When the peer is trusted and `X-Forwarded-For` is honoured, Voltis walks the chain from the proxy inward, discarding each hop that is itself a trusted proxy; the first address that is **not** a trusted proxy is the real client. Malformed hops, IPv6 brackets, and `:port` suffixes are normalised away; any hop Voltis cannot parse as a routable address is dropped from the chain rather than guessed at. An IPv4-mapped IPv6 socket (`::ffff:10.0.0.4`, which dual-stack servers report) correctly matches an IPv4 trust list like `10.0.0.0/8`.
+When the peer is trusted and `X-Forwarded-For` is honoured, Voltis walks the chain from the proxy inward, discarding each hop that is itself a trusted proxy; the first address that is **not** a trusted proxy is the real client. IPv6 brackets and `:port` suffixes are normalised away, and an IPv4-mapped IPv6 socket (`::ffff:10.0.0.4`, which dual-stack servers report) correctly matches an IPv4 trust list like `10.0.0.0/8`.
 
-> **Zone-scoped IPv6 is rejected, not stripped.** A hop like `fe80::1%eth0` carries a `%zone` scope identifier that is only meaningful on the local host — it is never a routable proxy or a real client across a network hop. Voltis drops the entire hop rather than stripping the `%zone` and keeping the address (some IP libraries strip-and-keep). The same rule applies at boot: a zone-scoped address in `trustedProxies` fails with `InvalidCidrRangeError`, so write trusted proxies as plain addresses or CIDRs.
+The walk **stops** at any hop that does not name an address — `unknown`, an obfuscated identifier such as `_hidden`, or anything unparseable. Each hop was written by the proxy behind it, so such a hop means that proxy did not identify its own peer, and nothing further along the chain can be attributed to a proxy you trust: the client could have written it. The client then resolves to the proxy that wrote the hop. Reading past it would let a client choose its own IP by sending `X-Forwarded-For: <chosen>` through a proxy that reports its peer as `unknown`.
+
+> **Zone-scoped IPv6 is rejected, not stripped.** A hop like `fe80::1%eth0` carries a `%zone` scope identifier that is only meaningful on the local host — it is never a routable proxy or a real client across a network hop. Voltis treats the hop as unidentified — the walk stops there, as above — rather than stripping the `%zone` and keeping the address (some IP libraries strip-and-keep). The same rule applies at boot: a zone-scoped address in `trustedProxies` fails with `InvalidCidrRangeError`, so write trusted proxies as plain addresses or CIDRs.
 
 ### Capping the chain length (DoS hardening)
 
@@ -148,6 +150,17 @@ Without this, `request.url.full()` would report the internal `http://10.0.0.20:3
 
 > **Hardening the host.** `request.host()` / `url.host` reflect a trusted proxy's `X-Forwarded-Host`. When you configure a `trustedHosts` allowlist, that effective host is **validated by a firewall** (a non-matching host is rejected with `400` before any handler runs), and `request.trustedHost()` gives you a guaranteed-validated host. See [Trusted hosts](./trusted-hosts.md) — important before you build absolute URLs (password-reset links, redirects) from the request host.
 
+### Which value wins when a header carries several
+
+A client can send `X-Forwarded-Proto`, `X-Forwarded-Host` or `X-Forwarded-Port` itself, and a proxy that **adds** its own header line rather than replacing the header passes the client's line along in front of its own. The runtime joins repeated lines into one comma-separated value in wire order, so the framework sees `evil.example, shop.example.com` — the client's value first, the proxy's last.
+
+Voltis therefore honours the **last** value of each of these headers. Proxies append, so the last value is always the one written by the proxy nearest the app — whether it replaced the header, added a line, or appended to the existing value — and a value the client supplied is never read. An empty last value (a trailing comma) counts as absent: the server's own scheme, host or port applies, and Voltis never falls back to an earlier value.
+
+Two consequences for how you configure your edge:
+
+- **Prefer set/replace over add.** nginx's `proxy_set_header` replaces, and so does the `set` form of most proxies' header directives. Where a directive only adds a line, the last-value rule still gives the right answer behind a single proxy.
+- **A chain of proxies that each append their own view resolves to the innermost proxy's.** If your edge terminates TLS but an inner balancer appends `X-Forwarded-Proto: http` describing the internal hop, the last value is `http`. That is the safe wrong answer — never attacker-controlled — but the fix is either to have only the edge write these headers, or to switch to [RFC 7239 mode](#rfc-7239-forwarded-mode), whose elements carry the per-hop identity the legacy headers lack.
+
 ---
 
 ## The public base path (`X-Forwarded-Prefix`)
@@ -186,6 +199,8 @@ useForwardedHeader: env<boolean>('TRUSTED_PROXY_FORWARDED', false),
 ```
 
 When enabled (and the peer is trusted), Voltis resolves the client IP, scheme, host, and port from `Forwarded` instead of the `X-Forwarded-*` family. The `for` list is peeled exactly like `X-Forwarded-For` (the first element is the client-most), and quoted IPv6 nodes such as `for="[2001:db8::1]:443"` are handled. RFC 7239 has no separate port parameter, so the public-facing port is taken from the `host=` authority — `host=shop.example.com:8443` resolves `request.port()` to `8443`, gated by the same `port` trusted-header as `X-Forwarded-Port`.
+
+Each proxy appends one element describing the request as *it* received it, so the element naming the resolved client was written by the outermost trusted proxy — and that is the element whose `proto` and `host` Voltis honours. Elements before it were written by the client and are never read, even one that names the client's own real address. A value the honoured element omits falls back to the server's own scheme or host, never to an inner proxy's element. This does mean every trusted proxy must emit `for`: an element without one ends the walk at that proxy, exactly as `for=unknown` does (see [How the client IP is resolved](#how-the-client-ip-is-resolved)).
 
 > **Operator contract — strip the legacy headers.** Enabling RFC 7239 mode is a contract with your edge proxy: it MUST send `Forwarded` and **strip** the legacy `X-Forwarded-*` family. A request that arrives — from a trusted peer — carrying **both** is **rejected with `400`** (`ConflictingForwardedHeadersException`) rather than resolved from two potentially-contradictory sources, which is a known spoofing vector. If you enable `useForwardedHeader`, make sure your proxy removes `X-Forwarded-*` whenever it sets `Forwarded`.
 
@@ -264,6 +279,8 @@ proxy_set_header X-Forwarded-Host  $host;
 proxy_set_header X-Real-IP         $remote_addr;
 ```
 
+`proxy_set_header` **replaces** each header, so a client-sent `X-Forwarded-Host` never reaches the app alongside nginx's. A proxy whose directive adds a line instead is still resolved correctly — Voltis honours the proxy's later line, see [Which value wins](#which-value-wins-when-a-header-carries-several) — but prefer the replacing form.
+
 **AWS ALB / ELB (unknowable IPs, network-isolated)** — trust-all, relying on the security group as the real boundary:
 
 ```bash
@@ -307,6 +324,7 @@ These are deliberately deferred; the configuration leaves room for them:
 
 - **`X-Forwarded-Proto` values beyond `https`.** Only `https` is read as secure. Some legacy proxies signal TLS with `on` / `ssl` / `1` (often via a *different* header); those are not yet recognised, so `secure()` would be `false` for them — over-conservative, never a security weakening. Every modern proxy (nginx, ALB, Cloudflare, GCP) sends `X-Forwarded-Proto: https`.
 - **Native TLS serving.** `secure()` / `scheme()` reflect `X-Forwarded-Proto`. Voltis serving TLS itself is a separate planned feature; when it lands, `secure()` / `scheme()` reflect the bound scheme automatically.
+- **The legacy headers carry no per-hop identity.** Behind a chain in which more than one trusted proxy appends its own `X-Forwarded-Proto` / `-Host` / `-Port`, the last value is the innermost proxy's view rather than the edge's — see [Which value wins](#which-value-wins-when-a-header-carries-several). RFC 7239 mode resolves such a chain correctly, because each element names the hop it describes.
 
 ---
 

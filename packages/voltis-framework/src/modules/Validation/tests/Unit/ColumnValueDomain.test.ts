@@ -56,7 +56,7 @@ describe("ColumnValueDomain", () => {
             expect(ColumnValueDomain.accepts("trailing\u0000", sqlType, "none")).toBe(false);
         });
 
-        test.each(textTypes)("%s refuses lone surrogates — one has no UTF-8 form, so the server would be asked about another string, or refuse the bytes", (sqlType: string) => {
+        test.each(textTypes)("%s refuses lone surrogates — one has no UTF-8 form, so the server would silently be asked about another string, with U+FFFD in its place", (sqlType: string) => {
             const malformedValues = [
                 "\uD800",           // a lone high surrogate
                 "\uDFFF",           // a lone low surrogate

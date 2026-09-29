@@ -79,7 +79,7 @@ router.get('/search', async (context) => {
 The framework owns this signal and aggregates every disconnect source behind it, which gives it two fidelity tiers:
 
 - **On streamed responses it is first-class.** Consumer cancellation (the runtime's guaranteed disconnect path) and failed SSE heartbeat writes both fire it, in addition to the runtime's native signal.
-- **On buffered responses it is best-effort** — only the native runtime signal feeds it. On current Bun this fires promptly on disconnect, but it carries no framework-side guarantee.
+- **On buffered responses it is best-effort** — only the native runtime signal feeds it. On Bun 1.4.2 this fires promptly on disconnect, but it carries no framework-side guarantee.
 
 It never fires on normal completion — a request that finishes cleanly simply has a signal that never aborted. Inside a stream callback, `stream.signal` is the same instance, so producers do not need to reach back to the request.
 
@@ -90,7 +90,7 @@ A handler that unwinds *because* this signal fired (an upstream `fetch` rejectin
 Once the stream starts flowing, the status line and headers are already on the wire — an HTTP fundamental, not a framework limitation — so a producer failure can never become an error response. The framework's contract for that moment:
 
 - The failure is logged **once**, at error level on the `HTTP` channel (the exception pipeline never sees it — it is structurally off the stack).
-- The stream is terminated as an **error, never a clean close**: the framework never stamps a cut-off body as complete — a truncated payload marked "done" would be silent corruption. One runtime caveat: on the current Bun runtime (1.3.14, tracked upstream in [oven-sh/bun#36477](https://github.com/oven-sh/bun/issues/36477)) a terminated chunked body still reaches the client as a normal end-of-body rather than a transport error, so clients cannot reliably detect the truncation on their own — see [the shutdown-drain caveat](../../system/shutdown.md#at-the-deadline-remaining-work-is-terminated), which applies here identically. Where integrity matters, send a `Content-Length` when the size is known, or verify at the application level.
+- The stream is terminated as an **error, never a clean close**: the framework never stamps a cut-off body as complete — a truncated payload marked "done" would be silent corruption. The client sees the transfer fail (the connection is reset), so it can detect the truncation on its own rather than mistake a partial body for a whole one.
 - The request signal is **not** aborted — a producer bug is a server-side failure, not a client disconnect, and firing userland disconnect cleanup for it would conflate the two.
 
 Errors thrown while *arming* the stream — before the handler returns — still get the full negotiated `500` treatment, because nothing has been sent yet.
@@ -160,7 +160,7 @@ Bun closes idle connections after 10 seconds by default. The framework disables 
 In-flight streams participate in the [graceful shutdown](../../system/shutdown.md#draining-http-requests) drain:
 
 - **Finite streams** — downloads, exports, relays — get the shared drain window (`app.shutdown.httpDrainTimeoutMs`, default 10 seconds) to finish naturally, alongside every other in-flight request.
-- **At the deadline**, an unfinished stream's request signal aborts with the framework's server-shutdown reason — the same signal as a client disconnect, so a producer wired to [`request.signal`](#the-client-disconnect-signal) stops its upstream work for free — and the stream is errored server-side rather than closed as complete, exactly as for a [mid-stream producer failure](#when-a-producer-fails-mid-stream) (the same runtime caveat about what the client sees applies).
+- **At the deadline**, an unfinished stream's request signal aborts with the framework's server-shutdown reason — the same signal as a client disconnect, so a producer wired to [`request.signal`](#the-client-disconnect-signal) stops its upstream work for free — and the stream is errored server-side rather than closed as complete, exactly as for a [mid-stream producer failure](#when-a-producer-fails-mid-stream), so the client sees the transfer fail.
 - **Event streams are not given the window** — they are ended proactively and cleanly the moment the drain begins, because they would otherwise never end. See [Server-sent events — server shutdown](./server-sent-events.md#what-happens-on-server-shutdown).
 - **A stream armed mid-drain** (a handler that was already running when shutdown began) is ended before it reaches the wire.
 

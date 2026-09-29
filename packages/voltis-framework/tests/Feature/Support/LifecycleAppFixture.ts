@@ -1,3 +1,4 @@
+import type { FixtureOverrides } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
 import { FeatureApp } from "./FeatureApp";
 import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
 
@@ -8,7 +9,8 @@ import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
  *
  * Six Http feature suites drive this same assembled app, so the composition
  * lives here once — a suite that needs a different shape composes its own
- * app instead of growing options on this one.
+ * app from {@link overrides} plus its own files, instead of growing options
+ * on this one.
  */
 export class LifecycleAppFixture
 {
@@ -16,7 +18,18 @@ export class LifecycleAppFixture
 
     public static async serve(): Promise<FeatureApp>
     {
-        const applicationRoot = await FeatureFixtureComposer.compose("minimal-app", {
+        const applicationRoot = await FeatureFixtureComposer.compose("minimal-app", LifecycleAppFixture.overrides());
+
+        return FeatureApp.serve(applicationRoot);
+    }
+
+    /**
+     * The files the lifecycle scenario lays over `minimal-app`: the 1 KiB
+     * body cap and the `Lifecycle` module.
+     */
+    public static overrides(): FixtureOverrides
+    {
+        return {
             "config/http.ts": {
                 copyFrom: FeatureFixtureComposer.overridePath("http-lifecycle", "http-one-kibibyte-body-cap.ts"),
             },
@@ -50,8 +63,6 @@ export class LifecycleAppFixture
                     "modules/Lifecycle/Interface/Routes/lifecycle.routes.ts"
                 ),
             },
-        });
-
-        return FeatureApp.serve(applicationRoot);
+        };
     }
 }

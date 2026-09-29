@@ -69,6 +69,16 @@ export class StreamingControllerDefinition extends Controller
         }, { contentType: "text/plain" });
     }
 
+    // A producer that crashes before writing anything — the failure that must
+    // reach the client as a failed transfer, never as a complete, empty body.
+    public failBeforeFirstChunk(context: Context): HttpResponse
+    {
+        return context.response.stream(async () =>
+        {
+            throw new Error("The producer failed before writing its first chunk.");
+        }, { contentType: "text/plain" });
+    }
+
     // A plain buffered JSON route on the same app — streaming is opt-in, so
     // ordinary responses must keep round-tripping untouched.
     public buffered(context: Context): HttpResponse
@@ -80,10 +90,13 @@ export class StreamingControllerDefinition extends Controller
     // size, the final bytesRead tally, any caught failure (rethrown so the
     // kernel's real dispatch handles it), and whether the drain completed.
     // Serves both the uncapped upload route and the 8 KiB-capped one — the
-    // cap is route registration, not handler logic.
+    // cap is route registration, not handler logic. `pauseMs` pauses after
+    // every chunk, making a slow reader that Bun takes bytes off the socket
+    // ahead of.
     public async upload(context: Context): Promise<HttpResponse>
     {
         const probeKey = this.probeKey(context);
+        const pauseAfterChunkMs = this.pauseAfterChunkMs(context);
         StreamProbeStore.recordArmed(probeKey);
 
         context.request.signal.addEventListener("abort", () =>
@@ -98,6 +111,11 @@ export class StreamingControllerDefinition extends Controller
             for await (const chunk of bodyStream)
             {
                 StreamProbeStore.recordUploadChunk(probeKey, chunk.byteLength);
+
+                if (pauseAfterChunkMs > 0)
+                {
+                    await Bun.sleep(pauseAfterChunkMs);
+                }
             }
         }
         catch (error)
@@ -200,6 +218,15 @@ export class StreamingControllerDefinition extends Controller
 
             stream.close();
         }, { heartbeatIntervalMs: 0 });
+    }
+
+    // The `pauseMs` query value as a whole number of milliseconds; anything
+    // absent or unusable means no pause.
+    private pauseAfterChunkMs(context: Context): number
+    {
+        const pauseMs = Number(context.request.query.get("pauseMs"));
+
+        return Number.isSafeInteger(pauseMs) && pauseMs > 0 ? pauseMs : 0;
     }
 
     private probeKey(context: Context): string

@@ -7,6 +7,7 @@ import type { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker
 import { RequestBodyStream } from "@voltis/modules/Http/Streaming/RequestBodyStream";
 import { RequestBodyAlreadyBufferedError } from "@voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyBufferedError";
 import { RequestBodyAlreadyStreamedError } from "@voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyStreamedError";
+import { TransportCeilingRejection } from "@voltis/modules/Http/TransportCeilingRejection";
 import { XmlBodyParser } from "@voltis/modules/Http/Xml/XmlBodyParser";
 import { InputViewFreezer } from "@voltis/modules/Http/Inputs/InputViewFreezer";
 
@@ -40,8 +41,9 @@ type BodyConsumptionMode = "none" | "buffered" | "streamed";
  * media-type contract up front: a missing or non-form `Content-Type` is
  * refused with {@link UnsupportedMediaTypeException} (HTTP 415) before
  * the body is read. The body-size cap fires before any parse runs and
- * throws {@link PayloadTooLargeException} (HTTP 413); it is never
- * downgraded to a 400 "malformed" wrap. Parse rejections memoise with
+ * throws {@link PayloadTooLargeException} (HTTP 413), as does a read Bun
+ * cuts off at its transport ceiling; neither is ever downgraded to a
+ * 400 "malformed" wrap. Parse rejections memoise with
  * their promise, so repeated reads of the same body rethrow
  * consistently.
  *
@@ -323,13 +325,38 @@ export class HttpRequestBody
             return emptyBodyBytes;
         }
 
-        const bodyBytes = this.hasBytesReader(this.originalRequest)
-            ? await this.originalRequest.bytes()
-            : new Uint8Array(await this.originalRequest.arrayBuffer());
+        const bodyBytes = await this.readNativeBody();
 
         this.assertWithinBodyLimit(bodyBytes.byteLength);
 
         return bodyBytes;
+    }
+
+    /**
+     * Drain the native body into memory. A body Bun cuts off at the
+     * transport ceiling rejects the read — Bun has already answered the
+     * client with its own terse 413 — so that rejection unwinds as the
+     * framework's 413 rather than an unhandled 500. Every other failure
+     * (a disconnect's `AbortError` included) propagates untouched for the
+     * kernel to classify.
+     */
+    private async readNativeBody(): Promise<Uint8Array>
+    {
+        try
+        {
+            return this.hasBytesReader(this.originalRequest)
+                ? await this.originalRequest.bytes()
+                : new Uint8Array(await this.originalRequest.arrayBuffer());
+        }
+        catch (readFailure)
+        {
+            if (TransportCeilingRejection.matches(readFailure))
+            {
+                throw TransportCeilingRejection.toPayloadTooLarge(readFailure);
+            }
+
+            throw readFailure;
+        }
     }
 
     /**
