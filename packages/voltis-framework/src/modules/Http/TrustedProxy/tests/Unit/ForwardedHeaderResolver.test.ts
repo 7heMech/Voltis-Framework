@@ -97,7 +97,11 @@ describe("ForwardedHeaderResolver", () => {
             expect(result.clientIps).toEqual(["10.0.0.5"]);
         });
 
-        test("junk and obfuscated hops are dropped", () => {
+        test("junk and obfuscated hops LEFT of the client are never reached — the walk stops at the client, and they are left out of clientIps", () => {
+            // Everything left of the client was written by the client, so the
+            // walk never reads it; the informational clientIps list keeps only
+            // the parseable addresses to the client's left, of which there are
+            // none here.
             const result = resolve(
                 resolverFor({ trustedProxies: "10.0.0.0/8" }),
                 "10.0.0.1",
@@ -105,6 +109,7 @@ describe("ForwardedHeaderResolver", () => {
             );
 
             expect(result.clientIp).toBe("203.0.113.5");
+            expect(result.clientIps).toEqual(["203.0.113.5"]);
         });
 
         test("trust-all ('*') honours the forwarded client from any peer", () => {
@@ -164,6 +169,80 @@ describe("ForwardedHeaderResolver", () => {
         });
     });
 
+    describe("the chain walk ends at a hop that names no address", () => {
+        // Regression: a hop naming no address — `unknown`, an obfuscated `_id`,
+        // garbage, a zone-scoped IPv6 literal — was skipped, so the walk read
+        // the next hop to its LEFT. That hop was written by the client, who
+        // could therefore pick their own IP: send "<chosen>, " ahead of a
+        // proxy that reports its peer as `unknown`. The proxy that wrote such
+        // a hop did not identify its peer, so nothing left of it is verifiable
+        // and the client resolves to that reporting proxy.
+        test("a trusted proxy reporting its peer as `unknown` ends the walk — the client is the proxy, never the address the client wrote before it", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8" }),
+                "10.0.0.1",
+                { "X-Forwarded-For": "203.0.113.5, unknown" }
+            );
+
+            expect(result.clientIp).toBe("10.0.0.1");
+            expect(result.clientIps).toEqual(["10.0.0.1"]);
+        });
+
+        test("an obfuscated `_id`, an unparseable token, and a zone-scoped IPv6 literal each end the walk the same way", () => {
+            for (const unidentifiedHop of ["_hidden", "not-an-address", "fe80::1%eth0"])
+            {
+                const result = resolve(
+                    resolverFor({ trustedProxies: "10.0.0.0/8" }),
+                    "10.0.0.1",
+                    { "X-Forwarded-For": `203.0.113.5, ${unidentifiedHop}` }
+                );
+
+                expect(result.clientIp).toBe("10.0.0.1");
+                expect(result.clientIps).toEqual(["10.0.0.1"]);
+            }
+        });
+
+        test("deeper in a chain, the client is the trusted hop that wrote the unidentified entry — not the socket peer, not the address left of it", () => {
+            // 10.0.0.2 (peer) received from 10.0.0.1, which reported ITS peer
+            // as unknown. The walk peels the peer, peels 10.0.0.1, stops at
+            // `unknown`, and resolves to 10.0.0.1: the proxy that faced the
+            // unidentified party. 9.9.9.9 to the left is the client's claim.
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8" }),
+                "10.0.0.2",
+                { "X-Forwarded-For": "9.9.9.9, unknown, 10.0.0.1" }
+            );
+
+            expect(result.clientIp).toBe("10.0.0.1");
+            expect(result.clientIps).toEqual(["10.0.0.1"]);
+        });
+
+        test("in RFC 7239 mode a for=unknown element ends the walk the same way", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8", useForwardedHeader: true }),
+                "10.0.0.1",
+                { "Forwarded": "for=203.0.113.5, for=unknown" }
+            );
+
+            expect(result.clientIp).toBe("10.0.0.1");
+        });
+
+        test("an RFC 7239 element with no for= ends the walk, and its own proto / host are still honoured — the peer wrote them", () => {
+            // The peer appended `proto=https;host=shop.example.com` without
+            // naming its peer, so the client cannot be resolved past it — but
+            // the values on that element are the peer's and are honoured.
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8", useForwardedHeader: true }),
+                "10.0.0.1",
+                { "Forwarded": "for=203.0.113.5;proto=http, proto=https;host=shop.example.com" }
+            );
+
+            expect(result.clientIp).toBe("10.0.0.1");
+            expect(result.scheme).toBe("https");
+            expect(result.host).toBe("shop.example.com");
+        });
+    });
+
     describe("scheme / host / port resolution", () => {
         test("a trusted X-Forwarded-Proto sets the scheme and secure flag", () => {
             const result = resolve(
@@ -177,14 +256,14 @@ describe("ForwardedHeaderResolver", () => {
             expect(result.isSecure).toBe(true);
         });
 
-        test("X-Forwarded-Proto takes the left-most (client-closest) token", () => {
+        test("X-Forwarded-Proto takes the LAST value — the nearest trusted proxy's — so a client-supplied first value cannot make a plain request look secure", () => {
             const result = resolve(
                 resolverFor({ trustedProxies: "10.0.0.0/8" }),
                 "10.0.0.1",
                 { "X-Forwarded-Proto": "https, http" }
             );
 
-            expect(result.scheme).toBe("https");
+            expect(result.scheme).toBe("http");
         });
 
         test("proto is ignored when its header bit is not trusted", () => {
@@ -284,6 +363,70 @@ describe("ForwardedHeaderResolver", () => {
         });
     });
 
+    describe("which forwarded value is honoured — the legacy family reads each header's LAST value", () => {
+        // Regression: the FIRST value was read. A client's own X-Forwarded-*
+        // line travels ahead of the trusted proxy's, so behind a proxy that
+        // adds a header line rather than replacing the header — the two lines
+        // reach the handler joined, client's first — the client chose the
+        // scheme, host and port. Proxies append, so the last value is always
+        // the nearest trusted proxy's.
+        test("a proxy's https appended after a client's http wins the scheme", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8" }),
+                "10.0.0.1",
+                { "X-Forwarded-Proto": "http, https" }
+            );
+
+            expect(result.scheme).toBe("https");
+            expect(result.isSecure).toBe(true);
+        });
+
+        test("the host and port likewise resolve to their last value, never the client's first", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8" }),
+                "10.0.0.1",
+                { "X-Forwarded-Host": "evil.example, shop.example.com", "X-Forwarded-Port": "8080, 8443" }
+            );
+
+            expect(result.host).toBe("shop.example.com");
+            expect(result.port).toBe(8443);
+        });
+
+        test("repeated header LINES resolve to the last line — the shape a proxy that adds a line produces once the lines are joined", () => {
+            const result = resolverFor({ trustedProxies: "10.0.0.0/8" }).resolve({
+                rawPeerIp: "10.0.0.1",
+                headers: new Headers([
+                    ["X-Forwarded-Proto", "https"],
+                    ["X-Forwarded-Host", "evil.example"],
+                    ["X-Forwarded-Port", "443"],
+                    ["X-Forwarded-Proto", "http"],
+                    ["X-Forwarded-Host", "shop.example.com"],
+                    ["X-Forwarded-Port", "8080"],
+                ]),
+                localScheme: HttpScheme.Http,
+                localHost: "internal.local",
+                localPort: 80,
+            });
+
+            expect(result.scheme).toBe("http");
+            expect(result.host).toBe("shop.example.com");
+            expect(result.port).toBe(8080);
+        });
+
+        test("an empty last value counts as absent — the local facts win, and the walk never falls back to an earlier value", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8" }),
+                "10.0.0.1",
+                { "X-Forwarded-Proto": "https, ", "X-Forwarded-Host": "evil.example, " },
+                { scheme: HttpScheme.Http, host: "internal.local", port: 8080 }
+            );
+
+            expect(result.scheme).toBe("http");
+            expect(result.host).toBe("internal.local");
+            expect(result.port).toBe(8080);
+        });
+    });
+
     describe("isTrustedProxy convenience", () => {
         test("returns true for a trusted IP, false for an untrusted or malformed one", () => {
             const resolver = resolverFor({ trustedProxies: "10.0.0.0/8" });
@@ -349,6 +492,8 @@ describe("ForwardedHeaderResolver", () => {
         });
 
         test("a chain of only junk hops falls back to the trusted socket peer", () => {
+            // The walk ends at the first junk hop from the right — the `_hidden`
+            // the peer wrote — so the peer is the reporting proxy and the client.
             const result = resolve(
                 resolverFor({ trustedProxies: "10.0.0.0/8" }),
                 "10.0.0.1",
@@ -356,6 +501,7 @@ describe("ForwardedHeaderResolver", () => {
             );
 
             expect(result.clientIp).toBe("10.0.0.1");
+            expect(result.clientIps).toEqual(["10.0.0.1"]);
         });
 
         test("X-Forwarded-Proto is matched case-insensitively", () => {
@@ -775,6 +921,94 @@ describe("ForwardedHeaderResolver", () => {
             expect(result.scheme).toBe("http");
             expect(result.host).toBe("internal.local");
             expect(result.port).toBe(8080);
+        });
+    });
+
+    describe("RFC 7239 — the honoured element is the one that named the client", () => {
+        // Each proxy appends one element describing the request as IT
+        // received it, so the element naming the client was written by the
+        // outermost trusted proxy and is the one whose proto / host count.
+        // Regression: proto / host were read from the FIRST element that
+        // declared them — which, when a client sends its own Forwarded
+        // header, is the client's.
+        test("a client-injected element ahead of the proxy's is never read — even when it names the client's own real IP", () => {
+            // The client knows its own address, so it forges an element naming
+            // it with proto=http;host=evil.example. The proxy appends the
+            // genuine element for the same address. Selecting by position from
+            // the right lands on the proxy's element; matching for= against the
+            // client IP would have found the forgery first.
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8", useForwardedHeader: true }),
+                "10.0.0.1",
+                { "Forwarded": "for=203.0.113.9;proto=http;host=evil.example, for=203.0.113.9;proto=https;host=shop.example.com" }
+            );
+
+            expect(result.clientIp).toBe("203.0.113.9");
+            expect(result.scheme).toBe("https");
+            expect(result.host).toBe("shop.example.com");
+        });
+
+        test("in a trusted chain the OUTERMOST proxy's element wins over an inner proxy's view of the same request", () => {
+            // The edge (10.0.0.1) terminated TLS for the public host; the inner
+            // balancer (the peer) saw plain http on an internal name. The
+            // public-facing facts are the edge's.
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8", useForwardedHeader: true }),
+                "10.0.0.2",
+                { "Forwarded": "for=203.0.113.9;proto=https;host=shop.example.com, for=10.0.0.1;proto=http;host=internal.lb" }
+            );
+
+            expect(result.clientIp).toBe("203.0.113.9");
+            expect(result.scheme).toBe("https");
+            expect(result.host).toBe("shop.example.com");
+        });
+
+        test("a value the honoured element omits falls back to the LOCAL fact — never borrowed from an inner element", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8", useForwardedHeader: true }),
+                "10.0.0.2",
+                { "Forwarded": "for=203.0.113.9;host=shop.example.com, for=10.0.0.1;proto=https" },
+                { scheme: HttpScheme.Http, port: 8080 }
+            );
+
+            expect(result.host).toBe("shop.example.com");
+            expect(result.scheme).toBe("http");
+            expect(result.port).toBe(8080);
+        });
+
+        test("with for= not trusted, the NEAREST element — the peer's — is honoured, not the client-most one", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8", useForwardedHeader: true, trustedHeaders: "proto,host" }),
+                "10.0.0.1",
+                { "Forwarded": "for=203.0.113.9;proto=http;host=evil.example, for=203.0.113.9;proto=https;host=shop.example.com" }
+            );
+
+            expect(result.clientIp).toBe("10.0.0.1");
+            expect(result.scheme).toBe("https");
+            expect(result.host).toBe("shop.example.com");
+        });
+
+        test("an all-trusted chain honours the leftmost element — the outermost proxy's — beside its best-effort client", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8", useForwardedHeader: true }),
+                "10.0.0.2",
+                { "Forwarded": "for=10.0.0.5;proto=https;host=shop.example.com, for=10.0.0.1;proto=http;host=internal.lb" }
+            );
+
+            expect(result.clientIp).toBe("10.0.0.5");
+            expect(result.scheme).toBe("https");
+            expect(result.host).toBe("shop.example.com");
+        });
+
+        test("the chain cap bounds ELEMENTS, keeping the server-closest ones", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8", useForwardedHeader: true, maxForwardedForHops: 1 }),
+                "10.0.0.1",
+                { "Forwarded": "for=9.9.9.9;proto=http, for=203.0.113.5;proto=https" }
+            );
+
+            expect(result.clientIp).toBe("203.0.113.5");
+            expect(result.scheme).toBe("https");
         });
     });
 
