@@ -86,16 +86,6 @@ A connection `url` may carry `?sslmode=require` (or any mode) — the **only** q
 
 ---
 
-## Known runtime limitation — Bun on Linux
-
-> **On Linux, Bun 1.3.14 does not enforce certificate verification for upgraded sockets** — the connection style Postgres TLS uses. A wrong CA or a mismatched hostname connects where it should be refused, so on Linux the verify modes currently behave like `require` (encrypted, but not verified). macOS enforces verification correctly, and Voltis passes the correct options on every platform — the gap is the runtime's, tracked upstream as [oven-sh/bun#33846](https://github.com/oven-sh/bun/issues/33846).
->
-> Until a Bun fix lands: still configure `verify-full` (your config is forward-correct, and other platforms enforce it), but on Linux do not let it stand in for network-level trust — keep the database on a private network, a VPC peering, or a unix socket as the compensating control.
->
-> Voltis will not let this degrade silently: on an affected runtime, **boot logs a `Database`-channel warning** naming every configured connection side whose mode promises verification (`verify-ca`, `verify-full`, or `require` with a `ca`), stating that those connections are encrypted but behave as `require` until the runtime is fixed. The advisory judges each side's **resolved** TLS — the same answer the session connects with — so a verify mode selected by a URL's `?sslmode` (a pasted `DB_URL` with `DB_SSL_*` untouched) is named exactly like one from an `ssl` block.
-
----
-
 ## Related
 
 - [Configuration](./configuration.md#environment-variables) — where `ssl` sits in the config file, and the `DB_SSL_*` env wiring with its fail-loud combinations.

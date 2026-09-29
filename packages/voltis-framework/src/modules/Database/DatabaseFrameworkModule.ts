@@ -9,8 +9,6 @@ import { DatabaseRequestState } from "@voltis/modules/Database/Internal/Database
 import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
 import { setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import { TlsVerifyGapDetector } from "@voltis/modules/Database/Internal/TlsVerifyGapDetector";
-import { log } from "@voltis/modules/Logging/Helpers/log";
 import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
@@ -177,23 +175,6 @@ export class DatabaseFrameworkModule extends FrameworkModule
         const fallbackApplicationName = config.get<string>("app.name", FALLBACK_APPLICATION_NAME);
 
         DatabaseFrameworkModule.rejectDrainGraceOutsideShutdownCeiling(databaseConfig);
-
-        // VOLT-448: a verify mode on a runtime that cannot enforce it
-        // must not degrade silently — see TlsVerifyGapDetector, deleted
-        // with the live tripwire when a Bun release closes the gap.
-        // Judged on the driver's own resolved targets, so a mode
-        // selected by a URL's ?sslmode is seen like any ssl block.
-        const verifyGapWarning = TlsVerifyGapDetector.composeWarning(
-            databaseConfig,
-            driver,
-            fallbackApplicationName,
-            process.platform
-        );
-
-        if (verifyGapWarning !== null)
-        {
-            log().channel("Database").warn(verifyGapWarning.message, verifyGapWarning.context);
-        }
 
         const checker = new DatabaseBootChecker({
             databaseConfig,

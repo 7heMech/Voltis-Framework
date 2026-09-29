@@ -174,7 +174,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Read/write splitting](./database/read-write-splitting.md) — declaring sides, replica fan-out, the routing priority, pinned views, and sticky read-your-writes
 - [Pooling](./database/pooling.md) — the pool model and its settings, the acquire flow and checkout healing, the reaper, `stats()`, and the graceful shutdown drain
 - [Monitoring](./database/monitoring.md) — the boot health check and its modes, the serve startup box, the production plaintext warning, slow-query logging, statement annotations, and the `Database` channel
-- [TLS](./database/tls.md) — the `sslmode` ladder from `require` to `verify-full`, certificate material, mutual TLS, URL precedence, and the current Bun-on-Linux verification caveat
+- [TLS](./database/tls.md) — the `sslmode` ladder from `require` to `verify-full`, certificate material, mutual TLS, and URL precedence
 - [Errors](./database/errors.md) — the `DatabaseError` family grouped by lifecycle — boot, connection, query, query-builder, streaming and pagination, transaction — stable codes, literal messages, the catch-all handler pattern, and the redaction guarantees
 
 ---
