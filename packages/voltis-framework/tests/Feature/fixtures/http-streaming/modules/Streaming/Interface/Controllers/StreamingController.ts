@@ -69,6 +69,16 @@ export class StreamingControllerDefinition extends Controller
         }, { contentType: "text/plain" });
     }
 
+    // A producer that crashes before writing anything — the failure that must
+    // reach the client as a failed transfer, never as a complete, empty body.
+    public failBeforeFirstChunk(context: Context): HttpResponse
+    {
+        return context.response.stream(async () =>
+        {
+            throw new Error("The producer failed before writing its first chunk.");
+        }, { contentType: "text/plain" });
+    }
+
     // A plain buffered JSON route on the same app — streaming is opt-in, so
     // ordinary responses must keep round-tripping untouched.
     public buffered(context: Context): HttpResponse
