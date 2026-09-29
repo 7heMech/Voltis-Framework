@@ -4,9 +4,9 @@
  *
  *   - `HttpFrameworkModule.register` at boot, when `http.maxBodySize`
  *     is missing from `config/http.ts` or malformed. `maxBodySize` is a
- *     required value: it is forwarded to `Bun.serve`'s
- *     `maxRequestBodySize` transport ceiling and enforced per-request
- *     by the kernel, so an absent or invalid value would silently leave
+ *     required value: it sets `Bun.serve`'s `maxRequestBodySize`
+ *     transport ceiling and is enforced per-request by the kernel, so
+ *     an absent or invalid value would silently leave
  *     the server on Bun's permissive default. Failing loud at boot
  *     keeps the contract honest and the fix mechanical.
  *   - Route registration, when `.maxBodySize(...)` (or a group's

@@ -21,8 +21,9 @@ export function registerStreamingRoutes(router: Router): void
     // GET /buffered — ordinary JSON response on the same app.
     router.get("/buffered", StreamingController.buffered);
 
-    // POST /stream/upload?key=K — streamed request-body consumption
-    // recording chunk sizes, bytesRead, and completion.
+    // POST /stream/upload?key=K[&pauseMs=N] — streamed request-body
+    // consumption recording chunk sizes, bytesRead, and completion;
+    // `pauseMs` makes the reader pause after every chunk.
     router.post("/stream/upload", StreamingController.upload);
 
     // POST /stream/upload-capped?key=K — the same consumption behind an

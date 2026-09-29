@@ -15,6 +15,7 @@ import { DEFAULT_HTTP_DRAIN_TIMEOUT_MS } from "@voltis/modules/System/Config/Shu
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import type { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
@@ -89,6 +90,11 @@ export class HttpServer
 
     // Cadence of the drain's pendingRequests progress polling.
     private static readonly DRAIN_POLL_INTERVAL_MS: number = 250;
+
+    // How far the transport ceiling sits above the largest body-size
+    // limit, so the framework's own 413 answers before Bun's — see
+    // resolveBunBodySizeCeiling for how the value was chosen.
+    private static readonly TRANSPORT_CEILING_MARGIN_BYTES: number = ByteSize.mebibytes(4);
 
     private readonly httpKernel: HttpKernel;
     private readonly router: Router;
@@ -638,12 +644,25 @@ export class HttpServer
     /**
      * The transport HARD CEILING for `Bun.serve`'s `maxRequestBodySize`:
      * the global `http.maxBodySize` raised to the largest per-route
-     * `.maxBodySize(...)` override, so a generous upload route is
-     * admissible at the transport while every route still gets its own
-     * effective limit from the kernel. Bun answers a body beyond the
-     * ceiling with its own terse 413 (verified on 1.4.2): a declared
-     * Content-Length over it before the fetch handler runs, and a chunked
-     * body by rejecting the read that would cross it.
+     * `.maxBodySize(...)` override, plus a fixed 4 MiB margin. The
+     * largest limit keeps a generous upload route admissible at the
+     * transport while every route still gets its own effective limit from
+     * the kernel.
+     *
+     * The margin exists because Bun answers a body beyond the ceiling
+     * itself, with a terse 413 no hook can reach (verified on 1.4.2): a
+     * declared Content-Length over it before the fetch handler runs, and
+     * a chunked body once the bytes it has taken off the socket cross it
+     * — unless the framework has already responded. Without a margin, a
+     * route whose limit IS the ceiling could never answer with the
+     * framework's own 413. Bun counts bytes as they leave the socket, so
+     * its count runs ahead of a body reader: on 1.4.2 by under 3 MiB,
+     * however slow the reader (measured on macOS and Linux, with readers
+     * as slow as one chunk per second; a 2 MiB lead was not always
+     * enough). 4 MiB clears that with headroom, so the streamed per-chunk
+     * cap sees the crossing chunk first.
+     * The margin is fixed rather than proportional: a buffered read of a
+     * chunked body holds up to the ceiling in memory before its 413.
      *
      * `null` (no `http.maxBodySize` configured — headless boots only)
      * omits the option, leaving Bun's built-in default in charge.
@@ -660,9 +679,12 @@ export class HttpServer
         }
 
         const largestRouteOverride = this.router.maxConfiguredRouteBodySize();
-
-        return largestRouteOverride === null
+        const largestBodySizeLimit = largestRouteOverride === null
             ? this.globalMaxBodySize
             : Math.max(this.globalMaxBodySize, largestRouteOverride);
+
+        // Limits are validated as safe integers, so only a limit within the
+        // margin of the top of that domain needs the clamp.
+        return Math.min(largestBodySizeLimit + HttpServer.TRANSPORT_CEILING_MARGIN_BYTES, Number.MAX_SAFE_INTEGER);
     }
 }

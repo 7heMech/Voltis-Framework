@@ -1,5 +1,6 @@
 import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
 import type { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import { TransportCeilingRejection } from "@voltis/modules/Http/TransportCeilingRejection";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
 // Structural reader types, deliberately minimal — naming the concrete
@@ -37,9 +38,9 @@ type BodyChunkReader = {
  *   Bun's transport ceiling bounds streamed reads too (verified on
  *   1.4.2): it never hands over a byte past `maxRequestBodySize` and
  *   rejects the read instead, which `normaliseSourceFailure` maps to the
- *   same exception. On a route whose limit equals the ceiling that
- *   rejection always arrives first; this check enforces every limit
- *   below it.
+ *   same exception. The server sets that ceiling a fixed margin above
+ *   the largest limit, wider than Bun's read-ahead, so this check sees
+ *   the crossing chunk first and the ceiling stays a backstop.
  * - **Disconnect-aware** — a native read rejection is treated as
  *   client-disconnect evidence: the composite `RequestAbortBroker` is
  *   aborted (idempotently) and the read rejects with the canonical
@@ -242,12 +243,13 @@ export class RequestBodyStream implements AsyncIterable<Uint8Array>
     }
 
     /**
-     * Fold a native read failure into the framework's semantics. A
-     * rejection carrying Bun's transport-ceiling message becomes the same
-     * `PayloadTooLargeException` the framework cap throws: Bun 1.4.2
-     * withholds any chunk that would cross `maxRequestBodySize`, rejects
-     * the read instead, and answers the client with its own terse 413.
-     * Everything else is client-disconnect evidence — the inbound
+     * Fold a native read failure into the framework's semantics. Bun's
+     * transport-ceiling rejection becomes the same
+     * `PayloadTooLargeException` the framework cap throws, via the
+     * {@link TransportCeilingRejection} mapping the buffered path shares:
+     * Bun 1.4.2 withholds any chunk that would cross `maxRequestBodySize`,
+     * rejects the read instead, and answers the client with its own terse
+     * 413. Everything else is client-disconnect evidence — the inbound
      * mirror of the response engine treating stream cancellation as
      * disconnect: the broker is aborted (idempotent, first reason wins)
      * and the canonical `signal.reason` is rethrown, which the kernel's
@@ -259,12 +261,9 @@ export class RequestBodyStream implements AsyncIterable<Uint8Array>
     {
         await this.discardNativeSource(error);
 
-        if (this.isTransportCeilingRejection(error))
+        if (TransportCeilingRejection.matches(error))
         {
-            return new PayloadTooLargeException(
-                "The request body exceeded the server-wide transport ceiling (Bun's maxRequestBodySize).",
-                { cause: error }
-            );
+            return TransportCeilingRejection.toPayloadTooLarge(error);
         }
 
         if (this.abortBroker.isAborted === false)
@@ -273,14 +272,6 @@ export class RequestBodyStream implements AsyncIterable<Uint8Array>
         }
 
         return this.abortBroker.signal.reason;
-    }
-
-    private isTransportCeilingRejection(error: unknown): boolean
-    {
-        // Matches Bun's own runtime message ("Request body exceeded
-        // maxRequestBodySize", verified on 1.4.2) — a string Bun controls,
-        // so the match is minification-safe on the framework side.
-        return error instanceof Error && error.message.includes("maxRequestBodySize");
     }
 
     private async discardNativeSource(reason: unknown): Promise<void>

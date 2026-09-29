@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
+
+const slowTest = test.skipIf(slowTestsEnabled() === false);
 
 /**
  * Streamed request bodies across the assembled stack, over a real socket.
@@ -15,7 +19,8 @@ import { FeatureTestHarness } from "../Support/FeatureTestHarness";
  * This suite pins the wire-level contracts only: incremental chunked
  * delivery, client-abort propagation into `request.signal`, the framework's
  * negotiated 413 owning an oversized chunked body against a capped route
- * (with the memory bound the mid-stream cap promises), and the
+ * (with the memory bound the mid-stream cap promises) and against a route on
+ * the global limit read slowly (the transport ceiling's margin), and the
  * armed-but-unconsumed shape completing cleanly. Reader mechanics and
  * kernel flows are owned by the unit and integration tiers.
  */
@@ -110,6 +115,29 @@ function endlessUploadBody(delayMs: number): ReadableStream<Uint8Array>
         },
         { highWaterMark: 0 }
     );
+}
+
+// An upload body produced as fast as the socket takes it — for the
+// slow-reader scenario, where Bun takes bytes off the socket ahead of the
+// handler.
+function fastUploadBody(totalBytes: number): ReadableStream<Uint8Array>
+{
+    const chunkBytes = 64 * 1024;
+    let sentBytes = 0;
+
+    return new ReadableStream<Uint8Array>({
+        pull: function(controller): void
+        {
+            if (sentBytes >= totalBytes)
+            {
+                controller.close();
+                return;
+            }
+
+            controller.enqueue(new Uint8Array(chunkBytes).fill(0x78));
+            sentBytes += chunkBytes;
+        },
+    });
 }
 
 describe("Streamed request bodies over the wire (feature)", () =>
@@ -235,6 +263,34 @@ describe("Streamed request bodies over the wire (feature)", () =>
         // request signal must not have fired.
         expect(snapshot.abortReasonMessages).toHaveLength(0);
     });
+
+    slowTest("an oversized upload to a route on the global limit still gets the framework's negotiated 413 from a slow reader — the ceiling's margin outruns Bun's read-ahead", async () =>
+    {
+        // `/stream/upload` declares no override, so its limit IS the
+        // fixture's 16 MiB global and the transport ceiling sits the
+        // server's margin above it. Bun takes bytes off the socket ahead of
+        // a slow reader; unless the margin covers that lead, Bun's own bare
+        // 413 cuts in before the per-chunk cap sees the crossing chunk.
+        const featureApp = await FeatureApp.serve("http-streaming");
+        const probeKey = `upload-slow-reader-${crypto.randomUUID()}`;
+
+        const response = await featureApp.fetch(`/stream/upload?key=${probeKey}&pauseMs=25`, {
+            method: "POST",
+            headers: { Accept: "application/json", Connection: "close" },
+            body: fastUploadBody(ByteSize.mebibytes(24)),
+        });
+
+        expect(response.status).toBe(413);
+
+        // Bun's transport 413 carries no body at all, so a negotiated
+        // envelope naming the per-chunk cap proves the framework answered.
+        const responseText = await response.text();
+        expect(responseText).not.toBe("");
+
+        const payload = JSON.parse(responseText) as { code: string; message: string };
+        expect(payload.code).toBe("payload_too_large");
+        expect(payload.message).toContain("The streamed request body exceeded the 16777216-byte limit");
+    }, 15_000);
 
     test("a route that opens bodyStream() without reading it still delivers its buffered response, and the app keeps serving afterwards", async () =>
     {

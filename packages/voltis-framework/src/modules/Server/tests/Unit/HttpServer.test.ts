@@ -24,11 +24,15 @@ import { KeepAliveConnection } from "@voltis/modules/Testing/Internal/Http/KeepA
  * ever needs to bind a real listener.
  *
  * The contract: ceiling = max(global `http.maxBodySize`, largest
- * per-route `.maxBodySize(...)` override). A generous upload route must
- * be admissible at the transport (the kernel still enforces each
- * route's own effective limit beneath it), while stricter route
- * overrides must never LOWER the ceiling below the global.
+ * per-route `.maxBodySize(...)` override) + a fixed 4 MiB margin. A
+ * generous upload route must be admissible at the transport (the kernel
+ * still enforces each route's own effective limit beneath it), stricter
+ * route overrides must never LOWER the ceiling below the global, and the
+ * margin keeps Bun's own terse 413 behind the framework's — its value is
+ * pinned literally here so a change to it is always deliberate.
  */
+const TRANSPORT_CEILING_MARGIN_BYTES = ByteSize.mebibytes(4);
+
 const okHandler: RoutePlainHandler = (context) => context.response.text("ok");
 
 function buildServer(
@@ -149,27 +153,30 @@ async function startDrainMidRequest(
 }
 
 describe("HttpServer Bun body-size ceiling", () => {
-    test("equals the global when no route declares an override", () => {
+    test("sits the margin above the global when no route declares an override", () => {
         const router = new Router();
         router.post("/items", okHandler);
 
-        expect(buildServer(router, ByteSize.mebibytes(16)).resolveBunBodySizeCeiling()).toBe(16777216);
+        expect(buildServer(router, ByteSize.mebibytes(16)).resolveBunBodySizeCeiling())
+            .toBe(16777216 + TRANSPORT_CEILING_MARGIN_BYTES);
     });
 
-    test("rises to the largest route override when it exceeds the global", () => {
+    test("rises to the margin above the largest route override when it exceeds the global", () => {
         const router = new Router();
         router.post("/items", okHandler);
         router.post("/upload", okHandler).maxBodySize(ByteSize.mebibytes(64));
 
-        expect(buildServer(router, ByteSize.mebibytes(16)).resolveBunBodySizeCeiling()).toBe(67108864);
+        expect(buildServer(router, ByteSize.mebibytes(16)).resolveBunBodySizeCeiling())
+            .toBe(67108864 + TRANSPORT_CEILING_MARGIN_BYTES);
     });
 
-    test("stays at the global when every route override is stricter — a tighter route never lowers the transport ceiling", () => {
+    test("stays the margin above the global when every route override is stricter — a tighter route never lowers the transport ceiling", () => {
         const router = new Router();
         router.post("/small", okHandler).maxBodySize(ByteSize.kibibytes(8));
         router.post("/smaller", okHandler).maxBodySize(512);
 
-        expect(buildServer(router, ByteSize.mebibytes(16)).resolveBunBodySizeCeiling()).toBe(16777216);
+        expect(buildServer(router, ByteSize.mebibytes(16)).resolveBunBodySizeCeiling())
+            .toBe(16777216 + TRANSPORT_CEILING_MARGIN_BYTES);
     });
 
     test("picks the single largest override among many", () => {
@@ -178,7 +185,30 @@ describe("HttpServer Bun body-size ceiling", () => {
         router.post("/b", okHandler).maxBodySize(ByteSize.mebibytes(64));
         router.post("/c", okHandler).maxBodySize(ByteSize.mebibytes(48));
 
-        expect(buildServer(router, ByteSize.mebibytes(16)).resolveBunBodySizeCeiling()).toBe(67108864);
+        expect(buildServer(router, ByteSize.mebibytes(16)).resolveBunBodySizeCeiling())
+            .toBe(67108864 + TRANSPORT_CEILING_MARGIN_BYTES);
+    });
+
+    test("the margin is fixed, not proportional — a 1 KiB limit and a 1 GiB limit get the same 4 MiB above them", () => {
+        const smallLimitRouter = new Router();
+        smallLimitRouter.post("/items", okHandler);
+
+        const largeLimitRouter = new Router();
+        largeLimitRouter.post("/items", okHandler);
+
+        expect(buildServer(smallLimitRouter, 1024).resolveBunBodySizeCeiling()).toBe(1024 + 4194304);
+        expect(buildServer(largeLimitRouter, ByteSize.gibibytes(1)).resolveBunBodySizeCeiling())
+            .toBe(1073741824 + 4194304);
+    });
+
+    test("clamps to the largest safe integer when a limit sits within the margin of the top of that domain", () => {
+        const router = new Router();
+        router.post("/items", okHandler);
+
+        const ceiling = buildServer(router, Number.MAX_SAFE_INTEGER - 1024).resolveBunBodySizeCeiling();
+
+        expect(ceiling).toBe(Number.MAX_SAFE_INTEGER);
+        expect(Number.isSafeInteger(ceiling)).toBe(true);
     });
 
     test("is null with no global configured — the headless-boot contract that leaves Bun's own default in charge", () => {

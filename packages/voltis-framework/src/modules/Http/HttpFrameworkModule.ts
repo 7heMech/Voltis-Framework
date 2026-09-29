@@ -86,8 +86,8 @@ export class HttpFrameworkModule extends FrameworkModule
         const httpConfig = config.getOrFail<HttpConfigShape>("http");
 
         // `maxBodySize` is the one required VALUE in `config/http.ts`
-        // (the trusted-proxy keys are opt-in by value). It is forwarded
-        // to `Bun.serve`'s `maxRequestBodySize` transport ceiling and
+        // (the trusted-proxy keys are opt-in by value). It sets
+        // `Bun.serve`'s `maxRequestBodySize` transport ceiling and is
         // enforced per-request by the kernel, so an absent or malformed
         // value must fail the boot here rather than silently leave the
         // server on Bun's permissive default.

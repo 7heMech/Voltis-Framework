@@ -1,18 +1,92 @@
 import { describe, expect, test } from "bun:test";
-import { LifecycleAppFixture } from "../Support/LifecycleAppFixture";
+import { readFile } from "node:fs/promises";
+import { join as joinPath } from "node:path";
+import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
+import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { FeatureApp } from "../Support/FeatureApp";
+import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
+import { LifecycleAppFixture } from "../Support/LifecycleAppFixture";
 
 /**
- * Transport-level request-body size enforcement, over a real socket.
+ * Request-body size enforcement at the transport edge, over a real socket.
  *
- * The composed lifecycle app sets `http.maxBodySize` to 1024 bytes. At boot
- * the framework forwards that ceiling to `Bun.serve`'s `maxRequestBodySize`,
- * so a body whose declared `Content-Length` exceeds it is rejected by Bun at
- * the transport layer with a terse 413 — before the Voltis fetch handler (and
- * therefore the framework's own negotiated 413 renderer) ever runs. These
- * tests pin that behaviour at the edge: an under-cap body reaches the handler
- * and round-trips, an over-cap body is stopped at the transport.
+ * The composed lifecycle app sets `http.maxBodySize` to 1024 bytes with no
+ * route override, so the transport ceiling forwarded to `Bun.serve`'s
+ * `maxRequestBodySize` is that limit plus the server's fixed 4 MiB margin.
+ * A body between the limit and the ceiling is the framework's to answer,
+ * with its negotiated 413; Bun answers anything beyond the ceiling itself,
+ * with a bare 413. These tests pin both sides of that boundary for declared
+ * and chunked bodies, and that a body Bun cuts off unwinds as the client
+ * error it is rather than being logged as a server failure.
  */
+
+// The fixture's 1 KiB limit plus the server's transport-ceiling margin.
+const TRANSPORT_CEILING_BYTES = 1024 + ByteSize.mebibytes(4);
+
+type ErrorEnvelope = {
+    readonly code: string;
+    readonly message: string;
+};
+
+type LogEntry = {
+    readonly level: string;
+    readonly message: string;
+};
+
+// A body with no Content-Length: Bun's fetch sends a ReadableStream body
+// chunked, the shape only the body-read layer and the transport ceiling can
+// measure.
+function chunkedBody(totalBytes: number): ReadableStream<Uint8Array>
+{
+    const chunkBytes = 64 * 1024;
+    let sentBytes = 0;
+
+    return new ReadableStream<Uint8Array>({
+        pull: function(controller): void
+        {
+            if (sentBytes >= totalBytes)
+            {
+                controller.close();
+                return;
+            }
+
+            const nextChunkBytes = Math.min(chunkBytes, totalBytes - sentBytes);
+            controller.enqueue(new Uint8Array(nextChunkBytes).fill(0x78));
+            sentBytes += nextChunkBytes;
+        },
+    });
+}
+
+// The lifecycle app with its log written to a file, so a test can read back
+// what the framework recorded while serving a request.
+async function serveLifecycleAppWithFileLog(): Promise<{ readonly featureApp: FeatureApp; readonly logFilePath: string }>
+{
+    const applicationRoot = await FeatureFixtureComposer.compose("minimal-app", {
+        ...LifecycleAppFixture.overrides(),
+        "config/logging.ts": {
+            copyFrom: FeatureFixtureComposer.overridePath("http-lifecycle", "logging-file-json.ts"),
+        },
+    });
+
+    return {
+        featureApp: await FeatureApp.serve(applicationRoot),
+        logFilePath: joinPath(applicationRoot, "storage/logs/app.log"),
+    };
+}
+
+async function readLogEntries(logFilePath: string): Promise<readonly LogEntry[]>
+{
+    await flushTestLogger();
+
+    const logText = await readFile(logFilePath, "utf-8");
+
+    return logText
+        .split("\n")
+        .filter(function(line) { return line.trim() !== ""; })
+        .map(function(line) { return JSON.parse(line) as LogEntry; });
+}
+
 describe("HTTP request body size limit (feature)", () => {
     FeatureTestHarness.installIsolation();
 
@@ -30,40 +104,106 @@ describe("HTTP request body size limit (feature)", () => {
         expect(await response.json()).toEqual(payload);
     });
 
-    test("a POST body over the 1024-byte cap is rejected at the transport with 413, before the framework handler runs", async () => {
+    test("a declared body just over the cap gets the framework's negotiated 413 — the ceiling's margin leaves it to Voltis", async () => {
         const featureApp = await LifecycleAppFixture.serve();
 
-        // ~1100 bytes of raw payload — comfortably over the fixture's 1024-byte
-        // cap. Bun's `maxRequestBodySize` rejects it before the fetch handler.
         const response = await featureApp.fetch("/echo", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
             body: "x".repeat(1100),
         });
 
         expect(response.status).toBe(413);
 
+        // The kernel's Content-Length pre-check answered: the negotiated
+        // envelope and its "declared" message, never Bun's bare 413.
+        const envelope = await response.json() as ErrorEnvelope;
+        expect(envelope.code).toBe("payload_too_large");
+        expect(envelope.message).toContain("The declared request body size of 1100 bytes exceeds the 1024-byte limit");
+    });
+
+    test("a declared body exactly at the transport ceiling is still the framework's to answer — Bun's bound is inclusive", async () => {
+        const featureApp = await LifecycleAppFixture.serve();
+
+        const response = await featureApp.fetch("/echo", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: new Uint8Array(TRANSPORT_CEILING_BYTES),
+        });
+
+        expect(response.status).toBe(413);
+
+        const envelope = await response.json() as ErrorEnvelope;
+        expect(envelope.message).toContain(`The declared request body size of ${TRANSPORT_CEILING_BYTES} bytes`);
+    });
+
+    test("a declared body one byte past the transport ceiling is refused by Bun with a bare 413, before the framework runs", async () => {
+        const featureApp = await LifecycleAppFixture.serve();
+
+        const response = await featureApp.fetch("/echo", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: new Uint8Array(TRANSPORT_CEILING_BYTES + 1),
+        });
+
+        expect(response.status).toBe(413);
+
         // The transport ceiling answers with a bare 413: no body and no
-        // Content-Type. The framework's own negotiated 413 (PayloadTooLargeException
-        // rendered by the kernel) would carry a JSON envelope and a Content-Type
-        // header — its absence is the signal that Bun stopped the request at the
-        // transport, never handing it to Voltis.
+        // Content-Type. The framework's own negotiated 413 would carry a
+        // JSON envelope and a Content-Type header — their absence is the
+        // signal that Bun stopped the request before Voltis saw it.
         expect(await response.text()).toBe("");
         expect(response.headers.get("Content-Type")).toBeNull();
     });
 
-    test("a far-oversized POST body is also rejected at the transport with 413", async () => {
+    test("a chunked body just over the cap is rejected at the body read with the framework's negotiated 413", async () => {
         const featureApp = await LifecycleAppFixture.serve();
 
-        // 4 KiB of payload — four times the cap, to confirm the ceiling holds
-        // well beyond the boundary, not just for a marginal overshoot.
         const response = await featureApp.fetch("/echo", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ data: "x".repeat(4096) }),
+            headers: { "Content-Type": "application/json", Accept: "application/json", Connection: "close" },
+            body: chunkedBody(2048),
+        });
+
+        expect(response.status).toBe(413);
+
+        // The body-read layer's message, carrying the ACTUAL byte count —
+        // the only layer that can measure a body with no Content-Length.
+        const envelope = await response.json() as ErrorEnvelope;
+        expect(envelope.code).toBe("payload_too_large");
+        expect(envelope.message).toContain("The request body of 2048 bytes exceeds the 1024-byte limit");
+    });
+
+    test("a chunked body past the transport ceiling gets Bun's bare 413, and the cut-off read unwinds as a client error — never an error-level 500", async () => {
+        const { featureApp, logFilePath } = await serveLifecycleAppWithFileLog();
+
+        const response = await featureApp.fetch("/echo", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json", Connection: "close" },
+            body: chunkedBody(TRANSPORT_CEILING_BYTES + ByteSize.mebibytes(1)),
         });
 
         expect(response.status).toBe(413);
         expect(await response.text()).toBe("");
+
+        // The app keeps serving after the cut-off.
+        const followUp = await featureApp.fetch("/echo", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ served: true }),
+        });
+        expect(followUp.status).toBe(200);
+
+        // Regression: the buffered read's rejection once escaped unmapped,
+        // so the kernel took it for an unhandled error and logged an
+        // error-level "Unhandled exception" for a 500 nobody received.
+        // Mapped to PayloadTooLargeException it is a 4xx, which the default
+        // handler never logs.
+        const entries = await readLogEntries(logFilePath);
+        const errorLevelEntries = entries.filter(function(entry) {
+            return entry.level === "error" || entry.level === "fatal";
+        });
+
+        expect(errorLevelEntries).toEqual([]);
     });
 });

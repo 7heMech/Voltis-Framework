@@ -17,12 +17,14 @@ import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
  * the rest).
  *
  * Renders as HTTP 413 Payload Too Large (RFC 9110: "Content Too Large").
- * Bun's transport-level `maxRequestBodySize` ceiling answers a body
- * beyond it with its own terse 413 instead: before the framework runs
- * for a declared `Content-Length`, and mid-read for a chunked body.
- * `RequestBodyStream` maps that mid-read rejection to this exception
- * too, but the client already has Bun's answer by then — this
- * exception's response covers the per-route limits beneath the ceiling.
+ * Bun's transport-level `maxRequestBodySize` ceiling — set a fixed margin
+ * above the largest limit, so the layers above answer first — sends its
+ * own terse 413 for a body beyond it: before the framework runs for a
+ * declared `Content-Length`, and mid-read for a chunked body. Both read
+ * modes map that mid-read rejection to this exception too (see
+ * `TransportCeilingRejection`), so the request unwinds as a client error
+ * rather than an unhandled 500, though the client already has Bun's
+ * answer by then.
  */
 export class PayloadTooLargeException extends HttpException
 {
