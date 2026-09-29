@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
+import { KeepAliveConnection } from "@voltis/modules/Testing/Internal/Http/KeepAliveConnection";
+import type { RawHttpResponse } from "@voltis/modules/Testing/Internal/Http/KeepAliveConnection";
 import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
@@ -75,6 +77,28 @@ async function serveLifecycleAppWithFileLog(): Promise<{ readonly featureApp: Fe
     };
 }
 
+// POST /echo as a bare head declaring `declaredBytes` of body that is never
+// sent, read back raw — the server's answer to the declared size alone.
+async function declaredBodyResponse(featureApp: FeatureApp, declaredBytes: number): Promise<RawHttpResponse>
+{
+    const connection = await KeepAliveConnection.open(Number(new URL(featureApp.baseUrl).port));
+
+    try
+    {
+        connection.sendRequestHead("POST", "/echo", [
+            ["Content-Type", "application/json"],
+            ["Accept", "application/json"],
+            ["Content-Length", String(declaredBytes)],
+        ]);
+
+        return await connection.readNextResponse();
+    }
+    finally
+    {
+        connection.close();
+    }
+}
+
 async function readLogEntries(logFilePath: string): Promise<readonly LogEntry[]>
 {
     await flushTestLogger();
@@ -125,35 +149,32 @@ describe("HTTP request body size limit (feature)", () => {
     test("a declared body exactly at the transport ceiling is still the framework's to answer — Bun's bound is inclusive", async () => {
         const featureApp = await LifecycleAppFixture.serve();
 
-        const response = await featureApp.fetch("/echo", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: new Uint8Array(TRANSPORT_CEILING_BYTES),
-        });
+        // Both sides of the ceiling answer the declared size alone, before
+        // any body byte, so the requests here are heads with no body:
+        // uploading megabytes into a connection whose server has already
+        // answered can stall on the socket buffers, and would only prove
+        // the client's upload handling.
+        const response = await declaredBodyResponse(featureApp, TRANSPORT_CEILING_BYTES);
 
-        expect(response.status).toBe(413);
+        expect(response.statusLine).toBe("HTTP/1.1 413 Payload Too Large");
 
-        const envelope = await response.json() as ErrorEnvelope;
+        const envelope = JSON.parse(response.body) as ErrorEnvelope;
+        expect(envelope.code).toBe("payload_too_large");
         expect(envelope.message).toContain(`The declared request body size of ${TRANSPORT_CEILING_BYTES} bytes`);
     });
 
     test("a declared body one byte past the transport ceiling is refused by Bun with a bare 413, before the framework runs", async () => {
         const featureApp = await LifecycleAppFixture.serve();
 
-        const response = await featureApp.fetch("/echo", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: new Uint8Array(TRANSPORT_CEILING_BYTES + 1),
-        });
+        const response = await declaredBodyResponse(featureApp, TRANSPORT_CEILING_BYTES + 1);
 
-        expect(response.status).toBe(413);
-
-        // The transport ceiling answers with a bare 413: no body and no
-        // Content-Type. The framework's own negotiated 413 would carry a
-        // JSON envelope and a Content-Type header — their absence is the
+        // The transport ceiling answers with a bare 413 and closes: no body
+        // and no Content-Type. The framework's own negotiated 413 would carry
+        // a JSON envelope and a Content-Type header — their absence is the
         // signal that Bun stopped the request before Voltis saw it.
-        expect(await response.text()).toBe("");
-        expect(response.headers.get("Content-Type")).toBeNull();
+        expect(response.statusLine).toMatch(/^HTTP\/1\.1 413 /);
+        expect(response.body).toBe("");
+        expect(response.headerBlock.toLowerCase()).not.toContain("content-type");
     });
 
     test("a chunked body just over the cap is rejected at the body read with the framework's negotiated 413", async () => {

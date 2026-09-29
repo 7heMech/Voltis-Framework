@@ -67,9 +67,11 @@ function buildResponseHead(contentLengthBytes: number | null): Uint8Array
  * A raw TCP server that answers every incoming request by writing the
  * scripted chunks in order, pausing between writes so each lands as its own
  * TCP segment — the deterministic way to place a wire split exactly where a
- * test wants one.
+ * test wants one. With `closeAfterLastChunk` it ends the connection once
+ * the last chunk is written, the way a server delimits a response by the
+ * close itself.
  */
-function startScriptedServer(responseChunks: readonly Uint8Array[]): ScriptedServer
+function startScriptedServer(responseChunks: readonly Uint8Array[], closeAfterLastChunk: boolean = false): ScriptedServer
 {
     const listener = Bun.listen({
         hostname: "127.0.0.1",
@@ -85,6 +87,11 @@ function startScriptedServer(responseChunks: readonly Uint8Array[]): ScriptedSer
                     }
 
                     socket.write(responseChunk);
+                }
+
+                if (closeAfterLastChunk)
+                {
+                    socket.end();
                 }
             },
         },
@@ -274,11 +281,69 @@ describe("KeepAliveConnection HTTP/1.1 framing", () => {
 
         expect(framingError).toBeInstanceOf(Error);
         expect((framingError as Error).message).toContain("no Content-Length header");
-        expect((framingError as Error).message).toContain("only Content-Length framing is supported");
+        // The message names both framings the connection can read, so a
+        // reader knows what a server must send for the read to work.
+        expect((framingError as Error).message).toContain("only Content-Length framing, or Connection: close framing, is supported");
     });
 });
 
+describe("KeepAliveConnection Connection: close framing", () => {
+    test("a response with Connection: close and no Content-Length is delimited by the close — the body is what arrived before it", async () => {
+        // The shape of a runtime-level refusal such as a bare 413: no body
+        // framing at all, just a close. Everything received after the head
+        // and before the close is the body; here that is nothing.
+        const server = startScriptedServer(
+            [encodeText("HTTP/1.1 413 Request Entity Too Large\r\nConnection: close\r\n\r\n")],
+            true
+        );
+        const connection = await openTrackedConnection(server.port);
+
+        connection.sendGetRequest("/refused");
+        const response = await connection.readNextResponse();
+
+        expect(response.statusLine).toBe("HTTP/1.1 413 Request Entity Too Large");
+        expect(response.headerBlock).toBe("Connection: close");
+        expect(response.body).toBe("");
+    });
+
+    test("a close-delimited body split across TCP chunks is read whole — the response completes at the close, never at a chunk boundary", async () => {
+        const server = startScriptedServer(
+            [encodeText("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nfirst-"), encodeText("second")],
+            true
+        );
+        const connection = await openTrackedConnection(server.port);
+
+        connection.sendGetRequest("/eof-framed");
+        const response = await connection.readNextResponse();
+
+        expect(response.body).toBe("first-second");
+    });
+
+    test("Connection: close does not excuse a missing Content-Length when the server keeps the connection open — the read times out rather than inventing an end", async () => {
+        // Only the close can delimit such a body. A server that declares
+        // the close but never performs it leaves the response incomplete.
+        const server = startScriptedServer([encodeText("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\npartial")]);
+        const connection = await openTrackedConnection(server.port);
+
+        connection.sendGetRequest("/never-closed");
+
+        await expect(connection.readNextResponse()).rejects.toThrow("Timed out waiting for a complete response");
+    }, 10_000);
+});
+
 describe("KeepAliveConnection request staging and connection lifecycle", () => {
+    test("sendRequestHead writes a complete head for any method with no body — a declared Content-Length is a body the connection never sends", async () => {
+        const server = startRecordingServer();
+        const connection = await openTrackedConnection(server.port);
+
+        connection.sendRequestHead("POST", "/declared", [["Content-Length", "4096"]]);
+        await connection.readNextResponse();
+
+        expect(server.receivedText()).toBe(
+            `POST /declared HTTP/1.1\r\nHost: 127.0.0.1:${server.port}\r\nContent-Length: 4096\r\nConnection: keep-alive\r\n\r\n`
+        );
+    });
+
     test("a request begun and completed later reaches the server as one request — its head stays incomplete until completeRequest()", async () => {
         // The shutdown-drain tests start the drain between the two halves,
         // so the first half must genuinely be on the server's side of the
@@ -302,6 +367,27 @@ describe("KeepAliveConnection request staging and connection lifecycle", () => {
         // in one go — staging changes the timing, never the request.
         expect(server.receivedText()).toBe(
             `GET /staged HTTP/1.1\r\nHost: 127.0.0.1:${server.port}\r\nConnection: keep-alive\r\n\r\n`
+        );
+    });
+
+    test("additional headers go on the wire as their own lines, in order — a repeated name is two lines, never one folded value", async () => {
+        // The forwarded-header feature tests need a request shaped like one a
+        // header-adding proxy produces: the same name on two lines. A client
+        // that folds repeated names into one comma-joined line could not
+        // exercise that shape, so the raw connection writes them verbatim.
+        const server = startRecordingServer();
+        const connection = await openTrackedConnection(server.port);
+
+        connection.sendGetRequest("/proxied", [
+            ["X-Forwarded-Host", "evil.example"],
+            ["X-Forwarded-Host", "shop.example.com"],
+        ]);
+        await connection.readNextResponse();
+
+        expect(server.receivedText()).toBe(
+            `GET /proxied HTTP/1.1\r\nHost: 127.0.0.1:${server.port}\r\n` +
+            "X-Forwarded-Host: evil.example\r\nX-Forwarded-Host: shop.example.com\r\n" +
+            "Connection: keep-alive\r\n\r\n"
         );
     });
 

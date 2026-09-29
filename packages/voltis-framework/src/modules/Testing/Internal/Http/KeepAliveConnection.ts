@@ -24,7 +24,10 @@ export type RawHttpResponse = {
  * {@link completeRequest} put a request on the wire in two halves, so a
  * test can start the drain between them — a case that behaves the same
  * on every platform, unlike a connection opened before the drain that
- * sends nothing until after it.
+ * sends nothing until after it. {@link sendRequestHead} sends a head with
+ * no body, for a server's answer to a declared body size alone; and the
+ * header lines a test supplies go out verbatim, so a repeated name is two
+ * lines, as a header-adding proxy writes them.
  *
  * Shared test infrastructure for any tier that needs raw HTTP/1.1
  * framing, so the framing logic lives in one place rather than being
@@ -84,9 +87,38 @@ export class KeepAliveConnection
         return connection;
     }
 
-    public sendGetRequest(path: string): void
+    /**
+     * Put a complete GET request on the wire. `additionalHeaders` are
+     * written as header lines, verbatim and in order, between the `Host`
+     * header and the rest of the head — so a name given twice goes out as
+     * two lines, the shape a proxy that adds a header line produces.
+     */
+    public sendGetRequest(path: string, additionalHeaders: ReadonlyArray<readonly [name: string, value: string]> = []): void
     {
-        this.requireSocket().write(this.buildRequestLineAndHost(path) + KeepAliveConnection.REQUEST_HEAD_REMAINDER);
+        this.sendRequestHead("GET", path, additionalHeaders);
+    }
+
+    /**
+     * Put a complete request HEAD on the wire — request line, `Host`, the
+     * additional headers verbatim and in order, and the terminating blank
+     * line — with no body following. A `Content-Length` among the headers
+     * therefore declares a body this connection never sends: the way to
+     * observe how a server answers a declared body size on its own, with
+     * nothing for the upload to stall on.
+     */
+    public sendRequestHead(
+        method: string,
+        path: string,
+        additionalHeaders: ReadonlyArray<readonly [name: string, value: string]> = []
+    ): void
+    {
+        const additionalHeaderLines = additionalHeaders
+            .map(([name, value]) => `${name}: ${value}\r\n`)
+            .join("");
+
+        this.requireSocket().write(
+            this.buildRequestLineAndHost(method, path) + additionalHeaderLines + KeepAliveConnection.REQUEST_HEAD_REMAINDER
+        );
     }
 
     /**
@@ -102,7 +134,7 @@ export class KeepAliveConnection
             throw new Error("A request is already half-sent on this connection — complete it before beginning another.");
         }
 
-        this.requireSocket().write(this.buildRequestLineAndHost(path));
+        this.requireSocket().write(this.buildRequestLineAndHost("GET", path));
         this.pendingRequestRemainder = KeepAliveConnection.REQUEST_HEAD_REMAINDER;
     }
 
@@ -187,9 +219,9 @@ export class KeepAliveConnection
         this.socket?.end();
     }
 
-    private buildRequestLineAndHost(path: string): string
+    private buildRequestLineAndHost(method: string, path: string): string
     {
-        return `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${this.port}\r\n`;
+        return `${method} ${path} HTTP/1.1\r\nHost: 127.0.0.1:${this.port}\r\n`;
     }
 
     private acceptBytes(chunk: Buffer): void
@@ -249,9 +281,14 @@ export class KeepAliveConnection
      * arithmetic is in BYTES — `Content-Length` counts octets, never UTF-16
      * code units — and the body is decoded to text only once its full byte
      * range is present, so a multi-byte character can never be mis-framed or
-     * decoded around a chunk split. Only Content-Length framing is supported;
-     * a response without the header fails loud rather than being read as an
-     * empty body with the real payload left in the buffer.
+     * decoded around a chunk split.
+     *
+     * Two framings are supported: `Content-Length`, and — for a response
+     * whose head declares `Connection: close` without one — the close
+     * itself, whose body is everything received before the server closed
+     * (the shape of a runtime-level refusal such as a bare 413). Any other
+     * response without `Content-Length` fails loud rather than being read
+     * as an empty body with the real payload left in the buffer.
      */
     private splitFramedResponse(): { readonly response: RawHttpResponse; readonly remainder: Uint8Array } | null
     {
@@ -265,34 +302,52 @@ export class KeepAliveConnection
         // The head is ASCII by the HTTP/1.1 grammar, so decoding it before
         // the body has fully arrived is safe.
         const head = new TextDecoder("utf-8").decode(this.bufferedBytes.slice(0, headerBlockEnd));
+        const bodyStart = headerBlockEnd + 4;
         const contentLengthMatch = /\r\ncontent-length:\s*(\d+)/i.exec(`\r\n${head}`);
 
         if (contentLengthMatch === null)
         {
-            throw new Error(
-                "The response carries no Content-Length header — only Content-Length framing is supported " +
-                `on this raw connection (chunked or EOF-delimited responses cannot be split off). Head: ${JSON.stringify(head)}`
-            );
+            if (/\r\nconnection:\s*close\s*(\r\n|$)/i.test(`\r\n${head}`) === false)
+            {
+                throw new Error(
+                    "The response carries no Content-Length header — only Content-Length framing, or Connection: close " +
+                    `framing, is supported on this raw connection (a chunked response cannot be split off). Head: ${JSON.stringify(head)}`
+                );
+            }
+
+            // Delimited by the close: complete only once the server has closed.
+            if (this.closedByPeer === false)
+            {
+                return null;
+            }
+
+            return {
+                response: KeepAliveConnection.buildResponse(head, this.bufferedBytes.slice(bodyStart)),
+                remainder: new Uint8Array(0),
+            };
         }
 
         const contentLength = Number(contentLengthMatch[1]);
-        const bodyStart = headerBlockEnd + 4;
 
         if (this.bufferedBytes.byteLength - bodyStart < contentLength)
         {
             return null;
         }
 
+        return {
+            response: KeepAliveConnection.buildResponse(head, this.bufferedBytes.slice(bodyStart, bodyStart + contentLength)),
+            remainder: this.bufferedBytes.slice(bodyStart + contentLength),
+        };
+    }
+
+    private static buildResponse(head: string, bodyBytes: Uint8Array): RawHttpResponse
+    {
         const [statusLine, ...headerLines] = head.split("\r\n");
-        const bodyBytes = this.bufferedBytes.slice(bodyStart, bodyStart + contentLength);
 
         return {
-            response: {
-                statusLine: statusLine ?? "",
-                headerBlock: headerLines.join("\r\n"),
-                body: new TextDecoder("utf-8").decode(bodyBytes),
-            },
-            remainder: this.bufferedBytes.slice(bodyStart + contentLength),
+            statusLine: statusLine ?? "",
+            headerBlock: headerLines.join("\r\n"),
+            body: new TextDecoder("utf-8").decode(bodyBytes),
         };
     }
 
