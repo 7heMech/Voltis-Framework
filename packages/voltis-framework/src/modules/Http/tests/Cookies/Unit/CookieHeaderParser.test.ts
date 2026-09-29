@@ -1,14 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { CookieHeaderParser } from "@voltis/modules/Http/Cookies/CookieHeaderParser";
+import { SetCookieSerializer } from "@voltis/modules/Http/Cookies/SetCookieSerializer";
+import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
 
 /**
  * CookieHeaderParser.parse turns the inbound request `Cookie` header — a
  * single `name=value; name2=value2` string — into a name → value map. It
- * wraps Bun's `CookieMap`, which URL-decodes values and silently tolerates
- * malformed pairs. The contract under test:
+ * wraps Bun's `CookieMap`, which URL-decodes values, keeps names verbatim
+ * and silently tolerates malformed pairs. The contract under test:
  *
  *  - a null or empty header yields an empty map;
- *  - values are URL-decoded;
+ *  - values are URL-decoded; names are kept exactly as sent;
  *  - duplicate names resolve first-wins;
  *  - a malformed header drops the bad pairs and never throws;
  *  - keys like "__proto__" are ordinary map entries, never prototype pollution.
@@ -96,17 +98,42 @@ describe("CookieHeaderParser", () =>
             expect(cookies.get("token")).toBe(token);
         });
 
-        test("a percent-encoded cookie NAME is decoded, so the map key carries the decoded text", () =>
+        test("a percent-escape in a cookie NAME is kept verbatim — only the value side is decoded", () =>
         {
-            // Decoding applies to the name side as well as the value side. The
-            // entry must be retrievable under the DECODED key ("a b"), and the
-            // raw still-encoded form ("a%20b") must NOT be a key — proving the
-            // lookup key is the decoded name, not the wire bytes.
-            const cookies = CookieHeaderParser.parse("a%20b=val");
+            // Names are RFC 7230 tokens and "%" is a legal token character,
+            // so "a%20b" is a complete name in its own right, not an encoding
+            // of "a b". The entry must be retrievable under the name exactly
+            // as sent, the decoded form must NOT be a key, and the value in
+            // the same pair is still decoded — the asymmetry is the contract.
+            const cookies = CookieHeaderParser.parse("a%20b=val%20ue");
 
-            expect(cookies.get("a b")).toBe("val");
-            expect(cookies.has("a%20b")).toBe(false);
+            expect(cookies.get("a%20b")).toBe("val ue");
+            expect(cookies.has("a b")).toBe(false);
             expect(cookies.size).toBe(1);
+        });
+
+        test("a name the serializer writes reads back under the same key — names round-trip because neither side transforms them", () =>
+        {
+            // The outbound serializer writes names verbatim, so a parser that
+            // decoded names would file a cookie set as "a%20b" under a
+            // different key than the one the application set it with.
+            const setCookieHeader = SetCookieSerializer.serialize("a%20b", "v", {
+                domain: undefined,
+                path: "/",
+                expires: undefined,
+                maxAge: undefined,
+                secure: false,
+                httpOnly: false,
+                sameSite: CookieSameSite.Lax,
+                partitioned: false,
+            });
+
+            // A browser echoes back only the name=value pair of a Set-Cookie.
+            const echoedPair = setCookieHeader.split(";")[0] ?? "";
+            const cookies = CookieHeaderParser.parse(echoedPair);
+
+            expect(echoedPair).toBe("a%20b=v");
+            expect(cookies.get("a%20b")).toBe("v");
         });
 
         test("only the FIRST '=' splits name from value, so further '=' stay inside the value", () =>

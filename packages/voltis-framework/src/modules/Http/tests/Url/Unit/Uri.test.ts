@@ -9,6 +9,24 @@ import { Uri } from "@voltis/modules/Http/Url/Uri";
 // the wrapper inherits (default-port normalisation, query encoding, silently
 // ignored invalid setters).
 
+/**
+ * The error `Uri.of(value)` throws, for assertions on its type and
+ * code. Fails the test loud when the input unexpectedly parses.
+ */
+function captureParseFailure(value: string): unknown
+{
+    try
+    {
+        Uri.of(value);
+    }
+    catch (parseFailure)
+    {
+        return parseFailure;
+    }
+
+    throw new Error(`Expected Uri.of(${JSON.stringify(value)}) to throw, but it parsed.`);
+}
+
 describe("Uri", () => {
     describe("Uri.of(string) — construction and parsing", () => {
         test("parses a full URL into its component accessors", () => {
@@ -51,29 +69,39 @@ describe("Uri", () => {
     });
 
     describe("Uri.of(string) — invalid input rejection", () => {
-        // Uri.of delegates parsing to `new URL(value)`, which throws TypeError on
-        // any string it cannot parse as an absolute URL. Pin that the rejection
-        // is the URL-parse TypeError, not some other failure path, so a future
-        // wrapper that swallowed or remapped it can't ship a silently-broken
-        // constructor.
+        // Uri.of delegates parsing to `new URL(value)`, which throws a
+        // TypeError coded ERR_INVALID_URL for any string it cannot parse as
+        // an absolute URL. The code, not the message, is the path-unique
+        // signal: the message wording belongs to the runtime, while the code
+        // pins that the rejection is the URL parse and not some other
+        // failure path, so a future wrapper that swallowed or remapped it
+        // can't ship a silently-broken constructor.
         test("rejects the empty string with a URL-parse TypeError", () => {
-            expect(() => Uri.of("")).toThrow(TypeError);
-            expect(() => Uri.of("")).toThrow("cannot be parsed as a URL");
+            const parseFailure = captureParseFailure("");
+
+            expect(parseFailure).toBeInstanceOf(TypeError);
+            expect((parseFailure as NodeJS.ErrnoException).code).toBe("ERR_INVALID_URL");
         });
 
         test("rejects a relative path (no scheme/authority) with a URL-parse TypeError", () => {
-            expect(() => Uri.of("/relative/path")).toThrow(TypeError);
-            expect(() => Uri.of("/relative/path")).toThrow("cannot be parsed as a URL");
+            const parseFailure = captureParseFailure("/relative/path");
+
+            expect(parseFailure).toBeInstanceOf(TypeError);
+            expect((parseFailure as NodeJS.ErrnoException).code).toBe("ERR_INVALID_URL");
         });
 
         test("rejects an arbitrary non-URL string with a URL-parse TypeError", () => {
-            expect(() => Uri.of("not a url")).toThrow(TypeError);
-            expect(() => Uri.of("not a url")).toThrow("cannot be parsed as a URL");
+            const parseFailure = captureParseFailure("not a url");
+
+            expect(parseFailure).toBeInstanceOf(TypeError);
+            expect((parseFailure as NodeJS.ErrnoException).code).toBe("ERR_INVALID_URL");
         });
 
         test("rejects a scheme with no authority ('http://') with a URL-parse TypeError", () => {
-            expect(() => Uri.of("http://")).toThrow(TypeError);
-            expect(() => Uri.of("http://")).toThrow("cannot be parsed as a URL");
+            const parseFailure = captureParseFailure("http://");
+
+            expect(parseFailure).toBeInstanceOf(TypeError);
+            expect((parseFailure as NodeJS.ErrnoException).code).toBe("ERR_INVALID_URL");
         });
     });
 
