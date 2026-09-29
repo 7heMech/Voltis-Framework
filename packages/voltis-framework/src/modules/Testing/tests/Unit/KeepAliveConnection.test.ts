@@ -103,6 +103,105 @@ function startScriptedServer(responseChunks: readonly Uint8Array[]): ScriptedSer
     return scriptedServer;
 }
 
+type RecordingServer = ScriptedServer & {
+    readonly receivedText: () => string;
+    readonly waitForDataEvents: (count: number) => Promise<void>;
+};
+
+/**
+ * A raw TCP server that records every byte it receives and answers
+ * `200 ok` only once a complete request head has arrived — so a test can
+ * observe a request that is on the wire but not yet dispatchable. Data
+ * events are counted, so a test synchronises on the server actually
+ * having read bytes rather than on a sleep.
+ */
+function startRecordingServer(): RecordingServer
+{
+    let receivedText = "";
+    let dataEventCount = 0;
+    const waitingForDataEvents: Array<{ readonly count: number; readonly resolve: () => void }> = [];
+
+    const listener = Bun.listen({
+        hostname: "127.0.0.1",
+        port: 0,
+        socket: {
+            data: function(socket, requestBytes): void
+            {
+                receivedText += new TextDecoder("utf-8").decode(requestBytes);
+                dataEventCount += 1;
+
+                for (const waiter of waitingForDataEvents.filter((pending) => dataEventCount >= pending.count))
+                {
+                    waiter.resolve();
+                }
+
+                if (receivedText.includes("\r\n\r\n"))
+                {
+                    socket.write(concatBytes(buildResponseHead(2), encodeText("ok")));
+                }
+            },
+        },
+    });
+
+    const recordingServer: RecordingServer = {
+        port: listener.port,
+        stop: function(): void
+        {
+            listener.stop(true);
+        },
+        receivedText: function(): string
+        {
+            return receivedText;
+        },
+        waitForDataEvents: function(count: number): Promise<void>
+        {
+            if (dataEventCount >= count)
+            {
+                return Promise.resolve();
+            }
+
+            return new Promise<void>((resolve) =>
+            {
+                waitingForDataEvents.push({ count: count, resolve: resolve });
+            });
+        },
+    };
+
+    startedServers.push(recordingServer);
+
+    return recordingServer;
+}
+
+/**
+ * A raw TCP server that closes each connection, without answering, the
+ * moment any bytes arrive on it.
+ */
+function startClosingServer(): ScriptedServer
+{
+    const listener = Bun.listen({
+        hostname: "127.0.0.1",
+        port: 0,
+        socket: {
+            data: function(socket): void
+            {
+                socket.end();
+            },
+        },
+    });
+
+    const closingServer: ScriptedServer = {
+        port: listener.port,
+        stop: function(): void
+        {
+            listener.stop(true);
+        },
+    };
+
+    startedServers.push(closingServer);
+
+    return closingServer;
+}
+
 async function openTrackedConnection(port: number): Promise<KeepAliveConnection>
 {
     const connection = await KeepAliveConnection.open(port);
@@ -176,5 +275,60 @@ describe("KeepAliveConnection HTTP/1.1 framing", () => {
         expect(framingError).toBeInstanceOf(Error);
         expect((framingError as Error).message).toContain("no Content-Length header");
         expect((framingError as Error).message).toContain("only Content-Length framing is supported");
+    });
+});
+
+describe("KeepAliveConnection request staging and connection lifecycle", () => {
+    test("a request begun and completed later reaches the server as one request — its head stays incomplete until completeRequest()", async () => {
+        // The shutdown-drain tests start the drain between the two halves,
+        // so the first half must genuinely be on the server's side of the
+        // wire while the head is still unterminated.
+        const server = startRecordingServer();
+        const connection = await openTrackedConnection(server.port);
+
+        connection.beginGetRequest("/staged");
+        await server.waitForDataEvents(1);
+
+        expect(server.receivedText()).toBe(`GET /staged HTTP/1.1\r\nHost: 127.0.0.1:${server.port}\r\n`);
+        expect(server.receivedText()).not.toContain("\r\n\r\n");
+
+        connection.completeRequest();
+        const response = await connection.readNextResponse();
+
+        expect(response.statusLine).toBe("HTTP/1.1 200 OK");
+        expect(response.body).toBe("ok");
+
+        // The two halves add up to exactly the bytes sendGetRequest writes
+        // in one go — staging changes the timing, never the request.
+        expect(server.receivedText()).toBe(
+            `GET /staged HTTP/1.1\r\nHost: 127.0.0.1:${server.port}\r\nConnection: keep-alive\r\n\r\n`
+        );
+    });
+
+    test("staging misuse fails loud — completing with nothing begun, or beginning a second request before the first completes", async () => {
+        const server = startRecordingServer();
+        const connection = await openTrackedConnection(server.port);
+
+        expect(() => connection.completeRequest()).toThrow("no half-sent request to complete");
+
+        connection.beginGetRequest("/first");
+
+        expect(() => connection.beginGetRequest("/second")).toThrow("already half-sent");
+    });
+
+    test("a server that closes without answering fails readNextResponse loud as a close — never a silent timeout — and waitUntilClosedByPeer observes it", async () => {
+        const server = startClosingServer();
+        const connection = await openTrackedConnection(server.port);
+
+        connection.sendGetRequest("/never-answered");
+        await connection.waitUntilClosedByPeer();
+
+        const closeError = await connection.readNextResponse().then(
+            () => null,
+            (error: unknown) => error
+        );
+
+        expect(closeError).toBeInstanceOf(Error);
+        expect((closeError as Error).message).toContain("closed the connection before a complete response arrived");
     });
 });

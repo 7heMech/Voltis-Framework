@@ -119,6 +119,35 @@ function sleep(milliseconds: number): Promise<void>
     });
 }
 
+/**
+ * Begin the drain while a GET request is half-sent on the connection,
+ * then complete it — the arrival the drain's 503 guard exists for. Bun
+ * closes idle keep-alive connections as the drain begins, but a request
+ * whose bytes were already arriving is still delivered to the fetch
+ * closure, on every platform; a connection that sends nothing until
+ * after the drain began is platform-dependent, so it cannot anchor a
+ * test. The drain promise is returned un-awaited: a half-sent request
+ * holds Bun's graceful stop open until it completes.
+ */
+async function startDrainMidRequest(
+    server: HttpServer,
+    connection: KeepAliveConnection,
+    path: string
+): Promise<{ readonly drain: Promise<void> }>
+{
+    connection.beginGetRequest(path);
+
+    // Client and server share this process's event loop, so a short yield
+    // lets the server read the partial head — the drain then begins with
+    // the connection mid-request rather than idle.
+    await sleep(50);
+
+    const drain = server.stop({ httpDrainTimeoutMs: 500 });
+    connection.completeRequest();
+
+    return { drain: drain };
+}
+
 describe("HttpServer Bun body-size ceiling", () => {
     test("equals the global when no route declares an override", () => {
         const router = new Router();
@@ -392,7 +421,7 @@ describe("HttpServer shutdown drain", () => {
             expect(abortWasObserved).toBe(false);
         });
 
-        test("the drain gives up at the budget deadline — a handler that ignores its shutdown abort is abandoned rather than holding shutdown open", async () => {
+        test("the drain gives up at the budget deadline — a handler that ignores its shutdown abort has its connection force-closed rather than holding shutdown open", async () => {
             const enteredHandler = createTrackedGate();
             const releaseHandler = createTrackedGate();
             let observedAbortReason: unknown = null;
@@ -413,12 +442,13 @@ describe("HttpServer shutdown drain", () => {
 
             const server = startTrackedServer(router);
 
-            // What the client of an abandoned request ultimately sees — a
-            // late response or a closed connection — is not this test's
-            // contract, so the outcome is captured either way and awaited
-            // only so the socket does not outlive the test.
-            const settledClientOutcome = fetch(`http://127.0.0.1:${server.boundPort}/hangs`)
-                .catch((clientError: unknown) => clientError);
+            // Outcome handlers are attached at creation and awaited through
+            // a bounded race below, so a connection that is never closed
+            // fails this test on a clear verdict instead of hanging it.
+            const clientOutcome = fetch(`http://127.0.0.1:${server.boundPort}/hangs`).then(
+                (response) => ({ ending: "answered" as const, status: response.status }),
+                () => ({ ending: "connection-closed" as const })
+            );
             await enteredHandler.waitUntilOpened();
 
             const startedAt = performance.now();
@@ -430,12 +460,94 @@ describe("HttpServer shutdown drain", () => {
             // a client disconnect.
             expect(observedAbortReason).toBe(RequestAbortBroker.serverShutdownReason);
 
-            // The drain budget plus the short post-termination grace bound
-            // the whole wait; without the deadline this would never return.
+            // The drain budget, the post-termination grace and the bounded
+            // force-close together cap the whole wait; without the deadline
+            // this would never return.
             expect(elapsedMs).toBeLessThan(2_000);
 
+            // The handler is still parked, yet its client has been released:
+            // the force-close ended the connection, so no late response can
+            // ever reach it.
+            const settledOutcome = await Promise.race([
+                clientOutcome,
+                sleep(1_000).then(() => ({ ending: "still-waiting" as const })),
+            ]);
+
+            expect(settledOutcome).toEqual({ ending: "connection-closed" });
+
             releaseHandler.open();
-            await settledClientOutcome;
+        });
+
+        test("a handler that unwinds on its shutdown abort still answers its waiting client with 503 and Retry-After: 1 — the force-close waits out the grace", async () => {
+            // Regression: a force-close fired straight after the deadline
+            // fan-out cut every aborted request's connection before its
+            // handler could answer, so a client whose handler unwound
+            // promptly saw a connection reset instead of the retryable 503
+            // the drain promises.
+            const enteredHandler = createTrackedGate();
+
+            const router = new Router();
+            router.get("/abortable", async (context) => {
+                enteredHandler.open();
+
+                // Rethrowing the abort reason is how a signal-respecting
+                // handler unwinds (an upstream fetch or query wired to the
+                // signal rejects exactly this way).
+                await new Promise<void>((_resolve, reject) => {
+                    context.request.signal.addEventListener("abort", () => reject(context.request.signal.reason));
+                });
+
+                return context.response.text("unreachable");
+            });
+
+            const server = startTrackedServer(router);
+            const clientOutcome = fetch(`http://127.0.0.1:${server.boundPort}/abortable`).then(
+                (response) => response,
+                (clientError: unknown) => clientError
+            );
+            await enteredHandler.waitUntilOpened();
+
+            await server.stop({ httpDrainTimeoutMs: 50 });
+
+            const outcome = await clientOutcome;
+
+            expect(outcome).toBeInstanceOf(Response);
+            expect((outcome as Response).status).toBe(503);
+            expect((outcome as Response).headers.get("retry-after")).toBe("1");
+        });
+
+        test("a finite stream still running at the deadline fails on the client's side of the wire — a cut-off body never reads as a clean end", async () => {
+            // The engine errors a terminated stream rather than closing it,
+            // and the runtime carries that to the client as an aborted
+            // transfer — so a truncated download is never mistaken for a
+            // complete one.
+            const router = new Router();
+            router.get("/download", (context) => {
+                return context.response.stream(async (stream) => {
+                    await stream.write("first chunk\n");
+
+                    // Parked: only the drain's deadline termination ends it.
+                    await new Promise<void>(() => {});
+                });
+            });
+
+            const server = startTrackedServer(router);
+
+            // fetch resolves on the headers, which ride the first chunk.
+            const response = await fetch(`http://127.0.0.1:${server.boundPort}/download`);
+            const bodyOutcome = response.text().then(
+                (body) => ({ ending: "clean-end" as const, body: body }),
+                () => ({ ending: "transfer-failed" as const })
+            );
+
+            await server.stop({ httpDrainTimeoutMs: 50 });
+
+            const settledOutcome = await Promise.race([
+                bodyOutcome,
+                sleep(2_000).then(() => ({ ending: "still-open" as const })),
+            ]);
+
+            expect(settledOutcome).toEqual({ ending: "transfer-failed" });
         });
 
         test("httpDrainTimeoutMs: 0 skips the grace window entirely — in-flight work is terminated without a single poll tick", async () => {
@@ -455,8 +567,9 @@ describe("HttpServer shutdown drain", () => {
 
             const server = startTrackedServer(router);
 
-            // As above: the terminated request's client outcome is captured
-            // either way and awaited only so the socket is not left open.
+            // What this client receives is pinned by the cases above; here it
+            // is captured either way and awaited only so the socket is not
+            // left open.
             const settledClientOutcome = fetch(`http://127.0.0.1:${server.boundPort}/abortable`)
                 .catch((clientError: unknown) => clientError);
             await enteredHandler.waitUntilOpened();
@@ -511,7 +624,32 @@ describe("HttpServer shutdown drain", () => {
     });
 
     describe("the draining guard on established connections", () => {
-        test("a request arriving on an already-established keep-alive connection once the drain has begun is refused with 503, Connection: close and Retry-After: 1", async () => {
+        test("an idle keep-alive connection is closed as the drain begins — no further request can start on it, and it does not hold the drain open", async () => {
+            const router = new Router();
+            router.get("/ping", okHandler);
+
+            const server = startTrackedServer(router);
+            const connection = await openTrackedConnection(server.boundPort);
+
+            connection.sendGetRequest("/ping");
+            const servedResponse = await connection.readNextResponse();
+
+            expect(servedResponse.statusLine).toContain("200");
+
+            // The connection is now established and idle — the state a
+            // browser's kept-alive socket sits in between requests.
+            const startedAt = performance.now();
+            const drain = server.stop({ httpDrainTimeoutMs: 5_000 });
+
+            await connection.waitUntilClosedByPeer();
+            await drain;
+
+            // Nothing was in flight, so the drain must not sit out its budget
+            // waiting on a connection that has no request on it.
+            expect(performance.now() - startedAt).toBeLessThan(2_000);
+        });
+
+        test("a request already on its way when the drain begins is refused with 503, Connection: close and Retry-After: 1", async () => {
             const router = new Router();
             router.get("/ping", okHandler);
 
@@ -526,10 +664,7 @@ describe("HttpServer shutdown drain", () => {
             expect(servedResponse.statusLine).toContain("200");
             expect(servedResponse.body).toBe("ok");
 
-            // stop() flips the draining flag synchronously, so the request
-            // written next is guaranteed to arrive while the guard is armed.
-            const drain = server.stop({ httpDrainTimeoutMs: 500 });
-            connection.sendGetRequest("/ping");
+            const { drain } = await startDrainMidRequest(server, connection, "/ping");
             const refusedResponse = await connection.readNextResponse();
 
             expect(refusedResponse.statusLine).toContain("503");
@@ -564,8 +699,7 @@ describe("HttpServer shutdown drain", () => {
 
             expect(servedResponse.statusLine).toContain("200");
 
-            const drain = server.stop({ httpDrainTimeoutMs: 500 });
-            connection.sendGetRequest("/ping");
+            const { drain } = await startDrainMidRequest(server, connection, "/ping");
             const refusedResponse = await connection.readNextResponse();
 
             expect(refusedResponse.statusLine).toContain("503");
@@ -607,8 +741,7 @@ describe("HttpServer shutdown drain", () => {
 
             expect(servedResponse.statusLine).toContain("200");
 
-            const drain = server.stop({ httpDrainTimeoutMs: 500 });
-            connection.sendGetRequest("/ping");
+            const { drain } = await startDrainMidRequest(server, connection, "/ping");
             const refusedResponse = await connection.readNextResponse();
 
             expect(refusedResponse.statusLine).toContain("503");
@@ -945,7 +1078,9 @@ describe("HttpServer shutdown drain", () => {
             // THE pin for the re-check: only ending the stream lets this
             // read reach end-of-body. An abort alone leaves the stream open
             // — the engine aborts the broker signal, it does not listen to
-            // it — and without the re-check this race times out instead.
+            // it — so without the re-check the stream lives on until the
+            // drain's force-close cuts it, and the read ends as a
+            // connection cut instead.
             const readOutcome = await Promise.race([
                 clientRead,
                 sleep(2_000).then(() => ({ ending: "read-timed-out" as const })),
@@ -1372,11 +1507,10 @@ describe("HttpServer requestsServed counter", () => {
         expect(servedResponse.statusLine).toContain("200");
         expect(server.requestsServed).toBe(1);
 
-        // stop() flips the draining flag synchronously, so the request
-        // written next arrives while the guard is armed and is refused
-        // BEFORE the admission point where the counter increments.
-        const drain = server.stop({ httpDrainTimeoutMs: 500 });
-        connection.sendGetRequest("/ping");
+        // A request already on its way when the drain begins reaches the
+        // guard, and is refused BEFORE the admission point where the
+        // counter increments.
+        const { drain } = await startDrainMidRequest(server, connection, "/ping");
         const refusedResponse = await connection.readNextResponse();
 
         expect(refusedResponse.statusLine).toContain("503");

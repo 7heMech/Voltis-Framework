@@ -1,20 +1,8 @@
 import type { Socket } from "bun";
 
 /**
- * A raw TCP keep-alive connection that speaks HTTP/1.1 by hand, for the tests
- * that must reach a server's fetch closure on an ALREADY-ESTABLISHED
- * connection.
- *
- * `fetch` cannot do this: it opens a fresh connection per call, and a fresh
- * connection is refused at the TCP level once a listener has closed — which
- * never reaches the closure at all. Only a request arriving on a connection
- * opened BEFORE the listener closed is still delivered to it (Bun 1.3.14),
- * which is exactly the case the shutdown drain's 503 guard exists for.
- *
- * Shared between the Server-tier unit tests (which own the guard's response
- * shape) and the feature tier (which owns what the assembled surface adds),
- * so the HTTP/1.1 framing logic lives in one place rather than being
- * maintained twice.
+ * One complete HTTP/1.1 response read off a {@link KeepAliveConnection}:
+ * the status line, the raw header block, and the body decoded as UTF-8.
  */
 export type RawHttpResponse = {
     readonly statusLine: string;
@@ -23,17 +11,32 @@ export type RawHttpResponse = {
 };
 
 /**
- * A raw TCP keep-alive connection that speaks HTTP/1.1 by hand.
+ * A raw TCP keep-alive connection that speaks HTTP/1.1 by hand, for the
+ * tests that must control exactly when a request's bytes reach a server.
  *
- * `fetch` cannot exercise the draining guard: it opens a fresh connection per
- * call, and a fresh connection is refused at the TCP level once the listener
- * has closed — which never reaches the fetch closure at all. Only a request
- * arriving on an ALREADY-ESTABLISHED connection is still delivered to it
- * (Bun 1.3.14), which is exactly the case the 503 guard exists for.
+ * `fetch` cannot do this: it opens a fresh connection per call, and a
+ * fresh connection is refused at the TCP level once a listener has
+ * closed — which never reaches the server's fetch closure at all. The
+ * shutdown drain's 503 guard answers the requests that still arrive once
+ * the drain has begun: the listener closes and idle keep-alive
+ * connections close with it, but a request whose bytes were already
+ * arriving is still delivered. {@link beginGetRequest} and
+ * {@link completeRequest} put a request on the wire in two halves, so a
+ * test can start the drain between them — a case that behaves the same
+ * on every platform, unlike a connection opened before the drain that
+ * sends nothing until after it.
+ *
+ * Shared test infrastructure for any tier that needs raw HTTP/1.1
+ * framing, so the framing logic lives in one place rather than being
+ * maintained twice.
  */
 export class KeepAliveConnection
 {
     private static readonly RESPONSE_TIMEOUT_MS: number = 3_000;
+
+    // Everything a GET request's head carries after its request line and
+    // Host header, up to and including the blank line that ends the head.
+    private static readonly REQUEST_HEAD_REMAINDER: string = "Connection: keep-alive\r\n\r\n";
 
     private readonly port: number;
     private socket: Socket<undefined> | null = null;
@@ -43,6 +46,11 @@ export class KeepAliveConnection
     // response has been split off.
     private bufferedBytes: Uint8Array = new Uint8Array(0);
     private connectionFailure: Error | null = null;
+    private closeRequestedLocally: boolean = false;
+    private closedByPeer: boolean = false;
+    // The held-back remainder of a request begun with beginGetRequest(), or
+    // null while no request is half-sent.
+    private pendingRequestRemainder: string | null = null;
     private wakeReader: (() => void) | null = null;
 
     private constructor(port: number)
@@ -66,6 +74,10 @@ export class KeepAliveConnection
                 {
                     connection.acceptFailure(socketError);
                 },
+                close: function(): void
+                {
+                    connection.acceptClose();
+                },
             },
         });
 
@@ -74,9 +86,39 @@ export class KeepAliveConnection
 
     public sendGetRequest(path: string): void
     {
-        this.requireSocket().write(
-            `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${this.port}\r\nConnection: keep-alive\r\n\r\n`
-        );
+        this.requireSocket().write(this.buildRequestLineAndHost(path) + KeepAliveConnection.REQUEST_HEAD_REMAINDER);
+    }
+
+    /**
+     * Put the start of a GET request on the wire — the request line and
+     * `Host` header — but hold back the rest of its head, so the server
+     * has received part of the request and cannot dispatch it yet. Finish
+     * it with {@link completeRequest}.
+     */
+    public beginGetRequest(path: string): void
+    {
+        if (this.pendingRequestRemainder !== null)
+        {
+            throw new Error("A request is already half-sent on this connection — complete it before beginning another.");
+        }
+
+        this.requireSocket().write(this.buildRequestLineAndHost(path));
+        this.pendingRequestRemainder = KeepAliveConnection.REQUEST_HEAD_REMAINDER;
+    }
+
+    /**
+     * Write the rest of the head a {@link beginGetRequest} held back,
+     * completing the request.
+     */
+    public completeRequest(): void
+    {
+        if (this.pendingRequestRemainder === null)
+        {
+            throw new Error("There is no half-sent request to complete — call beginGetRequest() first.");
+        }
+
+        this.requireSocket().write(this.pendingRequestRemainder);
+        this.pendingRequestRemainder = null;
     }
 
     public async readNextResponse(): Promise<RawHttpResponse>
@@ -101,6 +143,14 @@ export class KeepAliveConnection
                 );
             }
 
+            if (this.closedByPeer === true)
+            {
+                throw new Error(
+                    "The server closed the connection before a complete response arrived. " +
+                    `Buffered: ${JSON.stringify(this.decodeForDiagnostics())}`
+                );
+            }
+
             if (performance.now() > deadline)
             {
                 throw new Error(
@@ -108,17 +158,38 @@ export class KeepAliveConnection
                 );
             }
 
-            await new Promise<void>((resolve) =>
+            await this.waitForSocketActivity();
+        }
+    }
+
+    /**
+     * Wait for the server to close this connection. Fails loud when the
+     * connection is still open after the response timeout.
+     */
+    public async waitUntilClosedByPeer(): Promise<void>
+    {
+        const deadline = performance.now() + KeepAliveConnection.RESPONSE_TIMEOUT_MS;
+
+        while (this.closedByPeer === false)
+        {
+            if (performance.now() > deadline)
             {
-                this.wakeReader = resolve;
-                setTimeout(resolve, 10);
-            });
+                throw new Error("Timed out waiting for the server to close the keep-alive connection.");
+            }
+
+            await this.waitForSocketActivity();
         }
     }
 
     public close(): void
     {
+        this.closeRequestedLocally = true;
         this.socket?.end();
+    }
+
+    private buildRequestLineAndHost(path: string): string
+    {
+        return `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${this.port}\r\n`;
     }
 
     private acceptBytes(chunk: Buffer): void
@@ -138,6 +209,28 @@ export class KeepAliveConnection
         // unexplained empty buffer.
         this.connectionFailure = socketError;
         this.wakeReader?.();
+    }
+
+    private acceptClose(): void
+    {
+        // A close this connection asked for itself is teardown, not the
+        // server ending the conversation.
+        this.closedByPeer = this.closeRequestedLocally === false;
+        this.wakeReader?.();
+    }
+
+    /**
+     * Resolve on the next socket event, or after a short poll interval —
+     * whichever comes first — so a waiting loop re-checks its condition
+     * promptly without ever blocking past its own deadline.
+     */
+    private async waitForSocketActivity(): Promise<void>
+    {
+        await new Promise<void>((resolve) =>
+        {
+            this.wakeReader = resolve;
+            setTimeout(resolve, 10);
+        });
     }
 
     private requireSocket(): Socket<undefined>

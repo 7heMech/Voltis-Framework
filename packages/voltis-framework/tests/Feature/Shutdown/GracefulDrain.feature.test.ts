@@ -35,8 +35,8 @@ const SERVER_SHUTDOWN_ABORT_MESSAGE = "The server is shutting down before the re
 // The final SSE comment frame an event stream receives when the drain closes
 // it. It is the discriminator between the two shutdown stream paths: event
 // streams close cleanly after this frame, finite streams are errored without
-// it. (On Bun 1.3.14 an errored chunked body still terminates cleanly from the
-// client's side, so the frame — not the termination mode — is the signal.)
+// it. The frame is written by the framework, so it identifies the path
+// regardless of how the runtime ends a terminated body on the wire.
 const EVENT_STREAM_SHUTDOWN_FRAME = ": server shutting down";
 
 function uniqueProbeKey(prefix: string): string

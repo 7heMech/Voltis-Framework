@@ -76,9 +76,16 @@ export type HttpServerStopOptions = {
 
 export class HttpServer
 {
-    // How long the expired drain still waits for Bun's graceful stop to
-    // settle after the registry fan-out has terminated everything tracked.
+    // How long handlers aborted by the deadline fan-out get to unwind and
+    // answer their still-connected clients before any connection is
+    // force-closed — one shared window for all of them collectively,
+    // never a per-request allowance.
     private static readonly FORCE_DRAIN_GRACE_MS: number = 1_000;
+
+    // How long Bun's forced stop may take to settle before the drain moves
+    // on regardless — a runtime that never settles must not hold shutdown
+    // open.
+    private static readonly FORCE_CLOSE_SETTLE_MS: number = 500;
 
     // Cadence of the drain's pendingRequests progress polling.
     private static readonly DRAIN_POLL_INTERVAL_MS: number = 250;
@@ -186,12 +193,13 @@ export class HttpServer
             fetch: async (request, server) => {
                 // Once draining, refuse before any framework work. Necessary,
                 // not defensive: Bun's graceful stop() closes the listener
-                // but still DELIVERS requests arriving on established
-                // keep-alive connections — verified on Bun 1.3.14 — so
-                // without this guard a kept-alive client keeps receiving
-                // real responses from a "stopped" server. `Connection:
-                // close` makes the transport end the connection after this
-                // response.
+                // and idle keep-alive connections, but a request whose bytes
+                // were already arriving when the drain began is still
+                // delivered here (as, on some platforms, is the first
+                // request on a connection opened just before the drain).
+                // Without this guard it would run through the full kernel on
+                // a server that is shutting down. `Connection: close` makes
+                // the transport end the connection after this response.
                 if (this.draining === true)
                 {
                     // This response never reaches the kernel's finalisation,
@@ -327,21 +335,23 @@ export class HttpServer
      * one drain — so it is safe to call from a graceful shutdown path
      * regardless of whether `start()` ran. The sequence:
      *
-     *   1. Flip the draining flag — new arrivals (including on established
-     *      keep-alive connections) are refused with `503` + `Connection:
-     *      close` before any framework work.
+     *   1. Flip the draining flag, so any request that still reaches the
+     *      fetch closure is refused with `503` + `Retry-After: 1` +
+     *      `Connection: close` before any framework work.
      *   2. Proactively end open server-sent event streams — they never end
      *      on their own, so Bun's graceful stop would wait on them forever;
      *      clients auto-reconnect onto the replacement process.
-     *   3. Close the listener via Bun's graceful `server.stop()` and give
-     *      finite in-flight work (buffered handlers, downloads, uploads)
-     *      the drain budget, polling `pendingRequests` for progress.
+     *   3. Close the listener via Bun's graceful `server.stop()` — which
+     *      also closes idle keep-alive connections — and give finite
+     *      in-flight work (buffered handlers, downloads, uploads) the drain
+     *      budget, polling `pendingRequests` for progress.
      *   4. On deadline: fan out termination through the active-request
-     *      registry — the working force path on Bun 1.3.14, where
-     *      `stop(true)` after a prior `stop()` is a no-op — then wait one
-     *      short grace for the graceful stop to settle. A handler that
-     *      ignores its aborted signal is abandoned with a warning rather
-     *      than allowed to hold shutdown open.
+     *      registry — streams are errored and handlers have their signals
+     *      aborted — then give the aborted handlers one short grace to
+     *      unwind and answer their still-connected clients.
+     *   5. Anything still open after the grace has its connection
+     *      force-closed with Bun's `stop(true)`. A handler that ignores its
+     *      aborted signal runs on, but it cannot hold shutdown open.
      */
     public async stop(options?: HttpServerStopOptions): Promise<void>
     {
@@ -474,18 +484,10 @@ export class HttpServer
                     );
                 }
 
-                // Forward-compat nudge only: on Bun 1.3.14 a force-stop after a
-                // prior stop() neither closes connections nor settles, so it is
-                // never awaited — the registry fan-out above is the real force.
-                void server.stop(true).catch((forceStopError: unknown) =>
-                {
-                    log().channel("Server").debug(
-                        "The force-stop nudge after the drain deadline was rejected — " +
-                        "the registry fan-out has already terminated every tracked request.",
-                        { error: forceStopError instanceof Error ? forceStopError.message : String(forceStopError) }
-                    );
-                });
-
+                // The grace comes BEFORE any force. Forcing first would cut
+                // every connection the instant the fan-out aborted it, so a
+                // drain-killed request that unwinds promptly could never
+                // deliver its 503 to the client still waiting on it.
                 const settledAfterTermination = await PromiseSettlement.settledWithin(
                     gracefulStop,
                     HttpServer.FORCE_DRAIN_GRACE_MS
@@ -493,9 +495,7 @@ export class HttpServer
 
                 if (settledAfterTermination === false)
                 {
-                    log().channel("Server").warn(
-                        `${server.pendingRequests} request(s) did not terminate after the shutdown abort — abandoning the drain wait.`
-                    );
+                    await this.forceCloseRemainingConnections(server);
                 }
             }
         }
@@ -515,6 +515,47 @@ export class HttpServer
         }
 
         log().channel("Server").info("HTTP server stopped.");
+    }
+
+    /**
+     * The drain's last resort, for requests still open after the
+     * post-termination grace. A handler that ignores its aborted signal
+     * cannot be cancelled — JavaScript has no preemption — but its
+     * connection can be closed, so the client is released and shutdown
+     * moves on; the handler runs on until it finishes, and its response
+     * goes nowhere. Bun's forced `stop(true)` closes every remaining
+     * connection, and its settlement is awaited only within a short bound.
+     */
+    private async forceCloseRemainingConnections(server: ReturnType<typeof Bun.serve>): Promise<void>
+    {
+        log().channel("Server").warn(
+            `${server.pendingRequests} request(s) did not finish after the shutdown abort — force-closing their connections.`
+        );
+
+        const forcedStop = server.stop(true);
+
+        // Side-observer so a rejected forced stop is reported rather than
+        // read as "settled" and forgotten; the bounded wait below attaches
+        // its own handler to the same promise.
+        forcedStop.catch((forceStopError: unknown) =>
+        {
+            log().channel("Server").warn(
+                "Bun's forced stop rejected while closing the remaining connections.",
+                { error: forceStopError instanceof Error ? forceStopError.message : String(forceStopError) }
+            );
+        });
+
+        const forceCloseSettled = await PromiseSettlement.settledWithin(
+            forcedStop,
+            HttpServer.FORCE_CLOSE_SETTLE_MS
+        );
+
+        if (forceCloseSettled === false)
+        {
+            log().channel("Server").warn(
+                `Bun's forced stop did not settle within ${HttpServer.FORCE_CLOSE_SETTLE_MS}ms — moving on regardless.`
+            );
+        }
     }
 
     /**

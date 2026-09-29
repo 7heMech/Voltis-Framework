@@ -18,9 +18,11 @@ import type { StreamedResponseBody } from "@voltis/modules/Http/Streaming/Stream
  *   - `endAllForShutdown()` at the drain DEADLINE — remaining finite
  *     streams are terminated by their engines, and requests still inside
  *     the kernel/handler have their signals aborted so handlers unwind.
- *     On Bun 1.3.14, ending requests our side is what lets the graceful
- *     `server.stop()` promise settle: `stop(true)` after a prior `stop()`
- *     is a no-op there, so the registry fan-out IS the force path.
+ *     Ending requests on the framework's side first is what lets their
+ *     clients still be answered — a drain-killed buffered request unwinds
+ *     to a 503, a terminated stream ends as an error — before the drain's
+ *     last resort, Bun's forced `stop(true)`, closes whatever is still
+ *     open.
  */
 export class ActiveRequestRegistry
 {
