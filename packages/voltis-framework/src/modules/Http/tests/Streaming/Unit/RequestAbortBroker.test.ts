@@ -744,16 +744,17 @@ describe("RequestAbortBroker.onRelease — observing the terminal point", () =>
     });
 });
 
-describe("abort-reason GC pin", () =>
+describe("abort reason survives garbage collection", () =>
 {
-    // Regression guard for a Bun <= 1.3.14 GC fault (oven-sh/bun#34636):
-    // an abort reason held only in the signal's native slot could be
-    // garbage-collected when no "abort" listener was attached — leaving
+    // Regression guard for a runtime GC fault (oven-sh/bun#34636, fixed in
+    // Bun 1.4.0): an abort reason stored without a GC write barrier could
+    // be collected while the signal was still live — leaving
     // `aborted === true` with `reason === undefined` — when the abort
     // originated inside a ReadableStream cancel() callback, exactly the
-    // broker's client-disconnect path. The broker pins the reason with a
-    // persistent no-op listener; these cases read the reason on LATER
-    // tasks, after the abort dispatch, where the loss used to surface.
+    // broker's client-disconnect path. The broker attaches no listener of
+    // its own, so these cases pin the runtime contract directly: the
+    // reason is read on LATER tasks, after the abort dispatch, where the
+    // loss surfaced.
 
     test("the disconnect reason survives to a later task when the abort fires inside a stream cancel callback", async () =>
     {

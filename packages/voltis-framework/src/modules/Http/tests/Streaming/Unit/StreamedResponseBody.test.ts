@@ -131,12 +131,8 @@ function httpRecordsAtLevel(transport: CapturingTransport, level: LogLevel): rea
 
 /**
  * Observe a signal's abort reason from an "abort" listener rather than a
- * later `signal.reason` read. Two jobs: userland observes disconnect
- * reasons exactly this way (a listener, or a signal passed to `fetch`),
- * and the attached listener pins the reason against a Bun GC fault
- * (observed on Bun 1.3.14) where a reason held only in the signal's
- * native slot — no JS listener attached — can be collected, making a
- * later `signal.reason` read return undefined.
+ * later `signal.reason` read — the way userland observes disconnect
+ * reasons (a listener, or a signal passed to `fetch`).
  */
 function observeAbortReason(signal: AbortSignal): { reason: () => unknown }
 {
