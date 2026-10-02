@@ -131,7 +131,7 @@ One instance is created and then reused for the entire application lifetime.
 container.singleton("SearchClient", SearchClient);
 ```
 
-Use singletons for expensive shared resources like database connections, configuration objects, or caches.
+Use singletons for expensive shared resources like database connections, configuration objects, or caches. A singleton may not take a request-scoped service — see [Singletons and Request-Scoped Services](#singletons-and-request-scoped-services).
 
 "Application lifetime" ends at [graceful shutdown](../system/shutdown.md#container-disposal): the container releases every held instance in the sequence's `container-dispose` step, and resolving from — or registering on — it afterwards throws `ContainerDisposedError` — a use-after-shutdown bug fails loud instead of running against torn-down services.
 
@@ -146,6 +146,80 @@ container.requestScoped("UnitOfWork", UnitOfWork);
 Use request-scoped for objects that hold per-request state (e.g. a unit of work tracking database changes within a single request).
 
 Beyond constructor injection, request-scoped services are also reachable **ambiently**: the kernel opens a request scope (an `AsyncLocalStorage` frame carrying the request's per-request store) around every dispatch, which is what lets a [request-scoped facade](./facades-and-helpers.md#request-scoped-facades) resolve the current request's instance from a static call site — a plain route closure included — without any store being threaded to it. Explicit threading (`container.resolve(token, store)`) and the ambient scope hit the same store — controllers, middleware on both stacks, the exception layers, streaming producers, and facade reads all observe one instance per request. The one path outside that contract is a **bare** `container.resolve(token)` with no store (e.g. via `app().container`): resolution without a per-request store deliberately constructs per call rather than guessing at a scope, so reach request-scoped services through injection or a facade, never a bare resolve.
+
+### Singletons and Request-Scoped Services
+
+A singleton is built once and kept for the life of the application. If it took a request-scoped service while being built — in its constructor, directly or through a transient it takes — it would keep that instance and share it with every request after the one that built it: one request's unit of work or session handed to the next. A singleton first built outside a request, in a module's `boot()` say, would keep a private instance no request owns.
+
+The container refuses this at two moments:
+
+- **At boot.** Graph validation walks every singleton class binding through its constructor parameters, following transients — a transient a singleton takes lives as long as the singleton does — and fails the boot with `CaptiveDependencyError` when a path reaches a request-scoped registration. The error names the whole path, each step with its lifetime, and the fix.
+- **At resolution**, for what validation cannot see into: factories. Resolving a request-scoped service anywhere below a singleton on one resolution path throws `CaptiveResolutionError` — while the singleton is being built, and afterwards through a resolver its factory handed out. The refusal covers every way the service could have been served: built fresh, taken from the request's store, or waited on while another caller builds it.
+
+```typescript
+// Illustrative — CalendarVisit is registered request-scoped:
+//   container.requestScoped(CalendarVisit, CalendarVisit);
+
+// ❌ Refused at boot: the singleton's constructor takes the request-scoped service.
+//    class VisitAuditor { constructor(private readonly visit: CalendarVisit) {} }
+container.singleton(VisitAuditor, VisitAuditor);
+
+// ❌ Refused at resolution: a singleton factory resolves it while the singleton is being built…
+container.bindFactorySingleton(VisitReport, async (context) => {
+    return new VisitReport(await context.resolve(CalendarVisit));
+});
+
+// ❌ …or later, through a lazy resolver the factory hands out.
+container.bindFactorySingleton(VisitReport, (context) => {
+    return new VisitReport(() => context.resolve(CalendarVisit));
+});
+```
+
+```text
+CaptiveDependencyError: Singleton 'VisitAuditor' depends on request-scoped 'CalendarVisit':
+VisitAuditor (singleton) -> CalendarVisit (request-scoped). A singleton is built once and kept for
+the life of the application, and a transient it holds is kept as long, so the 'CalendarVisit' it
+receives while being built would be shared with every later request. Register 'VisitAuditor' as
+request-scoped or transient, or take 'CalendarVisit' per call instead of in a constructor: as a
+method argument, or through a request-scoped facade read inside the method.
+```
+
+The lazy resolver is refused because `context.resolve(...)` resolves against the request store of the resolution that ran the factory. For a singleton that is the resolution that first built it, so a lazy resolver called later would hand that request's instance to whichever request is calling, fail once that request has ended, or — for a singleton built outside a request — build an instance on every call that no request shares. A lazy resolver can still reach singletons and transients; only request-scoped services are refused through it.
+
+#### What Stays Legal
+
+A singleton may still work with request-scoped data. It takes it per call, never while it is being built:
+
+- **As a method argument.** The caller — a controller, a middleware, or a request-scoped or transient service — already holds the request's instance and passes it in.
+- **Through a [request-scoped facade](./facades-and-helpers.md#request-scoped-facades) read inside the method.** Each call resolves the instance of the request it runs in.
+
+```typescript
+import type { CalendarVisit } from '@modules/Calendar/Application/Services/CalendarVisit';
+import { Visit } from '@modules/Calendar/Interface/Facades/Visit';
+
+export class VisitAuditor
+{
+    // ✅ As a method argument: the caller passes its request's instance.
+    public describe(visit: CalendarVisit, page: string): string
+    {
+        return `${page} viewed during visit ${visit.token()}`;
+    }
+
+    // ✅ Through a request-scoped facade read inside the method.
+    public async currentToken(): Promise<string>
+    {
+        return (await Visit.current()).token();
+    }
+}
+```
+
+The other fix is the holder's lifetime: register it request-scoped (one instance per request) or transient (one per resolution), and it may take request-scoped services in its constructor.
+
+#### What the Checks Cannot See
+
+Both checks follow the dependencies the container resolves for a construction. A capture made through something that starts a fresh resolution is not refused: `context.container.resolve(...)` inside a factory, and a request-scoped facade read while a singleton is being built — inside its factory or its constructor. The same escapes hide a cycle from cycle detection; see [What Cycle Detection Cannot See](#what-cycle-detection-cannot-see). Take a factory's dependencies with `context.resolve(...)`, and read request-scoped facades in methods, never during construction.
+
+Nor can the checks see a long-lived holder the container does not know about. They apply to singleton *registrations*; a service the container builds as transient and something else then keeps for good is outside them — an [input transform](./http/input-transforms.md), which the kernel resolves once and caches, or a singleton facade bound in `boot()` to an instance resolved there.
 
 ---
 
@@ -245,7 +319,7 @@ container.bindFactorySingleton("InvoiceRenderer", async (context: FactoryResolut
 });
 ```
 
-- **`context.resolve(token)`** — The preferred API for resolving other services inside a factory. It automatically threads the active request-scoped store so request-scoped dependencies are shared correctly within one request. Accepts an optional type parameter (`context.resolve<HttpClientInterface>("HttpClientInterface")`) so string-token resolves stay type-safe without a manual cast.
+- **`context.resolve(token)`** — The preferred API for resolving other services inside a factory. It automatically threads the active request-scoped store so request-scoped dependencies are shared correctly within one request. Accepts an optional type parameter (`context.resolve<HttpClientInterface>("HttpClientInterface")`) so string-token resolves stay type-safe without a manual cast. A singleton's factory is refused request-scoped services through it, while the singleton is being built and through any lazy resolver the factory hands out — see [Singletons and Request-Scoped Services](#singletons-and-request-scoped-services).
 - **`context.container`** — The underlying `ServiceContainer` for the rare cases you need something beyond `resolve` (e.g. `context.container.has(...)`). Do not resolve a factory's dependencies through it: `context.container.resolve(...)` starts a fresh resolution outside cycle detection — see [What Cycle Detection Cannot See](#what-cycle-detection-cannot-see).
 - **`context.requestScopedInstanceStore`** — Whether this is defined depends on the top-level `container.resolve(...)` call that triggered this factory, not on the factory's own lifetime. If the caller passed a store (e.g. during HTTP request handling), it's forwarded here regardless of whether the factory is transient, singleton, or request-scoped. If the caller didn't pass one (e.g. during module `boot()` or any plain `container.resolve(token)`), this is `undefined`. Most factories should just use `context.resolve(...)`, which handles the threading automatically.
 
@@ -267,7 +341,7 @@ container.bindFactorySingleton("SearchClient", async (context) => {
 
 ### Rules for Factories
 
-Factories are a narrow escape hatch for construction. Three rules the container enforces at runtime:
+Factories are a narrow escape hatch for construction. The container enforces these rules at runtime:
 
 1. **Factories must not register new bindings.** Calling `container.bind(...)`, `container.bindFactory(...)`, or any of their siblings from inside a factory throws immediately. Factories are for construction, not configuration — register all bindings in a module's `register()` method.
 
@@ -275,11 +349,13 @@ Factories are a narrow escape hatch for construction. Three rules the container 
 
 3. **Cycles are detected.** If factory A resolves factory B which resolves factory A (directly or transitively), the container throws a `Circular dependency detected` error with the full cycle path. Cycle detection is shared with normal class-based DI, so any mixed cycle (class → factory → class) is caught too — as is a cycle whose two ends are first resolved at the same moment, which would otherwise leave each construction waiting on the other's: both callers receive the error instead. Each `context.resolve(...)` call is tracked on a branch of its own, so a factory may resolve several dependencies at once — `await Promise.all([context.resolve(A), context.resolve(B)])` — without the branches mistaking each other, or a dependency they share, for a cycle. Detection follows the `context.resolve(...)` calls a factory awaits; [What Cycle Detection Cannot See](#what-cycle-detection-cannot-see) covers what falls outside it.
 
+4. **A singleton's factory cannot take request-scoped services.** A request-scoped `context.resolve(...)` anywhere below a singleton's construction — in the singleton's own factory, or a transient factory it takes — throws `CaptiveResolutionError`, as does one made later through a lazy resolver the factory handed out. See [Singletons and Request-Scoped Services](#singletons-and-request-scoped-services).
+
 ### What Cycle Detection Cannot See
 
 Cycle detection follows a factory's dependencies through the `context.resolve(...)` calls it awaits. These patterns step outside that, and the container cannot protect you from them:
 
-- **Resolving through anything other than `context.resolve(...)`.** `context.container.resolve(...)` and a [request-scoped facade](./facades-and-helpers.md#request-scoped-facades) read (`await Visit.current()`) each start a fresh resolution that knows nothing of the factory that issued it. A dependency cycle passing through one is never reported as `Circular dependency detected`. It surfaces as `RangeError: Maximum call stack size exceeded`, or — when the factories await anything before reaching for each other — as a resolution that never settles: for a request-scoped service, a request that hangs. Take a factory's dependencies with `context.resolve(...)`, and keep `context.container` for checks such as `has(...)`.
+- **Resolving through anything other than `context.resolve(...)`.** `context.container.resolve(...)` and a [request-scoped facade](./facades-and-helpers.md#request-scoped-facades) read (`await Visit.current()`) each start a fresh resolution that knows nothing of the factory that issued it. A dependency cycle passing through one is never reported as `Circular dependency detected`. It surfaces as `RangeError: Maximum call stack size exceeded`, or — when the factories await anything before reaching for each other — as a resolution that never settles: for a request-scoped service, a request that hangs. Take a factory's dependencies with `context.resolve(...)`, and keep `context.container` for checks such as `has(...)`. A singleton capturing a request-scoped service through either escape is not refused either — see [What the Checks Cannot See](#what-the-checks-cannot-see).
 - **Leaving a `context.resolve(...)` un-awaited.** Await every `context.resolve(...)` before the factory returns; awaiting several together with `Promise.all` is fine. A resolve left running in the background has no dependable outcome, because what it is checked against depends on timing. While the service that started it is still being built, asking for that service is refused as a circular dependency — a rejection nothing awaits. Once that service is built, asking for it is no longer checked at all. And a background resolve can make a different resolution running at the same moment fail with `Circular dependency detected` for a cycle that does not exist. Start background work — a cache warm-up, say — from code that already holds the built service, such as a module's `boot()` hook for a singleton, never from inside its factory.
 
 ```typescript
@@ -349,7 +425,7 @@ When another class declares `StripeBillingClient` as a constructor parameter, au
 
 ### Factory-Bound Classes and Graph Validation
 
-Classes constructed via a factory are **opaque leaves** in the dependency graph. The boot-time validator does not walk their declared constructor parameters because the factory is responsible for producing a valid instance. This is what lets factory bindings solve the required-primitive case without false-positive validation errors.
+Classes constructed via a factory are **opaque leaves** in the dependency graph. The boot-time validator does not walk their declared constructor parameters because the factory is responsible for producing a valid instance. This is what lets factory bindings solve the required-primitive case without false-positive validation errors. It is also why a singleton factory that takes a request-scoped service is refused when it resolves one rather than at boot — see [Singletons and Request-Scoped Services](#singletons-and-request-scoped-services).
 
 ---
 
@@ -521,6 +597,7 @@ The validator walks every class reachable from a class binding (`container.bind`
 - **Required primitive constructor parameters with no factory binding** — `string`, `number`, `boolean`, etc. cannot be auto-injected; see [Factory Bindings](#factory-bindings) for the remedy.
 - **Required constructor parameters with no declared type annotation** — typically destructured parameters like `constructor({ alpha }: { alpha: string })`. The container cannot auto-inject values whose type cannot be identified; make the parameter optional, give it a typed form, or refactor into individually-typed constructor parameters.
 - **Ambiguous class names** — two classes in your scanned userland (`modules/` + `shared/`) sharing the same `.name`. The container cannot disambiguate them by constructor reference; rename one.
+- **Singletons that would capture a request-scoped service** — a singleton class binding whose constructor dependencies reach a request-scoped registration, directly or through transients. See [Singletons and Request-Scoped Services](#singletons-and-request-scoped-services).
 
 Validation is structural — no classes are instantiated. It is fast and has no side effects.
 
@@ -539,6 +616,8 @@ A quick-reference table for the errors you are most likely to see and how to fix
 | `Ambiguous class name 'Foo': multiple classes share this name …` | Two or more classes in `modules/` or `shared/` have the same `.name`. The container cannot disambiguate them when resolving by constructor reference. | Rename one of the colliding classes so its `.name` is unique. |
 | `Circular dependency detected in dependency graph: A → B → A` | Two or more classes form a construction cycle through their constructors. | Break the cycle — extract a shared abstraction one depends on, invert one of the dependencies, or move the interaction off the construction path (e.g. pass one class into a method on the other, not into its constructor). |
 | `Circular dependency detected while resolving services: A -> B -> A` | A service being constructed depends, directly or through other services, on itself — found at resolve time, typically through a factory, which boot-time validation does not walk. | Break the cycle as for the boot-time error above. If the cycle it names does not exist, look for a `context.resolve(...)` a factory left un-awaited — see [What Cycle Detection Cannot See](#what-cycle-detection-cannot-see). |
+| `CaptiveDependencyError: Singleton '…' depends on request-scoped '…'` | At boot: a singleton class binding takes a request-scoped service in its constructor, directly or through transients. It would share one request's instance with every later request. | Register the holder request-scoped or transient, or take the service per call — as a method argument, or through a request-scoped facade read inside the method. See [Singletons and Request-Scoped Services](#singletons-and-request-scoped-services). |
+| `CaptiveResolutionError: Request-scoped '…' was resolved while singleton '…' is still being built` (or `through a resolver handed out while singleton '…' was being built`) | At resolution: a singleton's factory, or a transient factory it takes, resolved a request-scoped service — during construction, or later through a lazy resolver the factory handed out. | Same remedy as above. A lazy `context.resolve(...)` resolver kept by a singleton may reach singletons and transients, never request-scoped services. |
 | `Maximum call stack size exceeded` while resolving a service, or a resolution that never settles | A dependency cycle passing through `context.container.resolve(...)` or a facade read inside a factory, where cycle detection cannot see it. | Resolve the dependency with `context.resolve(...)` so the cycle is reported, then break it — see [What Cycle Detection Cannot See](#what-cycle-detection-cannot-see). |
 | `Cannot register a new binding while a factory is executing` | User code inside a factory closure called `container.bind(...)`, `container.bindFactory(...)`, or similar. Factories are for construction only. | Move all binding registrations to a module's `register()` method. |
 | `already has a binding for string token '…'` / `… constructor token '…'` | The same token was registered twice. The container does not support silent override. | Remove the duplicate registration; if intentional, use a distinct token. |
@@ -555,6 +634,7 @@ import { Lifetime } from "voltis/container";
 import type { ServiceToken } from "voltis/container";
 import type { ServiceConstructor } from "voltis/container";
 import type { ServiceFactory, FactoryResolutionContext } from "voltis/container";
+import { CaptiveDependencyError, CaptiveResolutionError } from "voltis/container";
 ```
 
 ---

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { CaptiveDependencyError } from "@voltis/modules/Container/Errors/CaptiveDependencyError";
+import { CaptiveResolutionError } from "@voltis/modules/Container/Errors/CaptiveResolutionError";
 import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 import { RequestScopedServiceSlot } from "@voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
 import { NoActiveRequestScopeError } from "@voltis/modules/Container/RequestScope/Errors/NoActiveRequestScopeError";
@@ -283,13 +285,16 @@ describe("HttpKernel request scope (integration)", () => {
         expect(sessionsInjectedIntoMiddleware[2]).not.toBe(injectedSession);
     });
 
-    test("a middleware class registered as a singleton freezes its first request's injected instances — why middleware stays unregistered", async () => {
-        // Pins the caution documented in middleware-params.md: a
-        // singleton-registered middleware is constructed once, so the
-        // request-scoped dependency it received on its FIRST construction
-        // is served to every request after — the cross-request sharing the
-        // scope exists to prevent. Unregistered (per-dispatch) construction
-        // is the correct default, proven by the sibling test above.
+    test("a middleware class registered as a singleton is refused its request-scoped dependency — at boot, and on every request dispatched anyway", async () => {
+        // Regression: a singleton-registered middleware was constructed
+        // once, so the request-scoped dependency it received on its FIRST
+        // construction was served to every request after — the
+        // cross-request sharing the scope exists to prevent. Graph
+        // validation now refuses the registration at boot, and a kernel
+        // that skips validation is refused at resolution instead: no
+        // middleware instance ever forms, so none can be shared.
+        // Unregistered (per-dispatch) construction is the correct
+        // default, proven by the sibling test above.
         const container = createTestServiceContainerWith({
             classMetadataEntries: [
                 createTestClassMetadata({
@@ -303,6 +308,8 @@ describe("HttpKernel request scope (integration)", () => {
         container.requestScoped("ScopedSession", ScopedSession);
         container.singleton(SessionInjectingMiddleware, SessionInjectingMiddleware);
 
+        expect(() => container.validateGraph()).toThrow(CaptiveDependencyError);
+
         const router = new Router();
 
         router.get("/frozen", (context) => context.response.json({ ok: true }));
@@ -315,13 +322,17 @@ describe("HttpKernel request scope (integration)", () => {
             serviceContainer: container,
         });
 
-        expect((await kernel.handle(createJsonRequestContext("/frozen"))).status).toBe(HttpStatus.OK);
-        expect((await kernel.handle(createJsonRequestContext("/frozen"))).status).toBe(HttpStatus.OK);
+        expect((await kernel.handle(createJsonRequestContext("/frozen"))).status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+        expect((await kernel.handle(createJsonRequestContext("/frozen"))).status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+        expect(sessionsInjectedIntoMiddleware).toHaveLength(0);
 
-        // One construction, two handles: the second request observes the
-        // FIRST request's instance — frozen, exactly as documented.
-        expect(sessionsInjectedIntoMiddleware).toHaveLength(2);
-        expect(sessionsInjectedIntoMiddleware[1]).toBe(sessionsInjectedIntoMiddleware[0] as ScopedSession);
+        // The 500s above are the resolution-time refusal: the same
+        // resolution the kernel makes, made directly, names it.
+        const directResolution = await captureRejection(
+            container.resolve(SessionInjectingMiddleware, container.createRequestScopedInstanceStore())
+        );
+
+        expect(directResolution).toBeInstanceOf(CaptiveResolutionError);
     });
 
     test("sequential requests get fresh scopes — the slot hands each request its own instance", async () => {

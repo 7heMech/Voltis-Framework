@@ -267,8 +267,9 @@ export class DependencyResolver
         // resolutions of the same key, and sibling branches of one resolution, carry
         // paths of their own, so they never trip this check — a cached key coalesces
         // instead, and a cycle that spans them is refused when `resolveCoalesced`
-        // checks the wait.
-        const constructionPath = resolutionPath.descendInto(resolutionKey);
+        // checks the wait. A request-scoped key below a singleton is refused here too,
+        // so a singleton cannot capture one from the request's store or by waiting.
+        const constructionPath = resolutionPath.descendInto(resolutionKey, lifetime);
         const cachedInstance = this.findCachedInstance(lifetime, resolutionKey, resolveOptions);
 
         if (cachedInstance !== undefined)
@@ -491,8 +492,9 @@ export class DependencyResolver
         // stack-overflowing through infinite transient recursion. The factory runs at
         // this construction's position, and `ServiceContainer.runFactory` resolves every
         // nested context.resolve call from it, so the path carries across factory
-        // boundaries — one branch per call.
-        const constructionPath = resolutionPath.descendInto(resolutionKey);
+        // boundaries — one branch per call. That is also what lets the path refuse a
+        // request-scoped key a singleton's factory asks for.
+        const constructionPath = resolutionPath.descendInto(resolutionKey, factoryBinding.lifetime);
         const cachedInstance = this.findCachedInstance(factoryBinding.lifetime, resolutionKey, resolveOptions);
 
         if (cachedInstance !== undefined)

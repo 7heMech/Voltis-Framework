@@ -1,5 +1,7 @@
 export { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 export { ContainerDisposedError } from "@voltis/modules/Container/ContainerDisposedError";
+export { CaptiveDependencyError } from "@voltis/modules/Container/Errors/CaptiveDependencyError";
+export { CaptiveResolutionError } from "@voltis/modules/Container/Errors/CaptiveResolutionError";
 export { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 
 // The global-slot escape hatch is deliberately public: userland facades

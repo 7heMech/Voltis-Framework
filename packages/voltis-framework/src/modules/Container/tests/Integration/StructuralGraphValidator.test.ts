@@ -1,15 +1,20 @@
 import { describe, expect, mock, test } from "bun:test";
 import { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
+import { CaptiveDependencyError } from "@voltis/modules/Container/Errors/CaptiveDependencyError";
 import { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
 import { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
 import { StructuralGraphValidator } from "@voltis/modules/Container/StructuralGraphValidator";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
+import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import type { ServiceFactory } from "@voltis/modules/Container/Types/ServiceFactory";
+import type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken";
 import {
     createTestClassMetadata,
     createTestDependencyMap,
     createTestParameterMetadata,
+    createTestServiceContainerWith,
 } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 class RootServiceClass
@@ -41,6 +46,7 @@ function buildValidator(options: {
     readonly bindingRegistry: BindingRegistry;
     readonly frameworkInstanceRegistry?: FrameworkInstanceRegistry;
     readonly frameworkFactoryRegistrationBook?: FrameworkFactoryRegistrationBook;
+    readonly compiledClassRegistry?: CompiledClassRegistry;
 }): StructuralGraphValidator
 {
     const artefacts = createTestDependencyMap(options.classMetadataEntries);
@@ -53,7 +59,58 @@ function buildValidator(options: {
         ...(options.frameworkFactoryRegistrationBook !== undefined
             ? { frameworkFactoryRegistrationBook: options.frameworkFactoryRegistrationBook }
             : {}),
+        ...(options.compiledClassRegistry !== undefined
+            ? { compiledClassRegistry: options.compiledClassRegistry }
+            : {}),
     });
+}
+
+function registerClassBinding(
+    bindingRegistry: BindingRegistry,
+    token: ServiceToken,
+    implementation: ServiceConstructor,
+    lifetime: Lifetime
+): void
+{
+    bindingRegistry.register({
+        kind: BindingKind.CLASS,
+        token: token,
+        implementation: implementation,
+        lifetime: lifetime,
+    });
+}
+
+function registerFactoryBinding(bindingRegistry: BindingRegistry, token: ServiceToken, lifetime: Lifetime): void
+{
+    bindingRegistry.register({
+        kind: BindingKind.FACTORY,
+        token: token,
+        factory: mock(() => ({ marker: "factory-produced" })),
+        lifetime: lifetime,
+    });
+}
+
+/**
+ * The captive-dependency refusal `validate()` throws — failing the test
+ * when it throws nothing, or something else.
+ */
+function captureCaptiveDependency(validator: StructuralGraphValidator): CaptiveDependencyError
+{
+    try
+    {
+        validator.validate();
+    }
+    catch (thrown)
+    {
+        if (thrown instanceof CaptiveDependencyError)
+        {
+            return thrown;
+        }
+
+        throw new Error(`Expected a CaptiveDependencyError, but validation threw: ${String(thrown)}`);
+    }
+
+    throw new Error("Expected a CaptiveDependencyError, but validation passed.");
 }
 
 describe("StructuralGraphValidator", () => {
@@ -812,6 +869,386 @@ describe("StructuralGraphValidator", () => {
             });
 
             expect(() => validator.validate()).toThrow(/Circular dependency detected in dependency graph/);
+        });
+    });
+
+    describe("captive dependencies — a singleton whose class dependencies reach a request-scoped registration", () => {
+        // A singleton is built once and kept, so a request-scoped service it
+        // takes — directly or through a transient it holds — would be shared
+        // with every request after the one that built it. The JS class names
+        // below match their metadata, which is how dev-mode validation maps
+        // a binding's constructor to its scanned class.
+        class ReportService {}
+        class AuditTrail {}
+        class UnitOfWork {}
+        class Dashboard {}
+
+        const reportServiceTakes = (declaredTypeName: string, dependencyKey: string | null = null) => createTestClassMetadata({
+            className: "ReportService",
+            constructorParameters: [
+                createTestParameterMetadata({ name: "dependency", declaredTypeName: declaredTypeName, dependencyKey: dependencyKey }),
+            ],
+        });
+        const unitOfWorkMetadata = createTestClassMetadata({ className: "UnitOfWork" });
+
+        test("a singleton taking a request-scoped binding fails validation, naming both ends, the path, and the per-call alternatives", () => {
+            const bindingRegistry = new BindingRegistry();
+            registerClassBinding(bindingRegistry, ReportService, ReportService, Lifetime.SINGLETON);
+            registerClassBinding(bindingRegistry, "UnitOfWorkInterface", UnitOfWork, Lifetime.REQUEST_SCOPED);
+
+            const refusal = captureCaptiveDependency(buildValidator({
+                classMetadataEntries: [reportServiceTakes("UnitOfWorkInterface"), unitOfWorkMetadata],
+                bindingRegistry: bindingRegistry,
+            }));
+
+            expect(refusal.name).toBe("CaptiveDependencyError");
+            expect(CaptiveDependencyError.displayName).toBe("CaptiveDependencyError");
+            expect(refusal.singletonLabel).toBe("ReportService");
+            expect(refusal.requestScopedLabel).toBe("UnitOfWork");
+            expect(refusal.dependencyPath).toEqual([
+                { label: "ReportService", lifetime: Lifetime.SINGLETON },
+                { label: "UnitOfWork", lifetime: Lifetime.REQUEST_SCOPED },
+            ]);
+            expect(refusal.message).toContain("ReportService (singleton) -> UnitOfWork (request-scoped)");
+            expect(refusal.message).toContain(
+                "Register 'ReportService' as request-scoped or transient, or take 'UnitOfWork' per call instead of " +
+                "in a constructor: as a method argument, or through a request-scoped facade read inside the method."
+            );
+        });
+
+        test("a transient between them does not shield the capture — an unregistered class the singleton takes is walked as the transient it resolves to", () => {
+            const auditTrailMetadata = createTestClassMetadata({
+                className: "AuditTrail",
+                constructorParameters: [
+                    createTestParameterMetadata({ name: "unitOfWork", declaredTypeName: "UnitOfWorkInterface" }),
+                ],
+            });
+            const bindingRegistry = new BindingRegistry();
+            registerClassBinding(bindingRegistry, ReportService, ReportService, Lifetime.SINGLETON);
+            registerClassBinding(bindingRegistry, "UnitOfWorkInterface", UnitOfWork, Lifetime.REQUEST_SCOPED);
+
+            const refusal = captureCaptiveDependency(buildValidator({
+                classMetadataEntries: [
+                    reportServiceTakes("AuditTrail", auditTrailMetadata.classKey),
+                    auditTrailMetadata,
+                    unitOfWorkMetadata,
+                ],
+                bindingRegistry: bindingRegistry,
+            }));
+
+            expect(refusal.dependencyPath).toEqual([
+                { label: "ReportService", lifetime: Lifetime.SINGLETON },
+                { label: "AuditTrail", lifetime: Lifetime.TRANSIENT },
+                { label: "UnitOfWork", lifetime: Lifetime.REQUEST_SCOPED },
+            ]);
+        });
+
+        test("a transient interface binding between them is followed to its implementation", () => {
+            const auditTrailMetadata = createTestClassMetadata({
+                className: "AuditTrail",
+                constructorParameters: [
+                    createTestParameterMetadata({ name: "unitOfWork", declaredTypeName: "UnitOfWorkInterface" }),
+                ],
+            });
+            const bindingRegistry = new BindingRegistry();
+            registerClassBinding(bindingRegistry, ReportService, ReportService, Lifetime.SINGLETON);
+            registerClassBinding(bindingRegistry, "AuditTrailInterface", AuditTrail, Lifetime.TRANSIENT);
+            registerClassBinding(bindingRegistry, "UnitOfWorkInterface", UnitOfWork, Lifetime.REQUEST_SCOPED);
+
+            const refusal = captureCaptiveDependency(buildValidator({
+                classMetadataEntries: [reportServiceTakes("AuditTrailInterface"), auditTrailMetadata, unitOfWorkMetadata],
+                bindingRegistry: bindingRegistry,
+            }));
+
+            expect(refusal.dependencyPath.map((step) => step.label)).toEqual(["ReportService", "AuditTrail", "UnitOfWork"]);
+        });
+
+        test("a request-scoped registration on the class's own constructor is found through the parameter's class key", () => {
+            // container.requestScoped(UnitOfWork, UnitOfWork) — the parameter
+            // is typed by the class itself, so auto-injection reaches the
+            // binding through the class key, not a type-name token.
+            const bindingRegistry = new BindingRegistry();
+            registerClassBinding(bindingRegistry, ReportService, ReportService, Lifetime.SINGLETON);
+            registerClassBinding(bindingRegistry, UnitOfWork, UnitOfWork, Lifetime.REQUEST_SCOPED);
+
+            const refusal = captureCaptiveDependency(buildValidator({
+                classMetadataEntries: [reportServiceTakes("UnitOfWork", unitOfWorkMetadata.classKey), unitOfWorkMetadata],
+                bindingRegistry: bindingRegistry,
+            }));
+
+            expect(refusal.requestScopedLabel).toBe("UnitOfWork");
+        });
+
+        test("request-scoped factory bindings are caught on either token kind, labelled by their token", () => {
+            const byTypeName = new BindingRegistry();
+            registerClassBinding(byTypeName, ReportService, ReportService, Lifetime.SINGLETON);
+            registerFactoryBinding(byTypeName, "UnitOfWorkInterface", Lifetime.REQUEST_SCOPED);
+
+            const byConstructor = new BindingRegistry();
+            registerClassBinding(byConstructor, ReportService, ReportService, Lifetime.SINGLETON);
+            registerFactoryBinding(byConstructor, UnitOfWork, Lifetime.REQUEST_SCOPED);
+
+            const refusalByTypeName = captureCaptiveDependency(buildValidator({
+                classMetadataEntries: [reportServiceTakes("UnitOfWorkInterface")],
+                bindingRegistry: byTypeName,
+            }));
+            const refusalByConstructor = captureCaptiveDependency(buildValidator({
+                classMetadataEntries: [reportServiceTakes("UnitOfWork", unitOfWorkMetadata.classKey), unitOfWorkMetadata],
+                bindingRegistry: byConstructor,
+            }));
+
+            expect(refusalByTypeName.requestScopedLabel).toBe("UnitOfWorkInterface");
+            expect(refusalByConstructor.requestScopedLabel).toBe("UnitOfWork");
+        });
+
+        test("a framework request-scoped factory is caught by its type name — the shape the framework's own per-request state is registered with", () => {
+            const bindingRegistry = new BindingRegistry();
+            registerClassBinding(bindingRegistry, ReportService, ReportService, Lifetime.SINGLETON);
+            const book = new FrameworkFactoryRegistrationBook();
+            book.register(AbsentImplementation, "DatabaseRequestState", mock(() => ({})), Lifetime.REQUEST_SCOPED);
+
+            const refusal = captureCaptiveDependency(buildValidator({
+                classMetadataEntries: [reportServiceTakes("DatabaseRequestState")],
+                bindingRegistry: bindingRegistry,
+                frameworkFactoryRegistrationBook: book,
+            }));
+
+            expect(refusal.requestScopedLabel).toBe("DatabaseRequestState");
+        });
+
+        test("an optional parameter is no exemption — the resolver injects an optional dependency whenever it can resolve one", () => {
+            const optionalTaker = createTestClassMetadata({
+                className: "ReportService",
+                constructorParameters: [
+                    createTestParameterMetadata({ name: "unitOfWork", declaredTypeName: "UnitOfWorkInterface", isOptional: true }),
+                ],
+            });
+            const bindingRegistry = new BindingRegistry();
+            registerClassBinding(bindingRegistry, ReportService, ReportService, Lifetime.SINGLETON);
+            registerClassBinding(bindingRegistry, "UnitOfWorkInterface", UnitOfWork, Lifetime.REQUEST_SCOPED);
+
+            const refusal = captureCaptiveDependency(buildValidator({
+                classMetadataEntries: [optionalTaker, unitOfWorkMetadata],
+                bindingRegistry: bindingRegistry,
+            }));
+
+            expect(refusal.requestScopedLabel).toBe("UnitOfWork");
+        });
+
+        test("a transient the structural walk already visited from a transient binding is still walked from the singleton", () => {
+            // The structural walk marks a class visited the first time any
+            // binding reaches it. String-token bindings are walked first, so
+            // AuditTrail is visited from its own transient binding before the
+            // singleton's walk reaches it — the lifetime pass must not reuse
+            // that visit state.
+            const auditTrailMetadata = createTestClassMetadata({
+                className: "AuditTrail",
+                constructorParameters: [
+                    createTestParameterMetadata({ name: "unitOfWork", declaredTypeName: "UnitOfWorkInterface" }),
+                ],
+            });
+            const bindingRegistry = new BindingRegistry();
+            registerClassBinding(bindingRegistry, "AuditTrailInterface", AuditTrail, Lifetime.TRANSIENT);
+            registerClassBinding(bindingRegistry, "UnitOfWorkInterface", UnitOfWork, Lifetime.REQUEST_SCOPED);
+            registerClassBinding(bindingRegistry, ReportService, ReportService, Lifetime.SINGLETON);
+
+            const refusal = captureCaptiveDependency(buildValidator({
+                classMetadataEntries: [
+                    reportServiceTakes("AuditTrail", auditTrailMetadata.classKey),
+                    auditTrailMetadata,
+                    unitOfWorkMetadata,
+                ],
+                bindingRegistry: bindingRegistry,
+            }));
+
+            expect(refusal.dependencyPath.map((step) => step.label)).toEqual(["ReportService", "AuditTrail", "UnitOfWork"]);
+        });
+
+        test("another singleton ends the walk — the capture is reported from the singleton that holds the request-scoped service", () => {
+            // Dashboard → ReportService (singleton) → UnitOfWork. Dashboard is
+            // registered first, so its walk runs first and must stop at the
+            // ReportService singleton rather than blame Dashboard.
+            const dashboardMetadata = createTestClassMetadata({
+                className: "Dashboard",
+                constructorParameters: [
+                    createTestParameterMetadata({ name: "reports", declaredTypeName: "ReportService", dependencyKey: "modules/test/ReportService.ts#ReportService" }),
+                ],
+            });
+            const bindingRegistry = new BindingRegistry();
+            registerClassBinding(bindingRegistry, Dashboard, Dashboard, Lifetime.SINGLETON);
+            registerClassBinding(bindingRegistry, ReportService, ReportService, Lifetime.SINGLETON);
+            registerClassBinding(bindingRegistry, "UnitOfWorkInterface", UnitOfWork, Lifetime.REQUEST_SCOPED);
+
+            const refusal = captureCaptiveDependency(buildValidator({
+                classMetadataEntries: [dashboardMetadata, reportServiceTakes("UnitOfWorkInterface"), unitOfWorkMetadata],
+                bindingRegistry: bindingRegistry,
+            }));
+
+            expect(refusal.singletonLabel).toBe("ReportService");
+            expect(refusal.dependencyPath.map((step) => step.label)).toEqual(["ReportService", "UnitOfWork"]);
+        });
+
+        test("a binding on the declared type name wins over a binding on the class, in the order the resolver dispatches — no capture is invented", () => {
+            // The parameter is typed `UnitOfWork`: the resolver takes the
+            // transient string-token binding of that name before it ever
+            // reaches the request-scoped binding on the class's constructor.
+            const bindingRegistry = new BindingRegistry();
+            registerClassBinding(bindingRegistry, ReportService, ReportService, Lifetime.SINGLETON);
+            registerClassBinding(bindingRegistry, "UnitOfWork", UnitOfWork, Lifetime.TRANSIENT);
+            registerClassBinding(bindingRegistry, UnitOfWork, UnitOfWork, Lifetime.REQUEST_SCOPED);
+
+            const validator = buildValidator({
+                classMetadataEntries: [reportServiceTakes("UnitOfWork", unitOfWorkMetadata.classKey), unitOfWorkMetadata],
+                bindingRegistry: bindingRegistry,
+            });
+
+            expect(() => validator.validate()).not.toThrow();
+        });
+
+        test("factories are opaque here — a singleton taking a factory-built service passes, left to the resolution-time check", () => {
+            const bindingRegistry = new BindingRegistry();
+            registerClassBinding(bindingRegistry, ReportService, ReportService, Lifetime.SINGLETON);
+            registerFactoryBinding(bindingRegistry, "AuditTrailInterface", Lifetime.TRANSIENT);
+
+            const validator = buildValidator({
+                classMetadataEntries: [reportServiceTakes("AuditTrailInterface")],
+                bindingRegistry: bindingRegistry,
+            });
+
+            expect(() => validator.validate()).not.toThrow();
+        });
+
+        test("graphs without a singleton above the request-scoped registration pass", () => {
+            // AuditTrail (transient) → UnitOfWork (request-scoped) → ReportService
+            // (singleton) → Clock (framework instance): every request-scoped
+            // edge here has no singleton holding it.
+            const auditTrailMetadata = createTestClassMetadata({
+                className: "AuditTrail",
+                constructorParameters: [
+                    createTestParameterMetadata({ name: "unitOfWork", declaredTypeName: "UnitOfWorkInterface" }),
+                ],
+            });
+            const unitOfWorkTakingReports = createTestClassMetadata({
+                className: "UnitOfWork",
+                constructorParameters: [
+                    createTestParameterMetadata({ name: "reports", declaredTypeName: "ReportService", dependencyKey: "modules/test/ReportService.ts#ReportService" }),
+                ],
+            });
+            const reportServiceTakingClock = createTestClassMetadata({
+                className: "ReportService",
+                constructorParameters: [createTestParameterMetadata({ name: "clock", declaredTypeName: "Clock" })],
+            });
+            const bindingRegistry = new BindingRegistry();
+            registerClassBinding(bindingRegistry, "AuditTrailInterface", AuditTrail, Lifetime.TRANSIENT);
+            registerClassBinding(bindingRegistry, "UnitOfWorkInterface", UnitOfWork, Lifetime.REQUEST_SCOPED);
+            registerClassBinding(bindingRegistry, ReportService, ReportService, Lifetime.SINGLETON);
+            const frameworkInstanceRegistry = new FrameworkInstanceRegistry();
+            frameworkInstanceRegistry.register(AbsentImplementation, new AbsentImplementation(), "Clock");
+
+            const validator = buildValidator({
+                classMetadataEntries: [auditTrailMetadata, unitOfWorkTakingReports, reportServiceTakingClock],
+                bindingRegistry: bindingRegistry,
+                frameworkInstanceRegistry: frameworkInstanceRegistry,
+            });
+
+            expect(() => validator.validate()).not.toThrow();
+        });
+
+        test("a cycle through interface bindings, which the structural walk cannot see, ends the lifetime walk instead of looping it", () => {
+            // ReportService → AuditTrailInterface (AuditTrail) → JournalInterface
+            // (Journal) → AuditTrailInterface again. Interface-typed parameters
+            // carry no class key, so the structural walk never follows them.
+            class Journal {}
+            const auditTrailMetadata = createTestClassMetadata({
+                className: "AuditTrail",
+                constructorParameters: [createTestParameterMetadata({ name: "journal", declaredTypeName: "JournalInterface" })],
+            });
+            const journalMetadata = createTestClassMetadata({
+                className: "Journal",
+                constructorParameters: [createTestParameterMetadata({ name: "auditTrail", declaredTypeName: "AuditTrailInterface" })],
+            });
+            const bindingRegistry = new BindingRegistry();
+            registerClassBinding(bindingRegistry, ReportService, ReportService, Lifetime.SINGLETON);
+            registerClassBinding(bindingRegistry, "AuditTrailInterface", AuditTrail, Lifetime.TRANSIENT);
+            registerClassBinding(bindingRegistry, "JournalInterface", Journal, Lifetime.TRANSIENT);
+
+            const validator = buildValidator({
+                classMetadataEntries: [reportServiceTakes("AuditTrailInterface"), auditTrailMetadata, journalMetadata],
+                bindingRegistry: bindingRegistry,
+            });
+
+            expect(() => validator.validate()).not.toThrow();
+        });
+
+        test("a binding token whose name several scanned classes share does not fail the boot — the resolver matches tokens by identity", () => {
+            // bind(Repository, CalendarRepository) where two scanned classes are
+            // named Repository. Only the token is ambiguous; the implementation
+            // is not, and the resolver never looks a token up by name.
+            class Repository {}
+            class CalendarRepository {}
+            const bindingRegistry = new BindingRegistry();
+            registerClassBinding(bindingRegistry, Repository, CalendarRepository, Lifetime.TRANSIENT);
+
+            const validator = buildValidator({
+                classMetadataEntries: [
+                    createTestClassMetadata({ className: "Repository", filePath: "modules/Calendar/Repository.ts" }),
+                    createTestClassMetadata({ className: "Repository", filePath: "shared/Repository.ts" }),
+                    createTestClassMetadata({ className: "CalendarRepository" }),
+                ],
+                bindingRegistry: bindingRegistry,
+            });
+
+            expect(() => validator.validate()).not.toThrow();
+        });
+
+        test("in a compiled build classes are matched by identity, so the capture is caught even when minification gave both classes one name", () => {
+            const mangledSingleton = class {};
+            const mangledRequestScoped = class {};
+            Object.defineProperty(mangledSingleton, "name", { value: "a" });
+            Object.defineProperty(mangledRequestScoped, "name", { value: "a" });
+
+            const singletonMetadata = createTestClassMetadata({
+                className: "ReportService",
+                constructorParameters: [
+                    createTestParameterMetadata({ name: "unitOfWork", declaredTypeName: "UnitOfWork", dependencyKey: unitOfWorkMetadata.classKey }),
+                ],
+            });
+            const bindingRegistry = new BindingRegistry();
+            registerClassBinding(bindingRegistry, mangledSingleton, mangledSingleton, Lifetime.SINGLETON);
+            registerClassBinding(bindingRegistry, mangledRequestScoped, mangledRequestScoped, Lifetime.REQUEST_SCOPED);
+
+            const refusal = captureCaptiveDependency(buildValidator({
+                classMetadataEntries: [singletonMetadata, unitOfWorkMetadata],
+                bindingRegistry: bindingRegistry,
+                compiledClassRegistry: {
+                    byClassKey: new Map([
+                        [singletonMetadata.classKey, mangledSingleton],
+                        [unitOfWorkMetadata.classKey, mangledRequestScoped],
+                    ]),
+                    byConstructor: new Map([
+                        [mangledSingleton, singletonMetadata.classKey],
+                        [mangledRequestScoped, unitOfWorkMetadata.classKey],
+                    ]),
+                    moduleEntries: [],
+                },
+            }));
+
+            expect(refusal.singletonLabel).toBe("ReportService");
+            expect(refusal.requestScopedLabel).toBe("UnitOfWork");
+        });
+
+        test("ServiceContainer.validateGraph() refuses the capture from the container's own registrations", () => {
+            const container = createTestServiceContainerWith({
+                classMetadataEntries: [reportServiceTakes("RequestAuditTrail")],
+            });
+            container.singleton(ReportService, ReportService);
+            container.registerFrameworkRequestScopedFactory(AbsentImplementation, () => new AbsentImplementation(), "RequestAuditTrail");
+
+            expect(() => container.validateGraph()).toThrow(CaptiveDependencyError);
+            expect(() => container.validateGraph()).toThrow(
+                "Singleton 'ReportService' depends on request-scoped 'RequestAuditTrail': " +
+                "ReportService (singleton) -> RequestAuditTrail (request-scoped)."
+            );
         });
     });
 });
