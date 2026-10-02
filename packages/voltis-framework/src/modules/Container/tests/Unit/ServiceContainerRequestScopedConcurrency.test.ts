@@ -198,13 +198,13 @@ describe("ServiceContainer request-scoped resolution under concurrency", () => {
         test("a request-scoped factory cycle first resolved from both ends at once throws for both callers, instead of each waiting on the other", async () => {
             // Each factory parks before crossing to the other, so both
             // constructions are in flight before either needs the other's.
-            // The two resolutions carry separate detectors, so the cycle is
-            // on neither stack alone: the draft's resolution crosses first
+            // The two resolutions carry separate resolution paths, so the cycle
+            // is on neither path alone: the draft's resolution crosses first
             // and waits on the snapshot's construction, then the snapshot's
             // is refused the reverse wait. Both callers therefore receive
             // that one error, whose path starts on the snapshot's side — a
             // path the draft's caller could never see from a cycle caught on
-            // its own stack. Without the cross-resolution check this hangs
+            // its own path. Without the cross-resolution check this hangs
             // rather than throws, and the runner's per-test timeout is what
             // fails it.
             const container = createTestServiceContainer();

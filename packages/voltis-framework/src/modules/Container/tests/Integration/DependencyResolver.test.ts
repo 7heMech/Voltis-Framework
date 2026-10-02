@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildFixtureDependencyMap, fixtureUserlandBasePath } from "@voltis/modules/Testing/Internal/Container/FixtureUserlandHelpers";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { createTestClassMetadata, createTestParameterMetadata } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 class FrameworkStubService
 {
@@ -194,6 +195,56 @@ describe("DependencyResolver integration", () => {
 
             expect(cycleA?.constructorParameters[0]?.dependencyKey).toBe("modules/Cycle/CycleB.ts#CycleB");
             expect(cycleB?.constructorParameters[0]?.dependencyKey).toBe("modules/Cycle/CycleA.ts#CycleA");
+        });
+    });
+
+    describe("constructor-injection cycles at resolution time", () => {
+        test("a constructor-injection cycle through class bindings throws when resolved, naming the class-key path — each class's arguments resolve from its own position", async () => {
+            // JournalPoster's constructor takes the LedgerToken service and
+            // LedgerReader's takes the JournalToken one. The second
+            // JournalPoster is found on the path only because LedgerReader's
+            // arguments resolve from the position constructing it, which
+            // descends from the one constructing JournalPoster. Bound by
+            // string token so the resolution recurses synchronously: were
+            // that position ever lost, the unbounded recursion would overflow
+            // the stack and fail here at once. A class reached by its class
+            // key yields to the microtask queue at every step instead, so the
+            // same loss would starve the per-test timer and hang the run.
+            const journalKey = "modules/Accounts/JournalPoster.ts#JournalPoster";
+            const ledgerKey = "modules/Accounts/LedgerReader.ts#LedgerReader";
+
+            class JournalPoster
+            {
+                public constructor(public readonly ledger: unknown) {}
+            }
+
+            class LedgerReader
+            {
+                public constructor(public readonly journal: unknown) {}
+            }
+
+            const container = new ServiceContainer({
+                basePath: process.cwd(),
+                dependencyMap: new Map([
+                    [journalKey, createTestClassMetadata({
+                        className: "JournalPoster",
+                        classKey: journalKey,
+                        constructorParameters: [createTestParameterMetadata({ name: "ledger", declaredTypeName: "LedgerToken" })],
+                    })],
+                    [ledgerKey, createTestClassMetadata({
+                        className: "LedgerReader",
+                        classKey: ledgerKey,
+                        constructorParameters: [createTestParameterMetadata({ name: "journal", declaredTypeName: "JournalToken" })],
+                    })],
+                ]),
+                classNameIndex: new Map([["JournalPoster", [journalKey]], ["LedgerReader", [ledgerKey]]]),
+            });
+            container.bind("JournalToken", JournalPoster);
+            container.bind("LedgerToken", LedgerReader);
+
+            await expect(container.resolve("JournalToken")).rejects.toThrow(
+                `Circular dependency detected while resolving services: ${journalKey} -> ${ledgerKey} -> ${journalKey}`
+            );
         });
     });
 });

@@ -503,9 +503,9 @@ describe("ServiceContainer integration", () => {
 
         describe("cycle detection across factory boundaries", () => {
             // Regression for a bug where factory-to-factory cycles were silently
-            // undetected. `DependencyResolver.resolve()` created a fresh cycle detector
+            // undetected. `DependencyResolver.resolve()` starts a fresh resolution path
             // per call, and `context.resolve(...)` inside a factory went through the
-            // public resolve path — discarding the caller's detector. The documented
+            // public `resolve()` — discarding the caller's resolution path. The documented
             // "Circular dependency detected" error never fired: transient factories
             // stack-overflowed and singleton factories deadlocked via the in-flight
             // promise coalescing.
@@ -534,21 +534,29 @@ describe("ServiceContainer integration", () => {
                     return { marker: "B", other: await context.resolve("SingletonCycleA") };
                 });
 
-                await expect(container.resolve("SingletonCycleA")).rejects.toThrow(
+                // Settled with a plain await so a regression into the deadlock fails on
+                // the per-test timeout — `expect(...).rejects` drains the event loop
+                // inside the call and would hang the run instead.
+                const outcome = await container.resolve("SingletonCycleA").then(
+                    () => "fulfilled",
+                    (failure: unknown) => String(failure)
+                );
+
+                expect(outcome).toMatch(
                     /Circular dependency detected.*factory:string:SingletonCycleA.*factory:string:SingletonCycleA/s
                 );
             });
 
             test("a singleton factory cycle first resolved from both ends at once throws for both callers instead of deadlocking via the in-flight singleton map", async () => {
                 // Regression: two top-level resolutions carry separate
-                // detectors, so the cycle sat on neither stack alone — each
+                // resolution paths, so the cycle sat on neither path alone — each
                 // waited on the other's in-flight construction and both hung.
                 // Each factory parks before crossing so that both
                 // constructions are in flight first; A's resolution crosses
                 // first and waits, B's is refused the reverse wait, and both
                 // callers receive that one error — its path starting on B's
                 // side, which A's caller could never see from a cycle caught
-                // on its own stack.
+                // on its own path.
                 const container = createTestServiceContainer();
 
                 container.bindFactorySingleton("ConcurrentCycleA", async (context) => {
@@ -576,10 +584,10 @@ describe("ServiceContainer integration", () => {
                 ]);
             });
 
-            test("mixed class → factory → class cycles are caught by the shared detector", async () => {
+            test("mixed class → factory → class cycles are caught along the one resolution path", async () => {
                 // A class binding that depends (via factory) on a class that depends back
-                // on the original class. The cycle now spans two binding kinds — the
-                // detector is shared so it still fires.
+                // on the original class. The cycle spans two binding kinds, and both
+                // resolve along the same path, so it still fires.
                 class ClassFactoryEntry
                 {
                     public constructor(public readonly nested: unknown) {}
@@ -619,8 +627,17 @@ describe("ServiceContainer integration", () => {
                     return { nested: await context.resolve(ClassFactoryEntry) };
                 });
 
-                await expect(cycleContainer.resolve("MixedCycleFactory")).rejects.toThrow(
-                    /Circular dependency detected/
+                // Settled with a plain await so a regression into a deadlock fails on
+                // the per-test timeout — `expect(...).rejects` drains the event loop
+                // inside the call and would hang the run instead.
+                const outcome = await cycleContainer.resolve("MixedCycleFactory").then(
+                    () => "fulfilled",
+                    (failure: unknown) => String(failure)
+                );
+
+                expect(outcome).toBe(
+                    "Error: Circular dependency detected while resolving services: " +
+                    `factory:string:MixedCycleFactory -> ${classKey} -> factory:string:MixedCycleFactory`
                 );
             });
         });
