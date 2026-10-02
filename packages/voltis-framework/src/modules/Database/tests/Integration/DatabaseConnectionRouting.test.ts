@@ -88,6 +88,74 @@ function buildRoutingHarness(databaseConfig: DatabaseConfigShape): RoutingHarnes
     };
 }
 
+type InterleavedOperation = "write" | "read";
+
+/**
+ * The minimum number of microtasks between the leading operation's start
+ * and the other's. Two first resolutions of the frame's request state
+ * can only overlap for the few microtasks between its cache miss and its
+ * store write, so the sweep runs well past that window and stays
+ * meaningful if the number of awaits on the resolution path changes.
+ */
+const INTERLEAVING_OFFSETS_IN_MICROTASKS: readonly number[] = Array.from({ length: 16 }, (_, offset) => offset);
+
+async function yieldMicrotasks(microtaskCount: number): Promise<void>
+{
+    for (let yielded = 0; yielded < microtaskCount; yielded += 1)
+    {
+        await Promise.resolve();
+    }
+}
+
+function startInterleavedOperation(harness: RoutingHarness, operation: InterleavedOperation): Promise<unknown>
+{
+    if (operation === "write")
+    {
+        return harness.connection.insert("the interleaved write");
+    }
+
+    return harness.connection.select("the interleaved read");
+}
+
+/**
+ * Open a fresh frame whose FIRST two operations interleave — the leading
+ * one starts, the other follows `offsetInMicrotasks` later, both still
+ * resolving the frame's request state — then, once both have settled,
+ * run a follow-up read and report the side that served it. The frame
+ * wrote before the follow-up began, so read-your-writes requires the
+ * write side at every offset.
+ */
+async function sideServingFollowUpReadAfterInterleaving(
+    leadingOperation: InterleavedOperation,
+    offsetInMicrotasks: number
+): Promise<"read" | "write">
+{
+    const harness = buildRoutingHarness(SPLIT_ENTRY_CONFIG);
+    const followingOperation: InterleavedOperation = leadingOperation === "write" ? "read" : "write";
+
+    await runInTestRequestScope(async () =>
+    {
+        const leading = startInterleavedOperation(harness, leadingOperation);
+        await yieldMicrotasks(offsetInMicrotasks);
+        const following = startInterleavedOperation(harness, followingOperation);
+
+        await Promise.all([leading, following]);
+        await harness.connection.select("the follow-up read");
+    });
+
+    if (harness.statementsOn("write").includes("the follow-up read"))
+    {
+        return "write";
+    }
+
+    if (harness.statementsOn("read").includes("the follow-up read"))
+    {
+        return "read";
+    }
+
+    throw new Error("The follow-up read ran on neither side — the interleaving harness itself is broken.");
+}
+
 describe("DatabaseConnection routing", () => {
     describe("the verb → side matrix (frameless, split entry)", () => {
         test("read-natured verbs land on the read side; every write verb, statement() and unsafeRaw land on the write side", async () => {
@@ -193,6 +261,33 @@ describe("DatabaseConnection routing", () => {
 
             expect(harness.statementsOn("write")).toEqual(["the write that flags", "read after write"]);
             expect(harness.statementsOn("read")).toEqual(["read in a fresh frame"]);
+        });
+
+        test("a write's sticky flag survives however the frame's first write and read interleave — a concurrent read never orphans it", async () => {
+            // Regression: two concurrent first resolutions of the
+            // request-scoped state each built an instance and the last
+            // store write won, so a read starting just after a write
+            // could replace the instance the write had flagged — every
+            // later read in the frame then went to the replica,
+            // silently losing read-your-writes. The concurrent read
+            // itself may land on either side; only the follow-up read,
+            // which starts after the write settled, is asserted.
+            const interleavingsThatLostTheWrite: string[] = [];
+
+            for (const leadingOperation of ["write", "read"] as const)
+            {
+                for (const offsetInMicrotasks of INTERLEAVING_OFFSETS_IN_MICROTASKS)
+                {
+                    const followUpSide = await sideServingFollowUpReadAfterInterleaving(leadingOperation, offsetInMicrotasks);
+
+                    if (followUpSide === "read")
+                    {
+                        interleavingsThatLostTheWrite.push(`${leadingOperation} first, other +${offsetInMicrotasks} microtasks`);
+                    }
+                }
+            }
+
+            expect(interleavingsThatLostTheWrite).toEqual([]);
         });
 
         test("frameless callers never see sticky — a write followed by a read outside any frame still splits", async () => {

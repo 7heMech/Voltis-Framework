@@ -1,5 +1,4 @@
 import { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
-import type { CircularDependencyDetector } from "@voltis/modules/Container/CircularDependencyDetector";
 import { ContainerDisposedError } from "@voltis/modules/Container/ContainerDisposedError";
 import { DependencyResolver } from "@voltis/modules/Container/DependencyResolver";
 import { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
@@ -7,6 +6,7 @@ import { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkIn
 import { InvocationParameterResolver } from "@voltis/modules/Container/InvocationParameterResolver";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { SingletonInstanceStore } from "@voltis/modules/Container/Lifetime/SingletonInstanceStore";
+import type { ResolutionPath } from "@voltis/modules/Container/ResolutionPath";
 import { StructuralGraphValidator } from "@voltis/modules/Container/StructuralGraphValidator";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
@@ -78,10 +78,10 @@ export class ServiceContainer
             classNameIndex: this.classNameIndex,
             singletonInstanceStore: this.singletonInstanceStore,
             compiledClassRegistry: options.compiledClassRegistry,
-            factoryRunner: (factory, requestScopedInstanceStore, circularDependencyDetector) => this.runFactory(
+            factoryRunner: (factory, requestScopedInstanceStore, factoryPath) => this.runFactory(
                 factory,
                 requestScopedInstanceStore,
-                circularDependencyDetector
+                factoryPath
             ),
         });
         this.invocationParameterResolver = new InvocationParameterResolver({
@@ -562,18 +562,19 @@ export class ServiceContainer
     private async runFactory(
         factory: ServiceFactory,
         requestScopedInstanceStore: RequestScopedInstanceStore | undefined,
-        circularDependencyDetector: CircularDependencyDetector
+        factoryPath: ResolutionPath
     ): Promise<unknown>
     {
         this.factoryExecutionDepth += 1;
 
         try
         {
-            // `context.resolve(...)` threads the outer resolution's detector through the
-            // factory boundary so cycles spanning `context.resolve` calls are caught. The
+            // `context.resolve(...)` resolves from the factory's own position on the
+            // resolution path, so cycles spanning `context.resolve` calls are caught, and
+            // calls the factory makes together each descend on a branch of their own. The
             // `context.container` escape hatch still routes through the public `resolve()`,
-            // which starts a fresh detector — that path is documented as the advanced
-            // escape hatch, and users wanting cycle detection should prefer `context.resolve`.
+            // which starts a fresh path — that path is documented as the advanced escape
+            // hatch, and users wanting cycle detection should prefer `context.resolve`.
             return await factory({
                 resolve: (token) =>
                 {
@@ -588,7 +589,7 @@ export class ServiceContainer
                     return this.dependencyResolver.resolveWithinActiveResolution(
                         token,
                         { requestScopedInstanceStore: requestScopedInstanceStore },
-                        circularDependencyDetector
+                        factoryPath
                     );
                 },
                 container: this,

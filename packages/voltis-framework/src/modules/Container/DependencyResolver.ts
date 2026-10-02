@@ -1,16 +1,17 @@
 import { isAbsolute as isAbsolutePath, relative as relativePath, resolve as resolvePath } from "node:path";
 import type { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
-import { CircularDependencyDetector } from "@voltis/modules/Container/CircularDependencyDetector";
 import type { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
 import type { FrameworkFactoryEntry } from "@voltis/modules/Container/FrameworkFactoryRegistry";
 import type { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { SingletonInstanceStore } from "@voltis/modules/Container/Lifetime/SingletonInstanceStore";
+import { ResolutionPath } from "@voltis/modules/Container/ResolutionPath";
 import type { Binding, FactoryBinding } from "@voltis/modules/Container/Types/Binding";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
 import { ClassExportKind, type ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
+import type { InFlightResolution } from "@voltis/modules/Container/Types/InFlightResolution";
 import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
@@ -29,7 +30,7 @@ import type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken"
 export type FactoryRunner = (
     factory: ServiceFactory,
     requestScopedInstanceStore: RequestScopedInstanceStore | undefined,
-    circularDependencyDetector: CircularDependencyDetector
+    resolutionPath: ResolutionPath
 ) => Promise<unknown>;
 
 export type DependencyResolverOptions = {
@@ -60,7 +61,10 @@ export class DependencyResolver
     private readonly factoryRunner: FactoryRunner;
     private readonly compiledClassRegistry: CompiledClassRegistry | null;
     private readonly loadedConstructorsByClassKey: Map<string, ServiceConstructor>;
-    private readonly inFlightSingletonResolutions: Map<string, Promise<unknown>>;
+    private readonly inFlightSingletonResolutions: Map<string, InFlightResolution>;
+    // Keyed weakly by the request's store, so a settled request's map is
+    // collected with its store rather than outliving it here.
+    private readonly inFlightRequestScopedResolutions: WeakMap<RequestScopedInstanceStore, Map<string, InFlightResolution>>;
 
     public constructor(options: DependencyResolverOptions)
     {
@@ -75,6 +79,7 @@ export class DependencyResolver
         this.compiledClassRegistry = options.compiledClassRegistry ?? null;
         this.loadedConstructorsByClassKey = new Map();
         this.inFlightSingletonResolutions = new Map();
+        this.inFlightRequestScopedResolutions = new WeakMap();
     }
 
     public async resolve<InstanceType>(
@@ -82,47 +87,49 @@ export class DependencyResolver
         resolveOptions: ResolveOptions = {}
     ): Promise<InstanceType>
     {
-        const circularDependencyDetector = new CircularDependencyDetector();
-        const instance = await this.resolveToken(token, resolveOptions, circularDependencyDetector);
+        const resolutionPath = ResolutionPath.startResolution();
+        const instance = await this.resolveToken(token, resolveOptions, resolutionPath);
         return instance as InstanceType;
     }
 
     /**
-     * Continue a resolution within an already-active cycle detector. Used by
-     * `ServiceContainer.runFactory` to build the `context.resolve` helper that threads
-     * the caller's detector into nested factory execution — without this, each call
-     * across a factory boundary would start a fresh detector and factory-to-factory
-     * cycles would go undetected (stack-overflow on transients, deadlock on singletons
-     * via the in-flight promise map).
+     * Continue a resolution from a position already on its path. Used by
+     * `ServiceContainer.runFactory` to build the `context.resolve` helper, which
+     * resolves from the factory's own position — without this, each call across a
+     * factory boundary would start a fresh path and factory-to-factory cycles would go
+     * undetected (stack-overflow on transients, deadlock on singleton and request-scoped
+     * registrations via the in-flight promise maps). Every call descends from that
+     * position independently, so calls a factory makes together each resolve on a
+     * branch of their own.
      */
     public async resolveWithinActiveResolution<InstanceType>(
         token: ServiceToken<InstanceType>,
         resolveOptions: ResolveOptions,
-        circularDependencyDetector: CircularDependencyDetector
+        resolutionPath: ResolutionPath
     ): Promise<InstanceType>
     {
-        const instance = await this.resolveToken(token, resolveOptions, circularDependencyDetector);
+        const instance = await this.resolveToken(token, resolveOptions, resolutionPath);
         return instance as InstanceType;
     }
 
     private async resolveToken(
         token: ServiceToken,
         resolveOptions: ResolveOptions,
-        circularDependencyDetector: CircularDependencyDetector
+        resolutionPath: ResolutionPath
     ): Promise<unknown>
     {
         if (typeof token === "string")
         {
-            return this.resolveStringToken(token, resolveOptions, circularDependencyDetector);
+            return this.resolveStringToken(token, resolveOptions, resolutionPath);
         }
 
-        return this.resolveConstructorToken(token, resolveOptions, circularDependencyDetector);
+        return this.resolveConstructorToken(token, resolveOptions, resolutionPath);
     }
 
     private async resolveStringToken(
         stringToken: string,
         resolveOptions: ResolveOptions,
-        circularDependencyDetector: CircularDependencyDetector
+        resolutionPath: ResolutionPath
     ): Promise<unknown>
     {
         const frameworkInstance = this.frameworkInstanceRegistry.findByTypeName(stringToken);
@@ -136,7 +143,7 @@ export class DependencyResolver
 
         if (frameworkFactoryEntry !== undefined)
         {
-            return this.instantiateViaFrameworkFactory(frameworkFactoryEntry, resolveOptions, circularDependencyDetector);
+            return this.instantiateViaFrameworkFactory(frameworkFactoryEntry, resolveOptions, resolutionPath);
         }
 
         const binding = this.bindingRegistry.findByToken(stringToken);
@@ -149,13 +156,13 @@ export class DependencyResolver
             );
         }
 
-        return this.resolveFromBinding(binding, resolveOptions, circularDependencyDetector);
+        return this.resolveFromBinding(binding, resolveOptions, resolutionPath);
     }
 
     private async resolveConstructorToken(
         constructorToken: ServiceConstructor,
         resolveOptions: ResolveOptions,
-        circularDependencyDetector: CircularDependencyDetector
+        resolutionPath: ResolutionPath
     ): Promise<unknown>
     {
         const frameworkInstance = this.frameworkInstanceRegistry.findByConstructor(constructorToken);
@@ -169,21 +176,21 @@ export class DependencyResolver
 
         if (frameworkFactoryEntry !== undefined)
         {
-            return this.instantiateViaFrameworkFactory(frameworkFactoryEntry, resolveOptions, circularDependencyDetector);
+            return this.instantiateViaFrameworkFactory(frameworkFactoryEntry, resolveOptions, resolutionPath);
         }
 
         const binding = this.bindingRegistry.findByToken(constructorToken);
 
         if (binding !== null)
         {
-            return this.resolveFromBinding(binding, resolveOptions, circularDependencyDetector);
+            return this.resolveFromBinding(binding, resolveOptions, resolutionPath);
         }
 
         return this.instantiateConcreteClass(
             constructorToken,
             Lifetime.TRANSIENT,
             resolveOptions,
-            circularDependencyDetector
+            resolutionPath
         );
     }
 
@@ -193,25 +200,25 @@ export class DependencyResolver
      * Class bindings walk the declared constructor parameters via the dependency map and
      * produce a new instance through reflection on the class itself. Factory bindings
      * delegate construction entirely to a user-supplied function; the container still
-     * owns lifetime, caching, and singleton-race coalescing but treats the instance
-     * content as opaque.
+     * owns lifetime, caching, and the coalescing of concurrent first resolutions but
+     * treats the instance content as opaque.
      */
     private async resolveFromBinding(
         binding: Binding,
         resolveOptions: ResolveOptions,
-        circularDependencyDetector: CircularDependencyDetector
+        resolutionPath: ResolutionPath
     ): Promise<unknown>
     {
         if (binding.kind === BindingKind.FACTORY)
         {
-            return this.instantiateViaFactory(binding, resolveOptions, circularDependencyDetector);
+            return this.instantiateViaFactory(binding, resolveOptions, resolutionPath);
         }
 
         return this.instantiateConcreteClass(
             binding.implementation,
             binding.lifetime,
             resolveOptions,
-            circularDependencyDetector
+            resolutionPath
         );
     }
 
@@ -219,7 +226,7 @@ export class DependencyResolver
         concreteConstructor: ServiceConstructor,
         lifetime: Lifetime,
         resolveOptions: ResolveOptions,
-        circularDependencyDetector: CircularDependencyDetector,
+        resolutionPath: ResolutionPath,
         // Optional pre-resolved class key. Callers that already know the exact class key
         // for `concreteConstructor` (e.g. `resolveByClassKey`, which enters this function
         // with the key already in hand) should pass it through here. Without this, the
@@ -254,72 +261,143 @@ export class DependencyResolver
 
         const resolutionKey = classKey ?? `constructor:${concreteConstructor.name}`;
 
-        // Enter the detector before any cache/in-flight checks so a singleton-to-singleton
-        // cycle (A depends on B, B depends on A, both singletons) is caught here rather
-        // than silently deadlocking via the shared in-flight promise below. The detector
-        // also correctly ignores concurrent resolves of the same singleton from separate
-        // top-level `resolve()` calls because each of those starts with its own fresh
-        // detector instance.
-        circularDependencyDetector.enter(resolutionKey);
+        // Descend into the key before any cache/in-flight checks so a cycle along this
+        // path (A depends on B, B depends on A) is caught here, before it could wait on
+        // its own in-flight construction below — a wait that would never end. Separate
+        // resolutions of the same key, and sibling branches of one resolution, carry
+        // paths of their own, so they never trip this check — a cached key coalesces
+        // instead, and a cycle that spans them is refused when `resolveCoalesced`
+        // checks the wait.
+        const constructionPath = resolutionPath.descendInto(resolutionKey);
+        const cachedInstance = this.findCachedInstance(lifetime, resolutionKey, resolveOptions);
 
-        try
+        if (cachedInstance !== undefined)
         {
-            const cachedInstance = this.findCachedInstance(lifetime, resolutionKey, resolveOptions);
+            return cachedInstance;
+        }
 
-            if (cachedInstance !== undefined)
-            {
-                return cachedInstance;
-            }
-
-            // Singleton race protection: coalesce concurrent resolutions of the same singleton
-            // onto a single in-flight Promise. Without this, two concurrent resolutions could
-            // both pass the cache-miss check above, construct distinct instances, and the
-            // second `storeCachedInstance` would silently overwrite the first — violating the
-            // singleton guarantee. Creating and storing the Promise is synchronous (no await
-            // in between), so concurrent callers always see an existing in-flight entry.
-            if (lifetime === Lifetime.SINGLETON)
-            {
-                const existingResolution = this.inFlightSingletonResolutions.get(resolutionKey);
-
-                if (existingResolution !== undefined)
-                {
-                    return await existingResolution;
-                }
-
-                const resolutionPromise = this.performInstantiation(
-                    concreteConstructor,
-                    classKey,
-                    lifetime,
-                    resolutionKey,
-                    resolveOptions,
-                    circularDependencyDetector
-                );
-
-                this.inFlightSingletonResolutions.set(resolutionKey, resolutionPromise);
-
-                try
-                {
-                    return await resolutionPromise;
-                }
-                finally
-                {
-                    this.inFlightSingletonResolutions.delete(resolutionKey);
-                }
-            }
-
-            return await this.performInstantiation(
+        return await this.resolveCoalesced(
+            lifetime,
+            resolutionKey,
+            resolveOptions,
+            constructionPath,
+            () => this.performInstantiation(
                 concreteConstructor,
                 classKey,
                 lifetime,
                 resolutionKey,
                 resolveOptions,
-                circularDependencyDetector
-            );
+                constructionPath
+            )
+        );
+    }
+
+    /**
+     * Coalesce concurrent first resolutions of one cached registration onto
+     * a single construction. Without it, two resolutions could both miss the
+     * cache and each construct an instance, and the second cache write would
+     * silently replace the first: two callers holding different singletons,
+     * or two instances of a request-scoped service with state written to the
+     * one the rest of the request no longer sees. The construction is started
+     * and recorded synchronously (no await in between), so every later
+     * concurrent caller finds it.
+     *
+     * Coalescing is scoped exactly like caching — process-wide for
+     * singletons, per request-scoped store for request-scoped registrations,
+     * never across two requests. A transient registration, or a
+     * request-scoped one resolved without a store, caches nowhere and
+     * constructs per call. A construction that fails rejects every caller
+     * waiting on it, and its entry is cleared, so the next resolution
+     * retries.
+     *
+     * A caller about to wait on a construction another position started
+     * checks the wait on its own path first, which refuses a wait that would
+     * close a cycle across concurrent resolutions — a cyclic graph whose ends
+     * are first resolved at the same moment fails loud instead of leaving
+     * each waiting on the other.
+     */
+    private async resolveCoalesced(
+        lifetime: Lifetime,
+        resolutionKey: string,
+        resolveOptions: ResolveOptions,
+        constructionPath: ResolutionPath,
+        construct: () => Promise<unknown>
+    ): Promise<unknown>
+    {
+        const inFlightResolutions = this.findInFlightResolutionsFor(lifetime, resolveOptions);
+
+        if (inFlightResolutions === null)
+        {
+            return await construct();
+        }
+
+        const existingResolution = inFlightResolutions.get(resolutionKey);
+
+        if (existingResolution !== undefined)
+        {
+            constructionPath.beginWaitingOn(existingResolution);
+
+            try
+            {
+                return await existingResolution.settlement;
+            }
+            finally
+            {
+                constructionPath.endWaitingOn();
+            }
+        }
+
+        const startedResolution: InFlightResolution = {
+            settlement: construct(),
+            originatingPath: constructionPath,
+        };
+
+        inFlightResolutions.set(resolutionKey, startedResolution);
+
+        try
+        {
+            return await startedResolution.settlement;
         }
         finally
         {
-            circularDependencyDetector.exit(resolutionKey);
+            inFlightResolutions.delete(resolutionKey);
         }
+    }
+
+    /**
+     * The in-flight constructions a resolution of this lifetime coalesces
+     * onto — the one process-wide map for singletons, the map kept for the
+     * request's store for request-scoped registrations — or null when the
+     * resolution caches nowhere and so has nothing to share.
+     */
+    private findInFlightResolutionsFor(
+        lifetime: Lifetime,
+        resolveOptions: ResolveOptions
+    ): Map<string, InFlightResolution> | null
+    {
+        if (lifetime === Lifetime.SINGLETON)
+        {
+            return this.inFlightSingletonResolutions;
+        }
+
+        const requestScopedInstanceStore = resolveOptions.requestScopedInstanceStore;
+
+        if (lifetime !== Lifetime.REQUEST_SCOPED || requestScopedInstanceStore === undefined)
+        {
+            return null;
+        }
+
+        const storeResolutions = this.inFlightRequestScopedResolutions.get(requestScopedInstanceStore);
+
+        if (storeResolutions !== undefined)
+        {
+            return storeResolutions;
+        }
+
+        const createdStoreResolutions = new Map<string, InFlightResolution>();
+        this.inFlightRequestScopedResolutions.set(requestScopedInstanceStore, createdStoreResolutions);
+
+        return createdStoreResolutions;
     }
 
     private async performInstantiation(
@@ -328,36 +406,46 @@ export class DependencyResolver
         lifetime: Lifetime,
         resolutionKey: string,
         resolveOptions: ResolveOptions,
-        circularDependencyDetector: CircularDependencyDetector
+        constructionPath: ResolutionPath
     ): Promise<unknown>
     {
-        const classMetadata = classKey === null ? null : (this.dependencyMap.get(classKey) ?? null);
-        const constructorArguments = classMetadata === null
-            ? []
-            : await this.resolveConstructorArguments(classMetadata, resolveOptions, circularDependencyDetector);
+        try
+        {
+            const classMetadata = classKey === null ? null : (this.dependencyMap.get(classKey) ?? null);
+            const constructorArguments = classMetadata === null
+                ? []
+                : await this.resolveConstructorArguments(classMetadata, resolveOptions, constructionPath);
 
-        // By the time we reach `performInstantiation`, upstream
-        // resolution has already mapped any abstract token to its
-        // concrete binding. `ServiceConstructor` is `abstract new`
-        // because the public token type must accept abstract base
-        // classes (Clock, Repository, etc.); the narrowed cast here
-        // expresses that this specific call site receives the
-        // concrete subset — i.e. something we can actually `new`.
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const concrete = concreteConstructor as new (...args: any[]) => unknown;
-        const instance = new concrete(...constructorArguments);
+            // By the time we reach `performInstantiation`, upstream
+            // resolution has already mapped any abstract token to its
+            // concrete binding. `ServiceConstructor` is `abstract new`
+            // because the public token type must accept abstract base
+            // classes (Clock, Repository, etc.); the narrowed cast here
+            // expresses that this specific call site receives the
+            // concrete subset — i.e. something we can actually `new`.
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const concrete = concreteConstructor as new (...args: any[]) => unknown;
+            const instance = new concrete(...constructorArguments);
 
-        this.storeCachedInstance(lifetime, resolutionKey, instance, resolveOptions);
+            this.storeCachedInstance(lifetime, resolutionKey, instance, resolveOptions);
 
-        return instance;
+            return instance;
+        }
+        finally
+        {
+            // Settled in the same synchronous step that caches the instance,
+            // so no caller can receive the instance while its key still
+            // counts as under construction.
+            constructionPath.markConstructionSettled();
+        }
     }
 
     /**
      * Resolve a framework-owned factory entry with full lifetime and caching semantics.
      *
      * Builds a synthetic `FactoryBinding` from the registry entry so that the existing
-     * `instantiateViaFactory` path — which already owns lifetime dispatch, singleton
-     * race coalescing, and request-scoped caching — handles the execution. The resolution
+     * `instantiateViaFactory` path — which already owns lifetime dispatch, caching, and
+     * the coalescing of concurrent first resolutions — handles the execution. The resolution
      * key is derived from the `typeName` string (a string that is unique, minification-safe,
      * and stable across boots) rather than from a constructor reference whose name may be
      * mangled in a production bundle.
@@ -365,7 +453,7 @@ export class DependencyResolver
     private async instantiateViaFrameworkFactory(
         entry: FrameworkFactoryEntry,
         resolveOptions: ResolveOptions,
-        circularDependencyDetector: CircularDependencyDetector
+        resolutionPath: ResolutionPath
     ): Promise<unknown>
     {
         const syntheticBinding: FactoryBinding = {
@@ -375,15 +463,16 @@ export class DependencyResolver
             lifetime: entry.lifetime,
         };
 
-        return this.instantiateViaFactory(syntheticBinding, resolveOptions, circularDependencyDetector);
+        return this.instantiateViaFactory(syntheticBinding, resolveOptions, resolutionPath);
     }
 
     /**
      * Resolve a factory binding with full lifetime / caching / race-coalescing semantics.
      *
-     * Structurally mirrors `instantiateConcreteClass` — cache lookup, singleton race
-     * protection, cache store — but produces the instance by invoking the user-supplied
-     * factory via `factoryRunner` rather than by constructing the class directly.
+     * Structurally mirrors `instantiateConcreteClass` — cache lookup, coalescing of
+     * concurrent first resolutions, cache store — but produces the instance by invoking
+     * the user-supplied factory via `factoryRunner` rather than by constructing the class
+     * directly.
      * The resolution key is derived from the binding token (not from any produced class),
      * so lifetime semantics are keyed to what the user registered, not to whatever the
      * factory happens to return.
@@ -391,85 +480,67 @@ export class DependencyResolver
     private async instantiateViaFactory(
         factoryBinding: FactoryBinding,
         resolveOptions: ResolveOptions,
-        circularDependencyDetector: CircularDependencyDetector
+        resolutionPath: ResolutionPath
     ): Promise<unknown>
     {
         const resolutionKey = this.buildFactoryResolutionKey(factoryBinding);
 
-        // Enter the detector before any cache/in-flight checks so a factory-to-factory
+        // Descend into the key before any cache/in-flight checks so a factory-to-factory
         // cycle (A's factory calls context.resolve(B); B's factory calls context.resolve(A))
-        // is caught here rather than silently deadlocking through the in-flight singleton
-        // map or stack-overflowing through infinite transient recursion. The detector is
-        // threaded through `ServiceContainer.runFactory` so nested context.resolve calls
-        // reuse this same detector instance across factory boundaries.
-        circularDependencyDetector.enter(resolutionKey);
+        // is caught here rather than silently deadlocking through an in-flight map or
+        // stack-overflowing through infinite transient recursion. The factory runs at
+        // this construction's position, and `ServiceContainer.runFactory` resolves every
+        // nested context.resolve call from it, so the path carries across factory
+        // boundaries — one branch per call.
+        const constructionPath = resolutionPath.descendInto(resolutionKey);
+        const cachedInstance = this.findCachedInstance(factoryBinding.lifetime, resolutionKey, resolveOptions);
 
-        try
+        if (cachedInstance !== undefined)
         {
-            const cachedInstance = this.findCachedInstance(factoryBinding.lifetime, resolutionKey, resolveOptions);
+            return cachedInstance;
+        }
 
-            if (cachedInstance !== undefined)
-            {
-                return cachedInstance;
-            }
-
-            if (factoryBinding.lifetime === Lifetime.SINGLETON)
-            {
-                const existingResolution = this.inFlightSingletonResolutions.get(resolutionKey);
-
-                if (existingResolution !== undefined)
-                {
-                    return await existingResolution;
-                }
-
-                const resolutionPromise = this.performFactoryInstantiation(
-                    factoryBinding,
-                    resolutionKey,
-                    resolveOptions,
-                    circularDependencyDetector
-                );
-
-                this.inFlightSingletonResolutions.set(resolutionKey, resolutionPromise);
-
-                try
-                {
-                    return await resolutionPromise;
-                }
-                finally
-                {
-                    this.inFlightSingletonResolutions.delete(resolutionKey);
-                }
-            }
-
-            return await this.performFactoryInstantiation(
+        return await this.resolveCoalesced(
+            factoryBinding.lifetime,
+            resolutionKey,
+            resolveOptions,
+            constructionPath,
+            () => this.performFactoryInstantiation(
                 factoryBinding,
                 resolutionKey,
                 resolveOptions,
-                circularDependencyDetector
-            );
-        }
-        finally
-        {
-            circularDependencyDetector.exit(resolutionKey);
-        }
+                constructionPath
+            )
+        );
     }
 
     private async performFactoryInstantiation(
         factoryBinding: FactoryBinding,
         resolutionKey: string,
         resolveOptions: ResolveOptions,
-        circularDependencyDetector: CircularDependencyDetector
+        constructionPath: ResolutionPath
     ): Promise<unknown>
     {
-        const instance = await this.factoryRunner(
-            factoryBinding.factory,
-            resolveOptions.requestScopedInstanceStore,
-            circularDependencyDetector
-        );
+        try
+        {
+            const instance = await this.factoryRunner(
+                factoryBinding.factory,
+                resolveOptions.requestScopedInstanceStore,
+                constructionPath
+            );
 
-        this.storeCachedInstance(factoryBinding.lifetime, resolutionKey, instance, resolveOptions);
+            this.storeCachedInstance(factoryBinding.lifetime, resolutionKey, instance, resolveOptions);
 
-        return instance;
+            return instance;
+        }
+        finally
+        {
+            // Settled in the same synchronous step that caches the instance:
+            // the factory's context outlives the factory, and a resolve issued
+            // through it afterwards — a lazy resolver the instance carries —
+            // must find this key no longer under construction.
+            constructionPath.markConstructionSettled();
+        }
     }
 
     private buildFactoryResolutionKey(factoryBinding: FactoryBinding): string
@@ -501,7 +572,7 @@ export class DependencyResolver
     private async resolveConstructorArguments(
         classMetadata: ClassMetadata,
         resolveOptions: ResolveOptions,
-        circularDependencyDetector: CircularDependencyDetector
+        resolutionPath: ResolutionPath
     ): Promise<unknown[]>
     {
         const resolvedArguments: unknown[] = [];
@@ -513,7 +584,7 @@ export class DependencyResolver
                     parameterMetadata,
                     classMetadata,
                     resolveOptions,
-                    circularDependencyDetector
+                    resolutionPath
                 )
             );
         }
@@ -523,13 +594,13 @@ export class DependencyResolver
 
     /**
      * Public entry point for resolving a single parameter value during a method invocation
-     * (e.g. controller action arguments). Creates a fresh cycle detector internally since each
+     * (e.g. controller action arguments). Starts a fresh resolution path internally since each
      * top-level invocation parameter is an independent resolution subtree — any genuine cycle
      * will be caught inside the parameter's own subtree via `resolveConstructorArguments`.
      *
      * This is the method callers outside the container (e.g. `InvocationParameterResolver`)
      * should use. The internal `resolveParameter` helper is kept private so external callers
-     * cannot pass in mismatched `CircularDependencyDetector` instances.
+     * cannot pass in a path belonging to an unrelated resolution.
      */
     public async resolveInvocationParameter(
         parameterMetadata: ParameterMetadata,
@@ -537,12 +608,12 @@ export class DependencyResolver
         resolveOptions: ResolveOptions
     ): Promise<unknown>
     {
-        const circularDependencyDetector = new CircularDependencyDetector();
+        const resolutionPath = ResolutionPath.startResolution();
         return this.resolveParameter(
             parameterMetadata,
             owningClassMetadata,
             resolveOptions,
-            circularDependencyDetector
+            resolutionPath
         );
     }
 
@@ -550,7 +621,7 @@ export class DependencyResolver
         parameterMetadata: ParameterMetadata,
         owningClassMetadata: ClassMetadata,
         resolveOptions: ResolveOptions,
-        circularDependencyDetector: CircularDependencyDetector
+        resolutionPath: ResolutionPath
     ): Promise<unknown>
     {
         if (parameterMetadata.isPrimitive)
@@ -606,7 +677,7 @@ export class DependencyResolver
 
         if (frameworkFactoryEntry !== undefined)
         {
-            return this.instantiateViaFrameworkFactory(frameworkFactoryEntry, resolveOptions, circularDependencyDetector);
+            return this.instantiateViaFrameworkFactory(frameworkFactoryEntry, resolveOptions, resolutionPath);
         }
 
         if (this.bindingRegistry.has(parameterMetadata.declaredTypeName))
@@ -614,7 +685,7 @@ export class DependencyResolver
             return this.resolveStringToken(
                 parameterMetadata.declaredTypeName,
                 resolveOptions,
-                circularDependencyDetector
+                resolutionPath
             );
         }
 
@@ -623,7 +694,7 @@ export class DependencyResolver
             return this.resolveByClassKey(
                 parameterMetadata.dependencyKey,
                 resolveOptions,
-                circularDependencyDetector
+                resolutionPath
             );
         }
 
@@ -642,7 +713,7 @@ export class DependencyResolver
     private async resolveByClassKey(
         classKey: string,
         resolveOptions: ResolveOptions,
-        circularDependencyDetector: CircularDependencyDetector
+        resolutionPath: ResolutionPath
     ): Promise<unknown>
     {
         const classMetadata = this.dependencyMap.get(classKey);
@@ -665,14 +736,14 @@ export class DependencyResolver
 
         if (constructorBinding !== null)
         {
-            return this.resolveFromBinding(constructorBinding, resolveOptions, circularDependencyDetector);
+            return this.resolveFromBinding(constructorBinding, resolveOptions, resolutionPath);
         }
 
         return this.instantiateConcreteClass(
             concreteConstructor,
             Lifetime.TRANSIENT,
             resolveOptions,
-            circularDependencyDetector,
+            resolutionPath,
             classKey
         );
     }

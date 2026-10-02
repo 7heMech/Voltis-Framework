@@ -19,7 +19,9 @@ import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifet
  * settles is rolled back, its connection returned to the pool, and
  * the leak named in a warning. And the open-stream registry, the same
  * net for the other object that holds a connection across awaits: a
- * stream nobody finished iterating is closed when the request settles.
+ * stream outside any transaction that nobody finished iterating is
+ * closed when the request settles — a stream inside a transaction is
+ * that transaction's to close, at its settlement, and never registers.
  * All three ride a request-scoped SERVICE rather than a channel
  * context deliberately — the instance store exists in every frame
  * kind, so they behave identically for HTTP, console, and out-of-band
@@ -80,10 +82,14 @@ export class DatabaseRequestState
     }
 
     /**
-     * One disposal listener for both registries. Streams are swept
-     * FIRST: a stream opened inside a manual transaction holds that
-     * transaction's own connection, and the rollback about to be sent
-     * on it is a statement the session refuses while a stream is open.
+     * One disposal listener for both registries. The two halves never
+     * share a connection, so neither waits on the other and the order
+     * between them carries no weight: only pooled streams register,
+     * each on its own pooled connection, while a stream opened inside a
+     * transaction is closed by that transaction's settlement, which
+     * takes the stream's slot before sending its terminal statement. A
+     * leaked manual transaction's sweep-time rollback therefore closes
+     * its own stream first, with no entry here.
      */
     private armDisposalSweep(store: RequestScopedInstanceStore): void
     {
