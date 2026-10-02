@@ -382,26 +382,6 @@ describe("DatabaseRequestState", () => {
             expect(databaseWarnings(capturedLogs)).toEqual([]);
         });
 
-        test("streams are swept BEFORE manual transactions — a stream holds the connection the rollback needs", async () => {
-            // The rollback is a statement, and a session refuses every
-            // statement while a stream is open on it, so the order here
-            // is what makes the transaction half of the sweep work at all.
-            const capturedLogs = captureLogs();
-            const requestState = new DatabaseRequestState();
-            const store = new RequestScopedInstanceStore();
-
-            requestState.registerOpenManualTransaction(stubOpenTransaction(), store);
-            requestState.registerOpenStream(stubOpenStream(), store);
-            store.dispose();
-            await log().flush();
-
-            const sweptSubjects = databaseWarnings(capturedLogs).map(
-                (message) => (message.startsWith("A stream on") ? "stream" : "manual transaction")
-            );
-
-            expect(sweptSubjects).toEqual(["stream", "manual transaction"]);
-        });
-
         test("a close that fails is reported and the sweep carries on to the next stream", async () => {
             const capturedLogs = captureLogs();
             const requestState = new DatabaseRequestState();

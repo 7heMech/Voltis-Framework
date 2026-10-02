@@ -9,6 +9,7 @@ import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/R
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
+import { archive } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import {
     CapturingTransport,
@@ -21,6 +22,9 @@ import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnec
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 ensureTestLoggerBootstrapped();
+
+/** A stream's own projection, scripted with more rows than one pull takes, so the stream stays open. */
+const STREAM_PROJECTION_TEXT = "\"archive\".\"id\" as \"c0\"";
 
 type ManualHarness = {
     readonly manager: DatabaseManager;
@@ -419,6 +423,57 @@ describe("manual transactions — caller-owned settlement", () => {
             expect(leakWarnings[0]?.levelName).toBe("WARN");
             expect(leakWarnings[0]?.context["connection"]).toBe("primary");
             expect(typeof leakWarnings[0]?.context["openForMs"]).toBe("number");
+        });
+
+        test("a leaked handle still holding its own open stream is swept cleanly — settlement closes the stream before the rollback, so the stream needs no entry in the net", async () => {
+            // A stream inside a transaction never registers with the
+            // request's net: its connection is the transaction's. The
+            // sweep rolls the transaction back through the ordinary settle
+            // path, which takes the stream's slot before sending ROLLBACK,
+            // so the session never refuses the rollback for the open stream.
+            const capturedLogs = captureLogs();
+            const harness = buildHarness((fakeConnection) =>
+            {
+                fakeConnection.scriptResultFor(STREAM_PROJECTION_TEXT, {
+                    rows: [{ c0: 1 }, { c0: 2 }],
+                    affectedCount: 2,
+                    columnNames: ["c0"],
+                });
+            });
+            const store = new RequestScopedInstanceStore();
+
+            await runInTestRequestScope(async () =>
+            {
+                const leakedTransaction = await harness.connection.beginTransaction();
+                const abandonedStream = leakedTransaction.from(archive).select(archive.id).stream({ batchSize: 1 });
+
+                await abandonedStream.next();
+                // Deliberately neither the stream nor the handle is ended.
+            }, { store });
+
+            store.dispose();
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            await log().flush();
+
+            // The cursor open is not an executed statement, so the
+            // rollback follows the begin directly.
+            expect(harness.openedConnections[0]?.openedCursors[0]?.isClosed).toBe(true);
+            expect(harness.textsOf(0)).toEqual(["begin", "rollback"]);
+            expect(harness.connection.stats().write.inUse).toBe(0);
+
+            const warnings = capturedLogs.records()
+                .filter((record) => record.levelName === "WARN")
+                .map((record) => record.message);
+
+            // One request-settlement leak, and it is the transaction's —
+            // the net's own stream sweep never saw this stream.
+            expect(warnings.filter((message) => message.includes("still open when its request settled"))).toEqual([
+                expect.stringContaining("A manual transaction on 'primary'"),
+            ]);
+            expect(warnings.some(
+                (message) => message.includes("still open when the transaction reached its own commit or rollback")
+            )).toBe(true);
+            expect(warnings.some((message) => message.includes("failed"))).toBe(false);
         });
 
         test("a handle settled before the request ends draws no warning — the net only reports leaks", async () => {
