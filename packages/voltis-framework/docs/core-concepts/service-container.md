@@ -246,7 +246,7 @@ container.bindFactorySingleton("InvoiceRenderer", async (context: FactoryResolut
 ```
 
 - **`context.resolve(token)`** — The preferred API for resolving other services inside a factory. It automatically threads the active request-scoped store so request-scoped dependencies are shared correctly within one request. Accepts an optional type parameter (`context.resolve<HttpClientInterface>("HttpClientInterface")`) so string-token resolves stay type-safe without a manual cast.
-- **`context.container`** — The underlying `ServiceContainer` for the rare cases you need something beyond `resolve` (e.g. `context.container.has(...)`).
+- **`context.container`** — The underlying `ServiceContainer` for the rare cases you need something beyond `resolve` (e.g. `context.container.has(...)`). Do not resolve a factory's dependencies through it: `context.container.resolve(...)` starts a fresh resolution outside cycle detection — see [What Cycle Detection Cannot See](#what-cycle-detection-cannot-see).
 - **`context.requestScopedInstanceStore`** — Whether this is defined depends on the top-level `container.resolve(...)` call that triggered this factory, not on the factory's own lifetime. If the caller passed a store (e.g. during HTTP request handling), it's forwarded here regardless of whether the factory is transient, singleton, or request-scoped. If the caller didn't pass one (e.g. during module `boot()` or any plain `container.resolve(token)`), this is `undefined`. Most factories should just use `context.resolve(...)`, which handles the threading automatically.
 
 ### Sync and Async Factories
@@ -273,7 +273,35 @@ Factories are a narrow escape hatch for construction. Three rules the container 
 
 2. **Concurrent resolutions are coalesced.** If two callers resolve a singleton-factory binding at the same moment, the container invokes the factory exactly once and both receive the same instance. Request-scoped factories coalesce the same way within one request: concurrent resolutions against the same request's store share one invocation, while separate requests — and resolutions with no store — never share. You do not need to add your own locking inside the factory.
 
-3. **Cycles are detected.** If factory A resolves factory B which resolves factory A (directly or transitively), the container throws a `Circular dependency detected` error with the full cycle path. Cycle detection is shared with normal class-based DI, so any mixed cycle (class → factory → class) is caught too — as is a cycle whose two ends are first resolved at the same moment, which would otherwise leave each construction waiting on the other's: both callers receive the error instead. Each `context.resolve(...)` call is tracked on a branch of its own, so a factory may resolve several dependencies at once — `await Promise.all([context.resolve(A), context.resolve(B)])` — without the branches mistaking each other, or a dependency they share, for a cycle.
+3. **Cycles are detected.** If factory A resolves factory B which resolves factory A (directly or transitively), the container throws a `Circular dependency detected` error with the full cycle path. Cycle detection is shared with normal class-based DI, so any mixed cycle (class → factory → class) is caught too — as is a cycle whose two ends are first resolved at the same moment, which would otherwise leave each construction waiting on the other's: both callers receive the error instead. Each `context.resolve(...)` call is tracked on a branch of its own, so a factory may resolve several dependencies at once — `await Promise.all([context.resolve(A), context.resolve(B)])` — without the branches mistaking each other, or a dependency they share, for a cycle. Detection follows the `context.resolve(...)` calls a factory awaits; [What Cycle Detection Cannot See](#what-cycle-detection-cannot-see) covers what falls outside it.
+
+### What Cycle Detection Cannot See
+
+Cycle detection follows a factory's dependencies through the `context.resolve(...)` calls it awaits. These patterns step outside that, and the container cannot protect you from them:
+
+- **Resolving through anything other than `context.resolve(...)`.** `context.container.resolve(...)` and a [request-scoped facade](./facades-and-helpers.md#request-scoped-facades) read (`await Visit.current()`) each start a fresh resolution that knows nothing of the factory that issued it. A dependency cycle passing through one is never reported as `Circular dependency detected`. It surfaces as `RangeError: Maximum call stack size exceeded`, or — when the factories await anything before reaching for each other — as a resolution that never settles: for a request-scoped service, a request that hangs. Take a factory's dependencies with `context.resolve(...)`, and keep `context.container` for checks such as `has(...)`.
+- **Leaving a `context.resolve(...)` un-awaited.** Await every `context.resolve(...)` before the factory returns; awaiting several together with `Promise.all` is fine. A resolve left running in the background has no dependable outcome, because what it is checked against depends on timing. While the service that started it is still being built, asking for that service is refused as a circular dependency — a rejection nothing awaits. Once that service is built, asking for it is no longer checked at all. And a background resolve can make a different resolution running at the same moment fail with `Circular dependency detected` for a cycle that does not exist. Start background work — a cache warm-up, say — from code that already holds the built service, such as a module's `boot()` hook for a singleton, never from inside its factory.
+
+```typescript
+// Illustrative — how a factory should reach another service, and how it should not.
+container.bindFactorySingleton("ReportBuilder", async (context) => {
+    // ✅ Awaited through context.resolve — a cycle is detected.
+    const [templates, mailer] = await Promise.all([
+        context.resolve(TemplateService),
+        context.resolve(MailerService),
+    ]);
+
+    // ❌ A fresh resolution — a cycle passing through it is never detected.
+    const archive = await context.container.resolve(ReportArchive);
+
+    // ❌ Never awaited — outside cycle detection, and its outcome depends on timing.
+    void context.resolve(ReportCacheWarmer);
+
+    return new ReportBuilder(templates, mailer, archive);
+});
+```
+
+This known edge case/limitation is tracked internally as VOLT-570 and is planned to be solved.
 
 ### When a Factory Throws
 
@@ -510,6 +538,8 @@ A quick-reference table for the errors you are most likely to see and how to fix
 | `has a required constructor parameter '…' with no declared type annotation` | Typically a required destructured parameter: `constructor({ alpha }: { alpha: string })`. TypeScript erases the inner type shape so the container cannot identify what to inject. | Give the parameter a single declared type (an interface or class), mark it optional, or refactor into individually-typed parameters. |
 | `Ambiguous class name 'Foo': multiple classes share this name …` | Two or more classes in `modules/` or `shared/` have the same `.name`. The container cannot disambiguate them when resolving by constructor reference. | Rename one of the colliding classes so its `.name` is unique. |
 | `Circular dependency detected in dependency graph: A → B → A` | Two or more classes form a construction cycle through their constructors. | Break the cycle — extract a shared abstraction one depends on, invert one of the dependencies, or move the interaction off the construction path (e.g. pass one class into a method on the other, not into its constructor). |
+| `Circular dependency detected while resolving services: A -> B -> A` | A service being constructed depends, directly or through other services, on itself — found at resolve time, typically through a factory, which boot-time validation does not walk. | Break the cycle as for the boot-time error above. If the cycle it names does not exist, look for a `context.resolve(...)` a factory left un-awaited — see [What Cycle Detection Cannot See](#what-cycle-detection-cannot-see). |
+| `Maximum call stack size exceeded` while resolving a service, or a resolution that never settles | A dependency cycle passing through `context.container.resolve(...)` or a facade read inside a factory, where cycle detection cannot see it. | Resolve the dependency with `context.resolve(...)` so the cycle is reported, then break it — see [What Cycle Detection Cannot See](#what-cycle-detection-cannot-see). |
 | `Cannot register a new binding while a factory is executing` | User code inside a factory closure called `container.bind(...)`, `container.bindFactory(...)`, or similar. Factories are for construction only. | Move all binding registrations to a module's `register()` method. |
 | `already has a binding for string token '…'` / `… constructor token '…'` | The same token was registered twice. The container does not support silent override. | Remove the duplicate registration; if intentional, use a distinct token. |
 
