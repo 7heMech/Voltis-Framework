@@ -584,6 +584,64 @@ describe("ServiceContainer integration", () => {
                 ]);
             });
 
+            test("a lazy resolver a factory hands out reaches its own service, and the service that needed it, once both are built — a finished construction is no longer on the path", async () => {
+                // The lazy way to break a cycle: the plugin does not take the app
+                // at construction, it keeps `context.resolve` and asks later. By
+                // then both constructions have settled, so neither key is under
+                // construction and both are served from the singleton cache.
+                type LazyPlugin = {
+                    resolveSelf(): Promise<unknown>;
+                    resolveOwningApp(): Promise<unknown>;
+                };
+
+                const container = createTestServiceContainer();
+
+                container.bindFactorySingleton("LazyApp", async (context) => {
+                    return { plugin: await context.resolve<LazyPlugin>("LazyPlugin") };
+                });
+                container.bindFactorySingleton("LazyPlugin", (context): LazyPlugin => {
+                    return {
+                        resolveSelf: () => context.resolve("LazyPlugin"),
+                        resolveOwningApp: () => context.resolve("LazyApp"),
+                    };
+                });
+
+                const app = await container.resolve<{ readonly plugin: LazyPlugin }>("LazyApp");
+
+                expect(await app.plugin.resolveSelf()).toBe(app.plugin);
+                expect(await app.plugin.resolveOwningApp()).toBe(app);
+            });
+
+            test("the same lazy resolver awaited while the service that needed it is still being built is still a cycle", async () => {
+                // The app's factory awaits the plugin's lazy resolver for the app
+                // itself: the app is still under construction, and waiting on it
+                // from inside its own construction could never end.
+                type EagerPlugin = { resolveOwningApp(): Promise<unknown> };
+
+                const container = createTestServiceContainer();
+
+                container.bindFactorySingleton("EagerApp", async (context) => {
+                    const plugin = await context.resolve<EagerPlugin>("EagerPlugin");
+                    return { plugin: plugin, self: await plugin.resolveOwningApp() };
+                });
+                container.bindFactorySingleton("EagerPlugin", (context): EagerPlugin => {
+                    return { resolveOwningApp: () => context.resolve("EagerApp") };
+                });
+
+                // Settled with a plain await so a regression into the deadlock fails on
+                // the per-test timeout — `expect(...).rejects` drains the event loop
+                // inside the call and would hang the run instead.
+                const outcome = await container.resolve("EagerApp").then(
+                    () => "fulfilled",
+                    (failure: unknown) => String(failure)
+                );
+
+                expect(outcome).toBe(
+                    "Error: Circular dependency detected while resolving services: " +
+                    "factory:string:EagerApp -> factory:string:EagerPlugin -> factory:string:EagerApp"
+                );
+            });
+
             test("mixed class → factory → class cycles are caught along the one resolution path", async () => {
                 // A class binding that depends (via factory) on a class that depends back
                 // on the original class. The cycle spans two binding kinds, and both

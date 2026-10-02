@@ -246,5 +246,38 @@ describe("DependencyResolver integration", () => {
                 `Circular dependency detected while resolving services: ${journalKey} -> ${ledgerKey} -> ${journalKey}`
             );
         });
+
+        test("a dependency's lazy resolver reaches the class-bound service that took it, once that service is built — a class's finished construction is no longer on the path", async () => {
+            // AccountBook's constructor takes the auditor, and the auditor keeps
+            // `context.resolve` to ask for the book later. When it asks, the
+            // book's construction has settled, so the request is served from
+            // the singleton cache rather than refused as a cycle.
+            type LazyAuditor = { resolveOwningBook(): Promise<unknown> };
+
+            const accountBookKey = "modules/Accounts/AccountBook.ts#AccountBook";
+
+            class AccountBook
+            {
+                public constructor(public readonly auditor: LazyAuditor) {}
+            }
+
+            const container = new ServiceContainer({
+                basePath: process.cwd(),
+                dependencyMap: new Map([[accountBookKey, createTestClassMetadata({
+                    className: "AccountBook",
+                    classKey: accountBookKey,
+                    constructorParameters: [createTestParameterMetadata({ name: "auditor", declaredTypeName: "AuditorToken" })],
+                })]]),
+                classNameIndex: new Map([["AccountBook", [accountBookKey]]]),
+            });
+            container.singleton("AccountBookToken", AccountBook);
+            container.bindFactorySingleton("AuditorToken", (context): LazyAuditor => {
+                return { resolveOwningBook: () => context.resolve("AccountBookToken") };
+            });
+
+            const accountBook = await container.resolve<AccountBook>("AccountBookToken");
+
+            expect(await accountBook.auditor.resolveOwningBook()).toBe(accountBook);
+        });
     });
 });

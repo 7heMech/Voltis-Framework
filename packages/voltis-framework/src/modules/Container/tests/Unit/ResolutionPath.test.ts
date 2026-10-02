@@ -59,6 +59,25 @@ describe("ResolutionPath", () => {
             );
         });
 
+        test("a key counts only while its construction is running — once settled, a position below it may descend into it again", () => {
+            const appPath = ResolutionPath.startResolution().descendInto("App");
+            const pluginPath = appPath.descendInto("Plugin");
+
+            expect(() => pluginPath.descendInto("App")).toThrow(
+                "Circular dependency detected while resolving services: App -> Plugin -> App"
+            );
+
+            appPath.markConstructionSettled();
+
+            expect(() => pluginPath.descendInto("App")).not.toThrow();
+
+            // Only the settled construction is released: Plugin is still
+            // running, and its refusal still names the whole path it came by.
+            expect(() => pluginPath.descendInto("Plugin")).toThrow(
+                "Circular dependency detected while resolving services: App -> Plugin -> Plugin"
+            );
+        });
+
         test("descending leaves the parent untouched — it can descend into the same key again", () => {
             const parentPath = ResolutionPath.startResolution().descendInto("Notifier");
 
@@ -153,6 +172,18 @@ describe("ResolutionPath", () => {
             expect(() => pathYB.descendInto("A").beginWaitingOn(inFlightConstructionAt(pathXA))).toThrow(
                 "Circular dependency detected while resolving services: B -> A -> B"
             );
+        });
+
+        test("a construction that has settled holds nothing up — a wait that leads back through it is allowed", () => {
+            // X's A has a wait below it on Y's B, so Y's B waiting on X's A
+            // would close a cycle — until X's A settles, after which whatever
+            // waits on it is released at once.
+            const pathXA = ResolutionPath.startResolution().descendInto("A");
+            const pathYB = ResolutionPath.startResolution().descendInto("B");
+            pathXA.descendInto("B").beginWaitingOn(inFlightConstructionAt(pathYB));
+            pathXA.markConstructionSettled();
+
+            expect(() => pathYB.descendInto("A").beginWaitingOn(inFlightConstructionAt(pathXA))).not.toThrow();
         });
 
         test("a wait made BELOW the contested construction closes the cycle", () => {

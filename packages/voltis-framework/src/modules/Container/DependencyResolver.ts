@@ -409,25 +409,35 @@ export class DependencyResolver
         constructionPath: ResolutionPath
     ): Promise<unknown>
     {
-        const classMetadata = classKey === null ? null : (this.dependencyMap.get(classKey) ?? null);
-        const constructorArguments = classMetadata === null
-            ? []
-            : await this.resolveConstructorArguments(classMetadata, resolveOptions, constructionPath);
+        try
+        {
+            const classMetadata = classKey === null ? null : (this.dependencyMap.get(classKey) ?? null);
+            const constructorArguments = classMetadata === null
+                ? []
+                : await this.resolveConstructorArguments(classMetadata, resolveOptions, constructionPath);
 
-        // By the time we reach `performInstantiation`, upstream
-        // resolution has already mapped any abstract token to its
-        // concrete binding. `ServiceConstructor` is `abstract new`
-        // because the public token type must accept abstract base
-        // classes (Clock, Repository, etc.); the narrowed cast here
-        // expresses that this specific call site receives the
-        // concrete subset — i.e. something we can actually `new`.
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const concrete = concreteConstructor as new (...args: any[]) => unknown;
-        const instance = new concrete(...constructorArguments);
+            // By the time we reach `performInstantiation`, upstream
+            // resolution has already mapped any abstract token to its
+            // concrete binding. `ServiceConstructor` is `abstract new`
+            // because the public token type must accept abstract base
+            // classes (Clock, Repository, etc.); the narrowed cast here
+            // expresses that this specific call site receives the
+            // concrete subset — i.e. something we can actually `new`.
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const concrete = concreteConstructor as new (...args: any[]) => unknown;
+            const instance = new concrete(...constructorArguments);
 
-        this.storeCachedInstance(lifetime, resolutionKey, instance, resolveOptions);
+            this.storeCachedInstance(lifetime, resolutionKey, instance, resolveOptions);
 
-        return instance;
+            return instance;
+        }
+        finally
+        {
+            // Settled in the same synchronous step that caches the instance,
+            // so no caller can receive the instance while its key still
+            // counts as under construction.
+            constructionPath.markConstructionSettled();
+        }
     }
 
     /**
@@ -511,15 +521,26 @@ export class DependencyResolver
         constructionPath: ResolutionPath
     ): Promise<unknown>
     {
-        const instance = await this.factoryRunner(
-            factoryBinding.factory,
-            resolveOptions.requestScopedInstanceStore,
-            constructionPath
-        );
+        try
+        {
+            const instance = await this.factoryRunner(
+                factoryBinding.factory,
+                resolveOptions.requestScopedInstanceStore,
+                constructionPath
+            );
 
-        this.storeCachedInstance(factoryBinding.lifetime, resolutionKey, instance, resolveOptions);
+            this.storeCachedInstance(factoryBinding.lifetime, resolutionKey, instance, resolveOptions);
 
-        return instance;
+            return instance;
+        }
+        finally
+        {
+            // Settled in the same synchronous step that caches the instance:
+            // the factory's context outlives the factory, and a resolve issued
+            // through it afterwards — a lazy resolver the instance carries —
+            // must find this key no longer under construction.
+            constructionPath.markConstructionSettled();
+        }
     }
 
     private buildFactoryResolutionKey(factoryBinding: FactoryBinding): string

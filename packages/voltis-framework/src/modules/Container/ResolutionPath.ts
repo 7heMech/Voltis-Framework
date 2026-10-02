@@ -19,22 +19,30 @@ type ResolutionChain = {
  * ancestry and never see each other's keys.
  *
  * A path refuses two steps that would close a dependency cycle:
- * descending into a key one of its positions is already constructing,
- * and waiting on another position's in-flight construction while a
- * position below that construction is, directly or through others,
- * waiting on this path.
+ * descending into a key one of its positions is still constructing, and
+ * waiting on another position's in-flight construction while a position
+ * below that construction is, directly or through others, waiting on
+ * this path.
+ *
+ * A position's key counts only while its construction is running. Once
+ * the resolver marks the construction settled, a resolve issued through
+ * a context the construction handed out — a lazy resolver a factory
+ * returned, called after the service was built — may ask for that key
+ * again.
  */
 export class ResolutionPath
 {
     private readonly constructedKey: string | null;
     private readonly parentPath: ResolutionPath | null;
     private readonly chain: ResolutionChain;
+    private hasConstructionSettled: boolean;
 
     private constructor(constructedKey: string | null, parentPath: ResolutionPath | null, chain: ResolutionChain)
     {
         this.constructedKey = constructedKey;
         this.parentPath = parentPath;
         this.chain = chain;
+        this.hasConstructionSettled = false;
     }
 
     /** The root of one top-level resolution, before any key is under construction. */
@@ -45,7 +53,7 @@ export class ResolutionPath
 
     /**
      * The child position that constructs `resolutionKey` from here —
-     * refused when a position on this path is already constructing it,
+     * refused when a position on this path is still constructing it,
      * since the key would then depend on itself.
      */
     public descendInto(resolutionKey: string): ResolutionPath
@@ -86,15 +94,31 @@ export class ResolutionPath
     }
 
     /**
+     * Record that the construction at this position has finished — it
+     * produced its instance or failed. Its key stops counting as under
+     * construction, for descents and for waits alike.
+     */
+    public markConstructionSettled(): void
+    {
+        this.hasConstructionSettled = true;
+    }
+
+    /**
      * Walk from a construction's owning position to every position below
      * it that is itself waiting, and on through what each waits on,
-     * looking for a position on this path. Returns the keys under
-     * construction along the way — each owner's positions down to its
-     * waiting descendant, in turn — or null when the walk never reaches
-     * this path.
+     * looking for a position on this path. Returns the keys along the
+     * way — each owner's positions down to its waiting descendant, in
+     * turn — or null when the walk never reaches this path.
      */
     private findWaitPathBackFrom(owningPath: ResolutionPath, visitedOwningPaths: Set<ResolutionPath>): string[] | null
     {
+        // A construction that has settled holds nothing up: whatever
+        // waits on it is released as soon as it runs.
+        if (owningPath.hasConstructionSettled)
+        {
+            return null;
+        }
+
         if (owningPath.isAncestorOrSelfOf(this))
         {
             return [];
@@ -133,7 +157,7 @@ export class ResolutionPath
 
         while (position !== null)
         {
-            if (position.constructedKey === resolutionKey)
+            if (position.hasConstructionSettled === false && position.constructedKey === resolutionKey)
             {
                 return true;
             }
@@ -161,13 +185,13 @@ export class ResolutionPath
         return false;
     }
 
-    /** The keys under construction from the root of the resolution down to this position. */
+    /** The keys along the path from the root of the resolution down to this position, settled constructions included. */
     private collectConstructedKeys(): string[]
     {
         return this.collectConstructedKeysBelow(null);
     }
 
-    /** The keys under construction strictly below `ancestorPath` (the whole path when null), down to this position. */
+    /** The keys along the path strictly below `ancestorPath` (the whole path when null), down to this position. */
     private collectConstructedKeysBelow(ancestorPath: ResolutionPath | null): string[]
     {
         const constructedKeysFromHereUp: string[] = [];
