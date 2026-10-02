@@ -539,6 +539,43 @@ describe("ServiceContainer integration", () => {
                 );
             });
 
+            test("a singleton factory cycle first resolved from both ends at once throws for both callers instead of deadlocking via the in-flight singleton map", async () => {
+                // Regression: two top-level resolutions carry separate
+                // detectors, so the cycle sat on neither stack alone — each
+                // waited on the other's in-flight construction and both hung.
+                // Each factory parks before crossing so that both
+                // constructions are in flight first; A's resolution crosses
+                // first and waits, B's is refused the reverse wait, and both
+                // callers receive that one error — its path starting on B's
+                // side, which A's caller could never see from a cycle caught
+                // on its own stack.
+                const container = createTestServiceContainer();
+
+                container.bindFactorySingleton("ConcurrentCycleA", async (context) => {
+                    await Promise.resolve();
+                    return { marker: "A", other: await context.resolve("ConcurrentCycleB") };
+                });
+                container.bindFactorySingleton("ConcurrentCycleB", async (context) => {
+                    await Promise.resolve();
+                    return { marker: "B", other: await context.resolve("ConcurrentCycleA") };
+                });
+
+                const expectedRejection = "Error: Circular dependency detected while resolving services: " +
+                    "factory:string:ConcurrentCycleB -> factory:string:ConcurrentCycleA -> factory:string:ConcurrentCycleB";
+
+                // Both started before either is awaited — `expect(promise).rejects`
+                // would settle the first before the second even began.
+                const settledOutcomes = await Promise.allSettled([
+                    container.resolve("ConcurrentCycleA"),
+                    container.resolve("ConcurrentCycleB"),
+                ]);
+
+                expect(settledOutcomes.map((outcome) => outcome.status === "rejected" ? String(outcome.reason) : "fulfilled")).toEqual([
+                    expectedRejection,
+                    expectedRejection,
+                ]);
+            });
+
             test("mixed class → factory → class cycles are caught by the shared detector", async () => {
                 // A class binding that depends (via factory) on a class that depends back
                 // on the original class. The cycle now spans two binding kinds — the

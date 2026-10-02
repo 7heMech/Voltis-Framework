@@ -11,6 +11,7 @@ import { BindingKind } from "@voltis/modules/Container/Types/Binding";
 import { ClassExportKind, type ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
+import type { InFlightResolution } from "@voltis/modules/Container/Types/InFlightResolution";
 import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
@@ -60,7 +61,10 @@ export class DependencyResolver
     private readonly factoryRunner: FactoryRunner;
     private readonly compiledClassRegistry: CompiledClassRegistry | null;
     private readonly loadedConstructorsByClassKey: Map<string, ServiceConstructor>;
-    private readonly inFlightSingletonResolutions: Map<string, Promise<unknown>>;
+    private readonly inFlightSingletonResolutions: Map<string, InFlightResolution>;
+    // Keyed weakly by the request's store, so a settled request's map is
+    // collected with its store rather than outliving it here.
+    private readonly inFlightRequestScopedResolutions: WeakMap<RequestScopedInstanceStore, Map<string, InFlightResolution>>;
 
     public constructor(options: DependencyResolverOptions)
     {
@@ -75,6 +79,7 @@ export class DependencyResolver
         this.compiledClassRegistry = options.compiledClassRegistry ?? null;
         this.loadedConstructorsByClassKey = new Map();
         this.inFlightSingletonResolutions = new Map();
+        this.inFlightRequestScopedResolutions = new WeakMap();
     }
 
     public async resolve<InstanceType>(
@@ -92,8 +97,8 @@ export class DependencyResolver
      * `ServiceContainer.runFactory` to build the `context.resolve` helper that threads
      * the caller's detector into nested factory execution — without this, each call
      * across a factory boundary would start a fresh detector and factory-to-factory
-     * cycles would go undetected (stack-overflow on transients, deadlock on singletons
-     * via the in-flight promise map).
+     * cycles would go undetected (stack-overflow on transients, deadlock on singleton
+     * and request-scoped registrations via the in-flight promise maps).
      */
     public async resolveWithinActiveResolution<InstanceType>(
         token: ServiceToken<InstanceType>,
@@ -193,8 +198,8 @@ export class DependencyResolver
      * Class bindings walk the declared constructor parameters via the dependency map and
      * produce a new instance through reflection on the class itself. Factory bindings
      * delegate construction entirely to a user-supplied function; the container still
-     * owns lifetime, caching, and singleton-race coalescing but treats the instance
-     * content as opaque.
+     * owns lifetime, caching, and the coalescing of concurrent first resolutions but
+     * treats the instance content as opaque.
      */
     private async resolveFromBinding(
         binding: Binding,
@@ -254,12 +259,13 @@ export class DependencyResolver
 
         const resolutionKey = classKey ?? `constructor:${concreteConstructor.name}`;
 
-        // Enter the detector before any cache/in-flight checks so a singleton-to-singleton
-        // cycle (A depends on B, B depends on A, both singletons) is caught here rather
-        // than silently deadlocking via the shared in-flight promise below. The detector
-        // also correctly ignores concurrent resolves of the same singleton from separate
-        // top-level `resolve()` calls because each of those starts with its own fresh
-        // detector instance.
+        // Enter the detector before any cache/in-flight checks so a cycle within this
+        // resolution (A depends on B, B depends on A) is caught here, before it could
+        // wait on its own in-flight construction below — a wait that would never end.
+        // Concurrent resolutions of the same key from separate top-level `resolve()`
+        // calls each carry their own detector, so they never trip this check — they
+        // coalesce, and a cycle that spans them is refused when `resolveCoalesced`
+        // asks the detector before waiting.
         circularDependencyDetector.enter(resolutionKey);
 
         try
@@ -271,55 +277,134 @@ export class DependencyResolver
                 return cachedInstance;
             }
 
-            // Singleton race protection: coalesce concurrent resolutions of the same singleton
-            // onto a single in-flight Promise. Without this, two concurrent resolutions could
-            // both pass the cache-miss check above, construct distinct instances, and the
-            // second `storeCachedInstance` would silently overwrite the first — violating the
-            // singleton guarantee. Creating and storing the Promise is synchronous (no await
-            // in between), so concurrent callers always see an existing in-flight entry.
-            if (lifetime === Lifetime.SINGLETON)
-            {
-                const existingResolution = this.inFlightSingletonResolutions.get(resolutionKey);
-
-                if (existingResolution !== undefined)
-                {
-                    return await existingResolution;
-                }
-
-                const resolutionPromise = this.performInstantiation(
+            return await this.resolveCoalesced(
+                lifetime,
+                resolutionKey,
+                resolveOptions,
+                circularDependencyDetector,
+                () => this.performInstantiation(
                     concreteConstructor,
                     classKey,
                     lifetime,
                     resolutionKey,
                     resolveOptions,
                     circularDependencyDetector
-                );
-
-                this.inFlightSingletonResolutions.set(resolutionKey, resolutionPromise);
-
-                try
-                {
-                    return await resolutionPromise;
-                }
-                finally
-                {
-                    this.inFlightSingletonResolutions.delete(resolutionKey);
-                }
-            }
-
-            return await this.performInstantiation(
-                concreteConstructor,
-                classKey,
-                lifetime,
-                resolutionKey,
-                resolveOptions,
-                circularDependencyDetector
+                )
             );
         }
         finally
         {
             circularDependencyDetector.exit(resolutionKey);
         }
+    }
+
+    /**
+     * Coalesce concurrent first resolutions of one cached registration onto
+     * a single construction. Without it, two resolutions could both miss the
+     * cache and each construct an instance, and the second cache write would
+     * silently replace the first: two callers holding different singletons,
+     * or two instances of a request-scoped service with state written to the
+     * one the rest of the request no longer sees. The construction is started
+     * and recorded synchronously (no await in between), so every later
+     * concurrent caller finds it.
+     *
+     * Coalescing is scoped exactly like caching — process-wide for
+     * singletons, per request-scoped store for request-scoped registrations,
+     * never across two requests. A transient registration, or a
+     * request-scoped one resolved without a store, caches nowhere and
+     * constructs per call. A construction that fails rejects every caller
+     * waiting on it, and its entry is cleared, so the next resolution
+     * retries.
+     *
+     * A caller about to wait on a construction another resolution started
+     * asks its own detector first, which refuses a wait that would close a
+     * cycle across concurrent resolutions — a cyclic graph whose ends are
+     * first resolved at the same moment fails loud instead of leaving each
+     * waiting on the other.
+     */
+    private async resolveCoalesced(
+        lifetime: Lifetime,
+        resolutionKey: string,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector,
+        construct: () => Promise<unknown>
+    ): Promise<unknown>
+    {
+        const inFlightResolutions = this.findInFlightResolutionsFor(lifetime, resolveOptions);
+
+        if (inFlightResolutions === null)
+        {
+            return await construct();
+        }
+
+        const existingResolution = inFlightResolutions.get(resolutionKey);
+
+        if (existingResolution !== undefined)
+        {
+            circularDependencyDetector.beginWaitingOn(existingResolution);
+
+            try
+            {
+                return await existingResolution.settlement;
+            }
+            finally
+            {
+                circularDependencyDetector.endWaitingOn(existingResolution);
+            }
+        }
+
+        const startedResolution: InFlightResolution = {
+            resolutionKey: resolutionKey,
+            settlement: construct(),
+            originatingDetector: circularDependencyDetector,
+        };
+
+        inFlightResolutions.set(resolutionKey, startedResolution);
+
+        try
+        {
+            return await startedResolution.settlement;
+        }
+        finally
+        {
+            inFlightResolutions.delete(resolutionKey);
+        }
+    }
+
+    /**
+     * The in-flight constructions a resolution of this lifetime coalesces
+     * onto — the one process-wide map for singletons, the map kept for the
+     * request's store for request-scoped registrations — or null when the
+     * resolution caches nowhere and so has nothing to share.
+     */
+    private findInFlightResolutionsFor(
+        lifetime: Lifetime,
+        resolveOptions: ResolveOptions
+    ): Map<string, InFlightResolution> | null
+    {
+        if (lifetime === Lifetime.SINGLETON)
+        {
+            return this.inFlightSingletonResolutions;
+        }
+
+        const requestScopedInstanceStore = resolveOptions.requestScopedInstanceStore;
+
+        if (lifetime !== Lifetime.REQUEST_SCOPED || requestScopedInstanceStore === undefined)
+        {
+            return null;
+        }
+
+        const storeResolutions = this.inFlightRequestScopedResolutions.get(requestScopedInstanceStore);
+
+        if (storeResolutions !== undefined)
+        {
+            return storeResolutions;
+        }
+
+        const createdStoreResolutions = new Map<string, InFlightResolution>();
+        this.inFlightRequestScopedResolutions.set(requestScopedInstanceStore, createdStoreResolutions);
+
+        return createdStoreResolutions;
     }
 
     private async performInstantiation(
@@ -356,8 +441,8 @@ export class DependencyResolver
      * Resolve a framework-owned factory entry with full lifetime and caching semantics.
      *
      * Builds a synthetic `FactoryBinding` from the registry entry so that the existing
-     * `instantiateViaFactory` path — which already owns lifetime dispatch, singleton
-     * race coalescing, and request-scoped caching — handles the execution. The resolution
+     * `instantiateViaFactory` path — which already owns lifetime dispatch, caching, and
+     * the coalescing of concurrent first resolutions — handles the execution. The resolution
      * key is derived from the `typeName` string (a string that is unique, minification-safe,
      * and stable across boots) rather than from a constructor reference whose name may be
      * mangled in a production bundle.
@@ -381,9 +466,10 @@ export class DependencyResolver
     /**
      * Resolve a factory binding with full lifetime / caching / race-coalescing semantics.
      *
-     * Structurally mirrors `instantiateConcreteClass` — cache lookup, singleton race
-     * protection, cache store — but produces the instance by invoking the user-supplied
-     * factory via `factoryRunner` rather than by constructing the class directly.
+     * Structurally mirrors `instantiateConcreteClass` — cache lookup, coalescing of
+     * concurrent first resolutions, cache store — but produces the instance by invoking
+     * the user-supplied factory via `factoryRunner` rather than by constructing the class
+     * directly.
      * The resolution key is derived from the binding token (not from any produced class),
      * so lifetime semantics are keyed to what the user registered, not to whatever the
      * factory happens to return.
@@ -398,8 +484,8 @@ export class DependencyResolver
 
         // Enter the detector before any cache/in-flight checks so a factory-to-factory
         // cycle (A's factory calls context.resolve(B); B's factory calls context.resolve(A))
-        // is caught here rather than silently deadlocking through the in-flight singleton
-        // map or stack-overflowing through infinite transient recursion. The detector is
+        // is caught here rather than silently deadlocking through an in-flight map or
+        // stack-overflowing through infinite transient recursion. The detector is
         // threaded through `ServiceContainer.runFactory` so nested context.resolve calls
         // reuse this same detector instance across factory boundaries.
         circularDependencyDetector.enter(resolutionKey);
@@ -413,39 +499,17 @@ export class DependencyResolver
                 return cachedInstance;
             }
 
-            if (factoryBinding.lifetime === Lifetime.SINGLETON)
-            {
-                const existingResolution = this.inFlightSingletonResolutions.get(resolutionKey);
-
-                if (existingResolution !== undefined)
-                {
-                    return await existingResolution;
-                }
-
-                const resolutionPromise = this.performFactoryInstantiation(
+            return await this.resolveCoalesced(
+                factoryBinding.lifetime,
+                resolutionKey,
+                resolveOptions,
+                circularDependencyDetector,
+                () => this.performFactoryInstantiation(
                     factoryBinding,
                     resolutionKey,
                     resolveOptions,
                     circularDependencyDetector
-                );
-
-                this.inFlightSingletonResolutions.set(resolutionKey, resolutionPromise);
-
-                try
-                {
-                    return await resolutionPromise;
-                }
-                finally
-                {
-                    this.inFlightSingletonResolutions.delete(resolutionKey);
-                }
-            }
-
-            return await this.performFactoryInstantiation(
-                factoryBinding,
-                resolutionKey,
-                resolveOptions,
-                circularDependencyDetector
+                )
             );
         }
         finally

@@ -137,7 +137,7 @@ Use singletons for expensive shared resources like database connections, configu
 
 ### `container.requestScoped()` — Request-Scoped
 
-One instance per HTTP request. All classes resolved during the same request share the same instance. Instances are disposed when the request finishes. The console channel has the same shape: one command invocation is the console channel's "request", with its own per-invocation instances.
+One instance per HTTP request. All classes resolved during the same request share the same instance, even when they resolve it concurrently. Instances are disposed when the request finishes. The console channel has the same shape: one command invocation is the console channel's "request", with its own per-invocation instances.
 
 ```typescript
 container.requestScoped("UnitOfWork", UnitOfWork);
@@ -271,13 +271,13 @@ Factories are a narrow escape hatch for construction. Three rules the container 
 
 1. **Factories must not register new bindings.** Calling `container.bind(...)`, `container.bindFactory(...)`, or any of their siblings from inside a factory throws immediately. Factories are for construction, not configuration — register all bindings in a module's `register()` method.
 
-2. **Concurrent resolutions of the same singleton factory are coalesced.** If two requests both try to resolve a singleton-factory binding at the same moment, the container invokes the factory exactly once and both callers receive the same instance. You do not need to add your own locking inside the factory.
+2. **Concurrent resolutions are coalesced.** If two callers resolve a singleton-factory binding at the same moment, the container invokes the factory exactly once and both receive the same instance. Request-scoped factories coalesce the same way within one request: concurrent resolutions against the same request's store share one invocation, while separate requests — and resolutions with no store — never share. You do not need to add your own locking inside the factory.
 
-3. **Cycles are detected.** If factory A resolves factory B which resolves factory A (directly or transitively), the container throws a `Circular dependency detected` error with the full cycle path. The cycle detector is shared with normal class-based DI, so any mixed cycle (class → factory → class) is caught too.
+3. **Cycles are detected.** If factory A resolves factory B which resolves factory A (directly or transitively), the container throws a `Circular dependency detected` error with the full cycle path. The cycle detector is shared with normal class-based DI, so any mixed cycle (class → factory → class) is caught too — as is a cycle whose two ends are first resolved at the same moment, which would otherwise leave each construction waiting on the other's: both callers receive the error instead.
 
 ### When a Factory Throws
 
-If your factory function throws (synchronously or via a rejected promise), the error propagates out of the originating `container.resolve(...)` call. The container **does not cache failures**:
+If your factory function throws (synchronously or via a rejected promise), the error propagates out of the originating `container.resolve(...)` call — and out of every concurrent resolution coalesced onto that invocation. The container **does not cache failures**:
 
 - **Transient** factories are not cached in any lifetime, so failure is a no-op for the cache.
 - **Singleton** factories clear their in-flight entry in a `finally` block before rethrowing. The next `resolve()` call re-runs the factory from scratch.
