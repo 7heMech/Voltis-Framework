@@ -42,7 +42,7 @@ export class ValidationFrameworkModule extends FrameworkModule
 
     public override register(container: ServiceContainer): void
     {
-        const registry = new RuleRegistry();
+        const registry = new RuleRegistry(container);
         const resolver = new RuleResolver(registry, container);
 
         container.registerFrameworkSingleton(

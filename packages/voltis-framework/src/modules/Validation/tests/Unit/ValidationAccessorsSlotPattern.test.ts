@@ -15,6 +15,7 @@ import {
     resetGlobalValidationConfig,
     setGlobalMaxArrayItems,
 } from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { RuleRegistry } from "@voltis/modules/Validation/Registry/RuleRegistry";
 import type { ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
 
@@ -62,7 +63,7 @@ describe("Validation accessors — globalThis + Symbol.for slot pattern", () => 
             // breaking cross-bundle sharing without breaking any
             // single-bundle test. The literal-string pin guards
             // against that.
-            const registry = new RuleRegistry();
+            const registry = new RuleRegistry(createTestServiceContainer());
             setGlobalRuleRegistry(registry);
 
             const slot = (globalThis as Record<PropertyKey, unknown>)[
@@ -76,14 +77,14 @@ describe("Validation accessors — globalThis + Symbol.for slot pattern", () => 
         test("a write through setGlobalRuleRegistry is visible to a fresh slot read", () => {
             // Proxies the bundled-then-dynamic scenario: copy A
             // writes, copy B reads. Same Symbol key → same slot.
-            const registry = new RuleRegistry();
+            const registry = new RuleRegistry(createTestServiceContainer());
             setGlobalRuleRegistry(registry);
 
             expect(getGlobalRuleRegistry()).toBe(registry);
         });
 
         test("resetGlobalRuleRegistry clears the slot so the next read returns null", () => {
-            setGlobalRuleRegistry(new RuleRegistry());
+            setGlobalRuleRegistry(new RuleRegistry(createTestServiceContainer()));
             resetGlobalRuleRegistry();
 
             expect(getGlobalRuleRegistry()).toBe(null);

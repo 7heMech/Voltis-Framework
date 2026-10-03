@@ -137,6 +137,7 @@ export type { ValidationContext } from "@voltis/modules/Validation/Contracts/Val
 // parameter type
 export { RuleRegistry } from "@voltis/modules/Validation/Registry/RuleRegistry";
 export type { RuleClass } from "@voltis/modules/Validation/Registry/RuleRegistry";
+export { RuleLifetimeMismatchError } from "@voltis/modules/Validation/Registry/Errors/RuleLifetimeMismatchError";
 
 // Per-field option types — exported for userland helpers that build
 // `.email(options)` calls programmatically
