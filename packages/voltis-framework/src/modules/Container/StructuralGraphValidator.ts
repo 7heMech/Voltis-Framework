@@ -1,14 +1,37 @@
 import type { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
+import { CaptiveDependencyError } from "@voltis/modules/Container/Errors/CaptiveDependencyError";
 import type { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
 import type { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
+import type { Binding } from "@voltis/modules/Container/Types/Binding";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
+import type { DependencyPathStep } from "@voltis/modules/Container/Types/DependencyPathStep";
+import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 
 type VisitState = "visiting" | "visited";
+
+/**
+ * What one constructor parameter resolves to, as the lifetime pass sees
+ * it: the step it adds to a dependency path and, when the container
+ * builds it from a scanned class, that class's metadata, whose own
+ * parameters the pass follows. `builtClassMetadata` is null when there
+ * is no class to follow: a factory, a framework service, an unscanned
+ * class.
+ */
+type ParameterDependency = {
+    readonly step: DependencyPathStep;
+    readonly builtClassMetadata: ClassMetadata | null;
+};
+
+/**
+ * A dependency path from a singleton, which always starts at the
+ * singleton itself.
+ */
+type PathFromSingleton = readonly [DependencyPathStep, ...DependencyPathStep[]];
 
 export type StructuralGraphValidatorOptions = {
     readonly dependencyMap: DependencyMap;
@@ -41,6 +64,10 @@ export class StructuralGraphValidator
     // their constructor parameters are the factory's responsibility, so we must not
     // demand reachability for them and must not recurse into their declared dependencies.
     private readonly factoryBoundClassKeys: ReadonlySet<string>;
+    // Every binding registered on a constructor token, keyed by the class key
+    // the token stands for: what the resolver consults when auto-injection
+    // reaches a class by its key.
+    private readonly constructorTokenBindingsByClassKey: ReadonlyMap<string, Binding>;
 
     public constructor(options: StructuralGraphValidatorOptions)
     {
@@ -51,6 +78,7 @@ export class StructuralGraphValidator
         this.frameworkFactoryRegistrationBook = options.frameworkFactoryRegistrationBook ?? null;
         this.compiledClassRegistry = options.compiledClassRegistry ?? null;
         this.factoryBoundClassKeys = this.collectFactoryBoundClassKeys();
+        this.constructorTokenBindingsByClassKey = this.collectConstructorTokenBindingsByClassKey();
     }
 
     public validate(): void
@@ -61,6 +89,8 @@ export class StructuralGraphValidator
         {
             this.visitNode(rootClassKey, nodeVisitStates, []);
         }
+
+        this.refuseCaptiveDependencies();
     }
 
     private collectReachableRootClassKeys(): readonly string[]
@@ -125,6 +155,54 @@ export class StructuralGraphValidator
         }
 
         return factoryBoundClassKeys;
+    }
+
+    private collectConstructorTokenBindingsByClassKey(): ReadonlyMap<string, Binding>
+    {
+        const bindingsByClassKey = new Map<string, Binding>();
+
+        for (const binding of this.bindingRegistry.allBindings())
+        {
+            if (typeof binding.token === "string")
+            {
+                continue;
+            }
+
+            const tokenClassKey = this.findClassKeyForBindingToken(binding.token);
+
+            if (tokenClassKey !== null)
+            {
+                bindingsByClassKey.set(tokenClassKey, binding);
+            }
+        }
+
+        return bindingsByClassKey;
+    }
+
+    /**
+     * The class key a binding's constructor token stands for: by
+     * identity in a compiled build, by name otherwise. Unlike
+     * `findClassKeyForConstructor`, a name several scanned classes
+     * share maps to none of them rather than failing the boot — the
+     * resolver matches a token by identity and never by name, so the
+     * ambiguity is no fault in the app, and a capture this leaves
+     * unplaced is still refused at resolution time.
+     */
+    private findClassKeyForBindingToken(token: ServiceConstructor): string | null
+    {
+        if (this.compiledClassRegistry !== null)
+        {
+            return this.compiledClassRegistry.byConstructor.get(token) ?? null;
+        }
+
+        const candidates = this.classNameIndex.get(token.name);
+
+        if (candidates === undefined || candidates.length !== 1)
+        {
+            return null;
+        }
+
+        return candidates[0] ?? null;
     }
 
     /**
@@ -318,5 +396,179 @@ export class StructuralGraphValidator
             `No framework instance, interface binding, or in-scope class matches this type. ` +
             `Bind '${parameterMetadata.declaredTypeName}' in a module's register() method if it is an interface.`
         );
+    }
+
+    /**
+     * The lifetime pass. A singleton is built once and kept for the life
+     * of the application, and a transient it takes is built with it and
+     * kept as long, so a request-scoped registration anywhere on that
+     * chain would be captured and shared with every later request. Each
+     * singleton class binding is walked with visit state of its own: the
+     * structural walk marks a class visited the first time any binding
+     * reaches it, so a class first reached from a transient binding
+     * would never be walked again from a singleton.
+     *
+     * The walk follows only what the container builds from scanned
+     * classes. A factory-built singleton, or a factory a singleton
+     * takes, is opaque here; the resolution path refuses the capture
+     * when the factory resolves the service.
+     */
+    private refuseCaptiveDependencies(): void
+    {
+        for (const binding of this.bindingRegistry.allBindings())
+        {
+            if (binding.kind !== BindingKind.CLASS || binding.lifetime !== Lifetime.SINGLETON)
+            {
+                continue;
+            }
+
+            const singletonClassKey = this.findClassKeyForConstructor(binding.implementation);
+            const singletonMetadata = singletonClassKey === null ? undefined : this.dependencyMap.get(singletonClassKey);
+
+            if (singletonMetadata === undefined)
+            {
+                continue;
+            }
+
+            this.refuseRequestScopedDependencies(
+                singletonMetadata,
+                [{ label: singletonMetadata.className, lifetime: Lifetime.SINGLETON }],
+                new Set()
+            );
+        }
+    }
+
+    /**
+     * Walk the constructor parameters of a class the singleton holds,
+     * depth-first through transients, and fail on the first
+     * request-scoped registration. Another singleton ends the walk: a
+     * class-bound one is checked on its own walk, where the path names
+     * it as the holder, and a factory-built one at resolution time.
+     */
+    private refuseRequestScopedDependencies(
+        classMetadata: ClassMetadata,
+        pathFromSingleton: PathFromSingleton,
+        walkedClassKeys: Set<string>
+    ): void
+    {
+        walkedClassKeys.add(classMetadata.classKey);
+
+        for (const parameterMetadata of classMetadata.constructorParameters)
+        {
+            const dependency = this.findParameterDependency(parameterMetadata);
+
+            if (dependency === null)
+            {
+                continue;
+            }
+
+            const pathToDependency: PathFromSingleton = [...pathFromSingleton, dependency.step];
+
+            if (dependency.step.lifetime === Lifetime.REQUEST_SCOPED)
+            {
+                throw new CaptiveDependencyError({
+                    singletonLabel: pathFromSingleton[0].label,
+                    requestScopedLabel: dependency.step.label,
+                    dependencyPath: pathToDependency,
+                });
+            }
+
+            const builtClassMetadata = dependency.builtClassMetadata;
+
+            if (
+                dependency.step.lifetime !== Lifetime.TRANSIENT ||
+                builtClassMetadata === null ||
+                walkedClassKeys.has(builtClassMetadata.classKey)
+            )
+            {
+                continue;
+            }
+
+            this.refuseRequestScopedDependencies(builtClassMetadata, pathToDependency, walkedClassKeys);
+        }
+    }
+
+    /**
+     * What the resolver builds for one constructor parameter, checked
+     * in the order it dispatches: a framework instance, a framework
+     * factory, a binding on the declared type name, then the declared
+     * class — through a binding on its constructor when it has one.
+     * Null when the parameter resolves to nothing the container builds.
+     */
+    private findParameterDependency(parameterMetadata: ParameterMetadata): ParameterDependency | null
+    {
+        const declaredTypeName = parameterMetadata.declaredTypeName;
+
+        if (parameterMetadata.isPrimitive || declaredTypeName === null)
+        {
+            return null;
+        }
+
+        if (this.frameworkInstanceRegistry.hasTypeName(declaredTypeName))
+        {
+            return {
+                step: { label: declaredTypeName, lifetime: Lifetime.SINGLETON },
+                builtClassMetadata: null,
+            };
+        }
+
+        const frameworkFactoryEntry = this.frameworkFactoryRegistrationBook?.findByTypeName(declaredTypeName);
+
+        if (frameworkFactoryEntry !== undefined)
+        {
+            return {
+                step: { label: declaredTypeName, lifetime: frameworkFactoryEntry.lifetime },
+                builtClassMetadata: null,
+            };
+        }
+
+        const typeNameBinding = this.bindingRegistry.findByToken(declaredTypeName);
+
+        if (typeNameBinding !== null)
+        {
+            return this.describeBindingDependency(typeNameBinding, declaredTypeName);
+        }
+
+        const declaredClassMetadata = parameterMetadata.dependencyKey === null
+            ? undefined
+            : this.dependencyMap.get(parameterMetadata.dependencyKey);
+
+        if (declaredClassMetadata === undefined)
+        {
+            return null;
+        }
+
+        const constructorTokenBinding = this.constructorTokenBindingsByClassKey.get(declaredClassMetadata.classKey);
+
+        if (constructorTokenBinding !== undefined)
+        {
+            return this.describeBindingDependency(constructorTokenBinding, declaredClassMetadata.className);
+        }
+
+        return {
+            step: { label: declaredClassMetadata.className, lifetime: Lifetime.TRANSIENT },
+            builtClassMetadata: declaredClassMetadata,
+        };
+    }
+
+    private describeBindingDependency(binding: Binding, tokenLabel: string): ParameterDependency
+    {
+        if (binding.kind === BindingKind.FACTORY)
+        {
+            return {
+                step: { label: tokenLabel, lifetime: binding.lifetime },
+                builtClassMetadata: null,
+            };
+        }
+
+        const implementationClassKey = this.findClassKeyForConstructor(binding.implementation);
+        const implementationMetadata = implementationClassKey === null
+            ? null
+            : (this.dependencyMap.get(implementationClassKey) ?? null);
+
+        return {
+            step: { label: implementationMetadata?.className ?? tokenLabel, lifetime: binding.lifetime },
+            builtClassMetadata: implementationMetadata,
+        };
     }
 }

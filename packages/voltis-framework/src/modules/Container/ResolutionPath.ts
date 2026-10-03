@@ -1,4 +1,7 @@
+import { CaptiveResolutionError } from "@voltis/modules/Container/Errors/CaptiveResolutionError";
+import type { DependencyPathStep } from "@voltis/modules/Container/Types/DependencyPathStep";
 import type { InFlightResolution } from "@voltis/modules/Container/Types/InFlightResolution";
+import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 
 /**
  * What every position in one top-level resolution shares: the positions
@@ -29,17 +32,31 @@ type ResolutionChain = {
  * a context the construction handed out — a lazy resolver a factory
  * returned, called after the service was built — may ask for that key
  * again.
+ *
+ * A path also refuses a request-scoped key below a singleton, settled
+ * or not: while the singleton is being built it would keep the
+ * instance, and once built it can only reach the key through a context
+ * its construction handed out, which carries the request store of the
+ * resolution that built it, not of the request it is serving.
  */
 export class ResolutionPath
 {
     private readonly constructedKey: string | null;
+    // Null only at the root, beside `constructedKey`.
+    private readonly constructedLifetime: Lifetime | null;
     private readonly parentPath: ResolutionPath | null;
     private readonly chain: ResolutionChain;
     private hasConstructionSettled: boolean;
 
-    private constructor(constructedKey: string | null, parentPath: ResolutionPath | null, chain: ResolutionChain)
+    private constructor(
+        constructedKey: string | null,
+        constructedLifetime: Lifetime | null,
+        parentPath: ResolutionPath | null,
+        chain: ResolutionChain
+    )
     {
         this.constructedKey = constructedKey;
+        this.constructedLifetime = constructedLifetime;
         this.parentPath = parentPath;
         this.chain = chain;
         this.hasConstructionSettled = false;
@@ -48,15 +65,17 @@ export class ResolutionPath
     /** The root of one top-level resolution, before any key is under construction. */
     public static startResolution(): ResolutionPath
     {
-        return new ResolutionPath(null, null, { awaitedResolutionsByWaitingPath: new Map() });
+        return new ResolutionPath(null, null, null, { awaitedResolutionsByWaitingPath: new Map() });
     }
 
     /**
-     * The child position that constructs `resolutionKey` from here —
-     * refused when a position on this path is still constructing it,
-     * since the key would then depend on itself.
+     * The child position that constructs `resolutionKey`, registered
+     * with `lifetime`, from here — refused when a position on this path
+     * is still constructing the key, since it would then depend on
+     * itself, and refused for a request-scoped key when a singleton is
+     * on this path, since the singleton would capture it.
      */
-    public descendInto(resolutionKey: string): ResolutionPath
+    public descendInto(resolutionKey: string, lifetime: Lifetime): ResolutionPath
     {
         if (this.isConstructing(resolutionKey))
         {
@@ -64,7 +83,12 @@ export class ResolutionPath
             throw new Error(`Circular dependency detected while resolving services: ${cyclePath}`);
         }
 
-        return new ResolutionPath(resolutionKey, this, this.chain);
+        if (lifetime === Lifetime.REQUEST_SCOPED)
+        {
+            this.refuseCaptureBySingleton(resolutionKey);
+        }
+
+        return new ResolutionPath(resolutionKey, lifetime, this, this.chain);
     }
 
     /**
@@ -168,6 +192,37 @@ export class ResolutionPath
         return false;
     }
 
+    /**
+     * Refuse a request-scoped key below a singleton on this path. Every
+     * resolution of the key descends here first — a construction, a hit
+     * in the request's store and a wait on another caller's construction
+     * alike — so the singleton is refused however it would have been
+     * served. The nearest singleton is named: it, or a transient it
+     * holds, is what asked for the key.
+     */
+    private refuseCaptureBySingleton(requestScopedKey: string): void
+    {
+        let position: ResolutionPath | null = this;
+
+        while (position !== null)
+        {
+            if (position.constructedKey !== null && position.constructedLifetime === Lifetime.SINGLETON)
+            {
+                throw new CaptiveResolutionError({
+                    singletonLabel: position.constructedKey,
+                    requestScopedLabel: requestScopedKey,
+                    dependencyPath: [
+                        ...this.collectConstructionSteps(),
+                        { label: requestScopedKey, lifetime: Lifetime.REQUEST_SCOPED },
+                    ],
+                    isSingletonUnderConstruction: position.hasConstructionSettled === false,
+                });
+            }
+
+            position = position.parentPath;
+        }
+    }
+
     private isAncestorOrSelfOf(otherPath: ResolutionPath): boolean
     {
         let position: ResolutionPath | null = otherPath;
@@ -208,5 +263,27 @@ export class ResolutionPath
         }
 
         return constructedKeysFromHereUp.reverse();
+    }
+
+    /**
+     * The keys along the path from the root of the resolution down to
+     * this position, each with its lifetime.
+     */
+    private collectConstructionSteps(): DependencyPathStep[]
+    {
+        const constructionStepsFromHereUp: DependencyPathStep[] = [];
+        let position: ResolutionPath | null = this;
+
+        while (position !== null)
+        {
+            if (position.constructedKey !== null && position.constructedLifetime !== null)
+            {
+                constructionStepsFromHereUp.push({ label: position.constructedKey, lifetime: position.constructedLifetime });
+            }
+
+            position = position.parentPath;
+        }
+
+        return constructionStepsFromHereUp.reverse();
     }
 }

@@ -228,7 +228,7 @@ export class TrackChangesMiddleware extends Middleware
 
 Two rules keep this correct:
 
-- **Leave the middleware class itself unregistered (the default), or transient.** An unregistered middleware constructs per dispatch, so each request's construction receives that request's instances. Registering the middleware class as a `singleton` freezes it — it is constructed once, pinning its *first* request's request-scoped dependencies for every request after, which is exactly the cross-request leak the scope exists to prevent.
+- **Leave the middleware class itself unregistered (the default), or transient.** An unregistered middleware constructs per dispatch, so each request's construction receives that request's instances. A middleware registered as a `singleton` is constructed once, so it would pin its *first* request's request-scoped dependencies for every request after — the cross-request leak the scope exists to prevent. The container refuses it: boot validation fails with `CaptiveDependencyError`, and a dispatch that reaches the construction anyway fails with `CaptiveResolutionError`. See [Singletons and Request-Scoped Services](./service-container.md#singletons-and-request-scoped-services).
 - **Request-scoped facades work in `handle()` too.** Middleware runs inside the request's scope, so `await Visit.current()` (or a helper twin) resolves the same per-request instance as constructor injection — the natural path when a middleware only occasionally needs the service. Advanced glue can read the frame itself via `RequestScope.currentFrame()`; see [Facades & Helpers](./facades-and-helpers.md#request-scoped-facades).
 
 ---

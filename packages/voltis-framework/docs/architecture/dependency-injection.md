@@ -158,7 +158,7 @@ Each property of the Voltis container is a deliberate response to a known footgu
 
 - **No decorators on every class** — userland code stays clean. A `CalendarEventRepository` looks like a normal class, not a metadata-encrusted one. New contributors don't need to know about decorators or `reflect-metadata` to add a class.
 - **No `reflect-metadata` runtime dependency** — one less polyfill in the bundle, no global pollution of the `Reflect` namespace, no "did you forget to import `reflect-metadata` first?" gotcha.
-- **Boot-time graph validation** — every missing binding, every circular dependency, every unresolved primitive parameter is found by `StructuralGraphValidator` before the server accepts a request. You don't ship a build that crashes on first traffic.
+- **Boot-time graph validation** — every missing binding, every circular dependency, every unresolved primitive parameter, and every singleton whose class dependencies reach a request-scoped registration is found by `StructuralGraphValidator` before the server accepts a request. You don't ship a build that crashes on first traffic.
 - **Full TypeScript types preserved** — `bind(Router, MyRouter)` uses real class references on both sides. No string aliases to drift, no type erasure between the type annotation and the runtime registration.
 - **Production-build correctness** — the AST scan happens in dev; in prod the map is pre-compiled into a static registry. The bundled binary contains no TypeScript compiler.
 
@@ -199,6 +199,15 @@ If you add a new framework service and the boot crashes with `StructuralGraphVal
 ### 5. Three registration verbs, four resolution paths — keep them straight
 
 When debugging a "where does this service come from?" question, mentally walk the resolution order: framework instance → framework factory → userland binding → dependency map. Whichever path owns the service is the file you need to read to understand it.
+
+### 6. A singleton never takes a request-scoped service — checked at boot and at resolution
+
+Two halves enforce one rule (the userland view is in [Singletons and Request-Scoped Services](../core-concepts/service-container.md#singletons-and-request-scoped-services)):
+
+- **`StructuralGraphValidator`** walks each singleton class binding through its constructor parameters, following transients, in the order the resolver dispatches them, and throws `CaptiveDependencyError` on a request-scoped registration. The walk keeps visit state of its own: the structural walk marks a class visited the first time any binding reaches it, so reusing its state would skip a transient first reached from a non-singleton root.
+- **`ResolutionPath`** covers factories, which the validator treats as opaque. Every position records the lifetime of the registration it constructs, and `descendInto` throws `CaptiveResolutionError` for a request-scoped key below any singleton position — settled or not, because a lazy resolver a singleton's factory handed out still resolves against the request store of the resolution that built it.
+
+The resolver passes each registration's real lifetime to `descendInto` before any cache or in-flight lookup, so a hit in the request's store or a wait on another caller's construction is refused like a fresh build. Keep that ordering when changing either side. A resolve that starts a fresh path — `context.container.resolve(...)`, a request-scoped facade read — is invisible to the check, the same blind spot cycle detection has.
 
 ---
 

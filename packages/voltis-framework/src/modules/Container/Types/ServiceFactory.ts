@@ -8,7 +8,10 @@ import type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken"
  * The factory receives a scoped resolve helper (preferred) plus the underlying container
  * (escape hatch). The helper automatically threads the active request-scoped instance
  * store, so resolving another request-scoped service from inside a factory "just works"
- * when the factory is invoked during an HTTP request.
+ * when the factory is invoked during an HTTP request — unless the factory is building a
+ * singleton, or runs below one: there a request-scoped resolve throws
+ * `CaptiveResolutionError`, during construction and through any lazy resolver the
+ * factory hands out, since the singleton would keep the instance past its request.
  *
  * Whether `requestScopedInstanceStore` is defined is determined by the top-level
  * `container.resolve(...)` call that triggered the factory, not by the factory's own

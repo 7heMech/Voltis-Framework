@@ -16,6 +16,7 @@ import { DetachedServerReaper } from "../Support/DetachedServerReaper";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
+import { ProcessStreamCapture } from "../Support/ProcessStreamCapture";
 import { ShutdownSignalsAppFixture } from "../Support/ShutdownSignalsAppFixture";
 import { SubprocessApp } from "../Support/SubprocessApp";
 
@@ -72,50 +73,24 @@ type CommandRunOutcome = {
 /**
  * Run one `voltis <command>` through the public console entry point with the
  * real process streams captured. `--no-ansi` keeps the output deterministic
- * plain text whether or not the runner has a TTY. Streams are restored in a
- * finally block, so a failing assertion still reports normally.
+ * plain text whether or not the runner has a TTY.
  */
 async function runServerCommand(
     applicationRoot: string,
     argumentVector: readonly string[]
 ): Promise<CommandRunOutcome>
 {
-    let stdoutText = "";
-    let stderrText = "";
+    const captured = await ProcessStreamCapture.during(() => new ConsoleBootstrap().run({
+        currentWorkingDirectory: applicationRoot,
+        argumentVector: [...argumentVector, "--no-ansi"],
+    }));
 
-    const stdoutSpy = spyOn(process.stdout, "write").mockImplementation(((chunk: string | Uint8Array): boolean =>
-    {
-        stdoutText += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
-
-        return true;
-    }) as typeof process.stdout.write);
-
-    const stderrSpy = spyOn(process.stderr, "write").mockImplementation(((chunk: string | Uint8Array): boolean =>
-    {
-        stderrText += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
-
-        return true;
-    }) as typeof process.stderr.write);
-
-    try
-    {
-        const exitCode = await new ConsoleBootstrap().run({
-            currentWorkingDirectory: applicationRoot,
-            argumentVector: [...argumentVector, "--no-ansi"],
-        });
-
-        return {
-            exitCode: exitCode,
-            stdout: stdoutText,
-            stderr: stderrText,
-            combinedOutput: `${stdoutText}\n${stderrText}`,
-        };
-    }
-    finally
-    {
-        stdoutSpy.mockRestore();
-        stderrSpy.mockRestore();
-    }
+    return {
+        exitCode: captured.result,
+        stdout: captured.stdout,
+        stderr: captured.stderr,
+        combinedOutput: `${captured.stdout}\n${captured.stderr}`,
+    };
 }
 
 /**

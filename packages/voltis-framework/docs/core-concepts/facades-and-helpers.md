@@ -181,7 +181,7 @@ A facade-backed singleton is shared by every concurrent request. Whether that sh
 - **State in fields is shared by everyone.** That is correct for *app-global* state — an in-memory store, a connection, resolved configuration. Every request sharing one database is what a database is.
 - **State flowing through arguments and return values is per-call.** Two concurrent requests calling `Calendar.events()` never see each other's query objects or results — those live on each call's own stack.
 
-The leak begins the moment *per-user or per-request* context lands in a singleton's fields: a `currentUser` property, an unkeyed results cache, a buffer that accumulates between calls. Keep that state out of anything slot-bound — it belongs on the `Context`, or on a request-scoped service that is constructor-injected per request and never facade-backed.
+The leak begins the moment *per-user or per-request* context lands in a singleton's fields: a `currentUser` property, an unkeyed results cache, a buffer that accumulates between calls. Keep that state out of anything slot-bound — it belongs on the `Context`, or on a request-scoped service that is constructor-injected per request and never facade-backed. The container refuses the most direct form of the leak, a singleton taking a request-scoped service while it is being built; see [Singletons and Request-Scoped Services](./service-container.md#singletons-and-request-scoped-services).
 
 Looking ahead, two concerns to hold onto as the framework grows:
 

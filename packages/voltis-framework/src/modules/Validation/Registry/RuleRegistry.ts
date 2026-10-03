@@ -1,5 +1,9 @@
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import type { ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
+import { RuleLifetimeMismatchError } from "@voltis/modules/Validation/Registry/Errors/RuleLifetimeMismatchError";
 
 export type RuleClass = ServiceConstructor<ValidationRule<unknown>>;
 
@@ -14,7 +18,6 @@ export type RuleClass = ServiceConstructor<ValidationRule<unknown>>;
  * ```ts
  * public override async boot(container: ServiceContainer): Promise<void>
  * {
- *     container.bind(UniqueEmailRule);
  *     const registry = await container.resolve<RuleRegistry>("RuleRegistry");
  *     registry.register("uniqueEmail", UniqueEmailRule);
  * }
@@ -22,14 +25,20 @@ export type RuleClass = ServiceConstructor<ValidationRule<unknown>>;
  *
  * For convenience, `v.extend(name, RuleClass)` is also provided as a
  * shorter alternative when service-provider wiring isn't required.
+ *
+ * A rule class must be built per use, so one the container would share
+ * — registered as a singleton or request-scoped — is refused with
+ * `RuleLifetimeMismatchError`.
  */
 export class RuleRegistry
 {
     private readonly classes: Map<string, RuleClass>;
+    private readonly container: ServiceContainer;
 
-    public constructor()
+    public constructor(container: ServiceContainer)
     {
         this.classes = new Map();
+        this.container = container;
     }
 
     /**
@@ -53,9 +62,15 @@ export class RuleRegistry
             );
         }
 
+        this.refuseSharedRuleClass(name, ruleClass);
         this.classes.set(name, ruleClass);
     }
 
+    /**
+     * The class registered under `name`, checked again for a shared
+     * lifetime: a binding made after the rule was registered — in a
+     * later `boot()` hook — would otherwise slip past `register()`.
+     */
     public classFor(name: string): RuleClass
     {
         const ruleClass = this.classes.get(name);
@@ -65,11 +80,27 @@ export class RuleRegistry
             throw new Error(`No validation rule registered under the name '${name}'.`);
         }
 
+        this.refuseSharedRuleClass(name, ruleClass);
+
         return ruleClass;
     }
 
     public has(name: string): boolean
     {
         return this.classes.has(name);
+    }
+
+    private refuseSharedRuleClass(name: string, ruleClass: RuleClass): void
+    {
+        const registeredLifetime = this.container.findRegisteredLifetime(ruleClass);
+
+        if (registeredLifetime === Lifetime.SINGLETON || registeredLifetime === Lifetime.REQUEST_SCOPED)
+        {
+            throw new RuleLifetimeMismatchError({
+                ruleName: name,
+                ruleClassLabel: readConstructorName(ruleClass),
+                registeredLifetime: registeredLifetime,
+            });
+        }
     }
 }
