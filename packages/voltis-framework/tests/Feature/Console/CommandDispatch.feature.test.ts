@@ -5,6 +5,7 @@ import type { Application } from "@voltis/modules/System/main";
 import { setCompiledArtefacts, type CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
+import { ProcessStreamCapture } from "../Support/ProcessStreamCapture";
 
 /**
  * Black-box coverage of the console channel's assembled surface: a real
@@ -55,39 +56,13 @@ async function bootConsoleApp(): Promise<FeatureApp>
  * Dispatch one argv through the booted app while capturing the REAL
  * process streams — the console kernel writes through process.stdout /
  * process.stderr on the application tier, so capturing here observes the
- * channel exactly where an operator would. Streams are always restored
- * before assertions run, so a failing expectation still reports normally.
+ * channel exactly where an operator would.
  */
 async function dispatch(application: Application, argumentVector: readonly string[]): Promise<DispatchOutcome>
 {
-    let stdoutText = "";
-    let stderrText = "";
+    const captured = await ProcessStreamCapture.during(() => application.handleCommand(argumentVector));
 
-    const stdoutSpy = spyOn(process.stdout, "write").mockImplementation(((chunk: string | Uint8Array): boolean =>
-    {
-        stdoutText += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
-
-        return true;
-    }) as typeof process.stdout.write);
-
-    const stderrSpy = spyOn(process.stderr, "write").mockImplementation(((chunk: string | Uint8Array): boolean =>
-    {
-        stderrText += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
-
-        return true;
-    }) as typeof process.stderr.write);
-
-    try
-    {
-        const exitCode = await application.handleCommand(argumentVector);
-
-        return { exitCode: exitCode, stdout: stdoutText, stderr: stderrText };
-    }
-    finally
-    {
-        stdoutSpy.mockRestore();
-        stderrSpy.mockRestore();
-    }
+    return { exitCode: captured.result, stdout: captured.stdout, stderr: captured.stderr };
 }
 
 describe("Console command dispatch through a booted application (feature)", () => {
@@ -189,27 +164,10 @@ describe("Console command dispatch through a booted application (feature)", () =
         test("callCommand() returns { exitCode: 0 } and the command's output flows through the same console pipeline", async () => {
             const featureApp = await bootConsoleApp();
 
-            let stdoutText = "";
-            const stdoutSpy = spyOn(process.stdout, "write").mockImplementation(((chunk: string | Uint8Array): boolean =>
-            {
-                stdoutText += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
+            const captured = await ProcessStreamCapture.during(() => featureApp.app.callCommand("ledger:record", ["7"]));
 
-                return true;
-            }) as typeof process.stdout.write);
-
-            let result: { readonly exitCode: number };
-
-            try
-            {
-                result = await featureApp.app.callCommand("ledger:record", ["7"]);
-            }
-            finally
-            {
-                stdoutSpy.mockRestore();
-            }
-
-            expect(result).toEqual({ exitCode: 0 });
-            expect(stdoutText).toContain("recorded entry:7");
+            expect(captured.result).toEqual({ exitCode: 0 });
+            expect(captured.stdout).toContain("recorded entry:7");
         });
 
         test("callCommand() accepts the command class reference — the name derives from the class's own signature", async () => {
