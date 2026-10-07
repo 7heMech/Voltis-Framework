@@ -32,6 +32,8 @@ The ambient resolve shape is `container.resolve(token, frame.requestScopedInstan
 
 `channelContext` has had no framework READER: only the two kernels write it (`HttpKernel`, `ConsoleKernel`), `RequestScopeFrame` types it as bare `object`, and `TEST` / `OUT_OF_BAND` frames carry `{}`. The first reader — the Database module's `StatementAnnotator` — sets the pattern every later reader must follow: narrow on `frame.channel`, read the context structurally through a type-only import (`Context` / `CommandContext`), never `instanceof` (class identity diverges across bundle copies), and treat `{}` as "no channel data" rather than a malformed frame.
 
+Two facts bound teardown. `onRequestSettled` is the response broker's `onRelease`, which the server's buffered branch, its last-resort catch and a replacement body after a framework discard also trigger, so a listener must not assume its own stream caused the release. And `TEST` frames (`runInTestRequestScope`) and `OUT_OF_BAND` frames never dispose their store, so disposal listeners never fire there — a feature that reports or tears down on disposal states its behaviour for those frames.
+
 ## 7. DI registration rules and the accessor litmus test
 
 A global accessor is only for consumers with **no wiring path** — if the consumer is wired or constructed by something wired, thread or resolve instead ("if I deleted the global, could the consumer still get the dependency?"). No framework file outside a module and the reset sweep imports another module's `Internal/Global*Accessor` — don't be the first. Registrations: explicit `typeName` string literals always; the `as unknown as ServiceConstructor<T>` cast is the documented bridge; factory params are `context: FactoryResolutionContext`, never named `container`; `register()` is sync, `boot()`/`shutdown()` may be async and take `(_container: ServiceContainer)`; publish slots BEFORE container registrations so later modules' hooks can use the facade.
@@ -50,11 +52,11 @@ Durations and age arithmetic use the monotonic clock (`performance.now()`) — n
 
 ## 11. Build validation
 
-`bun voltis build --minify` is the canonical check for anything touching DI, module discovery, facades, routing, or reflection-adjacent code — and `bun run test:e2e:build` supersedes it where the example-app is touched (it builds AND boots the minified app end-to-end). A plan that changes example-app config, modules, or boot output must keep that harness green.
+`bun voltis build --minify` is the canonical check for anything touching DI, module discovery, facades, routing, or reflection-adjacent code — and `bun run test:e2e:build` supersedes it where the example-app is touched (it builds AND boots the minified app end-to-end). A plan that changes example-app config, modules, or boot output must keep that harness green. Neither command type-checks: `bun build` strips types, and the root `typecheck` covers only the framework package. Type-check the example-app from `apps/example-app` with `bun ../../packages/voltis-framework/node_modules/typescript/bin/tsc --noEmit -p tsconfig.json` (the `.bin/tsc` shim needs `node`, which may be absent). Template-only files have no gate in place; check them in a scratchpad copy with `voltis/*` mapped to the framework source, the way `Testing/Internal/TypeScript/GeneratedStubTypeChecker` builds its projects.
 
 ## 12. Template ↔ example-app ↔ env sync
 
-`packages/create-voltis/template/` is the canonical userland blueprint; the example-app mirrors it. A feature adding config or env surface touches, in lockstep: both `config/*.ts` files, both `env.schema.ts` files (module-specific vars `optional: true`), both `.env.example` blocks, and — for showcase-worthy features — an example-app demo per the example-app policy. Check for pre-wired stubs before creating files: export-map entries, empty `main.ts` barrels, and TODO-marked config stubs often already exist.
+`packages/create-voltis/template/` is the canonical userland blueprint; the example-app mirrors it. A feature adding config or env surface touches, in lockstep: both `config/*.ts` files, both `env.schema.ts` files (module-specific vars `optional: true`), both `.env.example` blocks, and — for showcase-worthy features — an example-app demo per the example-app policy. Check for pre-wired stubs before creating files: export-map entries, empty `main.ts` barrels, and TODO-marked config stubs often already exist. The template is the structural blueprint, not a content lock: shared *bases* stay byte-identical across the two trees, while app wiring (`shared/Interface/Middleware/*`, `SharedModule.ts`) may differ. A template folder survives only through a file — git keeps no empty folders, and the `create-voltis` scaffolder copies `.gitkeep` and `.md` files as text — so a placeholder folder carries a `.gitkeep` or a one-line `README.md`.
 
 ## 13. Public-surface discipline
 
@@ -62,13 +64,15 @@ A module's `main.ts` exports only the deliberate userland API (facades, injectio
 
 ## 14. Docs that state contracts
 
-Some docs are load-bearing: the deploy-contract fail-loud table, the reserved-channel list, doc lines that say "not yet built/validated". A change that falsifies such a line must fix it **in the same change** (doc-truth maintenance) even when the feature's own docs pass is deferred — a false contract claim is a bug, deferred docs are a policy. Distinguish the two explicitly in the plan.
+Some docs are load-bearing: the deploy-contract fail-loud table, the reserved-channel list, doc lines that say "not yet built/validated". A change that falsifies such a line must fix it **in the same change** (doc-truth maintenance) even when the feature's own docs pass is deferred — a false contract claim is a bug, deferred docs are a policy. Distinguish the two explicitly in the plan. Helper docblocks and doc rows that state an absence ("nothing filters a retired row out of a query" on `softDeletes()`, "nothing updates `updatedAt`" on `timestamps()`) go false the day a feature starts doing it — grep for the helper's name when adding behaviour behind it.
 
 ## 15. Maintaining existing tests without weakening them
 
 When a change legitimately moves a pinned behaviour, update the pin to the new *intended* behaviour — assertion, test title, and rationale comments together (a green test with a false title is still wrong). Never delete coverage, soften an assertion, or skip a test to get green; test names/comments must stay durable (no references to this plan, review, or conversation).
 
 A title or rationale comment that names the class an error CURRENTLY resolves to goes false the moment a subclass is introduced, while the assertions stay green — `toBeInstanceOf(BaseClass)` and a SQLSTATE check both hold for the subclass. The shipped example: `PgErrorTranslator.test.ts`'s "a statement timeout (57014) … stays a query failure" and the matching live case in `PostgresDriverSession.test.ts`, both true only until `StatementTimeoutError` exists. Whenever a plan adds a subclass, grep test titles and comments for the base class's name and retitle in the same change.
+
+Moving a fixture can remove the bait it exists to plant. `Console/tests/Unit/CommandSourceDiscoverer.test.ts` writes `Application/Commands/…/*Command.ts` precisely so a broad `Commands` or `*Command.ts` scan fails; a folder rename keeps the old bait and adds the new file beside it, rather than moving the bait away.
 
 ## 16. Database module surface pins and containment scans
 
@@ -116,7 +120,7 @@ A class instance that carries a request-bound helper (a link builder holding the
 
 ## 27. Helper files are named for their export, and the completeness pin carries floors
 
-`Database/tests/Unit/HelperExportCompleteness.test.ts` requires every file under `Database/Schema/Helpers` and `Database/Query/Helpers` to be exported from `main.ts` as `export { <fileName> } from ".../<fileName>"`, both directions, exactly once — so a helper named `index()` must live in `index.ts`, and `MINIMUM_HELPER_COUNTS` is a floor that stops being one unless it is raised as helpers land. Check: the file name equals the export, the barrel line is verbatim, the floor is raised. Why it bites: the pin is a scan, so a new helper trips it without naming any test, and a stale floor passes silently.
+`Database/tests/Unit/HelperExportCompleteness.test.ts` requires every file under `Database/Schema/Helpers` and `Database/Query/Helpers` to be exported from `main.ts` as `export { <fileName> } from ".../<fileName>"`, both directions, exactly once — so a helper named `index()` must live in `index.ts`, and `MINIMUM_HELPER_COUNTS` is a floor that stops being one unless it is raised as helpers land. Check: the file name equals the export, the barrel line is verbatim, the floor is raised. Why it bites: the pin is a scan, so a new helper trips it without naming any test, and a stale floor passes silently. The scan covers only `Schema/Helpers` and `Query/Helpers` (`HELPER_DIRECTORIES`), so a new `Helpers/` folder elsewhere in Database is unguarded until the list is widened.
 
 ## 28. Bootless commands that import userland source
 
@@ -136,7 +140,7 @@ A class instance that carries a request-bound helper (a link builder holding the
 
 ## 32. Database already reaches Validation at runtime, through Pagination
 
-`Database/DatabaseManager` and `Query/Builders/SelectQueryBuilder` import `Pagination/Request/PaginationRequestReader`, which imports Validation's `v`, `ValidationException` and message helpers — so the `voltis/database` barrel, `DatabaseManager`, `DatabaseConnection` and `QueryBuilderFactory` all lead back into `Validation/Fields`. Check: any Validation code that needs the Database module imports only files with no path back (`Database/Helpers/db`, the error classes, `Schema/TableReference`, the expression classes, `Query/Helpers/and`), takes the manager, connection and builders `import type`, keeps every such import in one seam class, and pins it with a boundary scan in the style of `Validation/tests/Unit/DateTimeFieldParserBoundary.test.ts`. Why it bites: the cycle loads today only because `v` builds its fields lazily; one top-level use inside the loop fails depending on which module loads first.
+`Database/DatabaseManager` and `Query/Builders/SelectQueryBuilder` import `Pagination/Request/PaginationRequestReader`, which imports Validation's `v`, `ValidationException` and message helpers — so the `voltis/database` barrel, `DatabaseManager`, `DatabaseConnection` and `QueryBuilderFactory` all lead back into `Validation/Fields`. Check: any Validation code that needs the Database module imports only files with no path back (`Database/Helpers/db`, the error classes, `Schema/TableReference`, the expression classes, `Query/Helpers/and`), takes the manager, connection and builders `import type`, keeps every such import in one seam class, and pins it with a boundary scan in the style of `Validation/tests/Unit/DateTimeFieldParserBoundary.test.ts`. Why it bites: the cycle loads today only because `v` builds its fields lazily; one top-level use inside the loop fails depending on which module loads first. `Validation/tests/Unit/DatabaseRowProbeBoundary.test.ts` walks the transitive runtime imports of the probe's Database files, and `Expression` reaches the grammar through `QueryGrammarResolver` — so build-time logic added to the grammar is walked from Validation; keep it in the builders.
 
 ## 33. A caught server error does not rescue the caller's transaction
 
@@ -149,6 +153,26 @@ Any failed statement aborts the Postgres session: `Transactions/TransactionSessi
 ## 35. Validation schemas are built once, before the request is in reach
 
 A `RequestValidation` builds its `schema()` once per instance with no access to the request — `HttpRequest.validate` constructs the class bare — and for form bodies and console argv it is built before `prepare()` runs (JSON bodies build after). Check: a feature whose rules need per-request values (a route id, the current user, a tenant) states that those values are captured when the chain is built, so the schema is written inline where they are in scope, and never takes them from the payload. Why it bites: a value stashed in `prepare()` works for JSON posts and arrives `undefined` for form posts and argv, silently changing what the rule checks.
+
+## 36. Statement assembly on the query builders
+
+The builders build their statement node eagerly at every call; nothing sits between the caller's chain and the grammar. Outward reads are spread across many sites — `compile`, `statementNode`, `toSelectNode`, `toNamedQuery`, `single`, the template splice, every terminal, `count`, `exists`, `stream`, `keysetContext`, `projectedAs`, `first()` and `combine` — and the write builders hand their node to `ReturningQuery.over`, which compiles it independently for `returning()` and names it as a data-modifying CTE in `as()`. CTEs match by object identity (`PostgresQueryGrammar.declaredCteFor`), and the grammar refuses an `ON` on a cross join. Check: anything injected at build time (a filter, a refusal) reaches every outward site, `returning()` / `as()` included, through one memoised assembled node, while derivation (`where`, `join`, `limit`…) keeps reading the raw node. Why it bites: a site still reading the raw node silently skips the injection — `execute()` filters while `returning()` does not.
+
+## 37. Module boundary scans are comment-blind text scans
+
+`Console/tests/Unit/ConsoleModuleBoundary.test.ts` fails on the text `@voltis/modules/Http` anywhere in Console source, and `Pagination/tests/Unit/PaginationModuleBoundary.test.ts` fails on `@voltis/modules/Pagination/` anywhere in Http source — value imports, `import type` lines and docblocks alike. Check: a type an Http or Console file needs from the banned module is reached structurally or through a module both may import (Container), and comments name the concept, not the path. Why it bites: a type-only import or a path in a docblock trips the scan, and the fix is a placement decision, not an edit.
+
+## 38. Database reaches Http and Console at runtime
+
+`Database/Query/Builders/SelectQueryBuilder` imports `Pagination/Exceptions/InvalidCursorException`, which imports Http's `HttpException`; Pagination's link builder imports `Http/Url`; and `Query/Builders/StatementBuilder` imports `Console/Io/ControlCharacterSanitiser`. Check: the first Http→Database or Console→Database runtime edge (a base class calling into the ORM) goes through one seam file whose only runtime import is a slot accessor with no path back; the engine, builders and option types stay `import type`, and the seam is pinned by a transitive boundary scan in surface 32's shape. Why it bites: a value import of anything heavier closes a module-level cycle that loads or fails depending on import order.
+
+## 39. The two action invokers
+
+`ControllerActionInvoker` is built once per `HttpKernel` and `ConsoleCommandInvoker` once per `ConsoleKernel`; per-request data reaches them only through the kernel's per-request closure or `ConsoleCommandInvocationOptions`, and their test harnesses construct and call them directly (`ControllerActionInvoker.test.ts`, `ConsoleCommandInvoker.test.ts`, `ConsoleCommandDependencyInjection.test.ts`). A controller's or command's own exception handler renders a throw before the kernel's catch sees it. Check: per-request state threaded into an invoker changes its call signature or options type, and every harness call with it; anything that must learn a request failed is told by both the kernel catch and the invokers' handler layer. Why it bites: a new `invoke()` parameter breaks dozens of literal harness calls, and a failure a controller-level handler rendered looks like success to the kernel.
+
+## 40. Http error placement
+
+Http keeps mechanism errors in sub-feature `Errors/` folders (`Cookies/`, `Headers/`, `Streaming/`, `TrustedProxy/`, `Routing/`…). Multi-error families share an abstract base extending `Error` with `abstract readonly code` (`CookieError`, `HttpHeaderError`, `HttpStreamingError`); single-error folders extend `Error` directly (`NonCloneableTransformResultError`, `GroupSecurityHeadersOptOutError`) with an `http-`-prefixed kebab code. Check: a new Http error names its folder, base and code in the plan, and extends `Error`, never `HttpException`. Why it bites: `DefaultExceptionHandler` renders an `HttpException`'s own message to the client and skips logging below 500, so a programmer error built on one either blames the client and never reaches the logs, or leaks its internal detail into the response; a plain `Error` is logged in full and answered with a generic 500.
 
 ---
 
