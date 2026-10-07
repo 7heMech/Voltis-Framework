@@ -34,7 +34,7 @@ export class SyncCalendarCommand extends ConsoleCommand
         {
             this.io.comment('Dry run — no events will be written.');
             // The injected domain service is showcased here; real conflict
-            // checking arrives once CalendarEvent carries comparable dates.
+            // checking arrives once CalendarEventConflictChecker is implemented.
             this.io.comment(
                 `Conflict checker resolved via DI: ${this.conflictChecker instanceof CalendarEventConflictChecker}`
             );

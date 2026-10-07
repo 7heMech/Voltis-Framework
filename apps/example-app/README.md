@@ -219,12 +219,17 @@ InferRow<typeof calendarEvents> (Infrastructure/Schema)  — the flat row shape
 
 A value object wraps a single piece of data with validation and meaning. It is immutable and has no identity — two value objects with the same value are considered equal.
 
+A value object validates in a static `create()`; `reconstitute()` rebuilds one from stored data without re-checking it, so a rule added later never makes stored rows unloadable.
+
 ```typescript
 // Without value objects — anything can be passed in
-new CalendarEvent(id, "title", someDate);
+CalendarEvent.create("", someDate);
 
-// With value objects — invalid data is rejected at construction time
-new CalendarEvent(id, new EventTitle("My Meeting"), new EventDate(new Date()));
+// With value objects — invalid data is rejected where the value is created
+CalendarEvent.create(
+    EventTitle.create('My Meeting'),                          // throws InvalidEventTitleException if blank
+    EventDate.create(LocalDateTime.parse('2026-06-01T09:00:00')),
+);
 ```
 
 ### AggregateRoot

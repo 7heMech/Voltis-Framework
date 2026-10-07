@@ -5,7 +5,7 @@ Voltis is built as a modular TypeScript framework.
 ## Core structure
 - All framework source code lives under `src/modules`
 - Each framework concern belongs to its own module
-- Examples of modules: `Http`, `Database`, `Config`, `Security`, `Server`, `System`, `Utilities`
+- Examples of modules: `Http`, `Database`, `Config`, `Domain`, `Security`, `Server`, `System`, `Utilities`
 - Do not place unrelated framework concerns into the wrong module
 - Prefer extending an existing module before creating a new one, unless the concern is clearly separate
 
@@ -21,6 +21,7 @@ Voltis is built as a modular TypeScript framework.
 - `Server` contains concrete server management and server runtime responsibilities
 - `Config` contains configuration loading and config access patterns
 - `Database` contains database abstractions, migrations, and persistence-related concerns
+- `Domain` contains the domain layer's pure bases (`Entity`, `AggregateRoot`, `ValueObject`, `DomainEvent`, `Identity`), exported via `voltis/domain`: no IO, and nothing from the persistence layer
 - `Security` contains hashing, encryption, and security-specific utilities
 - `Utilities` contains userland-facing, module-agnostic value primitives (`Result`, `ByteSize`), exported via `voltis/utilities` — see the section below
 

@@ -34,6 +34,7 @@
     "./container": "./src/modules/Container/main.ts",
     "./database": "./src/modules/Database/main.ts",
     "./datetime": "./src/modules/DateTime/main.ts",
+    "./domain": "./src/modules/Domain/main.ts",
     "./encryption": "./src/modules/Encryption/main.ts",
     "./exceptions": "./src/modules/ExceptionHandling/main.ts",
     "./hashing": "./src/modules/Hashing/main.ts",

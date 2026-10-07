@@ -198,7 +198,7 @@ Concrete repos always extend `@shared/Infrastructure/Persistence/Repository`, ne
 
 | Alias | Maps to | Use for |
 |---|---|---|
-| `voltis/config`, `voltis/console`, `voltis/container`, `voltis/database`, `voltis/datetime`, `voltis/encryption`, `voltis/exceptions`, `voltis/hashing`, `voltis/http`, `voltis/job`, `voltis/logging`, `voltis/pagination`, `voltis/routing`, `voltis/security`, `voltis/server`, `voltis/storage`, `voltis/system`, `voltis/utilities`, `voltis/validation` | Framework public API (one entry per channel/module — the framework `package.json` `exports` map) | Importing framework features |
+| `voltis/config`, `voltis/console`, `voltis/container`, `voltis/database`, `voltis/datetime`, `voltis/domain`, `voltis/encryption`, `voltis/exceptions`, `voltis/hashing`, `voltis/http`, `voltis/job`, `voltis/logging`, `voltis/pagination`, `voltis/routing`, `voltis/security`, `voltis/server`, `voltis/storage`, `voltis/system`, `voltis/utilities`, `voltis/validation` | Framework public API (one entry per channel/module — the framework `package.json` `exports` map) | Importing framework features |
 | `@modules/*` | `./modules/*` | Cross-module imports |
 | `@shared/*` | `./shared/*` | Shared domain base classes |
 | `@config/*` | `./config/*` | Config files |

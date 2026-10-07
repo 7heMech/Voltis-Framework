@@ -1,23 +1,35 @@
+import { Identity } from 'voltis/domain';
+
 import { AggregateRoot } from '@shared/Domain/AggregateRoot';
-import type { EventDate } from '../ValueObjects/EventDate';
-import type { EventTitle } from '../ValueObjects/EventTitle';
+import { CalendarEventCreated } from '@modules/Calendar/Domain/Events/CalendarEventCreated';
+import type { EventDate } from '@modules/Calendar/Domain/ValueObjects/EventDate';
+import type { EventTitle } from '@modules/Calendar/Domain/ValueObjects/EventTitle';
 
 export class CalendarEvent extends AggregateRoot<string>
 {
     private constructor(
-        id: string,
+        identity: Identity<string>,
         private title: EventTitle,
         private date: EventDate,
     )
     {
-        super(id);
+        super(identity);
     }
 
-    // TODO: static create(title: EventTitle, date: EventDate): CalendarEvent
-    //   — generates a new id, fires CalendarEventCreated domain event
+    // A new event: calendar_events is uuid-keyed, so the id is a fresh
+    // UUIDv7 from the start, and CalendarEventCreated is recorded on it.
+    public static create(title: EventTitle, date: EventDate): CalendarEvent
+    {
+        const event = new CalendarEvent(Identity.uuid(), title, date);
+        event.addDomainEvent(new CalendarEventCreated(event.getId()));
+        return event;
+    }
 
-    // TODO: static reconstitute(id: string, title: EventTitle, date: EventDate): CalendarEvent
-    //   — rehydrates from storage, no domain events fired
+    // An event loaded from storage: its stored id, and no domain events.
+    public static reconstitute(id: string, title: EventTitle, date: EventDate): CalendarEvent
+    {
+        return new CalendarEvent(Identity.of(id), title, date);
+    }
 
     public getTitle(): EventTitle
     {

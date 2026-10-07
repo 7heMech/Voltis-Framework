@@ -8,8 +8,8 @@ export class CalendarEventConflictChecker
 {
     public hasConflict(existingEvents: CalendarEvent[], proposedDate: EventDate): boolean
     {
-        // TODO: implement overlap/conflict detection once CalendarEvent exposes enough
-        // date/time information for meaningful comparison.
+        // TODO: implement overlap/conflict detection by comparing each event's
+        // getDate() with proposedDate (both wrap a LocalDateTime).
         // This is an example of pure domain logic that belongs in Domain/Services/.
         throw new Error('Not yet implemented.');
     }
