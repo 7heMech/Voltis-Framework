@@ -1,3 +1,4 @@
+import { Resource } from 'voltis/http';
 import type { InferRow } from 'voltis/database';
 import type { demoUsers } from '@modules/DatabaseDemo/Infrastructure/Persistence/Schema/DemoUsersTable';
 
@@ -5,13 +6,11 @@ import type { demoUsers } from '@modules/DatabaseDemo/Infrastructure/Persistence
 type DemoUserRow = InferRow<typeof demoUsers>;
 
 // Resource transforms a row into the API response shape a page carries:
-// a page's through() maps every row on its way out while the meta and
-// links stay as the paginator built them.
-// TODO: extend Resource base class from voltis/http once it exists
-
-export class DemoUserResource
+// DemoUserResource.page(page) maps every row on its way out while the
+// meta and links stay as the paginator built them.
+export class DemoUserResource extends Resource<DemoUserRow>
 {
-    public static from(user: DemoUserRow): object
+    public toJson(user: DemoUserRow)
     {
         return {
             id: user.id,
@@ -20,10 +19,5 @@ export class DemoUserResource
             teamId: user.teamId,
             joinedAt: user.createdAt,
         };
-    }
-
-    public static collection(users: readonly DemoUserRow[]): object[]
-    {
-        return users.map((user) => DemoUserResource.from(user));
     }
 }

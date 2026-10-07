@@ -460,8 +460,9 @@ function registerQueryBuilderRoutes(router: Router): void
         // The numbered form — ?page= and ?size= read from the request,
         // the total counted for lastPage, and every link (first,
         // previous, next, last) written from the request. The rows are
-        // shaped by a resource on their way out: through() maps them and
-        // keeps the meta and links exactly as the paginator built them.
+        // shaped by a resource on their way out: DemoUserResource.page()
+        // maps them and keeps the meta and links exactly as the paginator
+        // built them.
         group.get('/offset-page', async (context) =>
         {
             await ensureQueryBuilderDemoTables();
@@ -470,7 +471,7 @@ function registerQueryBuilderRoutes(router: Router): void
                 .orderBy(demoUsers.id.asc())
                 .paginateByOffset(context.request, { defaultSize: 2, withTotal: true });
 
-            return context.response.json(page.through(DemoUserResource.from));
+            return context.response.json(DemoUserResource.page(page));
         }).name('database.queryBuilder.offsetPage');
     });
 }

@@ -16,6 +16,8 @@ import { DEFAULT_HEARTBEAT_INTERVAL_MS } from "@voltis/modules/Http/Streaming/Co
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import { InvalidHeartbeatIntervalError } from "@voltis/modules/Http/Streaming/Errors/InvalidHeartbeatIntervalError";
 import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
+import { JsonCycleLocator } from "@voltis/modules/Http/Json/JsonCycleLocator";
+import { ResponseCycleError } from "@voltis/modules/Http/Errors/ResponseCycleError";
 
 /**
  * Options for {@link HttpResponse.stream}.
@@ -335,12 +337,20 @@ export class HttpResponse
     }
 
     /**
-     * Send a JSON response
+     * Send a JSON response.
+     *
+     * A value that refers back to itself has no JSON form: it throws
+     * {@link ResponseCycleError}, naming the property that closes the
+     * cycle, before the status, body or headers change. Loaded objects
+     * returned as they are are the usual cause; shape them with a
+     * `Resource` first.
      */
     public json(data: unknown, status: HttpStatus = HttpStatus.OK): this
     {
+        const serialisedBody = HttpResponse.serialiseJson(data);
+
         this.responseStatus = status;
-        this.replaceBody(JSON.stringify(data));
+        this.replaceBody(serialisedBody);
         this.responseHeaders.set("Content-Type", MediaType.Json + HttpResponse.CHARSET);
         return this;
     }
@@ -938,6 +948,35 @@ export class HttpResponse
         }
 
         this.responseBody = nextBody;
+    }
+
+    /**
+     * `JSON.stringify`, with a cycle reported by the property path that
+     * closes it. A `TypeError` is the only failure a cycle produces, and
+     * the locator walks the value only then, so a value that serialises
+     * pays nothing; a `TypeError` with no cycle behind it (a `BigInt`)
+     * is rethrown as it was.
+     */
+    private static serialiseJson(data: unknown): string
+    {
+        try
+        {
+            return JSON.stringify(data);
+        }
+        catch (serialisationError)
+        {
+            if (serialisationError instanceof TypeError)
+            {
+                const cycle = JsonCycleLocator.findCycle(data);
+
+                if (cycle !== null)
+                {
+                    throw new ResponseCycleError(cycle.path, cycle.referencedPath, serialisationError);
+                }
+            }
+
+            throw serialisationError;
+        }
     }
 
     // The streaming helpers need a broker even on hand-built responses

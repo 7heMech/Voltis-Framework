@@ -4,6 +4,7 @@ import { config } from 'voltis/config';
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
 import { CalendarControllerExceptionHandler } from '@modules/Calendar/Interface/Controllers/Exceptions/CalendarControllerExceptionHandler';
 import { CreateEventRequest } from '@modules/Calendar/Interface/Requests/CreateEventRequest';
+import { CalendarEventResource } from '@modules/Calendar/Interface/Resources/CalendarEventResource';
 
 export class CalendarControllerDefinition extends Controller
 {
@@ -30,7 +31,7 @@ export class CalendarControllerDefinition extends Controller
         return context.response.json({
             route: 'calendar.index',
             message: 'Calendar events listing',
-            data: events,
+            data: CalendarEventResource.collection(events),
             maxEventsPerPage: maxEventsPerPage,
         });
     }
