@@ -15,7 +15,7 @@ import { TransactionSession } from "@voltis/modules/Database/Transactions/Transa
 import { TransactionSettler } from "@voltis/modules/Database/Transactions/TransactionSettler";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { AttemptContext } from "@voltis/modules/Database/Transactions/TransactionSettler";
-import type { SavepointHookWatermark } from "@voltis/modules/Database/Transactions/TransactionSession";
+import type { SavepointScopeWatermark } from "@voltis/modules/Database/Transactions/TransactionSession";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
 import type { ManualTransactionOptions, TransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
@@ -292,7 +292,10 @@ export class TransactionRunner
      * scope recovers via `ROLLBACK TO SAVEPOINT` — Postgres's own
      * recovery — unless the transaction is doomed beyond it
      * (connection loss, or a class-40 failure, which taints the whole
-     * transaction and must reach the outermost caller for retry).
+     * transaction and must reach the outermost caller for retry). A
+     * recovered scope runs the rollback listeners registered inside it
+     * and discards its hooks; a released one leaves both to the scope
+     * it returns to.
      */
     public async runSavepointScope<ReturnType>(
         session: TransactionSession,
@@ -303,11 +306,6 @@ export class TransactionRunner
 
         const savepointName = session.claimNextSavepointName();
         const scopeDepth = session.enterSavepointScope();
-        // Hooks ride the transaction, so a scope that rolls back must
-        // discard the hooks queued inside it — side effects for work
-        // Postgres just discarded. The watermark records where this
-        // scope's registrations begin.
-        const hookWatermark = session.hookQueueWatermark();
 
         try
         {
@@ -317,6 +315,18 @@ export class TransactionRunner
                 savepointStatement,
                 TransactionRunner.controlStatementContext(savepointStatement, "guarded")
             );
+
+            // Hooks and rollback listeners ride the transaction, so a
+            // scope that rolls back must settle what was registered
+            // inside it: its hooks are discarded (side effects for work
+            // Postgres just discarded) and its listeners run (in-memory
+            // state built on that work). The watermark records where
+            // this scope's registrations begin, and is taken once the
+            // SAVEPOINT has succeeded rather than at entry: sibling
+            // work under `Promise.all` that ran before the savepoint
+            // existed is work its rollback leaves standing, and what
+            // that work registered by then stays below the watermark.
+            const scopeWatermark = session.registrationWatermark();
 
             log().channel("Database").debug(
                 `Savepoint '${savepointName}' entered on '${this.connectionName}' (depth ${scopeDepth}).`,
@@ -331,7 +341,7 @@ export class TransactionRunner
             }
             catch (workError)
             {
-                await this.recoverScopeAfterFailure(session, savepointName, scopeDepth, hookWatermark);
+                await this.recoverScopeAfterFailure(session, savepointName, scopeDepth, scopeWatermark);
                 throw workError;
             }
 
@@ -343,7 +353,7 @@ export class TransactionRunner
                 // aborted, loudly, with the original failure as cause.
                 const abortedCause = session.abortedCause;
 
-                await this.recoverScopeAfterFailure(session, savepointName, scopeDepth, hookWatermark);
+                await this.recoverScopeAfterFailure(session, savepointName, scopeDepth, scopeWatermark);
 
                 // Same rule as the settler's commit refusal: a swallowed
                 // class-40 cause exits as ITSELF, so the retry loop's
@@ -513,12 +523,19 @@ export class TransactionRunner
      * class-40 failure, which taints the physical transaction and
      * must reach the outermost caller intact. A recovery failure is
      * logged and never masks the error that triggered it.
+     *
+     * The scope's rollback listeners run the moment `ROLLBACK TO
+     * SAVEPOINT` succeeds, since that is when its work is undone.
+     * Otherwise they stay in the journal for the next rollback that
+     * undoes that work — an enclosing scope's, or the transaction's
+     * own; on a session that has already settled, its settlement has
+     * dealt with them.
      */
     private async recoverScopeAfterFailure(
         session: TransactionSession,
         savepointName: string,
         scopeDepth: number,
-        hookWatermark: SavepointHookWatermark
+        scopeWatermark: SavepointScopeWatermark
     ): Promise<void>
     {
         const isDoomedBeyondRecovery = session.isSettled
@@ -527,10 +544,11 @@ export class TransactionRunner
 
         if (isDoomedBeyondRecovery)
         {
-            // No hook discard here: the WHOLE transaction is dying, so
-            // the terminal settle owns every queued hook — afterRollback
-            // hooks registered in this scope still fire when the
-            // transaction itself rolls back.
+            // No hook discard and no listener run here: the scope
+            // cannot recover, so the terminal settle owns every queued
+            // hook and every listener — when the transaction rolls
+            // back, afterRollback hooks registered in this scope still
+            // fire and its listeners run with the rest.
             log().channel("Database").debug(
                 `Savepoint '${savepointName}' on '${this.connectionName}' exits without recovery — the ` +
                 `transaction is doomed beyond savepoint rollback (depth ${scopeDepth}).`,
@@ -555,6 +573,14 @@ export class TransactionRunner
                 rollbackToStatement,
                 TransactionRunner.controlStatementContext(rollbackToStatement, "recovery")
             );
+
+            // The scope's work is undone now, whatever RELEASE does
+            // next, so the in-memory state built on it is undone too.
+            const rollbackListenerCount = session.runRollbackListenersRegisteredSince(
+                scopeWatermark,
+                `savepoint '${savepointName}'`
+            );
+
             await session.executeStatement(
                 releaseStatement,
                 TransactionRunner.controlStatementContext(releaseStatement, "recovery")
@@ -563,7 +589,21 @@ export class TransactionRunner
 
             // The scope's work is gone, so its hooks go with it — the
             // per-scope twin of the retry loop's per-attempt discard.
-            const discardedHooks = session.discardHooksQueuedSince(hookWatermark);
+            const discardedHooks = session.discardHooksQueuedSince(scopeWatermark);
+
+            if (rollbackListenerCount > 0)
+            {
+                log().channel("Database").debug(
+                    `Savepoint '${savepointName}' on '${this.connectionName}' ran ${rollbackListenerCount} ` +
+                    `rollback listener(s) registered inside the rolled-back scope.`,
+                    {
+                        connection: this.connectionName,
+                        savepoint: savepointName,
+                        depth: scopeDepth,
+                        rollbackListenerCount,
+                    }
+                );
+            }
 
             if (discardedHooks.discardedAfterCommitCount > 0 || discardedHooks.discardedAfterRollbackCount > 0)
             {

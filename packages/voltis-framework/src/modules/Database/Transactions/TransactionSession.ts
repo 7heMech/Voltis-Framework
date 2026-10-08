@@ -17,6 +17,7 @@ import type { PooledConnection } from "@voltis/modules/Database/Pool/PooledConne
 import type { StatementDescription } from "@voltis/modules/Database/Query/Execution/Types/StatementDescription";
 import type { TransactionBeginModes } from "@voltis/modules/Database/Types/TransactionBeginModes";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
+import type { TransactionRollbackListener } from "@voltis/modules/Database/Types/TransactionRollbackListener";
 import type { TransactionStatementContext } from "@voltis/modules/Database/Types/TransactionStatementContext";
 
 type TransactionSessionDependencies = {
@@ -32,10 +33,15 @@ type TransactionSessionDependencies = {
     readonly annotator?: StatementAnnotator;
 };
 
-/** The hook-queue lengths at a savepoint scope's entry — see {@link TransactionSession.hookQueueWatermark}. */
-export type SavepointHookWatermark = {
+/**
+ * The hook-queue and listener-journal lengths a savepoint scope
+ * records once its SAVEPOINT has succeeded — see
+ * {@link TransactionSession.registrationWatermark}.
+ */
+export type SavepointScopeWatermark = {
     readonly afterCommitCount: number;
     readonly afterRollbackCount: number;
+    readonly rollbackListenerCount: number;
 };
 
 /**
@@ -51,11 +57,12 @@ export type SavepointHookWatermark = {
  * one-at-a-time in arrival order, which is what makes aborted-state
  * tracking race-free under `Promise.all` inside a callback); the
  * aborted and settled states with their typed guards; the savepoint
- * name counter and depth; the hook queues; and the per-statement
- * observability (slow-query reporting with `inTransaction: true`, the
- * warn-once pin-override report). The `TransactionRunner` remains the
- * only composer and sender of BEGIN / COMMIT / ROLLBACK / SAVEPOINT
- * text — this class executes what it is handed.
+ * name counter and depth; the hook queues; the rollback-listener
+ * journal; and the per-statement observability (slow-query
+ * reporting with `inTransaction: true`, the warn-once pin-override
+ * report). The `TransactionRunner` remains the only composer and
+ * sender of BEGIN / COMMIT / ROLLBACK / SAVEPOINT text — this class
+ * executes what it is handed.
  */
 export class TransactionSession
 {
@@ -93,6 +100,7 @@ export class TransactionSession
     private hasWarnedPinOverride = false;
     private readonly afterCommitHooks: TransactionHook[] = [];
     private readonly afterRollbackHooks: TransactionHook[] = [];
+    private readonly rollbackListeners: TransactionRollbackListener[] = [];
 
     public constructor(dependencies: TransactionSessionDependencies)
     {
@@ -683,13 +691,13 @@ export class TransactionSession
 
     public queueAfterCommitHook(hook: TransactionHook): void
     {
-        this.assertNotSettledForHookRegistration();
+        this.assertNotSettledForRegistration();
         this.afterCommitHooks.push(hook);
     }
 
     public queueAfterRollbackHook(hook: TransactionHook): void
     {
-        this.assertNotSettledForHookRegistration();
+        this.assertNotSettledForRegistration();
         this.afterRollbackHooks.push(hook);
     }
 
@@ -705,16 +713,22 @@ export class TransactionSession
     }
 
     /**
-     * The hook-queue lengths at a savepoint scope's entry. Hooks ride
-     * the TRANSACTION, so a scope that rolls back must discard the
-     * hooks queued inside it — side effects for work Postgres just
-     * discarded — exactly as a retried attempt discards its queue.
+     * The current hook-queue and listener-journal lengths: where the
+     * registrations made from now on begin. A savepoint scope takes
+     * one once its SAVEPOINT has succeeded. Hooks and listeners ride
+     * the TRANSACTION, so a scope that rolls back must settle what was
+     * registered inside it: its hooks are discarded — side effects for
+     * work Postgres just discarded — exactly as a retried attempt
+     * discards its queue, and its rollback listeners run. A scope that
+     * releases leaves both where they are, past its parent's
+     * watermark, so they become the parent's.
      */
-    public hookQueueWatermark(): SavepointHookWatermark
+    public registrationWatermark(): SavepointScopeWatermark
     {
         return {
             afterCommitCount: this.afterCommitHooks.length,
             afterRollbackCount: this.afterRollbackHooks.length,
+            rollbackListenerCount: this.rollbackListeners.length,
         };
     }
 
@@ -724,7 +738,7 @@ export class TransactionSession
      * scope it swallowed) vanish with the scope's work. Returns the
      * discarded counts for the runner's debug line.
      */
-    public discardHooksQueuedSince(watermark: SavepointHookWatermark): {
+    public discardHooksQueuedSince(watermark: SavepointScopeWatermark): {
         readonly discardedAfterCommitCount: number;
         readonly discardedAfterRollbackCount: number;
     }
@@ -736,6 +750,66 @@ export class TransactionSession
         this.afterRollbackHooks.length = watermark.afterRollbackCount;
 
         return { discardedAfterCommitCount, discardedAfterRollbackCount };
+    }
+
+    /**
+     * Register a listener that undoes in-memory state built on this
+     * transaction's work. It runs at most once, when a rollback
+     * undoes that work: a savepoint scope's, for any scope whose
+     * savepoint was in place when the listener was registered — the
+     * scope it was registered in, an enclosing one, or a sibling's
+     * under `Promise.all` — or the transaction's own, a rollback
+     * before a retry included. A successful COMMIT drops it unrun,
+     * and so does a COMMIT whose outcome was lost with the
+     * connection. Accepted on an aborted session, whose rollback is
+     * still to come; refused once settlement has begun, when nothing
+     * would ever run it.
+     */
+    public registerRollbackListener(listener: TransactionRollbackListener): void
+    {
+        this.assertNotSettledForRegistration();
+        this.rollbackListeners.push(listener);
+    }
+
+    /**
+     * A savepoint scope rolled back: run, newest first, the listeners
+     * registered since its watermark — its own, and those of the
+     * inner scopes released into it — and remove them from the
+     * journal. `rolledBackScope` names the scope for the failure log.
+     * Returns how many ran.
+     */
+    public runRollbackListenersRegisteredSince(watermark: SavepointScopeWatermark, rolledBackScope: string): number
+    {
+        const scopeListeners = this.rollbackListeners.splice(watermark.rollbackListenerCount);
+
+        this.runRollbackListeners(scopeListeners, rolledBackScope);
+
+        return scopeListeners.length;
+    }
+
+    /**
+     * The transaction rolled back: run every listener, newest first,
+     * and empty the journal. Returns how many ran.
+     */
+    public runAllRollbackListeners(): number
+    {
+        const allListeners = this.rollbackListeners.splice(0);
+
+        this.runRollbackListeners(allListeners, "the transaction");
+
+        return allListeners.length;
+    }
+
+    /**
+     * Empty the journal without running it, when the work it covers
+     * may stand: COMMIT succeeded, or the connection was lost during
+     * COMMIT and the outcome is unknown — undoing in-memory state for
+     * work that may have committed would invite a duplicate write.
+     * Returns how many were dropped.
+     */
+    public dropRollbackListeners(): number
+    {
+        return this.rollbackListeners.splice(0).length;
     }
 
     /**
@@ -857,6 +931,37 @@ export class TransactionSession
         }
     }
 
+    /**
+     * Newest first, because a later change may build on an earlier
+     * one. Never throws: a failing listener is logged and the rest
+     * still run, so one participant's failure cannot leave the
+     * others' state built on rolled-back work, and a throw here would
+     * bury the error that caused the rollback.
+     */
+    private runRollbackListeners(listeners: readonly TransactionRollbackListener[], rolledBackScope: string): void
+    {
+        for (const listener of listeners.toReversed())
+        {
+            try
+            {
+                listener();
+            }
+            catch (listenerFailure)
+            {
+                log().channel("Database").error(
+                    `A rollback listener on '${this.connectionName}' failed while undoing in-memory state for ` +
+                    `${rolledBackScope} — the remaining listeners still run; the state it covered may no longer ` +
+                    `match the database.`,
+                    {
+                        connection: this.connectionName,
+                        rolledBackScope,
+                        error: listenerFailure instanceof Error ? listenerFailure.message : String(listenerFailure),
+                    }
+                );
+            }
+        }
+    }
+
     private markConnectionDead(failure: unknown): void
     {
         if (this.pooledConnection.state === PooledConnectionState.Dead)
@@ -874,7 +979,7 @@ export class TransactionSession
         this.pooledConnection.markDead(deathError);
     }
 
-    private assertNotSettledForHookRegistration(): void
+    private assertNotSettledForRegistration(): void
     {
         if (this.settlingOutcome !== null)
         {
