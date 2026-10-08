@@ -1,4 +1,8 @@
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { SoftDeleteAssembler } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteAssembler";
+import { SoftDeleteMode } from "@voltis/modules/Database/Query/Builders/Types/SoftDeleteMode";
+import type { SoftDeleteScope } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteScope";
+import type { SoftDeleteTable } from "@voltis/modules/Database/Query/Builders/Types/SoftDeleteTable";
 import { MergeArmBuilder } from "@voltis/modules/Database/Query/Builders/MergeArmBuilder";
 import { MergeMatch } from "@voltis/modules/Database/Query/Ast/MergeMatch";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
@@ -17,6 +21,7 @@ import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/S
 type MergeShape = {
     readonly node: MergeStatementNode;
     readonly referencedAliases: readonly string[];
+    readonly softDeleteScope: SoftDeleteScope;
 };
 
 /** The sources a merge's expressions and `returning` see: the target and the source, both present for every row an arm touches. */
@@ -29,20 +34,39 @@ export type MergeSources<Target extends WriteTarget, Source extends SourceLike> 
  * `returning(mergeAction(), …)` or `execute()`. `MERGE` can raise a
  * unique violation under concurrent inserts, which is why it never
  * backs an upsert: `insert(...).onConflict(...)` is that statement.
+ *
+ * A soft-delete table is refused as the source unless the merge says
+ * `withTrashed()`: the only place a filter could go is the MERGE's ON,
+ * where a retired source row would count as NOT MATCHED and fire the
+ * insert arms. Merge from a filtered named query instead. The
+ * refusal fires when the statement is built — at `execute()`,
+ * `returning()`, `toSql()`, `dump()` or `explain()`.
  */
 export class MergeQueryBuilder<Target extends WriteTarget, Source extends SourceLike> extends StatementBuilder
 {
-    public readonly node: MergeStatementNode;
+    /** The statement as this builder was given it — what every arm derives from. */
+    private readonly rawNode: MergeStatementNode;
 
     private readonly target: Target;
     private readonly referencedAliases: readonly string[];
+    private readonly softDeleteScope: SoftDeleteScope;
+    private assembledNode: MergeStatementNode | null = null;
 
     public constructor(dependencies: QueryBuilderDependencies, target: Target, shape: MergeShape)
     {
         super(dependencies);
         this.target = target;
-        this.node = shape.node;
+        this.rawNode = shape.node;
         this.referencedAliases = shape.referencedAliases;
+        this.softDeleteScope = shape.softDeleteScope;
+    }
+
+    /** The statement as it runs, after the soft-delete source refusal. */
+    public get node(): MergeStatementNode
+    {
+        this.assembledNode ??= SoftDeleteAssembler.assembleMerge(this.rawNode, this.softDeleteScope);
+
+        return this.assembledNode;
     }
 
     public whenMatched<Refs extends Target["$alias"] | Source["$alias"] = never>(
@@ -70,9 +94,38 @@ export class MergeQueryBuilder<Target extends WriteTarget, Source extends Source
     public withArm(arm: MergeArmNode, referencedAliases: readonly string[]): MergeQueryBuilder<Target, Source>
     {
         return new MergeQueryBuilder<Target, Source>(this.dependencies, this.target, {
-            node: { ...this.node, arms: [...this.node.arms, arm] },
+            node: { ...this.rawNode, arms: [...this.rawNode.arms, arm] },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, referencedAliases),
+            softDeleteScope: this.softDeleteScope,
         });
+    }
+
+    /**
+     * Merges every row of a soft-delete source, retired ones included —
+     * the only way a soft-delete table may be a merge's source. With a
+     * table named, it must be the source.
+     */
+    public withTrashed(...tables: readonly SoftDeleteTable[]): MergeQueryBuilder<Target, Source>
+    {
+        return new MergeQueryBuilder<Target, Source>(this.dependencies, this.target, {
+            node: this.rawNode,
+            referencedAliases: this.referencedAliases,
+            softDeleteScope: this.softDeleteScope.withMode("withTrashed()", SoftDeleteMode.WithTrashed, tables),
+        });
+    }
+
+    /**
+     * Refused: a merge cannot keep only a source's retired rows, for the
+     * reason it cannot hide them — the filter would sit in its ON and
+     * turn every live source row into NOT MATCHED. Merge from a named
+     * query that selects the retired rows instead.
+     */
+    public onlyTrashed(..._tables: readonly SoftDeleteTable[]): never
+    {
+        throw new QueryBuildError(
+            "onlyTrashed() cannot apply to a merge — the filter would sit in the MERGE's ON and turn every live source " +
+            "row into NOT MATCHED; merge from a named query that selects the retired rows (from(table).onlyTrashed().as(name))"
+        );
     }
 
     /** The target's whole row, or the listed items — `mergeAction()` among them, the one `returning` that admits it. */
@@ -109,7 +162,7 @@ export class MergeQueryBuilder<Target extends WriteTarget, Source extends Source
 
     protected override assertSafeToExecute(): void
     {
-        if (this.node.arms.length === 0)
+        if (this.rawNode.arms.length === 0)
         {
             throw new QueryBuildError("a merge needs at least one when arm before it can run");
         }

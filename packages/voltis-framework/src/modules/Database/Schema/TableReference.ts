@@ -153,6 +153,7 @@ export class TableReference<Alias extends string, Definitions extends ColumnDefi
                 ...(column.definition instanceof VectorColumnDefinition ? { dimensions: column.definition.dimensions } : {}),
             })),
             primaryKey: this.$definition.primaryKey,
+            ...(this.$definition.softDeleteColumn === null ? {} : { softDeleteColumn: this.$definition.softDeleteColumn }),
         };
     }
 }

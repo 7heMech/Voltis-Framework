@@ -1,4 +1,8 @@
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { SoftDeleteAssembler } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteAssembler";
+import { SoftDeleteMode } from "@voltis/modules/Database/Query/Builders/Types/SoftDeleteMode";
+import { SoftDeleteScope } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteScope";
+import type { SoftDeleteTable } from "@voltis/modules/Database/Query/Builders/Types/SoftDeleteTable";
 import { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryOptionValidator } from "@voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
@@ -22,6 +26,7 @@ type UpdateShape = {
     readonly node: UpdateStatementNode;
     readonly referencedAliases: readonly string[];
     readonly isUnrestrictedAllowed: boolean;
+    readonly softDeleteScope: SoftDeleteScope;
 };
 
 /**
@@ -34,19 +39,35 @@ type UpdateShape = {
  */
 export class UpdateQueryBuilder<Target extends WriteTarget, Sources extends readonly QuerySource[]> extends StatementBuilder
 {
-    public readonly node: UpdateStatementNode;
+    /** The statement as this builder was given it — what every clause method derives from. */
+    private readonly rawNode: UpdateStatementNode;
 
     private readonly target: Target;
     private readonly referencedAliases: readonly string[];
     private readonly isUnrestrictedAllowed: boolean;
+    private readonly softDeleteScope: SoftDeleteScope;
+    private assembledNode: UpdateStatementNode | null = null;
 
     public constructor(dependencies: QueryBuilderDependencies, target: Target, shape: UpdateShape)
     {
         super(dependencies);
         this.target = target;
-        this.node = shape.node;
+        this.rawNode = shape.node;
         this.referencedAliases = shape.referencedAliases;
         this.isUnrestrictedAllowed = shape.isUnrestrictedAllowed;
+        this.softDeleteScope = shape.softDeleteScope;
+    }
+
+    /**
+     * The statement as it runs: the clauses this builder was given, plus
+     * the read filter of every soft-delete table in its `from()`
+     * sources. The target itself is never filtered.
+     */
+    public get node(): UpdateStatementNode
+    {
+        this.assembledNode ??= SoftDeleteAssembler.assembleUpdate(this.rawNode, this.softDeleteScope);
+
+        return this.assembledNode;
     }
 
     public static over<Target extends WriteTarget>(
@@ -59,6 +80,7 @@ export class UpdateQueryBuilder<Target extends WriteTarget, Sources extends read
             node: { kind: "update", with: withNode, target: target.$toSourceNode(), assignments: [], from: [], where: null, returning: null },
             referencedAliases: [],
             isUnrestrictedAllowed: false,
+            softDeleteScope: SoftDeleteScope.LIVE,
         });
     }
 
@@ -85,9 +107,10 @@ export class UpdateQueryBuilder<Target extends WriteTarget, Sources extends read
     public from<Source extends SourceLike>(source: Source): UpdateQueryBuilder<Target, readonly [...Sources, SourceEntryOf<Source>]>
     {
         return new UpdateQueryBuilder<Target, readonly [...Sources, SourceEntryOf<Source>]>(this.dependencies, this.target, {
-            node: { ...this.node, from: [...this.node.from, source.$toSourceNode()] },
+            node: { ...this.rawNode, from: [...this.rawNode.from, source.$toSourceNode()] },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, source.$freeAliases),
             isUnrestrictedAllowed: this.isUnrestrictedAllowed,
+            softDeleteScope: this.softDeleteScope,
         });
     }
 
@@ -95,16 +118,39 @@ export class UpdateQueryBuilder<Target extends WriteTarget, Sources extends read
     public where<Refs extends ScopeOf<Sources>>(condition: Expression<boolean | null, Refs, boolean>): UpdateQueryBuilder<Target, Sources>
     {
         return this.derive({
-            node: { ...this.node, where: StatementBuilder.conjoin(this.node.where, condition.node) },
+            node: { ...this.rawNode, where: StatementBuilder.conjoin(this.rawNode.where, condition.node) },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, condition.referencedAliases),
             isUnrestrictedAllowed: this.isUnrestrictedAllowed,
+            softDeleteScope: this.softDeleteScope,
         });
     }
 
     /** States in code that touching every row is meant. */
     public allowUnrestricted(): UpdateQueryBuilder<Target, Sources>
     {
-        return this.derive({ node: this.node, referencedAliases: this.referencedAliases, isUnrestrictedAllowed: true });
+        return this.derive({
+            node: this.rawNode,
+            referencedAliases: this.referencedAliases,
+            isUnrestrictedAllowed: true,
+            softDeleteScope: this.softDeleteScope,
+        });
+    }
+
+    /**
+     * Reads the retired rows of soft-delete tables in `from()` too:
+     * every one, or only the tables named. The target is never filtered
+     * either way, but a retired source row can now match, so the update
+     * may touch more target rows.
+     */
+    public withTrashed(...tables: readonly SoftDeleteTable[]): UpdateQueryBuilder<Target, Sources>
+    {
+        return this.withSoftDeleteMode("withTrashed()", SoftDeleteMode.WithTrashed, tables);
+    }
+
+    /** Reads only the retired rows of soft-delete tables in `from()`: every one, or only the tables named. */
+    public onlyTrashed(...tables: readonly SoftDeleteTable[]): UpdateQueryBuilder<Target, Sources>
+    {
+        return this.withSoftDeleteMode("onlyTrashed()", SoftDeleteMode.OnlyTrashed, tables);
     }
 
     // ------------------------------------------------------------------
@@ -187,7 +233,9 @@ export class UpdateQueryBuilder<Target extends WriteTarget, Sources extends read
 
     protected override assertSafeToExecute(): void
     {
-        if (this.node.where === null && this.isUnrestrictedAllowed === false)
+        // The caller's own where decides: a soft-delete filter on a joined
+        // source never makes an unrestricted write look restricted.
+        if (this.rawNode.where === null && this.isUnrestrictedAllowed === false)
         {
             throw new UnrestrictedWriteError("update", this.target.$name);
         }
@@ -222,7 +270,7 @@ export class UpdateQueryBuilder<Target extends WriteTarget, Sources extends read
 
     private withAssignments(additions: readonly AssignmentNode[], referencedAliases: readonly string[]): UpdateQueryBuilder<Target, Sources>
     {
-        const assignedColumns = new Set(this.node.assignments.map((assignment) => assignment.column));
+        const assignedColumns = new Set(this.rawNode.assignments.map((assignment) => assignment.column));
 
         for (const addition of additions)
         {
@@ -233,9 +281,20 @@ export class UpdateQueryBuilder<Target extends WriteTarget, Sources extends read
         }
 
         return this.derive({
-            node: { ...this.node, assignments: [...this.node.assignments, ...additions] },
+            node: { ...this.rawNode, assignments: [...this.rawNode.assignments, ...additions] },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, referencedAliases),
             isUnrestrictedAllowed: this.isUnrestrictedAllowed,
+            softDeleteScope: this.softDeleteScope,
+        });
+    }
+
+    private withSoftDeleteMode(verb: string, mode: SoftDeleteMode, tables: readonly SoftDeleteTable[]): UpdateQueryBuilder<Target, Sources>
+    {
+        return this.derive({
+            node: this.rawNode,
+            referencedAliases: this.referencedAliases,
+            isUnrestrictedAllowed: this.isUnrestrictedAllowed,
+            softDeleteScope: this.softDeleteScope.withMode(verb, mode, tables),
         });
     }
 

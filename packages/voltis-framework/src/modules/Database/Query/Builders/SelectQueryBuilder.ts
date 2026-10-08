@@ -20,6 +20,9 @@ import { SPLICE_INTO } from "@voltis/modules/Database/Sql/SpliceProtocol";
 import { SelectionResolver } from "@voltis/modules/Database/Query/Builders/Internal/SelectionResolver";
 import { SetOperator } from "@voltis/modules/Database/Query/Ast/SetOperator";
 import { SingleValueExtractor } from "@voltis/modules/Database/Internal/SingleValueExtractor";
+import { SoftDeleteAssembler } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteAssembler";
+import { SoftDeleteMode } from "@voltis/modules/Database/Query/Builders/Types/SoftDeleteMode";
+import { SoftDeleteScope } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteScope";
 import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
 import { SubqueryExpression } from "@voltis/modules/Database/Query/Expressions/SubqueryExpression";
 import { WindowExpression } from "@voltis/modules/Database/Query/Expressions/WindowExpression";
@@ -73,6 +76,7 @@ import type { SelectStatementNode, SetOperationNode, StatementNode } from "@volt
 import type { SelectShape } from "@voltis/modules/Database/Query/Builders/Types/SelectShape";
 import type { Selectable } from "@voltis/modules/Database/Query/Expressions/Types/Selectable";
 import type { SelectedItem } from "@voltis/modules/Database/Query/Builders/Types/SelectedItem";
+import type { SoftDeleteTable } from "@voltis/modules/Database/Query/Builders/Types/SoftDeleteTable";
 import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
 import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
 import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
@@ -110,6 +114,13 @@ import type { SourceNode, WithNode } from "@voltis/modules/Database/Query/Ast/So
  * a transaction before any socket is touched; the only place a locking
  * select ever runs is its transaction's session, which is why a lock
  * alone needs no write-side nature.
+ *
+ * A table declaring the `softDeletes` option has its retired rows
+ * hidden from every read unless `withTrashed()` / `onlyTrashed()` says
+ * otherwise. The builder keeps the statement it was given — every
+ * clause method derives from that — and adds the filter when the
+ * statement is read out (`node`), so a later `withTrashed()` still
+ * applies and no predicate is ever baked into a derived builder.
  */
 export class SelectQueryBuilder<State extends QueryState> extends StatementBuilder implements SqlSpliceable
 {
@@ -124,19 +135,40 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     public declare readonly $state: State;
     public declare readonly $free: State["free"];
 
-    public readonly node: SelectStatementNode | SetOperationNode;
+    /** The statement as this builder was given it — what every clause method derives from. */
+    private readonly rawNode: SelectStatementNode | SetOperationNode;
 
     private readonly sources: readonly SourceLike[];
     private readonly selectedItems: readonly SelectedItem[] | null;
     private readonly referencedAliases: readonly string[];
+    private readonly softDeleteScope: SoftDeleteScope;
+
+    // The assembled statement, built on first read and kept: a CTE is
+    // matched to its references by node identity, so every read of one
+    // builder must hand back the same object.
+    private assembledNode: SelectStatementNode | SetOperationNode | null = null;
 
     public constructor(dependencies: QueryBuilderDependencies, shape: SelectShape)
     {
         super(dependencies);
-        this.node = shape.node;
+        this.rawNode = shape.node;
         this.sources = shape.sources;
         this.selectedItems = shape.selectedItems;
         this.referencedAliases = shape.referencedAliases;
+        this.softDeleteScope = shape.softDeleteScope;
+    }
+
+    /**
+     * The statement as it runs: the clauses this builder was given, plus
+     * the read filter of every soft-delete table it reads. Every outward
+     * read goes through it — compiling, every terminal, a subquery, a
+     * named query, a splice, a set operation's sides.
+     */
+    public get node(): SelectStatementNode | SetOperationNode
+    {
+        this.assembledNode ??= SoftDeleteAssembler.assembleSelect(this.rawNode, this.softDeleteScope);
+
+        return this.assembledNode;
     }
 
     /** The read entry: one source, nothing selected — the flat row of that source until a join or a select changes the shape. */
@@ -166,6 +198,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
             sources: [source],
             selectedItems: null,
             referencedAliases: source.$freeAliases,
+            softDeleteScope: SoftDeleteScope.LIVE,
         });
     }
 
@@ -338,6 +371,33 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         });
     }
 
+    // ------------------------------------------------------------------
+    // Soft deletes
+    // ------------------------------------------------------------------
+
+    /**
+     * Reads the retired rows of soft-delete tables too: every one the
+     * statement reads, or only the tables named — `withTrashed(comments)`,
+     * or an `alias()` under its alias. A named table must declare the
+     * `softDeletes` option, and the statement must read it by the time
+     * it is built.
+     */
+    public withTrashed(...tables: readonly SoftDeleteTable[]): SelectQueryBuilder<State>
+    {
+        return this.withSoftDeleteMode("withTrashed()", SoftDeleteMode.WithTrashed, tables);
+    }
+
+    /**
+     * Reads only the retired rows of soft-delete tables: every one the
+     * statement reads, or only the tables named. A table a join can fill
+     * with nulls keeps its null-extended rows, told apart by its primary
+     * key.
+     */
+    public onlyTrashed(...tables: readonly SoftDeleteTable[]): SelectQueryBuilder<State>
+    {
+        return this.withSoftDeleteMode("onlyTrashed()", SoftDeleteMode.OnlyTrashed, tables);
+    }
+
     /** Declares a named window for `.over(name)`. */
     public window<Refs extends string>(name: string, spec: WindowSpec<Refs>): SelectQueryBuilder<AfterWhere<State, Refs>>
     {
@@ -404,12 +464,12 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
 
     public limit(count: number): SelectQueryBuilder<State>
     {
-        return this.deriveBuilder<State>({ node: { ...this.node, limit: QueryOptionValidator.requireNonNegativeSafeInteger(count, "limit") } });
+        return this.deriveBuilder<State>({ node: { ...this.rawNode, limit: QueryOptionValidator.requireNonNegativeSafeInteger(count, "limit") } });
     }
 
     public offset(count: number): SelectQueryBuilder<State>
     {
-        return this.deriveBuilder<State>({ node: { ...this.node, offset: QueryOptionValidator.requireNonNegativeSafeInteger(count, "offset") } });
+        return this.deriveBuilder<State>({ node: { ...this.rawNode, offset: QueryOptionValidator.requireNonNegativeSafeInteger(count, "offset") } });
     }
 
     // ------------------------------------------------------------------
@@ -593,7 +653,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     {
         const provided = new Set<string>([
             ...this.sources.map((source) => source.$alias),
-            ...(this.node.with?.ctes.map((cte) => cte.name) ?? []),
+            ...(this.rawNode.with?.ctes.map((cte) => cte.name) ?? []),
         ]);
 
         return this.referencedAliases.filter((alias) => provided.has(alias) === false);
@@ -971,24 +1031,43 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     private deriveBuilder<Next extends QueryState>(patch: Partial<SelectShape>): SelectQueryBuilder<Next>
     {
         return new SelectQueryBuilder<Next>(this.dependencies, {
-            node: patch.node ?? this.node,
+            node: patch.node ?? this.rawNode,
             sources: patch.sources ?? this.sources,
             selectedItems: patch.selectedItems === undefined ? this.selectedItems : patch.selectedItems,
             referencedAliases: patch.referencedAliases ?? this.referencedAliases,
+            softDeleteScope: patch.softDeleteScope ?? this.softDeleteScope,
         });
     }
 
     /** Every clause but ordering and limits applies to a select; a set operation is combined sides. */
     private requireSelectNode(clause: string): SelectStatementNode
     {
-        if (this.node.kind !== "select")
+        return SelectQueryBuilder.requireSelect(this.rawNode, clause);
+    }
+
+    /** `requireSelectNode` for an outward read: the select as it runs, read filter included. */
+    private requireAssembledSelectNode(verb: string): SelectStatementNode
+    {
+        return SelectQueryBuilder.requireSelect(this.node, verb);
+    }
+
+    private static requireSelect(node: SelectStatementNode | SetOperationNode, clause: string): SelectStatementNode
+    {
+        if (node.kind !== "select")
         {
             throw new QueryBuildError(
                 `${clause} applies to a select — a set operation takes only ordering, limit and offset; apply it to a side before combining`
             );
         }
 
-        return this.node;
+        return node;
+    }
+
+    private withSoftDeleteMode(verb: string, mode: SoftDeleteMode, tables: readonly SoftDeleteTable[]): SelectQueryBuilder<State>
+    {
+        this.requireSelectNode(verb);
+
+        return this.deriveBuilder<State>({ softDeleteScope: this.softDeleteScope.withMode(verb, mode, tables) });
     }
 
     private join<Next extends QueryState>(
@@ -1043,7 +1122,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         const orderNodes = orders.map((order) => order.node);
 
         return this.deriveBuilder<Next>({
-            node: { ...this.node, orderBy: replace ? orderNodes : [...this.node.orderBy, ...orderNodes] },
+            node: { ...this.rawNode, orderBy: replace ? orderNodes : [...this.rawNode.orderBy, ...orderNodes] },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, ...orders.map((order) => order.referencedAliases)),
         });
     }
@@ -1070,9 +1149,13 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
             SelectQueryBuilder.requireUnencryptedProjection(encryptionGuard.verb, other.node, encryptionGuard.consequence);
         }
 
+        // Each side's filter is its own, so the sides go in assembled and
+        // the compound starts from the default scope; withTrashed() on
+        // the compound is refused like any clause but ordering and limits.
         return this.deriveBuilder<Next>({
             node: { kind: "set_operation", with: null, operator, left: this.node, right: other.node, orderBy: [], limit: null, offset: null },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, other.freeAliases),
+            softDeleteScope: SoftDeleteScope.LIVE,
         });
     }
 
@@ -1116,7 +1199,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
 
     private projectedAs(verb: string, items: readonly SelectedItem[]): SelectStatementNode
     {
-        return { ...this.requireSelectNode(verb), projection: items.map((item) => SelectionResolver.projectionItemOf(item)) };
+        return { ...this.requireAssembledSelectNode(verb), projection: items.map((item) => SelectionResolver.projectionItemOf(item)) };
     }
 
     // ------------------------------------------------------------------
@@ -1251,7 +1334,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     {
         return {
             dependencies: this.dependencies,
-            node: this.requireSelectNode(verb),
+            node: this.requireAssembledSelectNode(verb),
             sources: this.sources,
             selectedItems: this.selectedItems,
         };

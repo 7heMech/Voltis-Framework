@@ -66,6 +66,9 @@ export class DatabaseRowProbe
             ignoreValue: ignore ?? null,
             ignoreCondition: DatabaseRowProbe.resolveIgnoreCondition(ruleName, table, ignore),
             where: DatabaseRowProbe.resolveWhereCondition(ruleName, column.$table, where),
+            // A unique index covers retired rows too, so `.unique()`
+            // counts them; a retired row is gone, so `.exists()` does not.
+            includesRetiredRows: ruleName === "unique",
         };
     }
 
@@ -93,6 +96,11 @@ export class DatabaseRowProbe
         if (target.where !== null)
         {
             query = query.where(target.where);
+        }
+
+        if (target.includesRetiredRows)
+        {
+            query = query.withTrashed();
         }
 
         return await query.exists();

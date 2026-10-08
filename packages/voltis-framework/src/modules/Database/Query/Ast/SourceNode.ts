@@ -32,6 +32,13 @@ export type TableSourceNode = {
     readonly alias: string;
     readonly columns: readonly TableSourceColumnNode[];
     readonly primaryKey: readonly string[];
+
+    /**
+     * Set when the table declares the `softDeletes` option: the property
+     * of the column whose non-null value marks a row retired, which the
+     * builders' read filter tests.
+     */
+    readonly softDeleteColumn?: string;
 };
 
 /**

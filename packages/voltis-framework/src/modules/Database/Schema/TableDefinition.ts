@@ -45,6 +45,13 @@ export class TableDefinition
 
     /** `<table>_pkey` when a primary key is declared, `null` when none is. */
     public readonly primaryKeyName: string | null;
+
+    /**
+     * The property of the column whose non-null value marks a row
+     * retired, when the `softDeletes` option names one; `null` when the
+     * table keeps every row live.
+     */
+    public readonly softDeleteColumn: string | null;
     public readonly comment: string | null;
 
     /**
@@ -113,6 +120,7 @@ export class TableDefinition
         this.columnsByProperty = new Map(this.columns.map((column) => [column.propertyName, column]));
         this.primaryKey = this.resolvePrimaryKey(options.primaryKey);
         this.primaryKeyName = this.primaryKey.length === 0 ? null : ConstraintNameFactory.primaryKey(this.name);
+        this.softDeleteColumn = this.resolveSoftDeleteColumn(options.softDeletes);
 
         // "Lifted" constraints are the ones a column declared on itself —
         // `text().unique()`, `.index()`, `.references(...)` — raised to the
@@ -223,6 +231,49 @@ export class TableDefinition
         }
 
         return resolved;
+    }
+
+    /**
+     * The `softDeletes` setting, checked against the column it names:
+     * it must be declared, nullable (a live row holds `null`), and a
+     * `timestamptz` (it records the instant the row was retired).
+     */
+    private resolveSoftDeleteColumn(declaredColumn: string | undefined): string | null
+    {
+        if (declaredColumn === undefined)
+        {
+            return null;
+        }
+
+        const column = this.columnsByProperty.get(declaredColumn);
+
+        if (column === undefined)
+        {
+            throw new SchemaDefinitionError(
+                `the softDeletes setting names '${declaredColumn}', which is not a declared column`,
+                { tableName: this.name, columnName: declaredColumn }
+            );
+        }
+
+        if (column.definition.isNullable === false)
+        {
+            throw new SchemaDefinitionError(
+                "the softDeletes column must be nullable — a live row holds null in it; declare it as " +
+                "softDeletes() does, timestamptz(3).nullable()",
+                { tableName: this.name, columnName: declaredColumn }
+            );
+        }
+
+        if (column.definition.sqlType !== "timestamptz")
+        {
+            throw new SchemaDefinitionError(
+                "the softDeletes column must be a timestamptz — it records the instant the row was retired; declare it " +
+                "as softDeletes() does, timestamptz(3).nullable()",
+                { tableName: this.name, columnName: declaredColumn }
+            );
+        }
+
+        return declaredColumn;
     }
 
     private resolvePrimaryKey(declaredKey: readonly string[] | undefined): readonly string[]
