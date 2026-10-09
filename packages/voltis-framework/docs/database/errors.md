@@ -654,6 +654,24 @@ the transaction and write inside it.
 
 **Resolution:** the refusal turns a deadlock into an error, so the fix is structural: finish or `break` out of the stream before issuing other statements, or use the shape the message recommends — stream outside the transaction, write inside it. Committing or rolling back never hits this: the framework closes an open stream first, as part of settling, and drops the rows it had fetched. See [Streaming — streams inside a transaction](./query-builder/streaming.md#streams-inside-a-transaction).
 
+### `SavepointScopeConflictError`
+
+| | |
+|---|---|
+| `code` | `"database-savepoint-scope-conflict"` |
+| Fields | `connectionName: string`, `conflict: SavepointScopeConflict` (a union type from `voltis/database`) — `"outside-open-scope"`, `"scope-ended"`, `"child-scope-open"` or `"scope-open-at-commit"` |
+| Fires when | Work broke the order [savepoint scopes run in](./transactions.md#one-scope-at-a-time). A transaction has one savepoint stack, so while a scope is open only work started inside it may use the transaction: a statement, a stream's first pull or a new scope from outside it — a sibling under `Promise.all`, or the code that opened the scope without awaiting it — is refused (`outside-open-scope`), and so is work — a statement, a stream or a hook — that a scope started and did not await, once that scope has rolled back (`scope-ended`). A scope that finishes while a scope it started is still open rolls back, and both report `child-scope-open`. A transaction asked to commit while a scope is open rolls back instead (`scope-open-at-commit`); a manual `commit()` is refused and the transaction stays open. Refused before anything is sent. |
+
+```
+A statement was issued on connection 'primary' from outside the open savepoint
+scope (savepoint 'voltis_savepoint_1'). While a scope is open, only work
+started inside it may use the transaction — anything else would run inside
+that savepoint and be undone with it. Await the scope before running other
+work on the transaction, or move that work inside it.
+```
+
+**Resolution:** await each scope before starting the next — per-item savepoints run in a `for` loop, never under `Promise.all` — and await everything a scope starts before it returns. `conflict` says which rule was broken; the message names the savepoints involved. Plain statements under `Promise.all` are unaffected while no scope is open. See [Transactions — one scope at a time](./transactions.md#one-scope-at-a-time).
+
 ### `TransactionOptionsInvalidError`
 
 | | |
@@ -810,6 +828,7 @@ The `InvalidCursorError` branch serves the options form of `paginate()`. The req
 | `TransactionAbortedError` | `database-transaction-aborted` |
 | `TransactionSettledError` | `database-transaction-settled` |
 | `TransactionStreamOpenError` | `database-transaction-stream-open` |
+| `SavepointScopeConflictError` | `database-savepoint-scope-conflict` |
 | `TransactionOptionsInvalidError` | `database-transaction-options-invalid` |
 | `AfterCommitHookError` | `database-after-commit-hook-failed` |
 

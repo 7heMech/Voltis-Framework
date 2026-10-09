@@ -9,7 +9,8 @@ import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecut
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { ensureTestLoggerBootstrapped, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 import type { TransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
@@ -64,6 +65,21 @@ function buildHarness(): SavepointHarness
                 (fakeConnection) => fakeConnection.executedStatements.map((statement) => statement.text)
             ),
     };
+}
+
+/** The error a promise rejected with, or `null` when it resolved. */
+async function failureOf(work: Promise<unknown>): Promise<unknown>
+{
+    try
+    {
+        await work;
+
+        return null;
+    }
+    catch (thrown)
+    {
+        return thrown;
+    }
 }
 
 function scriptedQueryFailure(fragmentText: string): QueryExecutionError
@@ -442,6 +458,75 @@ describe("savepoint scopes", () => {
 
             expect(observedFailure).toBeInstanceOf(TransactionOptionsInvalidError);
             expect((observedFailure as TransactionOptionsInvalidError).message).toContain("transaction's value: (not set on the transaction)");
+        });
+    });
+
+    describe("a recovery that fails is reported by the statement that failed", () => {
+        test("a failed ROLLBACK TO SAVEPOINT says the rollback failed — the scope's work is still in place", async () => {
+            const capturedLogs = installCapturingLogger();
+            const harness = buildHarness();
+
+            try
+            {
+                const transactionFailure = await failureOf(harness.connection.transaction(async (transaction) =>
+                {
+                    harness.openedConnections[0]?.scriptFailureFor("rollback to savepoint", scriptedQueryFailure("rollback to savepoint"));
+
+                    const scopeFailure = await failureOf(transaction.savepoint(async () =>
+                    {
+                        throw new Error("the scope fails");
+                    }));
+
+                    expect((scopeFailure as Error).message).toBe("the scope fails");
+                }));
+                await log().flush();
+
+                // The failed recovery left the transaction aborted, so it could not commit.
+                expect(transactionFailure).toBeInstanceOf(TransactionAbortedError);
+
+                const [recoveryWarning] = capturedLogs.transport.records().filter((record) => record.context["savepoint"] === "voltis_savepoint_1" && record.levelName === "WARN");
+
+                expect(recoveryWarning?.message).toContain("Rolling back to savepoint 'voltis_savepoint_1' on 'primary' failed");
+                expect(recoveryWarning?.context["failedStatement"]).toBe("ROLLBACK TO SAVEPOINT");
+            }
+            finally
+            {
+                capturedLogs.restore();
+            }
+        });
+
+        test("a RELEASE that fails after ROLLBACK TO succeeded says the scope DID roll back — its listeners have already run", async () => {
+            // The two failures leave different things standing, so the
+            // warning must not call a completed rollback a failed one.
+            const capturedLogs = installCapturingLogger();
+            const harness = buildHarness();
+
+            try
+            {
+                const transactionFailure = await failureOf(harness.connection.transaction(async (transaction) =>
+                {
+                    harness.openedConnections[0]?.scriptFailureFor('release savepoint "voltis_savepoint_1"', scriptedQueryFailure("release"));
+
+                    const scopeFailure = await failureOf(transaction.savepoint(async () =>
+                    {
+                        throw new Error("the scope fails");
+                    }));
+
+                    expect((scopeFailure as Error).message).toBe("the scope fails");
+                }));
+                await log().flush();
+
+                expect(transactionFailure).toBeInstanceOf(TransactionAbortedError);
+
+                const [recoveryWarning] = capturedLogs.transport.records().filter((record) => record.context["savepoint"] === "voltis_savepoint_1" && record.levelName === "WARN");
+
+                expect(recoveryWarning?.message).toContain("Savepoint 'voltis_savepoint_1' on 'primary' rolled back, but releasing it failed");
+                expect(recoveryWarning?.context["failedStatement"]).toBe("RELEASE SAVEPOINT");
+            }
+            finally
+            {
+                capturedLogs.restore();
+            }
         });
     });
 });

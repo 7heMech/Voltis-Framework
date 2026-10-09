@@ -1,0 +1,669 @@
+import { describe, expect, test } from "bun:test";
+
+import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
+import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
+import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
+import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
+import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
+import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+
+/**
+ * Savepoint scopes run one at a time. A transaction is one connection
+ * with ONE savepoint stack, ordered by statement, so `Promise.all`
+ * over scopes — or a statement beside an open scope — cannot be
+ * represented at the server: a sibling's statement inside an open
+ * savepoint is undone with it although its caller saw success, and
+ * releasing one savepoint destroys every savepoint opened after it.
+ * These cases pin the refusal that replaces both, and that nothing
+ * refused ever reaches the wire.
+ */
+
+ensureTestLoggerBootstrapped();
+
+type ScopeHarness = {
+    readonly connection: DatabaseConnection;
+    readonly openedConnections: FakeDriverConnection[];
+    texts(): readonly string[];
+};
+
+function buildHarness(configure?: (fakeConnection: FakeDriverConnection) => void): ScopeHarness
+{
+    const openedConnections: FakeDriverConnection[] = [];
+    const driver = new FakeDriver({
+        configureNewConnection: (fakeConnection) =>
+        {
+            fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
+            configure?.(fakeConnection);
+            openedConnections.push(fakeConnection);
+        },
+    });
+
+    const container = createTestServiceContainer();
+    container.registerFrameworkRequestScopedFactory(
+        DatabaseRequestState,
+        () => new DatabaseRequestState(),
+        "DatabaseRequestState"
+    );
+
+    const manager = new DatabaseManager(
+        {
+            default: "primary",
+            bootCheck: "off",
+            connections: {
+                primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
+            },
+        },
+        container,
+        "fallback-app",
+        driver,
+        makePaginationSettings()
+    );
+
+    return {
+        connection: manager.connection(),
+        openedConnections,
+        texts: (): readonly string[] =>
+            (openedConnections[0]?.executedStatements ?? []).map((statement) => statement.text),
+    };
+}
+
+/** What a promise settled with: its error, or `null` when it resolved. */
+async function failureOf(work: Promise<unknown>): Promise<unknown>
+{
+    try
+    {
+        await work;
+
+        return null;
+    }
+    catch (thrown)
+    {
+        return thrown;
+    }
+}
+
+function expectConflict(thrown: unknown, conflict: SavepointScopeConflict): SavepointScopeConflictError
+{
+    expect(thrown).toBeInstanceOf(SavepointScopeConflictError);
+
+    const conflictError = thrown as SavepointScopeConflictError;
+
+    expect(conflictError.conflict).toBe(conflict);
+    expect(conflictError.connectionName).toBe("primary");
+
+    return conflictError;
+}
+
+function activeSession(): TransactionSession
+{
+    const session = TransactionScope.activeSessionFor("primary");
+
+    if (session === null)
+    {
+        throw new Error("expected an active transaction on 'primary'");
+    }
+
+    return session;
+}
+
+/** A promise and the function that resolves it — a hand-made barrier between branches. */
+function barrier(): { readonly reached: Promise<void>; readonly open: () => void }
+{
+    let open: () => void = () => undefined;
+    const reached = new Promise<void>((resolve) =>
+    {
+        open = resolve;
+    });
+
+    return { reached, open };
+}
+
+const pause = (milliseconds: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+describe("savepoint scopes run one at a time", () => {
+    describe("sibling scopes under Promise.all", () => {
+        test("two nested transaction() calls started together are refused before the second opens — nothing half-runs", async () => {
+            // Regression: both scopes opened, the first's RELEASE
+            // destroyed the second's savepoint, and the second's own
+            // RELEASE failed with 3B001 — losing the whole transaction
+            // even though neither scope's work failed.
+            const harness = buildHarness();
+
+            const failure = await failureOf(harness.connection.transaction(async () =>
+            {
+                await Promise.all([
+                    harness.connection.transaction(async (transaction) =>
+                    {
+                        await transaction.insert("insert the left half");
+                    }),
+                    harness.connection.transaction(async (transaction) =>
+                    {
+                        await transaction.insert("insert the right half");
+                    }),
+                ]);
+            }));
+
+            const conflictError = expectConflict(failure, SavepointScopeConflict.OutsideOpenScope);
+
+            expect(conflictError.message).toContain(
+                "A savepoint scope was entered on connection 'primary' from outside the open savepoint scope (savepoint 'voltis_savepoint_1')"
+            );
+            expect(harness.texts().filter((text) => text.startsWith("savepoint"))).toEqual(['savepoint "voltis_savepoint_1"']);
+            expect(harness.texts()).not.toContain("insert the right half");
+            expect(harness.texts().at(-1)).toBe("rollback");
+        });
+
+        test("Promise.all over per-item savepoints is refused; the loop shape commits every item", async () => {
+            const refusedHarness = buildHarness();
+
+            const failure = await failureOf(refusedHarness.connection.transaction(async (transaction) =>
+            {
+                await Promise.all(["a", "b", "c"].map((itemCode) => transaction.savepoint(async () =>
+                {
+                    await transaction.insert(`insert item ${itemCode}`);
+                })));
+            }));
+
+            expectConflict(failure, SavepointScopeConflict.OutsideOpenScope);
+
+            const loopHarness = buildHarness();
+
+            await loopHarness.connection.transaction(async (transaction) =>
+            {
+                for (const itemCode of ["a", "b", "c"])
+                {
+                    await transaction.savepoint(async () =>
+                    {
+                        await transaction.insert(`insert item ${itemCode}`);
+                    });
+                }
+            });
+
+            expect(loopHarness.texts().filter((text) => text.startsWith("insert item"))).toEqual([
+                "insert item a",
+                "insert item b",
+                "insert item c",
+            ]);
+            expect(loopHarness.texts().at(-1)).toBe("commit");
+        });
+    });
+
+    describe("statements beside an open scope", () => {
+        test("a sibling's statement while another branch's scope is open is refused, and never reaches the wire; the scope commits", async () => {
+            // Regression: the sibling's insert ran inside the open
+            // savepoint, so the scope's rollback would have undone it
+            // while the sibling's caller had already seen success.
+            const harness = buildHarness();
+            const scopeIsOpen = barrier();
+            let siblingFailure: unknown = null;
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                await Promise.all([
+                    transaction.savepoint(async () =>
+                    {
+                        scopeIsOpen.open();
+                        await transaction.insert("insert inside the scope");
+                        await pause(5);
+                    }),
+                    (async () =>
+                    {
+                        await scopeIsOpen.reached;
+                        siblingFailure = await failureOf(transaction.insert("insert from the sibling"));
+                    })(),
+                ]);
+            });
+
+            const conflictError = expectConflict(siblingFailure, SavepointScopeConflict.OutsideOpenScope);
+
+            expect(conflictError.message).toContain("A statement was issued on connection 'primary' from outside the open savepoint scope (savepoint 'voltis_savepoint_1')");
+            expect(harness.texts()).not.toContain("insert from the sibling");
+            expect(harness.texts().at(-1)).toBe("commit");
+        });
+
+        test("ambient statements are held to the same rule — db() inside the sibling branch is refused too", async () => {
+            const harness = buildHarness();
+            const scopeIsOpen = barrier();
+            let siblingFailure: unknown = null;
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                await Promise.all([
+                    transaction.savepoint(async () =>
+                    {
+                        scopeIsOpen.open();
+                        await pause(5);
+                    }),
+                    (async () =>
+                    {
+                        await scopeIsOpen.reached;
+                        siblingFailure = await failureOf(harness.connection.insert("ambient insert from the sibling"));
+                    })(),
+                ]);
+            });
+
+            expectConflict(siblingFailure, SavepointScopeConflict.OutsideOpenScope);
+            expect(harness.texts()).not.toContain("ambient insert from the sibling");
+        });
+
+        test("the code that opened a scope may not run statements until it awaits it", async () => {
+            const harness = buildHarness();
+            let parentFailure: unknown = null;
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                const childScope = transaction.savepoint(async () =>
+                {
+                    await pause(5);
+                    await transaction.insert("insert inside the child scope");
+                });
+
+                parentFailure = await failureOf(transaction.insert("insert from the parent"));
+                await childScope;
+                await transaction.insert("insert after awaiting the child");
+            });
+
+            expectConflict(parentFailure, SavepointScopeConflict.OutsideOpenScope);
+            expect(harness.texts()).toContain("insert after awaiting the child");
+            expect(harness.texts()).not.toContain("insert from the parent");
+        });
+
+        test("plain Promise.all over statements, with no scope open, stays legal and serialised", async () => {
+            const harness = buildHarness();
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                await Promise.all([
+                    transaction.insert("first"),
+                    transaction.insert("second"),
+                    transaction.select("third"),
+                ]);
+            });
+
+            expect(harness.texts()).toEqual(["begin", "first", "second", "third", "commit"]);
+        });
+
+        test("a nested atomic batch inside a scope is the scope's own work, and runs", async () => {
+            const harness = buildHarness();
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                await transaction.savepoint(async () =>
+                {
+                    await transaction.batch([["batched first"], ["batched second"]]);
+                });
+            });
+
+            expect(harness.texts()).toContain("batched second");
+            expect(harness.texts().at(-1)).toBe("commit");
+        });
+
+        test("an empty batch() from outside an open scope refuses exactly as a full one would", async () => {
+            const harness = buildHarness();
+            const scopeIsOpen = barrier();
+            let emptyBatchFailure: unknown = null;
+            let fullBatchFailure: unknown = null;
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                await Promise.all([
+                    transaction.savepoint(async () =>
+                    {
+                        scopeIsOpen.open();
+                        await pause(5);
+                    }),
+                    (async () =>
+                    {
+                        await scopeIsOpen.reached;
+                        emptyBatchFailure = await failureOf(transaction.batch([]));
+                        fullBatchFailure = await failureOf(transaction.batch([["batched from the sibling"]]));
+                    })(),
+                ]);
+            });
+
+            expectConflict(emptyBatchFailure, SavepointScopeConflict.OutsideOpenScope);
+            expectConflict(fullBatchFailure, SavepointScopeConflict.OutsideOpenScope);
+        });
+    });
+
+    describe("a scope that finishes with a scope still open inside it", () => {
+        test("rolls back — the inner scope with it — and reports child-scope-open, naming both savepoints", async () => {
+            const harness = buildHarness();
+            let innerScope: Promise<unknown> = Promise.resolve();
+            let outerFailure: unknown = null;
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                outerFailure = await failureOf(transaction.savepoint(async () =>
+                {
+                    innerScope = failureOf(transaction.savepoint(async () =>
+                    {
+                        await pause(10);
+                    }));
+                    await pause(1);
+                }));
+
+                await innerScope;
+            });
+
+            const conflictError = expectConflict(outerFailure, SavepointScopeConflict.ChildScopeOpen);
+
+            expect(conflictError.message).toContain(
+                "Savepoint 'voltis_savepoint_1' on connection 'primary' finished while savepoint 'voltis_savepoint_2' inside it was still open"
+            );
+            expect(harness.texts()).toContain('rollback to savepoint "voltis_savepoint_1"');
+            expect(harness.texts()).not.toContain('release savepoint "voltis_savepoint_2"');
+            expect(harness.texts()).not.toContain('rollback to savepoint "voltis_savepoint_2"');
+            expect(harness.texts().at(-1)).toBe("commit");
+        });
+
+        test("the inner scope, finishing after its parent, reports that it was rolled back with it — and sends nothing", async () => {
+            const harness = buildHarness();
+            let innerScope: Promise<unknown> = Promise.resolve();
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                await failureOf(transaction.savepoint(async () =>
+                {
+                    innerScope = failureOf(transaction.savepoint(async () =>
+                    {
+                        await pause(10);
+                    }));
+                    await pause(1);
+                }));
+
+                const innerFailure = await innerScope;
+                const conflictError = expectConflict(innerFailure, SavepointScopeConflict.ChildScopeOpen);
+
+                expect(conflictError.message).toContain(
+                    "Savepoint 'voltis_savepoint_2' on connection 'primary' was still open when the scope around it finished"
+                );
+            });
+
+            expect(harness.texts().filter((text) => text.includes("voltis_savepoint_2"))).toEqual(['savepoint "voltis_savepoint_2"']);
+        });
+
+        test("a statement the inner scope issues while the outer is already rolling back is refused — the inner was abandoned before the rollback began", async () => {
+            // The window between the outer's ROLLBACK TO and its RELEASE:
+            // a statement let through there would run after the inner
+            // savepoint was destroyed, land in the outer transaction and
+            // outlive both scopes. The barrier opens while the outer's
+            // ROLLBACK TO is executing, so the inner's insert is issued
+            // exactly inside that window.
+            const outerRollbackRunning = barrier();
+            const harness = buildHarness((fakeConnection) =>
+            {
+                fakeConnection.scriptComputedResultFor('rollback to savepoint "voltis_savepoint_1"', () =>
+                {
+                    outerRollbackRunning.open();
+
+                    return { rows: [], affectedCount: null };
+                });
+            });
+            let innerScope: Promise<unknown> = Promise.resolve();
+            let innerInsertFailure: unknown = null;
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                const outerFailure = await failureOf(transaction.savepoint(async () =>
+                {
+                    innerScope = failureOf(transaction.savepoint(async () =>
+                    {
+                        await outerRollbackRunning.reached;
+                        innerInsertFailure = await failureOf(transaction.insert("inner insert during the outer's rollback"));
+                    }));
+                    await pause(1);
+                }));
+
+                expectConflict(outerFailure, SavepointScopeConflict.ChildScopeOpen);
+                await innerScope;
+            });
+
+            expectConflict(innerInsertFailure, SavepointScopeConflict.ScopeEnded);
+            expect(harness.texts()).not.toContain("inner insert during the outer's rollback");
+        });
+
+        test("the abandoned inner scope's later statement is refused, so its work never lands outside its savepoint", async () => {
+            const harness = buildHarness();
+            let innerScope: Promise<unknown> = Promise.resolve();
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                await failureOf(transaction.savepoint(async () =>
+                {
+                    innerScope = failureOf(transaction.savepoint(async () =>
+                    {
+                        await pause(10);
+                        await transaction.insert("late insert from the abandoned scope");
+                    }));
+                    await pause(1);
+                }));
+
+                const conflictError = expectConflict(await innerScope, SavepointScopeConflict.ScopeEnded);
+
+                expect(conflictError.message).toContain("which has already been rolled back with the scope around it");
+            });
+
+            expect(harness.texts()).not.toContain("late insert from the abandoned scope");
+        });
+    });
+
+    describe("committing with a scope still open", () => {
+        test("a callback that returns with a scope open rolls back instead of committing, reporting scope-open-at-commit", async () => {
+            // COMMIT would have kept the scope's unfinished work, and
+            // the scope's own exit would then have hit a settled session.
+            const harness = buildHarness();
+            let openScope: Promise<unknown> = Promise.resolve();
+
+            const failure = await failureOf(harness.connection.transaction(async (transaction) =>
+            {
+                openScope = failureOf(transaction.savepoint(async () =>
+                {
+                    await pause(10);
+                    await transaction.insert("insert after the callback returned");
+                }));
+                await pause(1);
+            }));
+
+            const conflictError = expectConflict(failure, SavepointScopeConflict.ScopeOpenAtCommit);
+
+            expect(conflictError.message).toContain("was asked to commit while savepoint 'voltis_savepoint_1' was still open, so it rolled back instead");
+            expect(harness.texts()).not.toContain("commit");
+            expect(harness.texts().at(-1)).toBe("rollback");
+            expect(await openScope).toBeInstanceOf(TransactionSettledError);
+        });
+
+        test("a manual commit() with a scope open is refused without settling — once the scope finishes, the commit goes through", async () => {
+            const harness = buildHarness();
+            const manualTransaction = await harness.connection.beginTransaction();
+            const openScope = manualTransaction.savepoint(async () =>
+            {
+                await pause(5);
+                await manualTransaction.insert("insert inside the scope");
+            });
+
+            const refusal = await failureOf(manualTransaction.commit());
+
+            const conflictError = expectConflict(refusal, SavepointScopeConflict.ScopeOpenAtCommit);
+
+            expect(conflictError.message).toContain("commit() on connection 'primary' was refused while savepoint 'voltis_savepoint_1' was still open");
+            expect(manualTransaction.isSettled).toBe(false);
+
+            await openScope;
+            await manualTransaction.commit();
+
+            expect(harness.texts().at(-1)).toBe("commit");
+        });
+
+        test("a manual rollback() with a scope open is always allowed", async () => {
+            const harness = buildHarness();
+            const manualTransaction = await harness.connection.beginTransaction();
+            const openScope = failureOf(manualTransaction.savepoint(async () =>
+            {
+                await pause(5);
+                await manualTransaction.insert("insert after the rollback");
+            }));
+
+            await manualTransaction.rollback();
+
+            expect(harness.texts().at(-1)).toBe("rollback");
+            expect(await openScope).toBeInstanceOf(TransactionSettledError);
+        });
+    });
+
+    describe("work a scope started and did not await", () => {
+        test("is refused once the scope has rolled back — nothing a failed scope started outlives it", async () => {
+            const harness = buildHarness();
+            let straggler: Promise<unknown> = Promise.resolve();
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                await failureOf(transaction.savepoint(async () =>
+                {
+                    straggler = (async () =>
+                    {
+                        await pause(5);
+                        await transaction.insert("straggler from the failed scope");
+                    })().then(() => null, (thrown: unknown) => thrown);
+
+                    throw new Error("the scope's own failure");
+                }));
+
+                const conflictError = expectConflict(await straggler, SavepointScopeConflict.ScopeEnded);
+
+                expect(conflictError.message).toContain("from savepoint 'voltis_savepoint_1', which has already rolled back");
+            });
+
+            expect(harness.texts()).not.toContain("straggler from the failed scope");
+            expect(harness.texts().at(-1)).toBe("commit");
+        });
+
+        test("cannot register a hook once the scope has rolled back — it would fire for work the rollback undid", async () => {
+            // Regression: a failed scope's straggler could still queue an
+            // afterCommit hook after the scope's rollback had discarded
+            // the rest, and it fired at COMMIT for work that was gone.
+            const harness = buildHarness();
+            const events: string[] = [];
+            let straggler: Promise<unknown> = Promise.resolve();
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                await failureOf(transaction.savepoint(async () =>
+                {
+                    straggler = (async () =>
+                    {
+                        await pause(5);
+                        transaction.afterCommit(() =>
+                        {
+                            events.push("straggler afterCommit");
+                        });
+                    })().then(() => null, (thrown: unknown) => thrown);
+
+                    throw new Error("the scope's own failure");
+                }));
+
+                expectConflict(await straggler, SavepointScopeConflict.ScopeEnded);
+            });
+
+            expect(events).toEqual([]);
+        });
+
+        test("carries on in the scope it returned to once the scope has released", async () => {
+            const harness = buildHarness();
+            let straggler: Promise<unknown> = Promise.resolve();
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                await transaction.savepoint(async () =>
+                {
+                    straggler = (async () =>
+                    {
+                        await pause(5);
+                        await transaction.insert("straggler from the released scope");
+                    })().then(() => null, (thrown: unknown) => thrown);
+                });
+
+                expect(await straggler).toBeNull();
+            });
+
+            expect(harness.texts()).toContain("straggler from the released scope");
+        });
+    });
+
+    describe("hooks and rollback listeners follow the scope that registered them", () => {
+        test("a sibling's hook and listener, registered while another branch's scope is open, survive that scope's rollback", async () => {
+            // Regression: attribution by position once let a rolling
+            // back scope claim what a sibling registered after it
+            // opened — discarding the sibling's hook, and running its
+            // listener although the sibling's work still stood.
+            const harness = buildHarness();
+            const scopeIsOpen = barrier();
+            const events: string[] = [];
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                await transaction.insert("sibling work, done before the scope");
+                await Promise.all([
+                    failureOf(transaction.savepoint(async () =>
+                    {
+                        scopeIsOpen.open();
+                        await pause(5);
+                        throw new Error("the scope fails");
+                    })),
+                    (async () =>
+                    {
+                        await scopeIsOpen.reached;
+                        transaction.afterCommit(() =>
+                        {
+                            events.push("sibling afterCommit");
+                        });
+                        activeSession().registerRollbackListener(() =>
+                        {
+                            events.push("sibling undo");
+                        });
+                    })(),
+                ]);
+            });
+
+            expect(events).toEqual(["sibling afterCommit"]);
+        });
+
+        test("a scope's rollback discards its own hooks and runs its own listeners, released inner scopes included", async () => {
+            const harness = buildHarness();
+            const events: string[] = [];
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                transaction.afterCommit(() =>
+                {
+                    events.push("outer afterCommit");
+                });
+
+                await failureOf(transaction.savepoint(async () =>
+                {
+                    transaction.afterCommit(() =>
+                    {
+                        events.push("scope afterCommit");
+                    });
+                    await transaction.savepoint(async () =>
+                    {
+                        activeSession().registerRollbackListener(() =>
+                        {
+                            events.push("released inner undo");
+                        });
+                    });
+                    throw new Error("the scope fails");
+                }));
+            });
+
+            expect(events).toEqual(["released inner undo", "outer afterCommit"]);
+        });
+    });
+});

@@ -7,6 +7,7 @@ import { db } from "@voltis/modules/Database/Helpers/db";
 import type {
     DatabaseQueryBuildCode,
     DatabaseTransaction,
+    SavepointScopeConflict,
     IdentifierFragment,
     ManualDatabaseTransaction,
     PendingQuery,
@@ -57,6 +58,7 @@ describe("voltis/database export surface", () => {
             "QueryBuildError",
             "QueryExecutionError",
             "RecordNotFoundError",
+            "SavepointScopeConflictError",
             "SchemaDefinitionError",
             "SerializationFailureError",
             "SessionResetMode",
@@ -248,6 +250,17 @@ describe("voltis/database export surface", () => {
 
         // Runtime half: a type export carries no runtime key.
         expect("DatabaseQueryBuildCode" in databaseBarrel).toBe(false);
+    });
+
+    test("the savepoint-scope conflict union is nameable from the barrel — and stays type-only", () => {
+        // Compile-time half (held by `bun run typecheck`): code that
+        // reads a SavepointScopeConflictError's `conflict` can name it.
+        const readConflict = (conflict: SavepointScopeConflict): string => conflict;
+
+        expect(readConflict("outside-open-scope")).toBe("outside-open-scope");
+
+        // Runtime half: a type export carries no runtime key.
+        expect("SavepointScopeConflict" in databaseBarrel).toBe(false);
     });
 
     test("the transaction handle types are nameable from the barrel — and stay type-only, with no constructor leak", () => {

@@ -6,6 +6,9 @@ import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockD
 import { IsolationLevel } from "@voltis/modules/Database/Types/IsolationLevel";
 import { ManualDatabaseTransaction } from "@voltis/modules/Database/Transactions/ManualDatabaseTransaction";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
+import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
+import { SavepointScopeContext } from "@voltis/modules/Database/Transactions/SavepointScopeContext";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
@@ -15,7 +18,7 @@ import { TransactionSession } from "@voltis/modules/Database/Transactions/Transa
 import { TransactionSettler } from "@voltis/modules/Database/Transactions/TransactionSettler";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { AttemptContext } from "@voltis/modules/Database/Transactions/TransactionSettler";
-import type { SavepointScopeWatermark } from "@voltis/modules/Database/Transactions/TransactionSession";
+import type { SavepointScopeFrame } from "@voltis/modules/Database/Transactions/SavepointScopeFrame";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
 import type { ManualTransactionOptions, TransactionOptions } from "@voltis/modules/Database/Types/TransactionOptions";
@@ -293,19 +296,27 @@ export class TransactionRunner
      * recovery — unless the transaction is doomed beyond it
      * (connection loss, or a class-40 failure, which taints the whole
      * transaction and must reach the outermost caller for retry). A
-     * recovered scope runs the rollback listeners registered inside it
-     * and discards its hooks; a released one leaves both to the scope
-     * it returns to.
+     * recovered scope runs the rollback listeners registered in it and
+     * discards its hooks; a released one leaves both to the scope it
+     * returns to.
+     *
+     * Scopes run one at a time: while this one is open, the session
+     * refuses work from outside it, and the scope may not finish while
+     * one it started is still open — releasing would destroy that
+     * inner savepoint under work still running, so it rolls back and
+     * throws `SavepointScopeConflictError` instead.
      */
     public async runSavepointScope<ReturnType>(
         session: TransactionSession,
         work: () => Promise<ReturnType>
     ): Promise<ReturnType>
     {
-        session.assertUsableForNewWork();
-
-        const savepointName = session.claimNextSavepointName();
-        const scopeDepth = session.enterSavepointScope();
+        // Refuses a settled or aborted session, and a caller outside
+        // the innermost open scope, before anything is sent.
+        const scope = session.openSavepointScope();
+        const savepointName = scope.savepointName;
+        const scopeDepth = session.savepointDepth;
+        let scopeEnding: "released" | "rolled back" = "rolled back";
 
         try
         {
@@ -313,20 +324,8 @@ export class TransactionRunner
 
             await session.executeStatement(
                 savepointStatement,
-                TransactionRunner.controlStatementContext(savepointStatement, "guarded")
+                TransactionRunner.controlStatementContext(savepointStatement, "scope-control")
             );
-
-            // Hooks and rollback listeners ride the transaction, so a
-            // scope that rolls back must settle what was registered
-            // inside it: its hooks are discarded (side effects for work
-            // Postgres just discarded) and its listeners run (in-memory
-            // state built on that work). The watermark records where
-            // this scope's registrations begin, and is taken once the
-            // SAVEPOINT has succeeded rather than at entry: sibling
-            // work under `Promise.all` that ran before the savepoint
-            // existed is work its rollback leaves standing, and what
-            // that work registered by then stays below the watermark.
-            const scopeWatermark = session.registrationWatermark();
 
             log().channel("Database").debug(
                 `Savepoint '${savepointName}' entered on '${this.connectionName}' (depth ${scopeDepth}).`,
@@ -337,12 +336,46 @@ export class TransactionRunner
 
             try
             {
-                workValue = await work();
+                // The work runs in this scope's frame, so what it issues,
+                // however deep its async graph, is told apart from a
+                // sibling's under `Promise.all`, and the hooks and
+                // listeners it registers belong to this scope.
+                workValue = await SavepointScopeContext.run(session, scope, work);
             }
             catch (workError)
             {
-                await this.recoverScopeAfterFailure(session, savepointName, scopeDepth, scopeWatermark);
+                await this.recoverScopeAfterFailure(session, scope, scopeDepth);
                 throw workError;
+            }
+
+            if (scope.state === "abandoned")
+            {
+                // The scope around this one finished first and rolled
+                // this one back with it: there is no savepoint left to
+                // release, and handing back the work's value would be a
+                // lie.
+                throw new SavepointScopeConflictError(this.connectionName, {
+                    conflict: SavepointScopeConflict.ChildScopeOpen,
+                    reportedBy: "inner scope",
+                    openScope: savepointName,
+                });
+            }
+
+            const openInnerScope = session.openScopeInside(scope);
+
+            if (openInnerScope !== null)
+            {
+                // Releasing would destroy the inner savepoint under work
+                // still running, so this scope rolls back instead, and
+                // the inner one with it.
+                await this.recoverScopeAfterFailure(session, scope, scopeDepth);
+
+                throw new SavepointScopeConflictError(this.connectionName, {
+                    conflict: SavepointScopeConflict.ChildScopeOpen,
+                    reportedBy: "outer scope",
+                    scope: savepointName,
+                    openScope: openInnerScope.savepointName,
+                });
             }
 
             if (session.isAborted)
@@ -353,7 +386,7 @@ export class TransactionRunner
                 // aborted, loudly, with the original failure as cause.
                 const abortedCause = session.abortedCause;
 
-                await this.recoverScopeAfterFailure(session, savepointName, scopeDepth, scopeWatermark);
+                await this.recoverScopeAfterFailure(session, scope, scopeDepth);
 
                 // Same rule as the settler's commit refusal: a swallowed
                 // class-40 cause exits as ITSELF, so the retry loop's
@@ -376,8 +409,9 @@ export class TransactionRunner
 
             await session.executeStatement(
                 releaseStatement,
-                TransactionRunner.controlStatementContext(releaseStatement, "guarded")
+                TransactionRunner.controlStatementContext(releaseStatement, "scope-control")
             );
+            scopeEnding = "released";
 
             log().channel("Database").debug(
                 `Savepoint '${savepointName}' released on '${this.connectionName}' (depth ${scopeDepth}).`,
@@ -388,7 +422,7 @@ export class TransactionRunner
         }
         finally
         {
-            session.exitSavepointScope();
+            session.closeSavepointScope(scope, scopeEnding);
         }
     }
 
@@ -414,9 +448,10 @@ export class TransactionRunner
 
             // The full-list path guards at savepoint entry — the empty
             // mirror guards here, in the same option-first order, so
-            // batch([]) on an aborted ambient transaction refuses
-            // exactly as batch([row]) would.
-            activeSession.assertUsableForNewWork();
+            // batch([]) on an aborted ambient transaction, or from
+            // outside an open savepoint scope, refuses exactly as
+            // batch([row]) would.
+            activeSession.assertMayOpenSavepointScope();
 
             return;
         }
@@ -524,6 +559,11 @@ export class TransactionRunner
      * must reach the outermost caller intact. A recovery failure is
      * logged and never masks the error that triggered it.
      *
+     * Scopes still open inside this one are abandoned first: rolling
+     * back to this savepoint destroys theirs, so their remaining work
+     * is refused and their own exits send nothing. A scope already
+     * abandoned has no savepoint left, and recovers nothing.
+     *
      * The scope's rollback listeners run the moment `ROLLBACK TO
      * SAVEPOINT` succeeds, since that is when its work is undone.
      * Otherwise they stay in the journal for the next rollback that
@@ -533,11 +573,39 @@ export class TransactionRunner
      */
     private async recoverScopeAfterFailure(
         session: TransactionSession,
-        savepointName: string,
-        scopeDepth: number,
-        scopeWatermark: SavepointScopeWatermark
+        scope: SavepointScopeFrame,
+        scopeDepth: number
     ): Promise<void>
     {
+        const savepointName = scope.savepointName;
+
+        if (scope.state === "abandoned")
+        {
+            log().channel("Database").debug(
+                `Savepoint '${savepointName}' on '${this.connectionName}' was abandoned when the scope around it ` +
+                `ended — nothing left to recover (depth ${scopeDepth}).`,
+                { connection: this.connectionName, savepoint: savepointName, depth: scopeDepth }
+            );
+
+            return;
+        }
+
+        const abandonedScopes = session.abandonScopesInside(scope);
+
+        if (abandonedScopes.length > 0)
+        {
+            log().channel("Database").debug(
+                `Savepoint '${savepointName}' on '${this.connectionName}' is rolling back with ` +
+                `${abandonedScopes.length} scope(s) still open inside it — they roll back with it.`,
+                {
+                    connection: this.connectionName,
+                    savepoint: savepointName,
+                    depth: scopeDepth,
+                    abandonedSavepoints: abandonedScopes.map((abandonedScope) => abandonedScope.savepointName),
+                }
+            );
+        }
+
         const isDoomedBeyondRecovery = session.isSettled
             || session.hasConnectionClassAbort
             || (session.isAborted && TransactionSettler.isRetryableFailure(session.abortedCause));
@@ -558,6 +626,8 @@ export class TransactionRunner
             return;
         }
 
+        let isUndoneAtServer = false;
+
         try
         {
             // `ROLLBACK TO SAVEPOINT` destroys any cursor opened inside
@@ -573,13 +643,11 @@ export class TransactionRunner
                 rollbackToStatement,
                 TransactionRunner.controlStatementContext(rollbackToStatement, "recovery")
             );
+            isUndoneAtServer = true;
 
             // The scope's work is undone now, whatever RELEASE does
             // next, so the in-memory state built on it is undone too.
-            const rollbackListenerCount = session.runRollbackListenersRegisteredSince(
-                scopeWatermark,
-                `savepoint '${savepointName}'`
-            );
+            const rollbackListenerCount = session.runRollbackListenersRegisteredIn(scope);
 
             await session.executeStatement(
                 releaseStatement,
@@ -589,7 +657,7 @@ export class TransactionRunner
 
             // The scope's work is gone, so its hooks go with it — the
             // per-scope twin of the retry loop's per-attempt discard.
-            const discardedHooks = session.discardHooksQueuedSince(scopeWatermark);
+            const discardedHooks = session.discardHooksRegisteredIn(scope);
 
             if (rollbackListenerCount > 0)
             {
@@ -630,12 +698,20 @@ export class TransactionRunner
         }
         catch (recoveryFailure)
         {
+            // Which statement failed decides what stands: a failed
+            // ROLLBACK TO left the scope's work in place, while a
+            // RELEASE that failed after it found the work already
+            // undone, its listeners already run.
             log().channel("Database").warn(
-                `Rolling back to savepoint '${savepointName}' on '${this.connectionName}' failed — the ` +
-                `transaction stays aborted; the original error still propagates.`,
+                isUndoneAtServer
+                    ? `Savepoint '${savepointName}' on '${this.connectionName}' rolled back, but releasing it ` +
+                        `failed — the transaction stays aborted; the original error still propagates.`
+                    : `Rolling back to savepoint '${savepointName}' on '${this.connectionName}' failed — the ` +
+                        `transaction stays aborted; the original error still propagates.`,
                 {
                     connection: this.connectionName,
                     savepoint: savepointName,
+                    failedStatement: isUndoneAtServer ? "RELEASE SAVEPOINT" : "ROLLBACK TO SAVEPOINT",
                     error: recoveryFailure instanceof Error ? recoveryFailure.message : String(recoveryFailure),
                 }
             );

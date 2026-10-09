@@ -1,6 +1,10 @@
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
+import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
+import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
+import { SavepointScopeContext } from "@voltis/modules/Database/Transactions/SavepointScopeContext";
+import { SavepointScopeFrame } from "@voltis/modules/Database/Transactions/SavepointScopeFrame";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
@@ -14,6 +18,7 @@ import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSi
 import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
 import type { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
+import type { SavepointScopeWork } from "@voltis/modules/Database/Types/SavepointScopeConflictDetails";
 import type { StatementDescription } from "@voltis/modules/Database/Query/Execution/Types/StatementDescription";
 import type { TransactionBeginModes } from "@voltis/modules/Database/Types/TransactionBeginModes";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
@@ -34,14 +39,14 @@ type TransactionSessionDependencies = {
 };
 
 /**
- * The hook-queue and listener-journal lengths a savepoint scope
- * records once its SAVEPOINT has succeeded — see
- * {@link TransactionSession.registrationWatermark}.
+ * A hook or rollback listener with the savepoint scope whose work
+ * registered it — `null` at the transaction's top level. A scope's
+ * rollback settles exactly what was registered in it, or in a scope
+ * inside it.
  */
-export type SavepointScopeWatermark = {
-    readonly afterCommitCount: number;
-    readonly afterRollbackCount: number;
-    readonly rollbackListenerCount: number;
+type ScopedRegistration<Registered> = {
+    readonly registered: Registered;
+    readonly scope: SavepointScopeFrame | null;
 };
 
 /**
@@ -57,8 +62,10 @@ export type SavepointScopeWatermark = {
  * one-at-a-time in arrival order, which is what makes aborted-state
  * tracking race-free under `Promise.all` inside a callback); the
  * aborted and settled states with their typed guards; the savepoint
- * name counter and depth; the hook queues; the rollback-listener
- * journal; and the per-statement observability (slow-query
+ * name counter and the stack of open savepoint scopes, with the rule
+ * that only work from the innermost one may run; the hook queues and
+ * the rollback-listener journal, each entry tagged with the scope
+ * that registered it; and the per-statement observability (slow-query
  * reporting with `inTransaction: true`, the warn-once pin-override
  * report). The `TransactionRunner` remains the only composer and
  * sender of BEGIN / COMMIT / ROLLBACK / SAVEPOINT text — this class
@@ -95,12 +102,18 @@ export class TransactionSession
     private streamSlot: StreamSlot | null = null;
     private settledCleanup: (() => void) | null = null;
     private savepointNameCounter = 0;
-    private currentSavepointDepth = 0;
     private executedStatementTotal = 0;
     private hasWarnedPinOverride = false;
-    private readonly afterCommitHooks: TransactionHook[] = [];
-    private readonly afterRollbackHooks: TransactionHook[] = [];
-    private readonly rollbackListeners: TransactionRollbackListener[] = [];
+    private terminalStatementSent = false;
+
+    /**
+     * Innermost last. A scope leaves the stack when it ends, or when it
+     * is abandoned because the scope around it ended first.
+     */
+    private readonly openSavepointScopes: SavepointScopeFrame[] = [];
+    private readonly afterCommitHooks: ScopedRegistration<TransactionHook>[] = [];
+    private readonly afterRollbackHooks: ScopedRegistration<TransactionHook>[] = [];
+    private readonly rollbackListeners: ScopedRegistration<TransactionRollbackListener>[] = [];
 
     public constructor(dependencies: TransactionSessionDependencies)
     {
@@ -181,7 +194,23 @@ export class TransactionSession
 
     public get savepointDepth(): number
     {
-        return this.currentSavepointDepth;
+        return this.openSavepointScopes.length;
+    }
+
+    /** The outermost savepoint scope still open — `null` when none is. */
+    public get outermostOpenScope(): SavepointScopeFrame | null
+    {
+        return this.openSavepointScopes.at(0) ?? null;
+    }
+
+    /**
+     * True once the terminal statement went to the driver. A COMMIT
+     * that failed with the connection lost is ambiguous only when it
+     * was sent: one never sent cannot have committed anything.
+     */
+    public get wasTerminalStatementSent(): boolean
+    {
+        return this.terminalStatementSent;
     }
 
     /**
@@ -329,6 +358,7 @@ export class TransactionSession
             throw new TransactionStreamOpenError(this.connectionName);
         }
 
+        this.assertCallerInsideInnermostScope("stream");
         this.streamSlot = new StreamSlot(statementDescription);
 
         return this.streamSlot;
@@ -533,6 +563,13 @@ export class TransactionSession
      * When the REPLACEMENT rollback is what fails, the abort still
      * owns the outcome — the wire failure is warned only, mirroring a
      * caused rollback's wire-failure rule in the settler.
+     *
+     * A COMMIT is never sent on a connection that is already gone — the
+     * driver announced its death, or it was closed — because there is
+     * no server session left to commit: the link records "rolled back"
+     * and rejects with `ConnectionLostError`, and
+     * {@link wasTerminalStatementSent} stays false, so the settler
+     * reports a certain rollback rather than an unknown outcome.
      */
     public settleWith(
         terminalStatement: CompiledStatement | null,
@@ -578,12 +615,20 @@ export class TransactionSession
                     this.settlingOutcome = "rolled back";
                 }
 
+                if (requestedOutcome === "committed" && abortDiscoveredInQueue === false && this.isConnectionGone())
+                {
+                    this.settlingOutcome = "rolled back";
+
+                    throw this.connectionGoneBeforeCommitError();
+                }
+
                 const statementToSend = abortDiscoveredInQueue
                     ? rollbackReplacementStatement
                     : terminalStatement;
 
                 try
                 {
+                    this.terminalStatementSent = true;
                     await this.pooledConnection.driverConnection.execute(this.annotator.annotate(statementToSend));
                 }
                 catch (terminalFailure)
@@ -641,24 +686,104 @@ export class TransactionSession
         this.settledCleanup = cleanup;
     }
 
-    public claimNextSavepointName(): string
+    /**
+     * The check a new savepoint scope runs before it is entered, also
+     * run by an empty `batch()` so it refuses exactly as a full one
+     * would: the session must be usable, and the caller must be
+     * inside the innermost open scope.
+     */
+    public assertMayOpenSavepointScope(): void
     {
+        this.assertUsableForNewWork();
+        this.assertCallerInsideInnermostScope("savepoint scope");
+    }
+
+    /**
+     * Open a savepoint scope as the innermost one, after
+     * {@link assertMayOpenSavepointScope}, and return its frame with
+     * the next savepoint name — monotonic per session, so a refused
+     * scope claims none. From here until the scope ends, only work
+     * from inside it may run.
+     */
+    public openSavepointScope(): SavepointScopeFrame
+    {
+        this.assertMayOpenSavepointScope();
         this.savepointNameCounter += 1;
 
-        return `voltis_savepoint_${this.savepointNameCounter}`;
+        const scope = new SavepointScopeFrame(
+            `voltis_savepoint_${this.savepointNameCounter}`,
+            this.openSavepointScopes.at(-1) ?? null
+        );
+
+        this.openSavepointScopes.push(scope);
+
+        return scope;
     }
 
-    /** Returns the new depth, for the runner's savepoint log lines. */
-    public enterSavepointScope(): number
+    /**
+     * The scope ended: record how, and take it off the stack. A scope
+     * already abandoned is off the stack and stays abandoned.
+     */
+    public closeSavepointScope(scope: SavepointScopeFrame, ending: "released" | "rolled back"): void
     {
-        this.currentSavepointDepth += 1;
+        scope.end(ending);
 
-        return this.currentSavepointDepth;
+        const position = this.openSavepointScopes.indexOf(scope);
+
+        if (position === -1)
+        {
+            return;
+        }
+
+        // Nothing should still be open above it — the runner abandons
+        // inner scopes before a scope rolls back, and releases only
+        // when none is open — but a scope left on the stack would
+        // refuse every later statement, so the close clears them too.
+        for (const innerScope of this.openSavepointScopes.splice(position).slice(1))
+        {
+            innerScope.end("abandoned");
+        }
     }
 
-    public exitSavepointScope(): void
+    /**
+     * The scope opened directly inside `scope` that is still open —
+     * `null` when none is.
+     */
+    public openScopeInside(scope: SavepointScopeFrame): SavepointScopeFrame | null
     {
-        this.currentSavepointDepth -= 1;
+        const position = this.openSavepointScopes.indexOf(scope);
+
+        if (position === -1)
+        {
+            return null;
+        }
+
+        return this.openSavepointScopes.at(position + 1) ?? null;
+    }
+
+    /**
+     * `scope` is about to roll back, which destroys every savepoint
+     * opened inside it: the scopes still open inside it are abandoned
+     * — off the stack, so their remaining work is refused and their
+     * own exits send nothing. Returns them, outermost first.
+     */
+    public abandonScopesInside(scope: SavepointScopeFrame): readonly SavepointScopeFrame[]
+    {
+        const position = this.openSavepointScopes.indexOf(scope);
+
+        if (position === -1)
+        {
+            return [];
+        }
+
+        const abandonedScopes = this.openSavepointScopes.splice(position + 1);
+
+        for (const abandonedScope of abandonedScopes)
+        {
+            abandonedScope.end("abandoned");
+        }
+
+        return abandonedScopes;
     }
 
     /**
@@ -692,97 +817,79 @@ export class TransactionSession
     public queueAfterCommitHook(hook: TransactionHook): void
     {
         this.assertNotSettledForRegistration();
-        this.afterCommitHooks.push(hook);
+        this.afterCommitHooks.push(this.registeredInCallerScope(hook, "hook"));
     }
 
     public queueAfterRollbackHook(hook: TransactionHook): void
     {
         this.assertNotSettledForRegistration();
-        this.afterRollbackHooks.push(hook);
+        this.afterRollbackHooks.push(this.registeredInCallerScope(hook, "hook"));
     }
 
     /** Hand the queue to the settler and clear it — hooks run at most once. */
     public drainAfterCommitHooks(): readonly TransactionHook[]
     {
-        return this.afterCommitHooks.splice(0);
+        return this.afterCommitHooks.splice(0).map((registration) => registration.registered);
     }
 
     public drainAfterRollbackHooks(): readonly TransactionHook[]
     {
-        return this.afterRollbackHooks.splice(0);
+        return this.afterRollbackHooks.splice(0).map((registration) => registration.registered);
     }
 
     /**
-     * The current hook-queue and listener-journal lengths: where the
-     * registrations made from now on begin. A savepoint scope takes
-     * one once its SAVEPOINT has succeeded. Hooks and listeners ride
-     * the TRANSACTION, so a scope that rolls back must settle what was
-     * registered inside it: its hooks are discarded — side effects for
-     * work Postgres just discarded — exactly as a retried attempt
-     * discards its queue, and its rollback listeners run. A scope that
-     * releases leaves both where they are, past its parent's
-     * watermark, so they become the parent's.
+     * `scope` rolled back: discard the hooks registered by its work or
+     * by work in a scope inside it — side effects for work Postgres
+     * just discarded, exactly as a retried attempt discards its queue.
+     * Hooks ride the TRANSACTION, so a scope that releases keeps them
+     * for the transaction's own settlement. Returns the discarded
+     * counts for the runner's debug line.
      */
-    public registrationWatermark(): SavepointScopeWatermark
-    {
-        return {
-            afterCommitCount: this.afterCommitHooks.length,
-            afterRollbackCount: this.afterRollbackHooks.length,
-            rollbackListenerCount: this.rollbackListeners.length,
-        };
-    }
-
-    /**
-     * Truncate both queues back to a scope-entry watermark — the
-     * rolled-back scope's own registrations (and those of any inner
-     * scope it swallowed) vanish with the scope's work. Returns the
-     * discarded counts for the runner's debug line.
-     */
-    public discardHooksQueuedSince(watermark: SavepointScopeWatermark): {
+    public discardHooksRegisteredIn(scope: SavepointScopeFrame): {
         readonly discardedAfterCommitCount: number;
         readonly discardedAfterRollbackCount: number;
     }
     {
-        const discardedAfterCommitCount = Math.max(0, this.afterCommitHooks.length - watermark.afterCommitCount);
-        const discardedAfterRollbackCount = Math.max(0, this.afterRollbackHooks.length - watermark.afterRollbackCount);
-
-        this.afterCommitHooks.length = watermark.afterCommitCount;
-        this.afterRollbackHooks.length = watermark.afterRollbackCount;
-
-        return { discardedAfterCommitCount, discardedAfterRollbackCount };
+        return {
+            discardedAfterCommitCount: TransactionSession.removeRegisteredIn(this.afterCommitHooks, scope).length,
+            discardedAfterRollbackCount: TransactionSession.removeRegisteredIn(this.afterRollbackHooks, scope).length,
+        };
     }
 
     /**
      * Register a listener that undoes in-memory state built on this
-     * transaction's work. It runs at most once, when a rollback
-     * undoes that work: a savepoint scope's, for any scope whose
-     * savepoint was in place when the listener was registered — the
-     * scope it was registered in, an enclosing one, or a sibling's
-     * under `Promise.all` — or the transaction's own, a rollback
-     * before a retry included. A successful COMMIT drops it unrun,
-     * and so does a COMMIT whose outcome was lost with the
-     * connection. Accepted on an aborted session, whose rollback is
-     * still to come; refused once settlement has begun, when nothing
-     * would ever run it.
+     * transaction's work, tagged with the savepoint scope whose work
+     * registers it. It runs at most once, when a rollback undoes that
+     * work: the rollback of that scope or of one around it, or the
+     * transaction's own, a rollback before a retry included. A
+     * successful COMMIT drops it unrun, and so does a COMMIT whose
+     * answer was lost with the connection. Accepted on an aborted
+     * session, whose rollback is still to come; refused once
+     * settlement has begun, when nothing would ever run it, and from a
+     * scope that has already rolled back, whose rollback has already
+     * run its listeners — so a participant registers before it
+     * changes the state the listener undoes.
      */
     public registerRollbackListener(listener: TransactionRollbackListener): void
     {
         this.assertNotSettledForRegistration();
-        this.rollbackListeners.push(listener);
+        this.rollbackListeners.push(this.registeredInCallerScope(listener, "rollback listener"));
     }
 
     /**
-     * A savepoint scope rolled back: run, newest first, the listeners
-     * registered since its watermark — its own, and those of the
-     * inner scopes released into it — and remove them from the
-     * journal. `rolledBackScope` names the scope for the failure log.
-     * Returns how many ran.
+     * `scope` rolled back: run, newest first, the listeners registered
+     * by its work or by work in a scope inside it — released ones
+     * included — and remove them from the journal. Returns how many
+     * ran.
      */
-    public runRollbackListenersRegisteredSince(watermark: SavepointScopeWatermark, rolledBackScope: string): number
+    public runRollbackListenersRegisteredIn(scope: SavepointScopeFrame): number
     {
-        const scopeListeners = this.rollbackListeners.splice(watermark.rollbackListenerCount);
+        const scopeListeners = TransactionSession.removeRegisteredIn(this.rollbackListeners, scope);
 
-        this.runRollbackListeners(scopeListeners, rolledBackScope);
+        this.runRollbackListeners(
+            scopeListeners.map((registration) => registration.registered),
+            `savepoint '${scope.savepointName}'`
+        );
 
         return scopeListeners.length;
     }
@@ -795,17 +902,17 @@ export class TransactionSession
     {
         const allListeners = this.rollbackListeners.splice(0);
 
-        this.runRollbackListeners(allListeners, "the transaction");
+        this.runRollbackListeners(allListeners.map((registration) => registration.registered), "the transaction");
 
         return allListeners.length;
     }
 
     /**
      * Empty the journal without running it, when the work it covers
-     * may stand: COMMIT succeeded, or the connection was lost during
-     * COMMIT and the outcome is unknown — undoing in-memory state for
-     * work that may have committed would invite a duplicate write.
-     * Returns how many were dropped.
+     * may stand: COMMIT succeeded, or COMMIT was sent and its answer
+     * lost with the connection, so the outcome is unknown — undoing
+     * in-memory state for work that may have committed would invite a
+     * duplicate write. Returns how many were dropped.
      */
     public dropRollbackListeners(): number
     {
@@ -846,14 +953,17 @@ export class TransactionSession
      * inside the queue link — turning a statement's guard mode into
      * the refusal it earns.
      *
-     * `"guarded"` covers every user, ambient, and scope-entry
-     * statement and defers wholesale to
-     * {@link assertUsableForNewWork}. `"recovery"` is the runner's
-     * savepoint pair (`ROLLBACK TO SAVEPOINT` + `RELEASE`), which has
-     * to be allowed to run against an ABORTED session: that is
-     * precisely the state Postgres accepts it in, and refusing it
+     * `"guarded"` covers every user and ambient statement: it defers
+     * to {@link assertUsableForNewWork}, then refuses work from
+     * outside the innermost open savepoint scope. `"scope-control"`
+     * is a scope's own `SAVEPOINT` and its `RELEASE` on success: the
+     * same usability check and no scope check, because the runner
+     * issues them from the code around the scope. `"recovery"` is the
+     * runner's savepoint pair (`ROLLBACK TO SAVEPOINT` + `RELEASE`),
+     * which has to be allowed to run against an ABORTED session: that
+     * is precisely the state Postgres accepts it in, and refusing it
      * would deny the transaction its only route back to usable. The
-     * SETTLED check survives both modes — once the terminal statement
+     * SETTLED check survives every mode — once the terminal statement
      * is away there is no transaction left to recover into. The
      * connection-class doom needs no check of its own here: the
      * runner's doomed-beyond-recovery test refuses to compose a
@@ -884,6 +994,11 @@ export class TransactionSession
         }
 
         this.assertUsableForNewWork();
+
+        if (guardMode === "guarded")
+        {
+            this.assertCallerInsideInnermostScope("statement");
+        }
     }
 
     /**
@@ -903,10 +1018,134 @@ export class TransactionSession
             throw new TransactionAbortedError(this.connectionName, { cause: this.abortedCauseError });
         }
 
-        if (guardMode === "guarded" && this.abortedCauseError !== null)
+        if (guardMode !== "recovery" && this.abortedCauseError !== null)
         {
             throw new TransactionAbortedError(this.connectionName, { cause: this.abortedCauseError });
         }
+    }
+
+    /**
+     * While a savepoint scope is open, only work started inside it may
+     * use the transaction: one savepoint stack, ordered by statement,
+     * cannot hold two scopes side by side. Checked when work is
+     * issued: the queue keeps arrival order, so that is where the work
+     * lands.
+     */
+    private assertCallerInsideInnermostScope(work: SavepointScopeWork): void
+    {
+        const innermostOpenScope = this.openSavepointScopes.at(-1) ?? null;
+        const callerScope = this.resolveCallerScope(work);
+
+        if (innermostOpenScope !== null && callerScope !== innermostOpenScope)
+        {
+            throw new SavepointScopeConflictError(this.connectionName, {
+                conflict: SavepointScopeConflict.OutsideOpenScope,
+                work,
+                openScope: innermostOpenScope.savepointName,
+            });
+        }
+    }
+
+    /**
+     * The open scope the caller's work belongs to — `null` at the
+     * transaction's top level. The caller's scope comes from
+     * `SavepointScopeContext`. A scope that released is transparent:
+     * what it started and did not await carries on in the scope it
+     * returned to. One that rolled back or was abandoned refuses its
+     * stragglers here, so nothing a failed scope started can use the
+     * transaction after it.
+     */
+    private resolveCallerScope(work: SavepointScopeWork): SavepointScopeFrame | null
+    {
+        let callerScope = SavepointScopeContext.frameFor(this);
+
+        while (callerScope !== null && callerScope.state !== "open")
+        {
+            if (callerScope.state === "rolled back" || callerScope.state === "abandoned")
+            {
+                throw new SavepointScopeConflictError(this.connectionName, {
+                    conflict: SavepointScopeConflict.ScopeEnded,
+                    work,
+                    endedScope: callerScope.savepointName,
+                    endedAs: callerScope.state,
+                });
+            }
+
+            callerScope = callerScope.parent;
+        }
+
+        return callerScope;
+    }
+
+    /**
+     * Tag a hook or listener with the scope whose work registers it. A
+     * registration beside an open scope is allowed — it belongs to the
+     * registering scope, not the open one — but a failed scope's
+     * stragglers are refused, as their statements are: its rollback
+     * has already settled what was registered in it.
+     */
+    private registeredInCallerScope<Registered>(
+        registered: Registered,
+        work: SavepointScopeWork
+    ): ScopedRegistration<Registered>
+    {
+        this.resolveCallerScope(work);
+
+        return { registered, scope: SavepointScopeContext.frameFor(this) };
+    }
+
+    /**
+     * Remove, and return in registration order, the entries registered
+     * in `scope` or in a scope inside it.
+     */
+    private static removeRegisteredIn<Registered>(
+        registrations: ScopedRegistration<Registered>[],
+        scope: SavepointScopeFrame
+    ): ScopedRegistration<Registered>[]
+    {
+        const removedRegistrations: ScopedRegistration<Registered>[] = [];
+        const keptRegistrations: ScopedRegistration<Registered>[] = [];
+
+        for (const registration of registrations)
+        {
+            if (registration.scope !== null && registration.scope.isWithin(scope))
+            {
+                removedRegistrations.push(registration);
+            }
+            else
+            {
+                keptRegistrations.push(registration);
+            }
+        }
+
+        registrations.splice(0, registrations.length, ...keptRegistrations);
+
+        return removedRegistrations;
+    }
+
+    /**
+     * Nothing sent now can reach a server session: the driver
+     * announced the connection's death, or it was closed.
+     */
+    private isConnectionGone(): boolean
+    {
+        return this.pooledConnection.hasDriverAnnouncedDeath
+            || this.pooledConnection.state === PooledConnectionState.Closed;
+    }
+
+    private connectionGoneBeforeCommitError(): ConnectionLostError
+    {
+        const deathError = this.pooledConnection.deathError;
+
+        if (deathError instanceof ConnectionLostError)
+        {
+            return deathError;
+        }
+
+        return new ConnectionLostError(
+            `the '${this.connectionName}' transaction session`,
+            "it closed before COMMIT could be sent, so the transaction rolled back"
+        );
     }
 
     /**

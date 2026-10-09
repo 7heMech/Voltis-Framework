@@ -141,6 +141,43 @@ await db().transaction(async (trx) => {
 - **Deadlocks and serialisation failures pierce every scope.** They taint the whole physical transaction — savepoint recovery cannot clear them — so they propagate to the outermost caller, where `retries` can re-run the unit.
 - **A duplicate insert is recovered like any other failure.** A [`UniqueViolationError`](./errors.md#uniqueviolationerror) inside the scope rolls back to the savepoint; catch it around the `savepoint()` call, matched by its `constraintName`, and the transaction carries on.
 
+### One scope at a time
+
+A transaction is one connection with **one savepoint stack**, ordered by statement, so it cannot hold two scopes side by side. While a scope is open, only work started inside it may use the transaction:
+
+- **Work from outside an open scope is refused** with [`SavepointScopeConflictError`](./errors.md#savepointscopeconflicterror) before anything is sent — a statement, a stream's first pull, or another scope, from a sibling under `Promise.all` or from the code that opened the scope without awaiting it. Let through, a sibling's statement would run inside that savepoint and be undone with it although its caller was told it succeeded, and releasing one sibling's savepoint destroys every savepoint opened after it — so two nested `transaction()` calls under `Promise.all` would lose the whole transaction even when neither fails.
+- **Await each scope before starting the next.** Per-item savepoints run in a loop, never all at once; plain statements under `Promise.all` stay [legal](#one-connection-serialised-statements) while no scope is open.
+- **A scope may not finish while a scope it started is still open.** Releasing it would destroy the inner savepoint under work still running, so it rolls back instead, the inner scope with it, and both report the conflict.
+- **The transaction may not commit while a scope is open.** `COMMIT` would keep the scope's unfinished work, so the transaction rolls back and `transaction()` rejects with the conflict; a [manual](#manual-transactions--the-escape-hatch) `commit()` is refused and the transaction stays open, so `commit()` or `rollback()` can follow once the scope is done.
+- **A failed scope's unfinished work is refused.** Work a scope started and did not await — a statement, a stream, a hook — is refused once that scope has rolled back, so it cannot land in the transaction after the rollback undid the rest; after a scope releases, such work carries on in the scope it returned to. This holds while the transaction is open: an ambient `db()` call that outlives the whole transaction runs outside it, so await everything a scope starts.
+
+```typescript
+import { db } from 'voltis/database';
+
+// Illustrative — assumes `items` and their `id`s
+await db().transaction(async (trx) => {
+    const failedItemIds: number[] = [];
+
+    for (const item of items)
+    {
+        try
+        {
+            await trx.savepoint(async () => {
+                await trx.insert('insert into loyalty_awards (item_id) values (:id)', { id: item.id });
+            });
+        }
+        catch
+        {
+            // This item's award rolled back; the others carry on.
+            failedItemIds.push(item.id);
+        }
+    }
+
+    // Promise.all(items.map((item) => trx.savepoint(...))) would be
+    // refused: the second scope would open inside the first's savepoint.
+});
+```
+
 ---
 
 ## Aborted-state honesty
@@ -195,7 +232,7 @@ await db().transaction(async (trx) => {
 ```
 
 - Hooks belong to the **physical transaction**: registered from any nested scope, they ride the outermost commit — a savepoint release is not durability. A savepoint scope's rollback fires nothing; the caller that caught the inner error already knows.
-- **Hooks follow the work.** A hook registered *inside* a savepoint scope that rolls back is discarded with the scope — `afterCommit` and `afterRollback` alike, released inner scopes included — because its work no longer exists. The one exception is a scope pierced by a doom the savepoint cannot recover (a class-40 failure, a lost connection): there the *whole transaction* rolls back as one unit, so every surviving `afterRollback` hook fires at the terminal rollback, scope-registered ones included.
+- **Hooks follow the work.** A hook belongs to the scope whose code registered it, so a hook registered *inside* a savepoint scope that rolls back is discarded with the scope — `afterCommit` and `afterRollback` alike, released inner scopes included — because its work no longer exists. The one exception is a scope pierced by a doom the savepoint cannot recover (a class-40 failure, a lost connection): there the *whole transaction* rolls back as one unit, so every surviving `afterRollback` hook fires at the terminal rollback, scope-registered ones included.
 - They run **after the connection is back in the pool** (a slow hook must never hold a pooled connection), sequentially, in registration order, awaited — async hooks are first-class. The settle log line is emitted before the hooks run, so the span it reports measures the transaction, never the hooks.
 - **Retry-aware by construction:** each attempt collects its own queue, and a failed attempt's queue is discarded with its rollback. Only the surviving attempt's hooks run — which is exactly why side effects in hooks make `retries` safe. The scope discard above is the same rule at savepoint granularity.
 - `afterRollback` hooks run even when the `ROLLBACK` statement itself fails on the wire (the connection is evicted; the server rolls the transaction back with the dying session) — the transaction ends rolled back either way, so compensation hooks keep their claim to run.
@@ -211,7 +248,7 @@ An `afterRollback` hook that throws is always logged and never masks the transac
 
 ## One connection, serialised statements
 
-Everything inside a transaction runs on one physical connection, and the Postgres wire protocol runs one statement at a time per session. The handle owns an internal execution queue: statements — ambient and explicit alike — run strictly one at a time, in arrival order. `Promise.all` inside a callback is therefore *legal but serialised*: correct results, no corruption, and none of the parallelism `Promise.all` usually implies — one session simply cannot run two statements at once. The queue is also what makes the aborted-state guards race-free: a statement queued behind a failing one observes the abort and throws the typed error instead of hitting the server's `25P02`.
+Everything inside a transaction runs on one physical connection, and the Postgres wire protocol runs one statement at a time per session. The handle owns an internal execution queue: statements — ambient and explicit alike — run strictly one at a time, in arrival order. `Promise.all` over statements inside a callback is therefore *legal but serialised*: correct results, no corruption, and none of the parallelism `Promise.all` usually implies — one session simply cannot run two statements at once. Savepoint scopes are the exception: while one is open it owns the transaction, so `Promise.all` over scopes, or a statement beside an open one, is refused — see [one scope at a time](#one-scope-at-a-time). The queue is also what makes the aborted-state guards race-free: a statement queued behind a failing one observes the abort and throws the typed error instead of hitting the server's `25P02`.
 
 ### One cursor per transaction
 
@@ -244,7 +281,8 @@ const totals = await db().read.transaction(async (trx) => {
 
 - `COMMIT` succeeding settles the transaction; the callback's return value resolves `transaction()`.
 - `COMMIT` failing with a deadlock or serialisation failure means the server already rolled back — a clean, [retryable](#automatic-retry) failure.
-- `COMMIT` interrupted by **connection loss** is the one genuinely ambiguous outcome: the commit may or may not have become durable — the acknowledgement is what was lost. This is never retried (retrying could apply the work twice), surfaces as [`ConnectionLostError`](./errors.md#connectionlosterror), runs **neither** hook queue (durability unproven in both directions), and logs a warning stating that the outcome is unknown.
+- `COMMIT` interrupted by **connection loss** — sent, with its answer lost — is the one genuinely ambiguous outcome: the commit may or may not have become durable — the acknowledgement is what was lost. This is never retried (retrying could apply the work twice), surfaces as [`ConnectionLostError`](./errors.md#connectionlosterror), runs **neither** hook queue (durability unproven in both directions), and logs a warning stating that the outcome is unknown.
+- A connection already gone **before** `COMMIT` is sent — a terminated backend, an [`idleInTransactionTimeoutMs`](#options) expiry — leaves nothing ambiguous: there is no server session left to commit, so `COMMIT` is never sent, the transaction settles rolled back, the `afterRollback` hooks run, and the same `ConnectionLostError` surfaces.
 - A `ROLLBACK` that itself fails is logged and **never masks the callback's error** — the failure that caused the rollback is the one you see.
 - **A connection never returns to the pool dirty.** Any failed terminal statement marks the connection dead before release, so a possibly-still-in-transaction session (holding locks, with un-reverted transaction-scoped settings) is evicted and replaced rather than handed to the next caller.
 
@@ -302,6 +340,7 @@ The callback API cannot leak — settlement is built in. An abandoned manual han
 ### Concurrency corners
 
 - `Promise.all` of two **top-level** `transaction()` calls is two independent transactions on two connections — legal, and the classic self-deadlock shape when both lock the same rows in opposite order. The server detects the cycle, one side loses as a typed `DeadlockDetectedError`, and `retries` is the remedy.
+- `Promise.all` of nested scopes **inside one transaction** — per-item `savepoint()` calls, or nested `transaction()` calls — is refused instead: one savepoint stack cannot hold them side by side. See [one scope at a time](#one-scope-at-a-time).
 - A transaction holds pool capacity for its whole span. Heavy transactional concurrency under a small `pool.max` is an acquire-queue question — the pool's own [timeout diagnostics](./pooling.md) name it when it bites.
 - A `stream()` created inside a transaction but first pulled after the transaction settled runs pooled, outside it, and outside the request's leak net if the request has settled too — the `Database` channel warns that no leak net will close it. Consume streams inside the callback that created them; see [Streaming](./query-builder/streaming.md#nothing-happens-until-the-first-pull).
 

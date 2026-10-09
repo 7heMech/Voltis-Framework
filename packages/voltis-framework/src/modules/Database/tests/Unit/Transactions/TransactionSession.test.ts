@@ -12,6 +12,9 @@ import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConn
 import { ProgrammedConnectionFactory } from "@voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
+import { SavepointScopeContext } from "@voltis/modules/Database/Transactions/SavepointScopeContext";
+import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
+import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
 import { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
@@ -129,6 +132,26 @@ function recordingStream(): OpenStream & { readonly dropCount: number }
             return dropCount;
         },
     };
+}
+
+/** Run work the session must refuse, and hand back the conflict it threw. */
+function expectScopeConflict(work: () => unknown): SavepointScopeConflictError
+{
+    try
+    {
+        work();
+    }
+    catch (thrown)
+    {
+        if (thrown instanceof SavepointScopeConflictError)
+        {
+            return thrown;
+        }
+
+        throw thrown;
+    }
+
+    throw new Error("expected a SavepointScopeConflictError, but the work was accepted");
 }
 
 let restoreLogger: (() => void) | null = null;
@@ -482,19 +505,35 @@ describe("TransactionSession", () => {
         test("savepoint names are monotonic per session and spelt in full", () => {
             const harness = buildSessionHarness();
 
-            expect(harness.session.claimNextSavepointName()).toBe("voltis_savepoint_1");
-            expect(harness.session.claimNextSavepointName()).toBe("voltis_savepoint_2");
-            expect(harness.session.claimNextSavepointName()).toBe("voltis_savepoint_3");
+            const outerScope = harness.session.openSavepointScope();
+            const innerScope = SavepointScopeContext.run(harness.session, outerScope, () => harness.session.openSavepointScope());
+            harness.session.closeSavepointScope(innerScope, "released");
+            harness.session.closeSavepointScope(outerScope, "released");
+            const laterScope = harness.session.openSavepointScope();
+
+            expect([outerScope, innerScope, laterScope].map((scope) => scope.savepointName))
+                .toEqual(["voltis_savepoint_1", "voltis_savepoint_2", "voltis_savepoint_3"]);
         });
 
-        test("scope depth tracks enter/exit pairs", () => {
+        test("the scope stack: a scope opens as the innermost, inside the scope it was opened from, and leaves the stack when it ends", () => {
             const harness = buildSessionHarness();
 
             expect(harness.session.savepointDepth).toBe(0);
-            expect(harness.session.enterSavepointScope()).toBe(1);
-            expect(harness.session.enterSavepointScope()).toBe(2);
-            harness.session.exitSavepointScope();
+            expect(harness.session.outermostOpenScope).toBeNull();
+
+            const outerScope = harness.session.openSavepointScope();
+            const innerScope = SavepointScopeContext.run(harness.session, outerScope, () => harness.session.openSavepointScope());
+
+            expect(harness.session.savepointDepth).toBe(2);
+            expect(innerScope.parent).toBe(outerScope);
+            expect(harness.session.outermostOpenScope).toBe(outerScope);
+            expect(harness.session.openScopeInside(outerScope)).toBe(innerScope);
+
+            harness.session.closeSavepointScope(innerScope, "released");
+
             expect(harness.session.savepointDepth).toBe(1);
+            expect(innerScope.state).toBe("released");
+            expect(harness.session.openScopeInside(outerScope)).toBeNull();
         });
 
         test("the statement total counts successful user statements only — control statements and failures stay out", async () => {
@@ -787,6 +826,318 @@ describe("TransactionSession", () => {
 
             expect(() => harness.session.enqueueStreamWork(async () => "closed", { allowAborted: true }))
                 .toThrow(TransactionAbortedError);
+        });
+    });
+
+    describe("savepoint scopes at the session's door", () => {
+        test("while a scope is open, a statement from outside it is refused before anything is queued — naming the open savepoint", () => {
+            // Regression: a sibling's statement under Promise.all once
+            // ran inside another branch's open savepoint, and that
+            // scope's rollback undid it while its caller saw success.
+            const harness = buildSessionHarness();
+            const scope = harness.session.openSavepointScope();
+
+            const refusal = expectScopeConflict(() => harness.session.executeStatement(statement("sibling insert"), guardedContext()));
+
+            expect(refusal.conflict).toBe(SavepointScopeConflict.OutsideOpenScope);
+            expect(refusal.message).toContain("A statement was issued on connection 'session-unit' from outside the open savepoint scope (savepoint 'voltis_savepoint_1')");
+            expect(harness.executedTexts()).toEqual([]);
+            expect(scope.state).toBe("open");
+        });
+
+        test("work from inside the innermost scope passes, at any depth of its async graph", async () => {
+            const harness = buildSessionHarness();
+            const scope = harness.session.openSavepointScope();
+
+            await SavepointScopeContext.run(harness.session, scope, async () =>
+            {
+                await new Promise((resolve) => setTimeout(resolve, 1));
+                await harness.session.executeStatement(statement("scope insert"), guardedContext());
+            });
+
+            expect(harness.executedTexts()).toEqual(["scope insert"]);
+        });
+
+        test("the scope's own SAVEPOINT and RELEASE pass from the code around it — the runner issues them there", async () => {
+            const harness = buildSessionHarness();
+
+            harness.session.openSavepointScope();
+            await harness.session.executeStatement(statement("savepoint control"), guardedContext({ guard: "scope-control" }));
+
+            expect(harness.executedTexts()).toEqual(["savepoint control"]);
+        });
+
+        test("an outer scope's own work is outside the scope opened inside it — the parent must await its child", () => {
+            const harness = buildSessionHarness();
+            const outerScope = harness.session.openSavepointScope();
+
+            SavepointScopeContext.run(harness.session, outerScope, () => harness.session.openSavepointScope());
+
+            const refusal = expectScopeConflict(() =>
+                SavepointScopeContext.run(harness.session, outerScope, () =>
+                    harness.session.executeStatement(statement("parent insert"), guardedContext())
+                )
+            );
+
+            expect(refusal.conflict).toBe(SavepointScopeConflict.OutsideOpenScope);
+            expect(refusal.message).toContain("savepoint 'voltis_savepoint_2'");
+        });
+
+        test("a stream's first pull from outside the open scope is refused, and the slot stays free", () => {
+            const harness = buildSessionHarness();
+
+            harness.session.openSavepointScope();
+
+            const refusal = expectScopeConflict(() => harness.session.claimStreamSlot(streamDescription()));
+
+            expect(refusal.message).toContain("A stream was opened on connection 'session-unit' from outside the open savepoint scope");
+            expect(harness.session.hasOpenStream).toBe(false);
+        });
+
+        test("a second scope opened beside an open one is refused, and claims no savepoint name", () => {
+            const harness = buildSessionHarness();
+            const firstScope = harness.session.openSavepointScope();
+
+            const refusal = expectScopeConflict(() => harness.session.openSavepointScope());
+
+            expect(refusal.message).toContain("A savepoint scope was entered on connection 'session-unit' from outside the open savepoint scope (savepoint 'voltis_savepoint_1')");
+
+            harness.session.closeSavepointScope(firstScope, "released");
+
+            expect(harness.session.openSavepointScope().savepointName).toBe("voltis_savepoint_2");
+        });
+
+        test("work started inside a scope that rolled back is refused afterwards, so nothing a failed scope started outlives it", () => {
+            const harness = buildSessionHarness();
+            const scope = harness.session.openSavepointScope();
+
+            harness.session.closeSavepointScope(scope, "rolled back");
+
+            const refusal = expectScopeConflict(() =>
+                SavepointScopeContext.run(harness.session, scope, () =>
+                    harness.session.executeStatement(statement("straggler"), guardedContext())
+                )
+            );
+
+            expect(refusal.conflict).toBe(SavepointScopeConflict.ScopeEnded);
+            expect(refusal.message).toContain("from savepoint 'voltis_savepoint_1', which has already rolled back");
+        });
+
+        test("work started inside a scope that released carries on in the scope it returned to", async () => {
+            const harness = buildSessionHarness();
+            const scope = harness.session.openSavepointScope();
+
+            harness.session.closeSavepointScope(scope, "released");
+
+            await SavepointScopeContext.run(harness.session, scope, async () =>
+            {
+                await harness.session.executeStatement(statement("straggler"), guardedContext());
+            });
+
+            expect(harness.executedTexts()).toEqual(["straggler"]);
+        });
+
+        test("abandoning the scopes inside one takes them off the stack, and their remaining work is refused", () => {
+            const harness = buildSessionHarness();
+            const outerScope = harness.session.openSavepointScope();
+            const innerScope = SavepointScopeContext.run(harness.session, outerScope, () => harness.session.openSavepointScope());
+
+            expect(harness.session.abandonScopesInside(outerScope)).toEqual([innerScope]);
+            expect(innerScope.state).toBe("abandoned");
+            expect(harness.session.savepointDepth).toBe(1);
+
+            const refusal = expectScopeConflict(() =>
+                SavepointScopeContext.run(harness.session, innerScope, () =>
+                    harness.session.executeStatement(statement("abandoned scope's insert"), guardedContext())
+                )
+            );
+
+            expect(refusal.conflict).toBe(SavepointScopeConflict.ScopeEnded);
+            expect(refusal.message).toContain("which has already been rolled back with the scope around it");
+
+            // Its own exit later reports a rollback; the abandonment stands.
+            harness.session.closeSavepointScope(innerScope, "rolled back");
+
+            expect(innerScope.state).toBe("abandoned");
+            expect(harness.session.savepointDepth).toBe(1);
+        });
+
+        test("an empty batch's entry check refuses exactly as a scope entry would", () => {
+            const harness = buildSessionHarness();
+
+            harness.session.openSavepointScope();
+
+            expect(expectScopeConflict(() => harness.session.assertMayOpenSavepointScope()).conflict)
+                .toBe(SavepointScopeConflict.OutsideOpenScope);
+        });
+    });
+
+    describe("hooks and rollback listeners belong to the scope that registered them", () => {
+        test("a scope's rollback runs only its own listeners — and those of scopes released into it — newest first", () => {
+            const harness = buildSessionHarness();
+            const runOrder: string[] = [];
+            const register = (label: string): void =>
+            {
+                harness.session.registerRollbackListener(() =>
+                {
+                    runOrder.push(label);
+                });
+            };
+
+            register("top level");
+            const scope = harness.session.openSavepointScope();
+
+            SavepointScopeContext.run(harness.session, scope, () =>
+            {
+                register("scope, first");
+                const innerScope = harness.session.openSavepointScope();
+
+                SavepointScopeContext.run(harness.session, innerScope, () => register("released inner scope"));
+                harness.session.closeSavepointScope(innerScope, "released");
+                register("scope, last");
+            });
+
+            expect(harness.session.runRollbackListenersRegisteredIn(scope)).toBe(3);
+            expect(runOrder).toEqual(["scope, last", "released inner scope", "scope, first"]);
+
+            // The top-level listener is the transaction's: it waits for the terminal settle.
+            expect(harness.session.runAllRollbackListeners()).toBe(1);
+            expect(runOrder.at(-1)).toBe("top level");
+        });
+
+        test("a registration made outside a scope while it is open is not the scope's to settle", () => {
+            // Regression: attribution by position once let a sibling's
+            // listener, registered for work done before the scope's
+            // savepoint existed, run on the scope's rollback — an id
+            // cleared while its row still stood.
+            const harness = buildSessionHarness();
+            const runOrder: string[] = [];
+            const scope = harness.session.openSavepointScope();
+
+            harness.session.registerRollbackListener(() =>
+            {
+                runOrder.push("sibling");
+            });
+            harness.session.queueAfterCommitHook(() => undefined);
+
+            expect(harness.session.runRollbackListenersRegisteredIn(scope)).toBe(0);
+            expect(harness.session.discardHooksRegisteredIn(scope)).toEqual({ discardedAfterCommitCount: 0, discardedAfterRollbackCount: 0 });
+            expect(runOrder).toEqual([]);
+            expect(harness.session.drainAfterCommitHooks()).toHaveLength(1);
+        });
+
+        test("a hook or listener registered from a scope that rolled back is refused, as its statements are; from a released scope it is accepted", () => {
+            // The rollback already settled what the scope registered, so a
+            // late hook would fire for undone work and a late listener
+            // would never run.
+            const harness = buildSessionHarness();
+            const failedScope = harness.session.openSavepointScope();
+
+            harness.session.closeSavepointScope(failedScope, "rolled back");
+
+            const hookRefusal = expectScopeConflict(() =>
+                SavepointScopeContext.run(harness.session, failedScope, () => harness.session.queueAfterCommitHook(() => undefined))
+            );
+            const listenerRefusal = expectScopeConflict(() =>
+                SavepointScopeContext.run(harness.session, failedScope, () => harness.session.registerRollbackListener(() => undefined))
+            );
+
+            expect(hookRefusal.message).toContain("A hook was registered on connection 'session-unit' from savepoint 'voltis_savepoint_1', which has already rolled back");
+            expect(listenerRefusal.message).toContain("A rollback listener was registered on connection 'session-unit'");
+            expect(harness.session.drainAfterCommitHooks()).toEqual([]);
+
+            const releasedScope = harness.session.openSavepointScope();
+
+            harness.session.closeSavepointScope(releasedScope, "released");
+            SavepointScopeContext.run(harness.session, releasedScope, () => harness.session.queueAfterCommitHook(() => undefined));
+
+            expect(harness.session.drainAfterCommitHooks()).toHaveLength(1);
+        });
+
+        test("a scope's rollback discards the hooks registered in it and keeps the rest, in registration order", () => {
+            const harness = buildSessionHarness();
+            const keptBefore = (): void => undefined;
+            const keptAfter = (): void => undefined;
+            const scope = harness.session.openSavepointScope();
+
+            harness.session.queueAfterCommitHook(keptBefore);
+            SavepointScopeContext.run(harness.session, scope, () =>
+            {
+                harness.session.queueAfterCommitHook(() => undefined);
+                harness.session.queueAfterRollbackHook(() => undefined);
+            });
+            harness.session.queueAfterCommitHook(keptAfter);
+
+            expect(harness.session.discardHooksRegisteredIn(scope)).toEqual({ discardedAfterCommitCount: 1, discardedAfterRollbackCount: 1 });
+            expect(harness.session.drainAfterCommitHooks()).toEqual([keptBefore, keptAfter]);
+            expect(harness.session.drainAfterRollbackHooks()).toEqual([]);
+        });
+    });
+
+    describe("COMMIT on a connection that is already gone", () => {
+        test("a connection the driver declared dead never receives the COMMIT — the transaction rolled back with its session", async () => {
+            // Regression: the COMMIT was once sent anyway, failed as a
+            // lost connection, and was reported as an UNKNOWN outcome
+            // although nothing could have committed.
+            const harness = buildSessionHarness();
+
+            harness.fakeConnection.simulateDeath();
+
+            await expect(harness.session.settleWith(statement("commit"), "committed", statement("rollback")))
+                .rejects.toBeInstanceOf(ConnectionLostError);
+
+            expect(harness.executedTexts()).toEqual([]);
+            expect(harness.session.settledOutcome).toBe("rolled back");
+            expect(harness.session.wasTerminalStatementSent).toBe(false);
+        });
+
+        test("a connection closed under the transaction never receives the COMMIT either", async () => {
+            const harness = buildSessionHarness();
+
+            harness.pooledConnection.markRetiring();
+            harness.pooledConnection.markClosed();
+
+            const commitFailure = await harness.session.settleWith(statement("commit"), "committed", statement("rollback"))
+                .then(() => null, (thrown: unknown) => thrown);
+
+            expect(commitFailure).toBeInstanceOf(ConnectionLostError);
+            expect((commitFailure as ConnectionLostError).message).toContain("before COMMIT could be sent");
+            expect(harness.executedTexts()).toEqual([]);
+            expect(harness.session.wasTerminalStatementSent).toBe(false);
+        });
+
+        test("a connection only MARKED dead for eviction still receives its COMMIT — a cursor-close failure does not cost the commit", async () => {
+            // The eviction mark says the session is in doubt, not gone:
+            // the socket may still work, and the work deserves its COMMIT.
+            captureLogs();
+
+            const harness = buildSessionHarness();
+
+            harness.fakeConnection.scriptCursorCloseFailure(new Error("the portal close failed"));
+
+            const slot = harness.session.claimStreamSlot(streamDescription());
+
+            slot.bindCursor(await harness.fakeConnection.openCursor(statement("select id from users"), 10));
+            slot.bindStream(recordingStream());
+
+            await harness.session.settleWith(statement("commit"), "committed", statement("rollback"));
+
+            expect(harness.pooledConnection.state).toBe(PooledConnectionState.Dead);
+            expect(harness.executedTexts()).toEqual(["commit"]);
+            expect(harness.session.settledOutcome).toBe("committed");
+            expect(harness.session.wasTerminalStatementSent).toBe(true);
+        });
+
+        test("a COMMIT that went to the driver and failed is marked sent — that is the one ambiguous outcome", async () => {
+            const harness = buildSessionHarness();
+
+            harness.fakeConnection.scriptFailureFor("commit", new ConnectionLostError("postgres://fake:***@fake-host:5432/fake_database", "acknowledgement lost"));
+
+            await expect(harness.session.settleWith(statement("commit"), "committed", statement("rollback")))
+                .rejects.toBeInstanceOf(ConnectionLostError);
+
+            expect(harness.executedTexts()).toEqual(["commit"]);
+            expect(harness.session.wasTerminalStatementSent).toBe(true);
         });
     });
 });

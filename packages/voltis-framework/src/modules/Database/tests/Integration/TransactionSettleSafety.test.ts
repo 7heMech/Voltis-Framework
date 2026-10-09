@@ -272,6 +272,40 @@ describe("settle safety — a connection never returns to the pool dirty", () =>
         expect(ambiguityWarnings).toHaveLength(1);
     });
 
+    test("a connection the driver declared dead BEFORE COMMIT is never sent it — the transaction settles rolled back, afterRollback hooks run, and nothing is reported ambiguous", async () => {
+        // Regression: COMMIT was once sent to the dead socket, and its
+        // failure reported as the unknown-outcome case — no hooks, an
+        // UNKNOWN warning — although a COMMIT that never reached the
+        // server cannot have committed anything.
+        const capturedLogs = captureLogs();
+        const harness = buildHarness({ transactions: { defaultRetries: 3 } });
+        const hookRuns: string[] = [];
+
+        let observedFailure: unknown = null;
+        try
+        {
+            await harness.connection.transaction(async (transaction) =>
+            {
+                transaction.afterCommit(() => { hookRuns.push("afterCommit"); });
+                transaction.afterRollback(() => { hookRuns.push("afterRollback"); });
+                await transaction.insert("insert before the server ends the session");
+                harness.openedConnections[0]?.simulateDeath();
+            });
+        }
+        catch (thrown)
+        {
+            observedFailure = thrown;
+        }
+        await log().flush();
+
+        expect(observedFailure).toBeInstanceOf(ConnectionLostError);
+        expect(harness.textsOf(0)).toEqual(["begin", "insert before the server ends the session"]);
+        expect(hookRuns).toEqual(["afterRollback"]);
+        expect(harness.textsOf(0).filter((text) => text === "begin")).toHaveLength(1);
+        expect(capturedLogs.records().some((record) => record.message.includes("outcome is UNKNOWN"))).toBe(false);
+        expect(harness.connection.stats().write.evictedTotal).toBe(1);
+    });
+
     describe("commit honesty on an aborted session", () => {
         test("a callback that swallows its failure and RETURNS never sends COMMIT — the span settles rolled back and throws the typed error", async () => {
             // Regression: the callback settle path once sent COMMIT

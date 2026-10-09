@@ -58,7 +58,7 @@ One property worth noticing: **`retries` is always safe on a batch.** A retried 
 
 A batch keeps its all-or-nothing promise wherever it runs:
 
-- **`db().batch(...)` inside an active transaction** composes as a **savepoint scope** — its failure rolls back exactly the batch, and the outer transaction carries on healthy. This is the same composition rule as a [nested `transaction()`](./transactions.md#savepoints--partial-failure-without-losing-the-transaction).
+- **`db().batch(...)` inside an active transaction** composes as a **savepoint scope** — its failure rolls back exactly the batch, and the outer transaction carries on healthy. This is the same composition rule as a [nested `transaction()`](./transactions.md#savepoints--partial-failure-without-losing-the-transaction), and like every scope it runs [one at a time](./transactions.md#one-scope-at-a-time): batches under `Promise.all` inside one transaction are refused.
 - **`trx.batch(statements)`** on the transaction handle is the explicit spelling: a savepoint-scoped statement list, with **no options parameter by design** — a savepoint scope cannot retry or change the transaction's modes, so what cannot be honoured cannot be asked for.
 
 ```typescript

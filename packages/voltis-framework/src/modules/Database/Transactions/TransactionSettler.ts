@@ -3,6 +3,8 @@ import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/After
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
+import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
+import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
@@ -71,10 +73,17 @@ export type SettlementSource = "callback" | "manual";
  *   rollback listeners and afterRollback hooks still run — the
  *   transaction ends rolled back either way, so the undo and the
  *   compensation hooks have the same claim to run.
- * - A COMMIT lost to connection loss has an UNKNOWN outcome: the
- *   work may stand, so its listeners are dropped unrun — undoing
- *   in-memory state for work that may have committed would invite a
- *   duplicate write — and neither hook queue runs.
+ * - A commit while a savepoint scope is still open is refused, since
+ *   COMMIT would keep that scope's unfinished work: the callback path
+ *   rolls the transaction back first; a manual `commit()` refuses
+ *   without settling, as on an aborted session.
+ * - A COMMIT sent and then lost to connection loss has an UNKNOWN
+ *   outcome: the work may stand, so its listeners are dropped unrun —
+ *   undoing in-memory state for work that may have committed would
+ *   invite a duplicate write — and neither hook queue runs. A COMMIT
+ *   never sent, because the connection was already gone, is no such
+ *   case: the transaction rolled back with its session, and settles
+ *   as rolled back like any other failed COMMIT.
  * - A settled-guard refusal (`TransactionSettledError`) propagates
  *   untouched: it is a caller error, not a wire failure, and none of
  *   the wire-failure handling may run for it.
@@ -128,6 +137,14 @@ export class TransactionSettler
      * the swallowed cause is itself class-40, the CAUSE is what the
      * callback path throws, so a swallowed deadlock retries (or
      * exhausts) exactly like an unswallowed one.
+     *
+     * An open savepoint scope is refused by source in the same shape:
+     * COMMIT would keep that scope's unfinished work, so the callback
+     * path settles as rolled back and throws
+     * `SavepointScopeConflictError`, and a manual `commit()` throws it
+     * without settling. One check point is enough here: settlement
+     * begins in the same synchronous step, and a settling session
+     * refuses new scopes.
      */
     public async settleCommit(
         session: TransactionSession,
@@ -157,6 +174,30 @@ export class TransactionSettler
             }
 
             throw new TransactionAbortedError(this.connectionName, { cause: abortedCause });
+        }
+
+        const openScope = session.outermostOpenScope;
+
+        if (openScope !== null)
+        {
+            if (source === "manual")
+            {
+                throw new SavepointScopeConflictError(this.connectionName, {
+                    conflict: SavepointScopeConflict.ScopeOpenAtCommit,
+                    openScope: openScope.savepointName,
+                    settledAsRolledBack: false,
+                });
+            }
+
+            const openScopeConflict = new SavepointScopeConflictError(this.connectionName, {
+                conflict: SavepointScopeConflict.ScopeOpenAtCommit,
+                openScope: openScope.savepointName,
+                settledAsRolledBack: true,
+            });
+
+            await this.settleRollback(session, attemptContext, openScopeConflict);
+
+            throw openScopeConflict;
         }
 
         try
@@ -213,7 +254,7 @@ export class TransactionSettler
                 throw commitFailure;
             }
 
-            if (commitFailure instanceof ConnectionLostError)
+            if (commitFailure instanceof ConnectionLostError && session.wasTerminalStatementSent)
             {
                 session.dropRollbackListeners();
                 await session.pool.release(session.pooledConnection);
@@ -231,8 +272,10 @@ export class TransactionSettler
                 throw commitFailure;
             }
 
-            // Any other COMMIT failure is answered by the server rolling
-            // the transaction back, so the work is undone.
+            // Every other COMMIT failure ends rolled back: the server
+            // answered the COMMIT by rolling the transaction back, or
+            // the COMMIT was never sent because the connection was
+            // already gone, taking the transaction with it.
             session.runAllRollbackListeners();
             await session.pool.release(session.pooledConnection);
             this.logSettled(session, "rolled back", attemptContext);

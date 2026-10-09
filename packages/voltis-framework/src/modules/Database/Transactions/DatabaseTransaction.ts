@@ -358,10 +358,11 @@ export class DatabaseTransaction
     {
         if (statements.length === 0)
         {
-            // The usability guard still applies — an empty batch on a
-            // settled or aborted handle refuses like a full one would,
-            // never resolves in silence.
-            this.session.assertUsableForNewWork();
+            // A full batch is a savepoint scope, so the empty one runs
+            // the same entry check — on a settled or aborted handle, or
+            // from outside an open savepoint scope, it refuses like a
+            // full one would, never resolves in silence.
+            this.session.assertMayOpenSavepointScope();
 
             return [];
         }
@@ -401,6 +402,11 @@ export class DatabaseTransaction
      * failure inside the scope still exits aborted: the scope rolls
      * back and `savepoint()` throws `TransactionAbortedError`, because
      * returning a value built on rolled-back work would be a lie.
+     *
+     * Scopes run one at a time. While one is open, only work started
+     * inside it may use the transaction — a sibling under
+     * `Promise.all` is refused with `SavepointScopeConflictError` — so
+     * per-item scopes are awaited in a loop, never all at once.
      */
     public async savepoint<ReturnType>(work: () => Promise<ReturnType>): Promise<ReturnType>
     {

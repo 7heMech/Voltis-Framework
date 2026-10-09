@@ -38,6 +38,8 @@ import { TransactionAbortedError } from "@voltis/modules/Database/Errors/Transac
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
+import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
+import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
 import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
@@ -296,6 +298,17 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: RecordNotFoundError,
         expectedCode: "database-record-not-found",
         construct: (options) => new RecordNotFoundError("select id from users where id = $1", options),
+    },
+    {
+        className: "SavepointScopeConflictError",
+        errorClass: SavepointScopeConflictError,
+        expectedCode: "database-savepoint-scope-conflict",
+        construct: (options) =>
+            new SavepointScopeConflictError(
+                "primary",
+                { conflict: SavepointScopeConflict.OutsideOpenScope, work: "statement", openScope: "voltis_savepoint_1" },
+                options
+            ),
     },
     {
         className: "SchemaDefinitionError",

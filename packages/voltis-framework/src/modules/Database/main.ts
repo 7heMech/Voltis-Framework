@@ -55,6 +55,7 @@ export { LockOutsideTransactionError } from "@voltis/modules/Database/Errors/Loc
 export { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
 export { LockNotAvailableError } from "@voltis/modules/Database/Errors/LockNotAvailableError";
 export { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
+export { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
 export { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
 export { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
 export { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
@@ -244,6 +245,7 @@ export type { BootCheckFailureReason } from "@voltis/modules/Database/Errors/Dat
 export type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/DatabaseShutdownReport";
 export type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/DatabaseQueryFailureCode";
 export type { DatabaseQueryBuildCode } from "@voltis/modules/Database/Types/DatabaseQueryBuildCode";
+export type { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
 
 // Config shape — used for type annotations in `config/database.ts`
 export type {
