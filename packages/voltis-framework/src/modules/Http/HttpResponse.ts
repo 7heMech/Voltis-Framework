@@ -17,6 +17,7 @@ import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Con
 import { InvalidHeartbeatIntervalError } from "@voltis/modules/Http/Streaming/Errors/InvalidHeartbeatIntervalError";
 import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { JsonCycleLocator } from "@voltis/modules/Http/Json/JsonCycleLocator";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 import { ResponseCycleError } from "@voltis/modules/Http/Errors/ResponseCycleError";
 
 /**
@@ -943,7 +944,21 @@ export class HttpResponse
 
             if (currentBody.locked === false)
             {
-                void currentBody.cancel(StreamedResponseBody.bodyDiscardedReason).catch(() => {});
+                void currentBody.cancel(StreamedResponseBody.bodyDiscardedReason).catch((cancelError: unknown) =>
+                {
+                    // Every stream body is an engine's readable, which a
+                    // discard ends without throwing, so this rejects only
+                    // for a stream that has already errored (a finite
+                    // stream the shutdown drain ended before anyone read
+                    // it): the replacement body is used either way.
+                    log().channel("HTTP").debug(
+                        "Cancelling a discarded streamed response body failed — the replacement body is used regardless.",
+                        {
+                            ...(this.abortBroker?.describeRequest() ?? {}),
+                            error: cancelError instanceof Error ? cancelError.message : String(cancelError),
+                        }
+                    );
+                });
             }
         }
 

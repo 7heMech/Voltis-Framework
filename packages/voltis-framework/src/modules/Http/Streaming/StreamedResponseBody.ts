@@ -399,10 +399,17 @@ export class StreamedResponseBody
             {
                 this.controller.error(enqueueError);
             }
-            catch
+            catch (controllerError)
             {
-                // The controller was already closed or errored — the stream
-                // is finished either way; nothing further to tear down.
+                // Routine: an enqueue that failed usually means the
+                // controller is already terminal.
+                log().channel("HTTP").debug(
+                    "Erroring a response stream after a failed heartbeat found its controller already terminal — nothing further to tear down.",
+                    {
+                        ...this.describeRequestForLog(),
+                        error: controllerError instanceof Error ? controllerError.message : String(controllerError),
+                    }
+                );
             }
 
             this.releaseRequest({ outcome: "failed", reason: "disconnected" });
@@ -543,9 +550,15 @@ export class StreamedResponseBody
             // terminal chunk, so clients and proxies can detect truncation.
             this.controller?.error(producerError);
         }
-        catch
+        catch (controllerError)
         {
-            // Controller already closed/errored — the stream is finished.
+            log().channel("HTTP").debug(
+                "Erroring a response stream after its producer failed found its controller already terminal — nothing further to tear down.",
+                {
+                    ...this.describeRequestForLog(),
+                    error: controllerError instanceof Error ? controllerError.message : String(controllerError),
+                }
+            );
         }
 
         this.releaseRequest({ outcome: "failed", reason: this.producerFailureReason() });
@@ -655,7 +668,10 @@ export class StreamedResponseBody
         // producer is lazy — the source is unlocked and cancelled directly.
         if (this.relayReader !== null)
         {
-            void this.relayReader.cancel(reason).catch(() => {});
+            void this.relayReader.cancel(reason).catch((cancelError: unknown) =>
+            {
+                this.logRelaySourceCancelFailure(cancelError);
+            });
             return;
         }
 
@@ -663,8 +679,27 @@ export class StreamedResponseBody
         {
             const source = this.relaySource;
             this.relaySource = null;
-            void source.cancel(reason).catch(() => {});
+            void source.cancel(reason).catch((cancelError: unknown) =>
+            {
+                this.logRelaySourceCancelFailure(cancelError);
+            });
         }
+    }
+
+    /**
+     * Cancelling the upstream rejects when it has already errored or when
+     * its own cancel fails; the response stream has ended either way, so
+     * the failure is recorded at debug level rather than raised.
+     */
+    private logRelaySourceCancelFailure(cancelError: unknown): void
+    {
+        log().channel("HTTP").debug(
+            "Cancelling a relayed upstream source failed — the response stream has ended either way.",
+            {
+                ...this.describeRequestForLog(),
+                error: cancelError instanceof Error ? cancelError.message : String(cancelError),
+            }
+        );
     }
 
     private markEnded(): void
