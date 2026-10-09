@@ -82,7 +82,7 @@ describe("RequestScope (ambient per-invocation frame carrier)", () => {
             RequestScope.run(frame, () => {
                 expect(RequestScope.hasActiveFrame()).toBe(true);
 
-                frame.requestScopedInstanceStore.dispose();
+                frame.requestScopedInstanceStore.dispose({ outcome: "completed" });
 
                 expect(RequestScope.hasActiveFrame()).toBe(false);
                 expect(RequestScope.currentFrame()).toBe(frame);

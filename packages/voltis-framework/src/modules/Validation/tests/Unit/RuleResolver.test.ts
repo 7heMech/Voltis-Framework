@@ -146,7 +146,7 @@ describe("RuleResolver — request-scoped dependencies", () => {
         // the frame's store is disposed; resolving against it would throw.
         const { container, resolver } = createResolverWithSessionRule();
         const endedRequestFrame = createRequestFrame(container);
-        endedRequestFrame.requestScopedInstanceStore.dispose();
+        endedRequestFrame.requestScopedInstanceStore.dispose({ outcome: "completed" });
 
         const outcome = await RequestScope.run(endedRequestFrame, () => resolveSessionRule(resolver, "user-7")).then(
             (rule) => rule.session instanceof RequestSession ? "resolved without a store" : "resolved something else",

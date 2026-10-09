@@ -407,7 +407,7 @@ describe("manual transactions — caller-owned settlement", () => {
             }, { store });
 
             // The kernel's settle: disposing the store fires the net.
-            store.dispose();
+            store.dispose({ outcome: "completed" });
 
             // The sweep's rollback is fire-and-forget — give it a turn.
             await new Promise((resolve) => setTimeout(resolve, 10));
@@ -451,7 +451,7 @@ describe("manual transactions — caller-owned settlement", () => {
                 // Deliberately neither the stream nor the handle is ended.
             }, { store });
 
-            store.dispose();
+            store.dispose({ outcome: "completed" });
             await new Promise((resolve) => setTimeout(resolve, 10));
             await log().flush();
 
@@ -488,7 +488,7 @@ describe("manual transactions — caller-owned settlement", () => {
                 await settledTransaction.commit();
             }, { store });
 
-            store.dispose();
+            store.dispose({ outcome: "completed" });
             await new Promise((resolve) => setTimeout(resolve, 10));
             await log().flush();
 
@@ -513,7 +513,7 @@ describe("manual transactions — caller-owned settlement", () => {
                 harness.openedConnections[0]?.simulateDeath();
             }, { store });
 
-            expect(() => store.dispose()).not.toThrow();
+            expect(() => store.dispose({ outcome: "completed" })).not.toThrow();
             await new Promise((resolve) => setTimeout(resolve, 10));
             await log().flush();
 
@@ -546,7 +546,7 @@ describe("manual transactions — caller-owned settlement", () => {
                 await leakedTransaction.insert("work before the leak");
             }, { store });
 
-            expect(() => store.dispose()).not.toThrow();
+            expect(() => store.dispose({ outcome: "completed" })).not.toThrow();
             await new Promise((resolve) => setTimeout(resolve, 10));
             await log().flush();
 

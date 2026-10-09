@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
@@ -21,25 +22,29 @@ import { createJsonRequestContext } from "@voltis/modules/Testing/Internal/Http/
  * life of the server.
  *
  * The store interface the kernel depends on is small: it calls
- * `createRequestScopedInstanceStore()` once and `dispose()` once. This suite
- * wraps a real {@link ServiceContainer} so its factory hands back a genuine
- * {@link RequestScopedInstanceStore} whose `dispose()` is counted — the store
- * behaves exactly as in production, only its disposal is observable.
+ * `createRequestScopedInstanceStore()` once and `dispose()` once, with the
+ * request's outcome. This suite wraps a real {@link ServiceContainer} so its
+ * factory hands back a genuine {@link RequestScopedInstanceStore} whose
+ * `dispose()` is counted and whose outcomes are recorded — the store behaves
+ * exactly as in production, only its disposal is observable.
  */
 type DisposalProbe = {
     readonly container: ServiceContainer;
     disposeCallCount(): number;
+    disposedOutcomes(): readonly ScopeOutcome[];
     storesCreated(): number;
 };
 
 // Wraps a real ServiceContainer so every store it vends is the genuine
 // RequestScopedInstanceStore (real get/set/dispose semantics), with a counting
-// shim around dispose(). Wrapping rather than substituting keeps the kernel's
-// store contract honest — anything the kernel does to the store hits real code.
+// shim around dispose() that forwards the outcome. Wrapping rather than
+// substituting keeps the kernel's store contract honest — anything the kernel
+// does to the store hits real code.
 function createDisposalProbe(): DisposalProbe
 {
     const container = createTestServiceContainer();
     let disposeCallCount = 0;
+    const disposedOutcomes: ScopeOutcome[] = [];
     let storesCreated = 0;
 
     container.createRequestScopedInstanceStore = function(): RequestScopedInstanceStore
@@ -49,10 +54,11 @@ function createDisposalProbe(): DisposalProbe
         const store = new RequestScopedInstanceStore();
         const realDispose = store.dispose.bind(store);
 
-        store.dispose = function(): void
+        store.dispose = function(outcome: ScopeOutcome): void
         {
             disposeCallCount += 1;
-            realDispose();
+            disposedOutcomes.push(outcome);
+            realDispose(outcome);
         };
 
         return store;
@@ -64,6 +70,10 @@ function createDisposalProbe(): DisposalProbe
         {
             return disposeCallCount;
         },
+        disposedOutcomes: function(): readonly ScopeOutcome[]
+        {
+            return disposedOutcomes;
+        },
         storesCreated: function(): number
         {
             return storesCreated;
@@ -72,7 +82,7 @@ function createDisposalProbe(): DisposalProbe
 }
 
 describe("Request-scoped instance store disposal through HttpKernel", () => {
-    test("a successful request disposes the request-scoped store exactly once", async () => {
+    test("a successful request disposes the request-scoped store exactly once, as completed", async () => {
         const probe = createDisposalProbe();
         const router = new Router();
 
@@ -89,9 +99,10 @@ describe("Request-scoped instance store disposal through HttpKernel", () => {
         expect(await response.json()).toEqual({ ok: true });
         expect(probe.storesCreated()).toBe(1);
         expect(probe.disposeCallCount()).toBe(1);
+        expect(probe.disposedOutcomes()).toEqual([{ outcome: "completed" }]);
     });
 
-    test("a request whose handler throws still disposes the store exactly once, and still produces an error response", async () => {
+    test("a request whose handler throws still disposes the store exactly once, as failed because it threw, and still produces an error response", async () => {
         // Guards the `finally` block in HttpKernel.handle(): an exception
         // unwinding out of the handler must not leak the request-scoped store.
         // Disposal must fire exactly once — zero would leak the store (its
@@ -122,6 +133,7 @@ describe("Request-scoped instance store disposal through HttpKernel", () => {
 
         expect(probe.storesCreated()).toBe(1);
         expect(probe.disposeCallCount()).toBe(1);
+        expect(probe.disposedOutcomes()).toEqual([{ outcome: "failed", reason: "threw" }]);
     });
 
     test("each request gets its own store, and each is disposed exactly once across multiple requests", async () => {
@@ -151,5 +163,9 @@ describe("Request-scoped instance store disposal through HttpKernel", () => {
         expect(errorResponse.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
         expect(probe.storesCreated()).toBe(2);
         expect(probe.disposeCallCount()).toBe(2);
+        expect(probe.disposedOutcomes()).toEqual([
+            { outcome: "completed" },
+            { outcome: "failed", reason: "threw" },
+        ]);
     });
 });

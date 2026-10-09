@@ -32,6 +32,7 @@ export type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/R
 export { NoActiveRequestScopeError } from "@voltis/modules/Container/RequestScope/Errors/NoActiveRequestScopeError";
 export { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
 export type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+export type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
 export type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken";
 export type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 export type { ServiceFactory, FactoryResolutionContext } from "@voltis/modules/Container/Types/ServiceFactory";

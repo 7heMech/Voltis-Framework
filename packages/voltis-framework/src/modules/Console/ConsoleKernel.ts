@@ -32,6 +32,7 @@ import { SignatureUsageComposer } from "@voltis/modules/Console/Signature/Signat
 import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
@@ -307,7 +308,10 @@ export class ConsoleKernel
      * scope's validity — on every path, a thrown exception chain
      * included — so a callback that outlives the invocation meets a
      * disposed store and fails loud rather than silently spanning
-     * invocations.
+     * invocations. The store is disposed with the invocation's outcome:
+     * failed with `threw` when the command threw, whether the command's
+     * own exception handler rendered the throw or the chain here did,
+     * and completed otherwise, whatever exit code the command returned.
      */
     private async invokeWithinRequestScope(
         resolvedCommand: ResolvedCommand,
@@ -316,6 +320,8 @@ export class ConsoleKernel
         requestScopedInstanceStore: RequestScopedInstanceStore | null
     ): Promise<number>
     {
+        const scopeOutcomeRecorder = new ScopeOutcomeRecorder();
+
         try
         {
             return await this.invoker.invoke({
@@ -325,15 +331,17 @@ export class ConsoleKernel
                 context: context,
                 serviceContainer: this.serviceContainer,
                 requestScopedInstanceStore: requestScopedInstanceStore,
+                scopeOutcomeRecorder: scopeOutcomeRecorder,
             });
         }
         catch (thrown)
         {
+            scopeOutcomeRecorder.recordFailure("threw");
             return await this.runExceptionChain(thrown, context, requestScopedInstanceStore);
         }
         finally
         {
-            requestScopedInstanceStore?.dispose();
+            requestScopedInstanceStore?.dispose(scopeOutcomeRecorder.outcome);
         }
     }
 

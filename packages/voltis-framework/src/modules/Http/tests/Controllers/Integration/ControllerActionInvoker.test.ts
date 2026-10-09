@@ -1,5 +1,6 @@
 import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
+import { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
@@ -170,7 +171,8 @@ describe("ControllerActionInvoker integration", () => {
             await invoker.invoke(
                 createActionReference(HelloController, "index"),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             expect(await context.response.toBunResponse().text()).toBe("hello");
@@ -192,7 +194,8 @@ describe("ControllerActionInvoker integration", () => {
             await invoker.invoke(
                 createActionReference(HelloController, "show"),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             expect(await context.response.toBunResponse().text()).toBe("id-unknown");
@@ -224,7 +227,8 @@ describe("ControllerActionInvoker integration", () => {
             await invoker.invoke(
                 createActionReference(ReportingController, "generate"),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             expect(await context.response.toBunResponse().text()).toBe("framework-report");
@@ -257,9 +261,9 @@ describe("ControllerActionInvoker integration", () => {
             const contextA2 = createRequestContext("/track");
             const contextB = createRequestContext("/track");
 
-            await invoker.invoke(createActionReference(TrackedController, "track"), contextA1, storeA);
-            await invoker.invoke(createActionReference(TrackedController, "track"), contextA2, storeA);
-            await invoker.invoke(createActionReference(TrackedController, "track"), contextB, storeB);
+            await invoker.invoke(createActionReference(TrackedController, "track"), contextA1, storeA, new ScopeOutcomeRecorder());
+            await invoker.invoke(createActionReference(TrackedController, "track"), contextA2, storeA, new ScopeOutcomeRecorder());
+            await invoker.invoke(createActionReference(TrackedController, "track"), contextB, storeB, new ScopeOutcomeRecorder());
 
             const responseA1 = await contextA1.response.toBunResponse().text();
             const responseA2 = await contextA2.response.toBunResponse().text();
@@ -283,7 +287,8 @@ describe("ControllerActionInvoker integration", () => {
             await invoker.invoke(
                 createActionReference(ControllerWithoutMetadata, "index"),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             expect(await context.response.toBunResponse().text()).toBe("no-metadata");
@@ -318,7 +323,8 @@ describe("ControllerActionInvoker integration", () => {
             await invoker.invoke(
                 createActionReference(InheritingController, "handle"),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             expect(await context.response.toBunResponse().text()).toBe("base-handled");
@@ -340,7 +346,8 @@ describe("ControllerActionInvoker integration", () => {
             await invoker.invoke(
                 createActionReference(InheritingController, "directAction"),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             expect(await context.response.toBunResponse().text()).toBe("direct-none");
@@ -362,7 +369,8 @@ describe("ControllerActionInvoker integration", () => {
             await invoker.invoke(
                 createActionReference(HelloController, "index"),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             expect(await context.response.toBunResponse().text()).toBe("hello");
@@ -380,7 +388,8 @@ describe("ControllerActionInvoker integration", () => {
                 invoker.invoke(
                     createActionReference(ControllerWithoutMetadata, "missingMethod"),
                     createRequestContext("/missing"),
-                    container.createRequestScopedInstanceStore()
+                    container.createRequestScopedInstanceStore(),
+                    new ScopeOutcomeRecorder()
                 )
             ).rejects.toThrow(/does not have a method named 'missingMethod'/);
         });
@@ -470,7 +479,8 @@ describe("ControllerActionInvoker integration", () => {
             const result = await invoker.invoke(
                 createActionReference(ExplicitReturnController, "index"),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             expect(result).toBe(context.response);
@@ -493,7 +503,8 @@ describe("ControllerActionInvoker integration", () => {
             const result = await invoker.invoke(
                 createActionReference(EmptyResponseController, "destroy"),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             expect(result).toBe(context.response);
@@ -517,7 +528,8 @@ describe("ControllerActionInvoker integration", () => {
             const result = await invoker.invoke(
                 createActionReference(NoContentAliasController, "destroy"),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             expect(result).toBe(context.response);
@@ -546,7 +558,8 @@ describe("ControllerActionInvoker integration", () => {
             await expect(invoker.invoke(
                 createActionReference(ForgotReturnController, "index"),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             )).rejects.toThrow(/ForgotReturnController\.index.*did not return an HttpResponse.*context\.response\.empty\(\)/s);
         });
 
@@ -566,7 +579,8 @@ describe("ControllerActionInvoker integration", () => {
             await expect(invoker.invoke(
                 createActionReference(FreshInstanceController, "index"),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             )).rejects.toThrow(/FreshInstanceController\.index.*returned a different HttpResponse instance than `context\.response`/);
         });
 
@@ -586,7 +600,8 @@ describe("ControllerActionInvoker integration", () => {
             await expect(invoker.invoke(
                 createActionReference(MisbehavingController, "index"),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             )).rejects.toThrow(/must return `context\.response`/);
         });
     });
@@ -641,7 +656,7 @@ describe("ControllerActionInvoker integration", () => {
             }
         }
 
-        test("controller exception handler intercepts a thrown exception and returns a domain-specific response", async () => {
+        test("controller exception handler intercepts a thrown exception and returns a domain-specific response, recording the request as failed because it threw", async () => {
             class HandledController extends Controller
             {
                 protected static override exceptionHandler = DomainExceptionHandler;
@@ -661,17 +676,23 @@ describe("ControllerActionInvoker integration", () => {
 
             const invoker = new ControllerActionInvoker(container);
             const context = createRequestContext("/events/1");
+            const scopeOutcomeRecorder = new ScopeOutcomeRecorder();
 
             const response = await invoker.invoke(
                 createActionReference(HandledController, "index"),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                scopeOutcomeRecorder
             );
 
             expect(response.status).toBe(HttpStatus.NOT_FOUND);
             const body = JSON.parse(await response.toBunResponse().text());
             expect(body.domain_error).toBe("not_found");
             expect(body.detail).toBe("Event not found.");
+
+            // The kernel never sees a throw the controller's handler
+            // rendered, so the invoker is the one place that can record it.
+            expect(scopeOutcomeRecorder.outcome).toEqual({ outcome: "failed", reason: "threw" });
         });
 
         test("controller exception handler returning null calls report() then throws AlreadyReportedError wrapping the original", async () => {
@@ -693,6 +714,7 @@ describe("ControllerActionInvoker integration", () => {
             container.registerFrameworkSingleton(PassThroughExceptionHandler, new PassThroughExceptionHandler());
 
             const invoker = new ControllerActionInvoker(container);
+            const scopeOutcomeRecorder = new ScopeOutcomeRecorder();
 
             // render() returns null → report() is called → AlreadyReportedError wraps the
             // original for HttpKernel to unwrap. The original NotFoundException is preserved
@@ -704,7 +726,8 @@ describe("ControllerActionInvoker integration", () => {
                 await invoker.invoke(
                     createActionReference(PassThroughController, "index"),
                     createRequestContext("/events/1"),
-                    container.createRequestScopedInstanceStore()
+                    container.createRequestScopedInstanceStore(),
+                    scopeOutcomeRecorder
                 );
             }
             catch (error)
@@ -714,6 +737,10 @@ describe("ControllerActionInvoker integration", () => {
 
             expect(caughtError).toBeInstanceOf(AlreadyReportedError);
             expect((caughtError as AlreadyReportedError).original).toBeInstanceOf(NotFoundException);
+
+            // The escalated throw reaches the kernel, whose catch records
+            // it; the invoker records only the throws its handler rendered.
+            expect(scopeOutcomeRecorder.outcome).toEqual({ outcome: "completed" });
         });
 
         test("controller with no exceptionHandler lets exceptions bubble directly to the caller", async () => {
@@ -730,7 +757,8 @@ describe("ControllerActionInvoker integration", () => {
                 invoker.invoke(
                     createActionReference(ThrowingController, "index"),
                     createRequestContext("/events/1"),
-                    container.createRequestScopedInstanceStore()
+                    container.createRequestScopedInstanceStore(),
+                    new ScopeOutcomeRecorder()
                 )
             ).rejects.toBeInstanceOf(NotFoundException);
         });
@@ -765,7 +793,8 @@ describe("ControllerActionInvoker integration", () => {
             const response = await invoker.invoke(
                 createActionReference(ConcreteInheritingController, "index"),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             // Handler fired via inherited static property → domain response
@@ -821,7 +850,8 @@ describe("ControllerActionInvoker integration", () => {
                 await invoker.invoke(
                     createActionReference(UnexpectedErrorController, "index"),
                     createRequestContext("/system"),
-                    container.createRequestScopedInstanceStore()
+                    container.createRequestScopedInstanceStore(),
+                    new ScopeOutcomeRecorder()
                 );
             }
             catch (error)
@@ -887,7 +917,8 @@ describe("ControllerActionInvoker integration", () => {
                 await invoker.invoke(
                     createActionReference(ErrorController, "index"),
                     createRequestContext("/errors/1"),
-                    container.createRequestScopedInstanceStore()
+                    container.createRequestScopedInstanceStore(),
+                    new ScopeOutcomeRecorder()
                 );
             }
             catch
@@ -949,7 +980,8 @@ describe("ControllerActionInvoker integration", () => {
             const response = await invoker.invoke(
                 createActionReference(InterceptedController, "index"),
                 createRequestContext("/intercepted/1"),
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             // render produced the 200 response.
@@ -991,7 +1023,8 @@ describe("ControllerActionInvoker integration", () => {
                 await invoker.invoke(
                     createActionReference(SuppressedController, "index"),
                     createRequestContext("/suppressed/1"),
-                    container.createRequestScopedInstanceStore()
+                    container.createRequestScopedInstanceStore(),
+                    new ScopeOutcomeRecorder()
                 );
             }
             catch
@@ -1041,7 +1074,8 @@ describe("ControllerActionInvoker integration", () => {
                 await invoker.invoke(
                     createActionReference(WarnController, "index"),
                     createRequestContext("/warn/1"),
-                    container.createRequestScopedInstanceStore()
+                    container.createRequestScopedInstanceStore(),
+                    new ScopeOutcomeRecorder()
                 );
             }
             catch
@@ -1139,7 +1173,8 @@ describe("ControllerActionInvoker integration", () => {
                     await invoker.invoke(
                         createActionReference(FreshResponseController, "index"),
                         createRequestContext("/contract/1"),
-                        container.createRequestScopedInstanceStore()
+                        container.createRequestScopedInstanceStore(),
+                        new ScopeOutcomeRecorder()
                     );
                 }
                 catch (error)
@@ -1210,7 +1245,8 @@ describe("ControllerActionInvoker integration", () => {
             const response = await invoker.invoke(
                 createActionReference(GoodController, "index"),
                 createRequestContext("/contract/2"),
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             expect(response.status).toBe(200);
@@ -1290,7 +1326,8 @@ describe("ControllerActionInvoker integration", () => {
                     await invoker.invoke(
                         createActionReference(OrderController, "index"),
                         createRequestContext("/orders/42"),
-                        container.createRequestScopedInstanceStore()
+                        container.createRequestScopedInstanceStore(),
+                        new ScopeOutcomeRecorder()
                     );
                 }
                 catch (error)
@@ -1371,7 +1408,8 @@ describe("ControllerActionInvoker integration", () => {
                     await invoker.invoke(
                         createActionReference(OrderController, "index"),
                         createRequestContext("/orders/99"),
-                        container.createRequestScopedInstanceStore()
+                        container.createRequestScopedInstanceStore(),
+                        new ScopeOutcomeRecorder()
                     );
                 }
                 catch (error)
@@ -1487,7 +1525,8 @@ describe("ControllerActionInvoker integration", () => {
                     await invoker.invoke(
                         createActionReference(OrderController, "index"),
                         createRequestContext("/orders/7"),
-                        container.createRequestScopedInstanceStore()
+                        container.createRequestScopedInstanceStore(),
+                        new ScopeOutcomeRecorder()
                     );
                 }
                 catch (error)

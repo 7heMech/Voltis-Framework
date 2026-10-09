@@ -366,7 +366,7 @@ describe("ServiceContainer disposal", () => {
             const requestScopedInstanceStore = container.createRequestScopedInstanceStore();
 
             container.dispose();
-            requestScopedInstanceStore.dispose();
+            requestScopedInstanceStore.dispose({ outcome: "completed" });
 
             const thrownError = captureSynchronouslyThrownError(
                 () => requestScopedInstanceStore.get("factory:string:RequestLogger")

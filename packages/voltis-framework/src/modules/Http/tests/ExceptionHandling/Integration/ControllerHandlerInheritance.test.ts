@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { Controller } from "@voltis/modules/Http/Controllers/Controller";
@@ -160,7 +161,8 @@ describe("ControllerExceptionHandler static inheritance (integration)", () => {
             const response = await invoker.invoke(
                 makeActionRef(EventController),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             expect(response.status).toBe(HttpStatus.NOT_FOUND);
@@ -193,7 +195,8 @@ describe("ControllerExceptionHandler static inheritance (integration)", () => {
                 await invoker.invoke(
                     makeActionRef(EventController),
                     makeContext("/events/1"),
-                    container.createRequestScopedInstanceStore()
+                    container.createRequestScopedInstanceStore(),
+                    new ScopeOutcomeRecorder()
                 );
             }
             catch (error)
@@ -230,7 +233,8 @@ describe("ControllerExceptionHandler static inheritance (integration)", () => {
             const response = await invoker.invoke(
                 makeActionRef(ConcreteResourceController),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             expect(response.status).toBe(HttpStatus.NOT_FOUND);
@@ -261,7 +265,8 @@ describe("ControllerExceptionHandler static inheritance (integration)", () => {
             const response = await invoker.invoke(
                 makeActionRef(LeafController),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             expect(response.status).toBe(HttpStatus.NOT_FOUND);
@@ -293,7 +298,8 @@ describe("ControllerExceptionHandler static inheritance (integration)", () => {
             const response = await invoker.invoke(
                 makeActionRef(AdminController),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             // AdminExceptionHandler fires (not DomainNotFoundHandler)
@@ -320,7 +326,8 @@ describe("ControllerExceptionHandler static inheritance (integration)", () => {
                 invoker.invoke(
                     makeActionRef(PlainController),
                     makeContext("/plain/1"),
-                    container.createRequestScopedInstanceStore()
+                    container.createRequestScopedInstanceStore(),
+                    new ScopeOutcomeRecorder()
                 )
             ).rejects.toBeInstanceOf(NotFoundException);
         });
@@ -379,7 +386,8 @@ describe("ControllerExceptionHandler static inheritance (integration)", () => {
             await invoker.invoke(
                 makeActionRef(TrackedController),
                 context,
-                container.createRequestScopedInstanceStore()
+                container.createRequestScopedInstanceStore(),
+                new ScopeOutcomeRecorder()
             );
 
             // Side-effect proves the handler was resolved and executed

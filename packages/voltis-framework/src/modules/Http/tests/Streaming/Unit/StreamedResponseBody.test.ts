@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
@@ -2039,38 +2040,38 @@ describe("StreamedResponseBody", () =>
 
     describe("onRequestSettled", () =>
     {
-        test("fires exactly once at the stream's settlement, and immediately for a listener registered after it", async () =>
+        test("fires exactly once at the stream's settlement, and immediately for a listener registered after it, each reporting the completed producer", async () =>
         {
             const broker = RequestAbortBroker.standalone();
-            let settledNotifications = 0;
+            const settledOutcomes: ScopeOutcome[] = [];
 
             const engine = StreamedResponseBody.forCallback(async (stream) =>
             {
                 await stream.write("payload");
             }, broker);
 
-            engine.onRequestSettled(() =>
+            engine.onRequestSettled((streamOutcome) =>
             {
-                settledNotifications += 1;
+                settledOutcomes.push(streamOutcome);
             });
 
-            expect(settledNotifications).toBe(0);
+            expect(settledOutcomes).toEqual([]);
             await drainToCompletion(engine.readable.getReader());
-            expect(settledNotifications).toBe(1);
+            expect(settledOutcomes).toEqual([{ outcome: "completed" }]);
 
             // A listener arriving after settlement runs at once — the seam
-            // never strands late registrants.
-            engine.onRequestSettled(() =>
+            // never strands late registrants, and they learn the same outcome.
+            engine.onRequestSettled((streamOutcome) =>
             {
-                settledNotifications += 10;
+                settledOutcomes.push(streamOutcome);
             });
-            expect(settledNotifications).toBe(11);
+            expect(settledOutcomes).toEqual([{ outcome: "completed" }, { outcome: "completed" }]);
         });
 
-        test("fires when the shutdown drain ends the stream — the settlement path a deploy relies on for long-lived streams", () =>
+        test("fires when the shutdown drain ends the stream, reporting the request as cut off by shutdown — the settlement path a deploy relies on for long-lived streams", () =>
         {
             const broker = RequestAbortBroker.standalone();
-            let settledNotified = false;
+            const settledOutcomes: ScopeOutcome[] = [];
 
             // An armed-but-unread event stream: the producer never starts
             // (no pull), which is exactly the state the drain can find a
@@ -2080,29 +2081,29 @@ describe("StreamedResponseBody", () =>
                 await stream.send("never delivered");
             }, broker, 0);
 
-            engine.onRequestSettled(() =>
+            engine.onRequestSettled((streamOutcome) =>
             {
-                settledNotified = true;
+                settledOutcomes.push(streamOutcome);
             });
 
-            expect(settledNotified).toBe(false);
+            expect(settledOutcomes).toEqual([]);
             engine.endForServerShutdown();
-            expect(settledNotified).toBe(true);
+            expect(settledOutcomes).toEqual([{ outcome: "failed", reason: "shutdown" }]);
         });
 
-        test("a framework discard does not fire it — the request lives on and the listener waits for the request's own end", async () =>
+        test("a framework discard does not fire it — the request lives on and the listener waits for the request's own end, which reports completed", async () =>
         {
             const broker = RequestAbortBroker.standalone();
-            let settledNotified = false;
+            const settledOutcomes: ScopeOutcome[] = [];
 
             const engine = StreamedResponseBody.forCallback(async (stream) =>
             {
                 await stream.write("never delivered");
             }, broker);
 
-            engine.onRequestSettled(() =>
+            engine.onRequestSettled((streamOutcome) =>
             {
-                settledNotified = true;
+                settledOutcomes.push(streamOutcome);
             });
 
             // The discard sentinel ends THIS stream but not the request —
@@ -2111,12 +2112,13 @@ describe("StreamedResponseBody", () =>
             await engine.readable.cancel(StreamedResponseBody.bodyDiscardedReason);
 
             expect(engine.isEnded).toBe(true);
-            expect(settledNotified).toBe(false);
+            expect(settledOutcomes).toEqual([]);
 
             // Whoever owns the replacement releases the request; only then
-            // does the settlement listener run.
+            // does the settlement listener run. The stream did not end the
+            // request, so it has no failure of its own to report.
             broker.release();
-            expect(settledNotified).toBe(true);
+            expect(settledOutcomes).toEqual([{ outcome: "completed" }]);
         });
     });
 });

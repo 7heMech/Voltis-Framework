@@ -6,6 +6,7 @@ import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/E
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
@@ -540,7 +541,7 @@ describe("Streamed responses and the request scope (integration)", () =>
         expect(alphaObservation.handlerTag).not.toBe(betaObservation.handlerTag as unknown as symbol);
     });
 
-    test("the deferred disposal fires exactly once — never zero, never doubled with the immediate branch", async () =>
+    test("the deferred disposal fires exactly once, as completed — never zero, never doubled with the immediate branch", async () =>
     {
         // isDisposed pins the state but dispose() is idempotent, so state
         // alone would mask a regression where the kernel both disposes in
@@ -550,6 +551,7 @@ describe("Streamed responses and the request scope (integration)", () =>
         sessionSlot.bind(ScopedSession, container);
 
         let disposeCallCount = 0;
+        const disposedOutcomes: ScopeOutcome[] = [];
         let storesCreated = 0;
         const realCreateStore = container.createRequestScopedInstanceStore.bind(container);
 
@@ -560,10 +562,11 @@ describe("Streamed responses and the request scope (integration)", () =>
             const store = realCreateStore();
             const realDispose = store.dispose.bind(store);
 
-            store.dispose = function(): void
+            store.dispose = function(outcome: ScopeOutcome): void
             {
                 disposeCallCount += 1;
-                realDispose();
+                disposedOutcomes.push(outcome);
+                realDispose(outcome);
             };
 
             return store;
@@ -594,7 +597,10 @@ describe("Streamed responses and the request scope (integration)", () =>
 
         await response.text();
 
+        // The producer completed, so the stream's settlement reports the
+        // request completed.
         expect(disposeCallCount).toBe(1);
+        expect(disposedOutcomes).toEqual([{ outcome: "completed" }]);
     });
 
     test("a settled stream leaves its request-scoped instances collectable — no framework reference outlives the disposed store", async () =>

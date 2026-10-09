@@ -674,7 +674,7 @@ describe("rollback listeners", () => {
                 await leakedTransaction.insert("work the leak abandons");
             }, { store });
 
-            store.dispose();
+            store.dispose({ outcome: "completed" });
             await new Promise((resolve) => setTimeout(resolve, 10));
 
             expect(events).toEqual(["undo leaked"]);

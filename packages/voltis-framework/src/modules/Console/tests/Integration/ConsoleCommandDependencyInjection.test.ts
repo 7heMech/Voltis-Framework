@@ -14,6 +14,7 @@ import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
 import type { CommandManifestCommand } from "@voltis/modules/Console/Manifest/CommandManifestEntry";
 import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
+import { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
 import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
@@ -257,6 +258,7 @@ async function invokeGenerateReport(fixture: ConsoleDiFixture): Promise<CommandI
         context: context,
         serviceContainer: fixture.container,
         requestScopedInstanceStore: requestScopedInstanceStore,
+        scopeOutcomeRecorder: new ScopeOutcomeRecorder(),
     });
 
     return {

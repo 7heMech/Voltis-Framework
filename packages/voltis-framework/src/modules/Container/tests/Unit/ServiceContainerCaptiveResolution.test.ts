@@ -296,7 +296,7 @@ describe("ServiceContainer — a singleton cannot capture a request-scoped servi
 
             const refusalWhileOpen = await captiveRefusalOf(reportService.currentUnitOfWork());
 
-            buildingRequestStore.dispose();
+            buildingRequestStore.dispose({ outcome: "completed" });
             const refusalAfterEnd = await captiveRefusalOf(reportService.currentUnitOfWork());
 
             expect(refusalWhileOpen.isSingletonUnderConstruction).toBe(false);

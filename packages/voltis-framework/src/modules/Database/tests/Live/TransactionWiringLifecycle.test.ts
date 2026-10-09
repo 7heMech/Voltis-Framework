@@ -295,7 +295,7 @@ describe("boot-wired transactions against voltis_test", () => {
                 // Deliberately NOT settled — the handler "returns" here.
             }, { store });
 
-            store.dispose();
+            store.dispose({ outcome: "completed" });
 
             await waitUntil(() => db().stats().write.inUse === 0, "the leaked handle's connection is back in the pool");
             await getGlobalLogger().flush();

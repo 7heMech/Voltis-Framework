@@ -535,7 +535,7 @@ describe("RequestScopedServiceSlot (request-scoped facade primitive)", () => {
                         channelContext: {},
                     },
                     async () => {
-                        frameStore.dispose();
+                        frameStore.dispose({ outcome: "completed" });
                         return slot.get();
                     }
                 )
@@ -566,7 +566,7 @@ describe("RequestScopedServiceSlot (request-scoped facade primitive)", () => {
 
             // Mode 3: recipe bound, frame active, store already disposed.
             const disposedStore = container.createRequestScopedInstanceStore();
-            disposedStore.dispose();
+            disposedStore.dispose({ outcome: "completed" });
 
             const withEndedScope = await runInTestRequestScope(async () => slot.tryGet(), { store: disposedStore });
             expect(withEndedScope).toBeNull();

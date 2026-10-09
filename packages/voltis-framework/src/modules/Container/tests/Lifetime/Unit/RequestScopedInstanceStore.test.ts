@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
+
+const COMPLETED_OUTCOME: ScopeOutcome = { outcome: "completed" };
+const THREW_OUTCOME: ScopeOutcome = { outcome: "failed", reason: "threw" };
 
 describe("RequestScopedInstanceStore", () => {
     describe("basic usage before dispose", () => {
@@ -32,7 +36,7 @@ describe("RequestScopedInstanceStore", () => {
             const store = new RequestScopedInstanceStore();
             store.set("Temporary", { marker: "scoped" });
 
-            store.dispose();
+            store.dispose(COMPLETED_OUTCOME);
 
             expect(() => store.has("Temporary")).toThrow(
                 "Cannot use a request-scoped instance store after it has been disposed."
@@ -41,7 +45,7 @@ describe("RequestScopedInstanceStore", () => {
 
         test("get on a disposed store throws with a clear message", () => {
             const store = new RequestScopedInstanceStore();
-            store.dispose();
+            store.dispose(COMPLETED_OUTCOME);
 
             expect(() => store.get("Anything")).toThrow(
                 "Cannot use a request-scoped instance store after it has been disposed."
@@ -50,7 +54,7 @@ describe("RequestScopedInstanceStore", () => {
 
         test("set on a disposed store throws with a clear message", () => {
             const store = new RequestScopedInstanceStore();
-            store.dispose();
+            store.dispose(COMPLETED_OUTCOME);
 
             expect(() => store.set("NewService", {})).toThrow(
                 "Cannot use a request-scoped instance store after it has been disposed."
@@ -61,24 +65,27 @@ describe("RequestScopedInstanceStore", () => {
             const store = new RequestScopedInstanceStore();
 
             expect(() => {
-                store.dispose();
-                store.dispose();
+                store.dispose(COMPLETED_OUTCOME);
+                store.dispose(COMPLETED_OUTCOME);
             }).not.toThrow();
         });
     });
 
     describe("onDispose — the per-request teardown seam", () => {
-        test("a registered listener runs exactly once, when dispose runs", () => {
+        test("a registered listener runs exactly once, when dispose runs, and receives the outcome the scope ended with", () => {
+            // Per-scope teardown tells finished work from abandoned work
+            // by this argument alone, so it must arrive exactly as the
+            // disposer stated it.
             const store = new RequestScopedInstanceStore();
-            let listenerRunCount = 0;
+            const receivedOutcomes: ScopeOutcome[] = [];
 
-            store.onDispose(() => {
-                listenerRunCount += 1;
+            store.onDispose((outcome) => {
+                receivedOutcomes.push(outcome);
             });
 
-            expect(listenerRunCount).toBe(0);
-            store.dispose();
-            expect(listenerRunCount).toBe(1);
+            expect(receivedOutcomes).toEqual([]);
+            store.dispose(THREW_OUTCOME);
+            expect(receivedOutcomes).toEqual([THREW_OUTCOME]);
         });
 
         test("listeners observe the ENDED scope — disposed is already true and the store already refuses reads", () => {
@@ -103,7 +110,7 @@ describe("RequestScopedInstanceStore", () => {
                 }
             });
 
-            store.dispose();
+            store.dispose(COMPLETED_OUTCOME);
 
             expect<boolean | null>(observedDisposedFlag).toBe(true);
             expect(observedStoreRefusal).toBe(true);
@@ -117,28 +124,28 @@ describe("RequestScopedInstanceStore", () => {
             store.onDispose(() => observedOrder.push("second"));
             store.onDispose(() => observedOrder.push("third"));
 
-            store.dispose();
+            store.dispose(COMPLETED_OUTCOME);
 
             expect(observedOrder).toEqual(["first", "second", "third"]);
         });
 
-        test("the listener list clears after firing — a second dispose re-fires nothing", () => {
+        test("the first disposal decides — a second dispose re-fires nothing and cannot change the outcome listeners saw", () => {
             const store = new RequestScopedInstanceStore();
-            let listenerRunCount = 0;
+            const receivedOutcomes: ScopeOutcome[] = [];
 
-            store.onDispose(() => {
-                listenerRunCount += 1;
+            store.onDispose((outcome) => {
+                receivedOutcomes.push(outcome);
             });
 
-            store.dispose();
-            store.dispose();
+            store.dispose(COMPLETED_OUTCOME);
+            store.dispose(THREW_OUTCOME);
 
-            expect(listenerRunCount).toBe(1);
+            expect(receivedOutcomes).toEqual([COMPLETED_OUTCOME]);
         });
 
         test("registering on an already-disposed store fails with the store's own refusal", () => {
             const store = new RequestScopedInstanceStore();
-            store.dispose();
+            store.dispose(COMPLETED_OUTCOME);
 
             expect(() => store.onDispose(() => undefined)).toThrow(
                 "Cannot use a request-scoped instance store after it has been disposed."
@@ -170,7 +177,7 @@ describe("RequestScopedInstanceStore", () => {
                 });
                 store.onDispose(() => observedOrder.push("after-the-thrower"));
 
-                expect(() => store.dispose()).not.toThrow();
+                expect(() => store.dispose(COMPLETED_OUTCOME)).not.toThrow();
                 expect(observedOrder).toEqual(["after-the-thrower"]);
                 expect(reportedFailures).toHaveLength(1);
                 expect(reportedFailures[0]).toBeInstanceOf(Error);
@@ -199,7 +206,7 @@ describe("RequestScopedInstanceStore", () => {
             const store = new RequestScopedInstanceStore();
 
             expect(store.isDisposed).toBe(false);
-            store.dispose();
+            store.dispose(COMPLETED_OUTCOME);
             expect(store.isDisposed).toBe(true);
         });
 
@@ -208,8 +215,8 @@ describe("RequestScopedInstanceStore", () => {
             // ended scope from a missing one; if it threw like get/has/set,
             // that distinction (and its tailored error) would be unreachable.
             const store = new RequestScopedInstanceStore();
-            store.dispose();
-            store.dispose();
+            store.dispose(COMPLETED_OUTCOME);
+            store.dispose(COMPLETED_OUTCOME);
 
             expect(store.isDisposed).toBe(true);
         });

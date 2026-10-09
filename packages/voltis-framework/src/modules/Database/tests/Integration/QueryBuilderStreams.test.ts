@@ -360,7 +360,7 @@ describe("pooled streams through the wired connection", () => {
                 { store }
             );
 
-            store.dispose();
+            store.dispose({ outcome: "completed" });
             await flushTestLogger();
 
             // The sweep is fire-and-forget inside a synchronous

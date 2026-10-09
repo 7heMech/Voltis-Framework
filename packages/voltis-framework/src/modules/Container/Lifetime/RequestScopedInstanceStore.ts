@@ -1,7 +1,9 @@
+import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
+
 export class RequestScopedInstanceStore
 {
     private readonly instancesByKey: Map<string, unknown>;
-    private readonly disposalListeners: (() => void)[];
+    private readonly disposalListeners: ((outcome: ScopeOutcome) => void)[];
     private disposed: boolean;
 
     public constructor()
@@ -51,7 +53,8 @@ export class RequestScopedInstanceStore
      * leaked-manual-transaction net registers here). Listeners run in
      * registration order, after the store has flipped to its disposed
      * state and cleared its instances, so a listener observes the
-     * ended scope, never a half-live one.
+     * ended scope, never a half-live one. Each receives the outcome the
+     * scope was disposed with.
      *
      * Listeners must not throw. Both kernels call {@link dispose}
      * from a `finally`, so a propagating listener failure would
@@ -60,28 +63,38 @@ export class RequestScopedInstanceStore
      * (loud on the global error channel; this module cannot log), and
      * never reaches the disposer.
      */
-    public onDispose(disposalListener: () => void): void
+    public onDispose(disposalListener: (outcome: ScopeOutcome) => void): void
     {
         this.assertNotDisposed();
         this.disposalListeners.push(disposalListener);
     }
 
-    public dispose(): void
+    /**
+     * End the scope, stating how it ended — required, never implied:
+     * the kernels pass what their invocation's outcome recorder saw, and
+     * out-of-band code that opened its own scope states its own. The
+     * first disposal decides; a later call is a no-op, even one that
+     * re-enters from inside a listener.
+     */
+    public dispose(outcome: ScopeOutcome): void
     {
+        if (this.disposed)
+        {
+            return;
+        }
+
         this.instancesByKey.clear();
         this.disposed = true;
 
-        // Snapshot-and-clear BEFORE running: dispose() is idempotent,
-        // so a second call finds an empty list and a listener can
-        // never fire twice — even if disposal re-enters from inside a
-        // listener.
+        // Snapshot-and-clear before running: the store keeps no
+        // listener past its disposal.
         const listenersToRun = this.disposalListeners.splice(0);
 
         for (const disposalListener of listenersToRun)
         {
             try
             {
-                disposalListener();
+                disposalListener(outcome);
             }
             catch (listenerFailure)
             {

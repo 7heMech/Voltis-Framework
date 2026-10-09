@@ -1,5 +1,6 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import { Clock } from "@voltis/modules/DateTime/Clock";
@@ -10,6 +11,7 @@ import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProce
 import { DefaultExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
 import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
 import { GlobalExceptionResolver } from "@voltis/modules/Http/ExceptionHandling/GlobalExceptionResolver";
+import { RequestAbortClassifier } from "@voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
 import { ConflictingForwardedHeadersException } from "@voltis/modules/Http/Exceptions/ConflictingForwardedHeadersException";
@@ -18,7 +20,6 @@ import type { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
 import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
@@ -152,11 +153,14 @@ export class HttpKernel
      * `Context` without either being threaded by parameter. A streamed
      * response extends the scope past this method's return: its producer
      * runs inside the same frame and the store stays live until the
-     * stream settles (see {@link settleRequestScope}).
+     * stream settles (see {@link settleRequestScope}). The request's
+     * outcome recorder rides beside the store, so the store is disposed
+     * with how the request actually ended.
      */
     public async handle(context: Context): Promise<Response>
     {
         const requestScopedInstanceStore = this.serviceContainer.createRequestScopedInstanceStore();
+        const scopeOutcomeRecorder = new ScopeOutcomeRecorder();
 
         return await RequestScope.run(
             {
@@ -164,7 +168,7 @@ export class HttpKernel
                 channel: RequestScopeChannel.HTTP,
                 channelContext: context,
             },
-            () => this.dispatchWithinRequestScope(context, requestScopedInstanceStore)
+            () => this.dispatchWithinRequestScope(context, requestScopedInstanceStore, scopeOutcomeRecorder)
         );
     }
 
@@ -182,7 +186,8 @@ export class HttpKernel
      */
     private async dispatchWithinRequestScope(
         context: Context,
-        requestScopedInstanceStore: RequestScopedInstanceStore
+        requestScopedInstanceStore: RequestScopedInstanceStore,
+        scopeOutcomeRecorder: ScopeOutcomeRecorder
     ): Promise<Response>
     {
         try
@@ -196,6 +201,7 @@ export class HttpKernel
             // surface via request.signal and the abort-aware catch below.
             if (context.request.signal.aborted === true)
             {
+                scopeOutcomeRecorder.recordFailure(RequestAbortClassifier.abortFailureReason(context.request.signal));
                 log().channel("HTTP").debug(
                     "Request already aborted at dispatch — skipping handler work.",
                     { method: context.request.method, path: context.request.path }
@@ -272,7 +278,7 @@ export class HttpKernel
                     return this.router.executeMatchedRoute(
                         context,
                         routeResolveResult.handle,
-                        this.createRouteHandlerInvoker(requestScopedInstanceStore),
+                        this.createRouteHandlerInvoker(requestScopedInstanceStore, scopeOutcomeRecorder),
                         requestScopedInstanceStore
                     );
                 }
@@ -310,9 +316,11 @@ export class HttpKernel
             // Connection teardown is not signalled here — the framework
             // never sets hop-by-hop headers; the server's drain guard owns
             // ending the connection.
-            if (this.isClientAbortError(originalError, context))
+            if (RequestAbortClassifier.isRequestAbortError(originalError, context.request.signal))
             {
-                if (this.isServerShutdownAbort(context))
+                scopeOutcomeRecorder.recordFailure(RequestAbortClassifier.abortFailureReason(context.request.signal));
+
+                if (RequestAbortClassifier.isServerShutdownAbort(context.request.signal))
                 {
                     log().channel("HTTP").debug(
                         "Server shutting down mid-request — handler unwound; answering 503 and suppressing error dispatch.",
@@ -346,6 +354,8 @@ export class HttpKernel
                 context.response.empty(HttpStatus.INTERNAL_SERVER_ERROR);
                 return await this.finaliseResponse(context, null);
             }
+
+            scopeOutcomeRecorder.recordFailure("threw");
 
             try
             {
@@ -406,7 +416,7 @@ export class HttpKernel
         }
         finally
         {
-            this.settleRequestScope(context, requestScopedInstanceStore);
+            this.settleRequestScope(context, requestScopedInstanceStore, scopeOutcomeRecorder);
         }
     }
 
@@ -428,21 +438,36 @@ export class HttpKernel
      * dispose-exactly-once is preserved. A pending stream that is never
      * consumed has no settlement; its store is simply collected with it
      * (a real server always consumes, cancels, or drains).
+     *
+     * Either way the store is disposed with the request's outcome. A
+     * stream's settlement adds its own failure to the recorder, where a
+     * failure recorded first — by the kernel, or by the controller
+     * action invoker when a controller's exception handler rendered the
+     * throw — still wins.
      */
     private settleRequestScope(
         context: Context,
-        requestScopedInstanceStore: RequestScopedInstanceStore
+        requestScopedInstanceStore: RequestScopedInstanceStore,
+        scopeOutcomeRecorder: ScopeOutcomeRecorder
     ): void
     {
         const streamedBodyEngine = context.response.streamedBodyEngine;
 
         if (streamedBodyEngine !== null && streamedBodyEngine.isEnded === false)
         {
-            streamedBodyEngine.onRequestSettled(() => requestScopedInstanceStore.dispose());
+            streamedBodyEngine.onRequestSettled((streamOutcome) =>
+            {
+                if (streamOutcome.outcome === "failed")
+                {
+                    scopeOutcomeRecorder.recordFailure(streamOutcome.reason);
+                }
+
+                requestScopedInstanceStore.dispose(scopeOutcomeRecorder.outcome);
+            });
             return;
         }
 
-        requestScopedInstanceStore.dispose();
+        requestScopedInstanceStore.dispose(scopeOutcomeRecorder.outcome);
     }
 
     /**
@@ -696,19 +721,26 @@ export class HttpKernel
     }
 
     /**
-     * Build a per-request route handler invoker that closes over the request-scoped store.
-     * Owning this logic here (rather than inside `Router`) keeps the Router free of
-     * container and controller concerns.
+     * Build a per-request route handler invoker that closes over the
+     * request-scoped store and the request's outcome recorder. Owning
+     * this logic here (rather than inside `Router`) keeps the Router free
+     * of container and controller concerns.
      */
     private createRouteHandlerInvoker(
-        requestScopedInstanceStore: RequestScopedInstanceStore
+        requestScopedInstanceStore: RequestScopedInstanceStore,
+        scopeOutcomeRecorder: ScopeOutcomeRecorder
     ): RouteHandlerInvoker
     {
         return async (handler: RouteHandler, context: Context): Promise<HttpResponse> => {
 
             if (isControllerActionReference(handler))
             {
-                return this.controllerActionInvoker.invoke(handler, context, requestScopedInstanceStore);
+                return this.controllerActionInvoker.invoke(
+                    handler,
+                    context,
+                    requestScopedInstanceStore,
+                    scopeOutcomeRecorder
+                );
             }
 
             return await this.plainHandlerInvoker.invoke(handler as RoutePlainHandler, context);
@@ -759,44 +791,6 @@ export class HttpKernel
         }
 
         return finalResponse.toBunResponse();
-    }
-
-    /**
-     * Whether a handler error is the unwind of an aborted request signal:
-     * the request's composite abort signal has fired AND the error is
-     * abort-class — either the signal's own reason (e.g. an upstream
-     * `fetch` rejected with it) or any `AbortError`-named `DOMException`.
-     * The server-shutdown abort satisfies this by design (its shared
-     * sentinel is an `AbortError`-named `DOMException` and IS the signal's
-     * reason), so shutdown unwinds ride the same quiet suppression as
-     * client disconnects. An unrelated error thrown while the signal
-     * happens to be aborted still takes the normal exception path.
-     */
-    private isClientAbortError(error: unknown, context: Context): boolean
-    {
-        const signal = context.request.signal;
-
-        if (signal.aborted === false)
-        {
-            return false;
-        }
-
-        if (error === signal.reason)
-        {
-            return true;
-        }
-
-        return error instanceof DOMException && error.name === "AbortError";
-    }
-
-    /**
-     * Whether the request's signal was aborted by the graceful-shutdown
-     * drain — an identity check against the broker's shared sentinel, used
-     * only to word the suppression log truthfully.
-     */
-    private isServerShutdownAbort(context: Context): boolean
-    {
-        return context.request.signal.reason === RequestAbortBroker.serverShutdownReason;
     }
 
     /**
