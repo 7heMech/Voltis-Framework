@@ -725,6 +725,11 @@ export class HttpKernel
      * request-scoped store and the request's outcome recorder. Owning
      * this logic here (rather than inside `Router`) keeps the Router free
      * of container and controller concerns.
+     *
+     * A throw leaving the handler's invocation is recorded here, before
+     * it unwinds through the middleware: a middleware that catches it
+     * around `next()` and answers with a response of its own would
+     * otherwise leave the request looking completed.
      */
     private createRouteHandlerInvoker(
         requestScopedInstanceStore: RequestScopedInstanceStore,
@@ -733,17 +738,32 @@ export class HttpKernel
     {
         return async (handler: RouteHandler, context: Context): Promise<HttpResponse> => {
 
-            if (isControllerActionReference(handler))
+            try
             {
-                return this.controllerActionInvoker.invoke(
-                    handler,
-                    context,
-                    requestScopedInstanceStore,
-                    scopeOutcomeRecorder
-                );
-            }
+                if (isControllerActionReference(handler))
+                {
+                    return await this.controllerActionInvoker.invoke(
+                        handler,
+                        context,
+                        requestScopedInstanceStore,
+                        scopeOutcomeRecorder
+                    );
+                }
 
-            return await this.plainHandlerInvoker.invoke(handler as RoutePlainHandler, context);
+                return await this.plainHandlerInvoker.invoke(handler as RoutePlainHandler, context);
+            }
+            catch (handlerError)
+            {
+                const originalError = handlerError instanceof AlreadyReportedError
+                    ? handlerError.original
+                    : handlerError;
+
+                scopeOutcomeRecorder.recordFailure(
+                    RequestAbortClassifier.failureReasonForThrow(originalError, context.request.signal)
+                );
+
+                throw handlerError;
+            }
         };
     }
 

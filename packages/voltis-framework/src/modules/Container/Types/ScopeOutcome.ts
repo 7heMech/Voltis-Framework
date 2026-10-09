@@ -8,9 +8,11 @@ export type ScopeFailureReason = "threw" | "producer-failed" | "disconnected" | 
  * scope failed, never the error itself: the exception handler reports
  * that, once.
  *
- * - `threw`: the handler or command threw, whether an exception handler
- *   rendered it or not. A throw that is the request's own abort
- *   unwinding the handler records the abort's reason instead.
+ * - `threw`: the handler or command threw, whatever then answered the
+ *   throw (an exception handler, or a middleware catching it around
+ *   `next()`), or any other throw in handling the request reached the
+ *   kernel. A throw that is the request's own abort unwinding the
+ *   handler records the abort's reason instead.
  * - `producer-failed`: a streamed response's producer failed after the
  *   headers were sent.
  * - `disconnected`: the client went away before the response completed.
