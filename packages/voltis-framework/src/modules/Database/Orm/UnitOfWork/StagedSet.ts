@@ -1,0 +1,94 @@
+import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { StagedEntry } from "@voltis/modules/Database/Orm/Types/StagedEntry";
+import type { StagedOperation } from "@voltis/modules/Database/Orm/Types/StagedOperation";
+import type { StagingPersistence } from "@voltis/modules/Database/Orm/Types/StagingPersistence";
+
+/**
+ * One request scope's staged writes: each object with what the next
+ * commit does to it, in staging order. Every call is synchronous and
+ * does no IO; the caller says whether the object is new or tracked,
+ * which decides what a removal means:
+ *
+ * - `stage` saves an object, and cancels a staged removal; staging a
+ *   saved object again changes nothing.
+ * - `remove` turns a tracked object's staged save into a removal, and
+ *   drops a new object's staged save outright, since nothing of it is
+ *   stored yet; removing a new, unstaged object does nothing.
+ * - `unstage` takes an object out of the next commit, whatever was
+ *   staged for it.
+ *
+ * An entry keeps its first position when its operation changes, so
+ * staging order is the order objects were first staged in.
+ */
+export class StagedSet
+{
+    public static readonly displayName: string = "StagedSet";
+
+    private readonly entriesByObject: Map<object, StagedEntry> = new Map();
+
+    /** The number of staged writes. */
+    public get size(): number
+    {
+        return this.entriesByObject.size;
+    }
+
+    /** What the next commit does to an object, or `null` when it is not staged. */
+    public operationFor(stagedObject: object): StagedOperation | null
+    {
+        return this.entriesByObject.get(stagedObject)?.operation ?? null;
+    }
+
+    /** Where a staged object is written, or `null` when it is not staged. */
+    public bindingFor(stagedObject: object): PersistenceBinding | null
+    {
+        return this.entriesByObject.get(stagedObject)?.binding ?? null;
+    }
+
+    /** Every staged entry, in staging order. */
+    public entries(): readonly StagedEntry[]
+    {
+        return [...this.entriesByObject.values()];
+    }
+
+    public stage(stagedObject: object, binding: PersistenceBinding): void
+    {
+        const entry = this.entriesByObject.get(stagedObject);
+
+        if (entry?.operation === "save")
+        {
+            return;
+        }
+
+        this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: "save" });
+    }
+
+    public remove(stagedObject: object, binding: PersistenceBinding, persistence: StagingPersistence): void
+    {
+        const entry = this.entriesByObject.get(stagedObject);
+
+        if (persistence === "new")
+        {
+            // Nothing of a new object is stored, so removing it only
+            // takes back a staged insert.
+            this.entriesByObject.delete(stagedObject);
+            return;
+        }
+
+        if (entry?.operation === "remove")
+        {
+            return;
+        }
+
+        this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: "remove" });
+    }
+
+    public unstage(stagedObject: object): void
+    {
+        this.entriesByObject.delete(stagedObject);
+    }
+
+    public clear(): void
+    {
+        this.entriesByObject.clear();
+    }
+}

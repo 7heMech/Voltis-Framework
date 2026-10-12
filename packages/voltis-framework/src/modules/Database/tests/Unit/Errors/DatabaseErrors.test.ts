@@ -11,6 +11,21 @@ import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionL
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
 import { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
+import { CommitIntegrityError } from "@voltis/modules/Database/Errors/CommitIntegrityError";
+import { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";
+import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
+import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
+import { ImmutableColumnChangedError } from "@voltis/modules/Database/Errors/ImmutableColumnChangedError";
+import { ManualTransactionOpenError } from "@voltis/modules/Database/Errors/ManualTransactionOpenError";
+import { RelationIntegrityError } from "@voltis/modules/Database/Errors/RelationIntegrityError";
+import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { RowNotPersistedError } from "@voltis/modules/Database/Errors/RowNotPersistedError";
+import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
+import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
+import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
+import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
+import { UpsertRaceError } from "@voltis/modules/Database/Errors/UpsertRaceError";
+import { WriteOrderCycleError } from "@voltis/modules/Database/Errors/WriteOrderCycleError";
 import { DatabaseBootCheckFailedError } from "@voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
 import { DatabaseConfigMissingError } from "@voltis/modules/Database/Errors/DatabaseConfigMissingError";
@@ -91,6 +106,20 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         construct: (options) => new ColumnDecryptionError("patients.journal", options),
     },
     {
+        className: "CommitIntegrityError",
+        errorClass: CommitIntegrityError,
+        expectedCode: "database-commit-integrity",
+        construct: (options) =>
+            new CommitIntegrityError("orders", "expected 2 rows back from the INSERT, received 1", options),
+    },
+    {
+        className: "CommitSpansConnectionsError",
+        errorClass: CommitSpansConnectionsError,
+        expectedCode: "database-commit-spans-connections",
+        construct: (options) =>
+            new CommitSpansConnectionsError({ reason: "staged-writes", connectionNames: ["primary", "analytics"] }, options),
+    },
+    {
         className: "ConnectionAcquireTimeoutError",
         errorClass: ConnectionAcquireTimeoutError,
         expectedCode: "database-acquire-timeout",
@@ -108,6 +137,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: ConnectionLostError,
         expectedCode: "database-connection-lost",
         construct: (options) => new ConnectionLostError(REDACTED_TARGET, "terminated", options),
+    },
+    {
+        className: "CrossRequestEntityError",
+        errorClass: CrossRequestEntityError,
+        expectedCode: "database-cross-request-entity",
+        construct: (options) => new CrossRequestEntityError("orders", "Order", options),
     },
     {
         className: "CursorDirectionError",
@@ -159,6 +194,25 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         construct: (options) => new EmptyResultError("select id from users", options),
     },
     {
+        className: "EntityNotFoundError",
+        errorClass: EntityNotFoundError,
+        expectedCode: "database-entity-not-found",
+        construct: (options) =>
+            new EntityNotFoundError("users", "select \"users\".\"id\" as \"c0\" from \"users\" where \"users\".\"id\" = $1 limit 1", options),
+    },
+    {
+        className: "ImmutableColumnChangedError",
+        errorClass: ImmutableColumnChangedError,
+        expectedCode: "database-immutable-column-changed",
+        construct: (options) => new ImmutableColumnChangedError("users", null, "id", "primary-key", options),
+    },
+    {
+        className: "ManualTransactionOpenError",
+        errorClass: ManualTransactionOpenError,
+        expectedCode: "database-manual-transaction-open",
+        construct: (options) => new ManualTransactionOpenError("primary", options),
+    },
+    {
         className: "PoolClosedError",
         errorClass: PoolClosedError,
         expectedCode: "database-pool-closed",
@@ -193,6 +247,25 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
             ),
     },
     {
+        className: "RelationIntegrityError",
+        errorClass: RelationIntegrityError,
+        expectedCode: "database-relation-integrity",
+        construct: (options) => new RelationIntegrityError("author", "posts", "users", options),
+    },
+    {
+        className: "RepositoryDefinitionError",
+        errorClass: RepositoryDefinitionError,
+        expectedCode: "database-repository-definition-invalid",
+        construct: (options) =>
+            new RepositoryDefinitionError("PostRepository", "the relation 'author' found no foreign key from 'posts' to 'users'", options),
+    },
+    {
+        className: "RowNotPersistedError",
+        errorClass: RowNotPersistedError,
+        expectedCode: "database-row-not-persisted",
+        construct: (options) => new RowNotPersistedError("users", options),
+    },
+    {
         className: "SerializationFailureError",
         errorClass: SerializationFailureError,
         expectedCode: "database-serialization-failure",
@@ -202,6 +275,18 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
                 { sqlState: "40001", sql: "update stock set quantity = quantity - $1 where sku = $2", parameterCount: 2 },
                 options
             ),
+    },
+    {
+        className: "StagedWritesPendingError",
+        errorClass: StagedWritesPendingError,
+        expectedCode: "database-staged-writes-pending",
+        construct: (options) => new StagedWritesPendingError(3, options),
+    },
+    {
+        className: "StaleEntityError",
+        errorClass: StaleEntityError,
+        expectedCode: "database-stale-entity",
+        construct: (options) => new StaleEntityError("orders", "Order", true, options),
     },
     {
         className: "UniqueViolationError",
@@ -251,6 +336,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: AfterCommitHookError,
         expectedCode: "database-after-commit-hook-failed",
         construct: (options) => new AfterCommitHookError("primary", 1, options),
+    },
+    {
+        className: "UnitOfWorkUnavailableError",
+        errorClass: UnitOfWorkUnavailableError,
+        expectedCode: "database-unit-of-work-unavailable",
+        construct: (options) => new UnitOfWorkUnavailableError("no-scope", "stage()", options),
     },
     {
         className: "UnknownConnectionError",
@@ -356,6 +447,24 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: UnrestrictedWriteError,
         expectedCode: "database-unrestricted-write-refused",
         construct: (options) => new UnrestrictedWriteError("delete", "users", options),
+    },
+    {
+        className: "UntrackedRowError",
+        errorClass: UntrackedRowError,
+        expectedCode: "database-untracked-row",
+        construct: (options) => new UntrackedRowError("carries-generated-key", "users", null, options),
+    },
+    {
+        className: "UpsertRaceError",
+        errorClass: UpsertRaceError,
+        expectedCode: "database-upsert-race",
+        construct: (options) => new UpsertRaceError("tags", options),
+    },
+    {
+        className: "WriteOrderCycleError",
+        errorClass: WriteOrderCycleError,
+        expectedCode: "database-write-order-cycle",
+        construct: (options) => new WriteOrderCycleError(["authors", "books"], options),
     },
 ];
 

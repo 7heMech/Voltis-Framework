@@ -68,6 +68,9 @@ export type DatabaseConfigShape = {
 
     /** Streaming settings. Omitted → the idle watchdog is off. */
     readonly streaming?: DatabaseStreamingConfig;
+
+    /** Unit-of-work settings. Omitted → every default below applies. */
+    readonly orm?: DatabaseOrmConfig;
 };
 
 /**
@@ -334,4 +337,29 @@ export type DatabaseStreamingConfig = {
      * ceiling (`2_147_483_647`) — a longer delay would fire at once.
      */
     readonly idleTimeoutMs?: number | null;
+};
+
+/**
+ * Unit-of-work settings. Every key is optional with its default stated
+ * on the key, so the block is usable one key at a time.
+ */
+export type DatabaseOrmConfig = {
+    /**
+     * How many objects one request scope may track before a warning,
+     * outside production, points at `chunk()` and `clear()`. Counted per
+     * request scope — one HTTP request or one console command run.
+     * Positive safe integer, or `null` to turn the warning off.
+     * Omitted ≡ `10_000`.
+     */
+    readonly trackedObjectWarningThreshold?: number | null;
+
+    /**
+     * Whether production also runs the request-end warning for tracked
+     * objects changed but never staged. Outside production it always
+     * runs; in production it is off by default, because it compares
+     * every tracked object at the end of every request. Turn it on for a
+     * while to hunt a suspected forgotten stage(), then off again.
+     * Omitted ≡ `false`.
+     */
+    readonly warnUnstagedChangesInProduction?: boolean;
 };

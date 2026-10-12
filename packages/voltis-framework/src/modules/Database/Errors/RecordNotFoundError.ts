@@ -1,4 +1,5 @@
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import type { DatabaseRecordNotFoundCode } from "@voltis/modules/Database/Types/DatabaseRecordNotFoundCode";
 
 /**
  * `firstOrFail()` ran against zero rows. A mechanism error like the
@@ -16,7 +17,11 @@ export class RecordNotFoundError extends DatabaseError
 {
     public static override readonly displayName: string = "RecordNotFoundError";
 
-    public override readonly code = "database-record-not-found" as const;
+    // The family union rather than this class's own literal: an
+    // `EntityNotFoundError` IS a `RecordNotFoundError` and carries its
+    // own code, so the base must admit it — while callers typed
+    // against the codes keep `===` and `switch` narrowing.
+    public override readonly code: DatabaseRecordNotFoundCode = "database-record-not-found";
     public readonly sql: string;
 
     public constructor(sql: string, options?: { cause?: unknown })

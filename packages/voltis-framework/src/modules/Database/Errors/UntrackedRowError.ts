@@ -1,0 +1,55 @@
+import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import type { UntrackedRowReason } from "@voltis/modules/Database/Types/UntrackedRowReason";
+
+/**
+ * The unit of work refused an object it cannot place: an untracked
+ * object that already carries a database-generated key (a row read with
+ * the query builder, or a copy of one), an object this request tracks
+ * under another repository or table, or a new object whose INSERT
+ * collided with a stored row's primary key. `reason` names which.
+ */
+export class UntrackedRowError extends DatabaseError
+{
+    public static override readonly displayName: string = "UntrackedRowError";
+
+    public override readonly code = "database-untracked-row" as const;
+    public readonly reason: UntrackedRowReason;
+    public readonly tableName: string;
+
+    /** The entity's class name, or `null` for a row. */
+    public readonly entityName: string | null;
+
+    public constructor(
+        reason: UntrackedRowReason,
+        tableName: string,
+        entityName: string | null,
+        options?: { cause?: unknown }
+    )
+    {
+        super(UntrackedRowError.messageFor(reason, PersistedSubject.describe(tableName, entityName)), options);
+        this.name = "UntrackedRowError";
+        this.reason = reason;
+        this.tableName = tableName;
+        this.entityName = entityName;
+    }
+
+    private static messageFor(reason: UntrackedRowReason, subject: string): string
+    {
+        switch (reason)
+        {
+            case "carries-generated-key":
+                return `The unit of work cannot write ${subject} that carries a database-generated key but was ` +
+                    `not loaded by this request: a row read with the query builder, or a copy of one. Find it ` +
+                    `through the repository and change that object instead, or create a new one.`;
+            case "tracked-elsewhere":
+                return `The unit of work cannot write ${subject} through this repository: this request tracks the ` +
+                    `object under another repository or table, and an object is written by the repository that ` +
+                    `loaded it.`;
+            case "primary-key-collision":
+                return `Inserting ${subject} collided with a stored row's primary key: the object is new to this ` +
+                    `unit of work, but a row with its key already exists. Find that row and change it, or give the ` +
+                    `new object a key of its own.`;
+        }
+    }
+}

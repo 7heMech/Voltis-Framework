@@ -379,9 +379,9 @@ legitimately match nothing.
 
 | | |
 |---|---|
-| `code` | `"database-record-not-found"` |
+| `code` | `"database-record-not-found"` — declared as the `DatabaseRecordNotFoundCode` union, which also admits [`EntityNotFoundError`](#entitynotfounderror)'s own literal |
 | Fields | `sql: string` |
-| Fires when | A query builder's `firstOrFail()` matched no row. The `first()` sibling returns `Row \| null` for reads that may legitimately match nothing. |
+| Fires when | A query builder's `firstOrFail()` matched no row. The `first()` sibling returns `Row \| null` for reads that may legitimately match nothing. A repository's lookup throws the subclass, `EntityNotFoundError`. |
 
 ```
 The query was expected to find a record but matched none — statement: select
@@ -708,6 +708,261 @@ the default "log" mode reports hook failures at error level instead.
 
 **Resolution:** the commit STOOD — treat this as a follow-up failure, not a transaction failure. The hook's own error rides `cause`; hooks after the failing one did not run under `"throw"`.
 
+## Unit-of-work and repository errors
+
+Thrown by repositories and the unit of work: refusals before any SQL is sent, and the checks a commit makes on the database's answers. They name tables, columns, entity classes and statement text — never a key or any other value an object holds.
+
+### `EntityNotFoundError`
+
+| | |
+|---|---|
+| Extends | [`RecordNotFoundError`](#recordnotfounderror), so a mapping for that class covers repository lookups too |
+| `code` | `"database-entity-not-found"` |
+| Fields | `tableName: string`, `sql: string` (inherited) |
+| Fires when | A repository's `findOrFail()`, or a repository query's `firstOrFail()`, matched no row and no `notFound` override applied. |
+
+```
+No row of table 'users' matched — statement: select "users"."id" as "c0",
+"users"."email" as "c1" from "users" where "users"."id" = $1 limit 1. Use
+find() for lookups that may legitimately match nothing, or pass notFound to
+findOrFail() to throw an error of your own.
+```
+
+**Resolution:** pass `notFound` to the call, or override the repository's `notFoundError(key)`, to throw an error of your own — a domain exception your handler maps to a 404, say. Where absence is a normal outcome, `find()` returns `null`.
+
+### `RepositoryDefinitionError`
+
+| | |
+|---|---|
+| `code` | `"database-repository-definition-invalid"` |
+| Fields | `repositoryName: string` |
+| Fires when | A repository's declaration cannot work: a relation whose foreign key is missing, ambiguous or composite, a part that does not point at its root, a timestamp or version column of the wrong type, a duplicate translation naming a constraint the table lacks, or an entity without the identity protocol where the database generates its key. Refused when the declaration is first used. |
+
+```
+The repository 'PostRepository' cannot work as declared: the relation 'author'
+found no foreign key from 'posts' to 'users'. Name it with belongsTo(users, {
+foreignKey: posts.authorId }).
+```
+
+**Resolution:** the message names the declaration and the fix — usually naming the foreign key explicitly, or correcting a column's type.
+
+### `UnitOfWorkUnavailableError`
+
+| | |
+|---|---|
+| `code` | `"database-unit-of-work-unavailable"` |
+| Fields | `reason: UnitOfWorkUnavailableReason` (a union type from `voltis/database`) — `"no-scope"` or `"scope-ended"`; `operation: string` — the call that was refused |
+| Fires when | The unit of work could not serve a call. It lives in a request scope — one per HTTP request, one per console command run. Outside any scope, staging and `afterCommit()` are refused (`no-scope`), while `commit()` and `discard()` do nothing. Once the scope a call belongs to has ended — a promise or timer that outlived its request — every call is refused (`scope-ended`). |
+
+```
+stage() needs the unit of work, which lives in a request scope, and no scope
+is active: this code runs outside any HTTP request or console command (a
+module's boot(), the serve process, or a command declaring runsInRequestScope
+= false). For work outside a request, open a scope with RequestScope.run(...)
+and dispose its store when the work ends.
+```
+
+**Resolution:** for `no-scope`, run the work inside a request or command, or open a scope for it with `RequestScope.run(...)`. For `scope-ended`, await the work before the handler or command returns.
+
+### `CrossRequestEntityError`
+
+| | |
+|---|---|
+| `code` | `"database-cross-request-entity"` |
+| Fields | `tableName: string`, `entityName: string \| null` — the entity's class name, or `null` for a row |
+| Fires when | An object another request's unit of work loaded is staged or removed in this one — typically an entity cached in a singleton field and reused by a later request. |
+
+```
+The unit of work cannot write an entity of class 'Order' (table 'orders') that
+another request's unit of work loaded: an object belongs to the request that
+loaded it. Find it again in this request, and keep per-request objects out of
+singletons and caches.
+```
+
+**Resolution:** load the object again in the request that writes it. Per-request objects belong in the unit of work, request-scoped services or method arguments — never in singleton fields.
+
+### `UntrackedRowError`
+
+| | |
+|---|---|
+| `code` | `"database-untracked-row"` |
+| Fields | `reason: UntrackedRowReason` (a union type from `voltis/database`) — `"carries-generated-key"`, `"tracked-elsewhere"` or `"primary-key-collision"`; `tableName: string`; `entityName: string \| null` |
+| Fires when | The unit of work cannot place an object: an untracked object that already carries a database-generated key — a row read with the query builder, or a copy of one (`carries-generated-key`); an object this request tracks under another repository or table (`tracked-elsewhere`); or a new object whose INSERT collided with a stored row's primary key (`primary-key-collision`). |
+
+```
+The unit of work cannot write a row of table 'users' that carries a
+database-generated key but was not loaded by this request: a row read with the
+query builder, or a copy of one. Find it through the repository and change
+that object instead, or create a new one.
+```
+
+**Resolution:** change the object the repository loaded, not a copy, and write an object through the repository that loaded it. For a collision, find the stored row and change it, or give the new object a key of its own.
+
+### `RowNotPersistedError`
+
+| | |
+|---|---|
+| `code` | `"database-row-not-persisted"` |
+| Fields | `tableName: string` |
+| Fires when | `persisted(row)` is called on a row made with `make()` before the commit that inserts it. |
+
+```
+persisted() was called on a row of table 'users' that has not been committed
+yet: its database-filled columns do not exist until the commit that inserts
+it. Call commit() first, then persisted(row).
+```
+
+**Resolution:** call `commit()` first. Until then the row's database-filled columns — a generated key, defaults — do not exist, so the stored row's type would be a lie.
+
+### `ImmutableColumnChangedError`
+
+| | |
+|---|---|
+| `code` | `"database-immutable-column-changed"` |
+| Fields | `tableName: string`, `entityName: string \| null`, `columnName: string`, `columnKind: ImmutableColumnKind` (a union type from `voltis/database`) — `"primary-key"`, `"generated"` or `"version"` |
+| Fires when | A staged object's primary-key, generated or version column was changed by hand since it was loaded. Refused before any SQL is sent: an UPDATE's `WHERE` comes from the key recorded at load, so a changed key would otherwise write one row's values to another. |
+
+```
+The unit of work cannot write an entity of class 'Order' (table 'orders'): its
+primary-key column 'id' changed since it was loaded. A key decides which row
+an UPDATE lands on, so it never changes: create a new object with the new key
+and remove the old one.
+```
+
+**Resolution:** leave keys, generated columns and the version as loaded. To change a key, create a new object with the new key and remove the old one.
+
+### `StaleEntityError`
+
+| | |
+|---|---|
+| `code` | `"database-stale-entity"` |
+| Fields | `tableName: string`, `entityName: string \| null`, `versionChecked: boolean` — whether the UPDATE also required the version loaded with the row |
+| Fires when | An UPDATE a commit planned affected no row: the row was deleted after this request loaded it, or — on a repository with a version column — someone saved it since. The commit is rolled back and nothing is applied. |
+
+```
+Updating an entity of class 'Order' (table 'orders') affected no row: the row
+was deleted, or saved by someone else (its version moved on), after this
+request loaded it. The commit was rolled back and nothing was applied. Load it
+again and reapply the change, or let the caller retry.
+```
+
+**Resolution:** load the row again and reapply the change, or let the caller retry — under optimistic locking, this error is the lock doing its job.
+
+### `CommitSpansConnectionsError`
+
+| | |
+|---|---|
+| `code` | `"database-commit-spans-connections"` |
+| Fields | `reason: CommitSpansConnectionsReason` (a union type from `voltis/database`) — `"staged-writes"` or `"ambient-transaction"`; `connectionNames: readonly string[]` |
+| Fires when | One commit would write through more than one connection: the staged writes belong to tables on different connections (`staged-writes`), or the commit ran inside a `transactional()` on another connection than the writes' (`ambient-transaction`). Refused before any SQL is sent. |
+
+```
+commit() ran inside a transaction on connection 'analytics', but the staged
+writes belong to connection 'primary': a commit inside a transaction writes
+through that transaction. Open the transactional() on 'primary', or commit
+outside it.
+```
+
+**Resolution:** one commit is one transaction on one connection. Commit each connection's writes in turn, and open a `transactional()` on the connection the writes belong to.
+
+### `ManualTransactionOpenError`
+
+| | |
+|---|---|
+| `code` | `"database-manual-transaction-open"` |
+| Fields | `connectionName: string` |
+| Fires when | `commit()` is called while a `beginTransaction()` handle is open on the connection the staged writes belong to, in the same request. |
+
+```
+commit() was called while a beginTransaction() handle is open on connection
+'primary' in this request: the unit of work cannot tell whether its writes
+belong inside that transaction. Settle the handle first, or write through
+transactional(), which the unit of work joins.
+```
+
+**Resolution:** settle the handle first, or write through `transactional()`, which the unit of work joins.
+
+### `WriteOrderCycleError`
+
+| | |
+|---|---|
+| `code` | `"database-write-order-cycle"` |
+| Fields | `tableNames: readonly string[]` — the tables in the cycle |
+| Fires when | The foreign keys among the tables one commit writes form a cycle, so no table can be written first. A cycle is accepted only when every foreign key in it is declared `deferrable initially deferred`. |
+
+```
+commit() cannot order the writes for tables 'authors', 'books': their foreign
+keys form a cycle, so no table can be written first. Declare one of those
+foreign keys deferrable initially deferred, or split the writes over two
+commit() calls inside one transactional().
+```
+
+**Resolution:** declare one of the foreign keys `deferrable initially deferred`, which moves its check to COMMIT, or split the writes over two `commit()` calls inside one `transactional()`.
+
+### `CommitIntegrityError`
+
+| | |
+|---|---|
+| `code` | `"database-commit-integrity"` |
+| Fields | `tableName: string` |
+| Fires when | The database's answer to a commit statement did not match the plan: rows returned by an INSERT that do not match the keys sent, or an UPDATE that affected more than one row. The commit is rolled back and nothing is applied to the objects in memory. Ordinary use cannot reach it. |
+
+```
+commit() was rolled back because the database's answer for table 'orders' did
+not match the plan: expected 2 rows back from the INSERT, received 1. Nothing
+was applied to the objects in memory. Check for a trigger or rule that changes
+the rows these statements target.
+```
+
+**Resolution:** look for a trigger or rule that changes the rows the commit's statements target. The check exists so one row's values are never attached to another object.
+
+### `RelationIntegrityError`
+
+| | |
+|---|---|
+| `code` | `"database-relation-integrity"` |
+| Fields | `relationName: string`, `tableName: string` — the table holding the foreign key, `relatedTableName: string` |
+| Fires when | Loading a relation found a row whose NOT NULL foreign key points at no row of the related table. |
+
+```
+Loading the relation 'author' found a row of table 'posts' whose required
+foreign key points at no row of 'users'. The key is NOT NULL, so a matching
+row must exist: restore the missing row, or check the relation's declared key.
+```
+
+**Resolution:** restore the missing row, or check the relation's declared key. A foreign key constraint in the database prevents the dangling key in the first place.
+
+### `UpsertRaceError`
+
+| | |
+|---|---|
+| `code` | `"database-upsert-race"` |
+| Fields | `tableName: string` |
+| Fires when | `firstOrCreate()` neither inserted its row nor found the existing one, twice: each time, a concurrent transaction removed the matching row between the insert that skipped it and the select that looked for it. |
+
+```
+firstOrCreate() on table 'tags' neither inserted its row nor found the
+existing one, after one retry: a concurrent transaction kept removing the
+matching row between the insert and the select. Retry the operation.
+```
+
+**Resolution:** retry the operation; the race needs a row being inserted and removed again under it, twice.
+
+### `StagedWritesPendingError`
+
+| | |
+|---|---|
+| `code` | `"database-staged-writes-pending"` |
+| Fields | `stagedWriteCount: number` |
+| Fires when | `clear()` is called while writes are staged. Clearing drops the objects this request tracks, which the staged writes belong to. |
+
+```
+clear() was refused: 3 staged writes have not been committed, and clearing
+would drop the objects they belong to. Call commit() or discard() first.
+```
+
+**Resolution:** call `commit()` or `discard()` before `clear()`.
+
 ---
 
 ## Catching the whole family
@@ -831,8 +1086,25 @@ The `InvalidCursorError` branch serves the options form of `paginate()`. The req
 | `SavepointScopeConflictError` | `database-savepoint-scope-conflict` |
 | `TransactionOptionsInvalidError` | `database-transaction-options-invalid` |
 | `AfterCommitHookError` | `database-after-commit-hook-failed` |
+| `EntityNotFoundError` | `database-entity-not-found` |
+| `RepositoryDefinitionError` | `database-repository-definition-invalid` |
+| `UnitOfWorkUnavailableError` | `database-unit-of-work-unavailable` |
+| `CrossRequestEntityError` | `database-cross-request-entity` |
+| `UntrackedRowError` | `database-untracked-row` |
+| `RowNotPersistedError` | `database-row-not-persisted` |
+| `ImmutableColumnChangedError` | `database-immutable-column-changed` |
+| `StaleEntityError` | `database-stale-entity` |
+| `CommitSpansConnectionsError` | `database-commit-spans-connections` |
+| `ManualTransactionOpenError` | `database-manual-transaction-open` |
+| `WriteOrderCycleError` | `database-write-order-cycle` |
+| `CommitIntegrityError` | `database-commit-integrity` |
+| `RelationIntegrityError` | `database-relation-integrity` |
+| `UpsertRaceError` | `database-upsert-race` |
+| `StagedWritesPendingError` | `database-staged-writes-pending` |
 
 The query-failure family's codes are also published as a closed union type, `DatabaseQueryFailureCode` (from `voltis/database`): `QueryExecutionError` declares its `code` as the union — a typed SQLSTATE subclass IS a `QueryExecutionError`, so the base's type admits the subclass literals — and each subclass narrows to its own literal, keeping `===` and `switch` narrowing intact for code typed against the codes. The union covers the subclasses beside the base: the class-40 retryable pair, the statement timeout, the unavailable lock and the unique violation.
+
+The not-found pair follows the same pattern: `RecordNotFoundError` declares its `code` as `DatabaseRecordNotFoundCode`, which admits `EntityNotFoundError`'s literal beside its own, and the subclass narrows to `database-entity-not-found`.
 
 ---
 

@@ -1,0 +1,214 @@
+import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
+import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
+import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
+import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
+import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { StagingPersistence } from "@voltis/modules/Database/Orm/Types/StagingPersistence";
+import { IdentityMap } from "@voltis/modules/Database/Orm/UnitOfWork/IdentityMap";
+import type { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
+import type { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
+import { StagedSet } from "@voltis/modules/Database/Orm/UnitOfWork/StagedSet";
+import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
+
+/**
+ * One request scope's unit of work: the objects it tracks, its staged
+ * writes and the callbacks waiting for the next commit. It lives in the
+ * scope's instance store under one framework key, is created on first
+ * use, and ends when the store is disposed: the request-end report runs,
+ * everything it holds is dropped, and it is marked ended. Nothing
+ * outside the unit of work holds a reference to it.
+ */
+export class UnitOfWorkState
+{
+    public static readonly displayName: string = "UnitOfWorkState";
+
+    /**
+     * Where the state lives in the scope's instance store. The
+     * `voltis.framework.` prefix cannot collide with the container's own
+     * resolution keys (`modules/…#Class`, `constructor:…`, `factory:…`).
+     */
+    public static readonly STORE_KEY: string = "voltis.framework.UnitOfWork.state";
+
+    public readonly identityMap: IdentityMap = new IdentityMap();
+    public readonly stagedSet: StagedSet = new StagedSet();
+
+    private readonly registry: PersistenceRegistry;
+    private readonly scopeEndReporter: ScopeEndReporter;
+    private readonly pendingAfterCommitCallbacks: TransactionHook[] = [];
+    private ended: boolean = false;
+
+    private constructor(registry: PersistenceRegistry, scopeEndReporter: ScopeEndReporter)
+    {
+        this.registry = registry;
+        this.scopeEndReporter = scopeEndReporter;
+    }
+
+    /**
+     * The state of a live store, created and registered on first use.
+     * Synchronous from the lookup to the registration, so two first uses
+     * in one request can never create two states.
+     */
+    public static forStore(
+        store: RequestScopedInstanceStore,
+        registry: PersistenceRegistry,
+        scopeEndReporter: ScopeEndReporter
+    ): UnitOfWorkState
+    {
+        const existingState = store.get(UnitOfWorkState.STORE_KEY);
+
+        if (existingState !== undefined)
+        {
+            // Only this method writes the key, so what it holds is a state.
+            return existingState as UnitOfWorkState;
+        }
+
+        const state = new UnitOfWorkState(registry, scopeEndReporter);
+        store.set(UnitOfWorkState.STORE_KEY, state);
+
+        // Closes over the state rather than reading it back: the store
+        // clears its instances before its disposal listeners run.
+        store.onDispose((outcome) =>
+        {
+            state.end(outcome);
+        });
+
+        return state;
+    }
+
+    public get isEnded(): boolean
+    {
+        return this.ended;
+    }
+
+    /**
+     * Stages an object for the next commit: an INSERT when it is new, an
+     * UPDATE when it is tracked.
+     */
+    public stage(stagedObject: object, binding: PersistenceBinding): void
+    {
+        this.classify(stagedObject, binding);
+        this.stagedSet.stage(stagedObject, binding);
+    }
+
+    /** Stages an object's removal, or drops a new object's staged insert. */
+    public remove(stagedObject: object, binding: PersistenceBinding): void
+    {
+        this.stagedSet.remove(stagedObject, binding, this.classify(stagedObject, binding));
+    }
+
+    /** Takes an object out of the next commit; it stays tracked. */
+    public unstage(stagedObject: object): void
+    {
+        this.stagedSet.unstage(stagedObject);
+    }
+
+    public queueAfterCommit(callback: TransactionHook): void
+    {
+        this.pendingAfterCommitCallbacks.push(callback);
+    }
+
+    /**
+     * Drops the staged writes and the waiting callbacks. Tracked objects
+     * stay tracked, with any changes made to them in memory, so staging
+     * one again writes it.
+     */
+    public discard(): void
+    {
+        this.stagedSet.clear();
+        this.pendingAfterCommitCallbacks.length = 0;
+    }
+
+    /**
+     * Stops tracking every object, for a long loop that loads and commits
+     * in batches. Refused while writes are staged: they belong to the
+     * objects being dropped.
+     */
+    public clear(): void
+    {
+        if (this.stagedSet.size > 0)
+        {
+            throw new StagedWritesPendingError(this.stagedSet.size);
+        }
+
+        this.identityMap.clear();
+    }
+
+    /**
+     * Ends the state when its scope's store is disposed: the request-end
+     * report runs first, then everything the state holds is dropped
+     * whatever the report did, and the state is marked ended.
+     */
+    public end(outcome: ScopeOutcome): void
+    {
+        try
+        {
+            this.scopeEndReporter.report(this, outcome);
+        }
+        finally
+        {
+            this.identityMap.clear();
+            this.stagedSet.clear();
+            this.pendingAfterCommitCallbacks.length = 0;
+            this.ended = true;
+        }
+    }
+
+    /**
+     * Whether an object being staged or removed is new to the unit of
+     * work or tracked by this scope. Refuses an object another scope
+     * owns, and one this scope tracks or has staged somewhere other than
+     * the binding names.
+     */
+    private classify(stagedObject: object, binding: PersistenceBinding): StagingPersistence
+    {
+        const record = this.registry.recordFor(stagedObject);
+
+        if (record !== null)
+        {
+            if (record.owner !== this)
+            {
+                throw new CrossRequestEntityError(
+                    PersistedSubject.tableNameOf(record.binding.table),
+                    PersistedSubject.entityNameOf(stagedObject, record.binding.mapping)
+                );
+            }
+
+            UnitOfWorkState.requireSameDestination(stagedObject, record.binding, binding);
+
+            return "tracked";
+        }
+
+        const stagedBinding = this.stagedSet.bindingFor(stagedObject);
+
+        if (stagedBinding !== null)
+        {
+            UnitOfWorkState.requireSameDestination(stagedObject, stagedBinding, binding);
+        }
+
+        // TODO: refuse an untracked object that already carries a
+        // database-generated key (UntrackedRowError, reason
+        // "carries-generated-key") once repositories supply the table's
+        // key facts.
+        return "new";
+    }
+
+    private static requireSameDestination(
+        stagedObject: object,
+        knownBinding: PersistenceBinding,
+        requestedBinding: PersistenceBinding
+    ): void
+    {
+        if (knownBinding.mapping === requestedBinding.mapping && knownBinding.table === requestedBinding.table)
+        {
+            return;
+        }
+
+        throw new UntrackedRowError(
+            "tracked-elsewhere",
+            PersistedSubject.tableNameOf(requestedBinding.table),
+            PersistedSubject.entityNameOf(stagedObject, requestedBinding.mapping)
+        );
+    }
+}

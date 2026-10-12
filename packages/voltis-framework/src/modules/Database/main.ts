@@ -63,6 +63,24 @@ export { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamId
 export { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
 export { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
 
+// Unit-of-work and repository errors — refusals that name tables,
+// columns and statement text, never a value an object holds.
+export { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
+export { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
+export { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
+export { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
+export { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
+export { RowNotPersistedError } from "@voltis/modules/Database/Errors/RowNotPersistedError";
+export { ImmutableColumnChangedError } from "@voltis/modules/Database/Errors/ImmutableColumnChangedError";
+export { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
+export { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";
+export { ManualTransactionOpenError } from "@voltis/modules/Database/Errors/ManualTransactionOpenError";
+export { WriteOrderCycleError } from "@voltis/modules/Database/Errors/WriteOrderCycleError";
+export { CommitIntegrityError } from "@voltis/modules/Database/Errors/CommitIntegrityError";
+export { RelationIntegrityError } from "@voltis/modules/Database/Errors/RelationIntegrityError";
+export { UpsertRaceError } from "@voltis/modules/Database/Errors/UpsertRaceError";
+export { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
+
 // `as const` unions — the value reference and the type alias share
 // one name, so a single import binds both.
 export { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
@@ -246,6 +264,11 @@ export type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/Data
 export type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/DatabaseQueryFailureCode";
 export type { DatabaseQueryBuildCode } from "@voltis/modules/Database/Types/DatabaseQueryBuildCode";
 export type { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
+export type { DatabaseRecordNotFoundCode } from "@voltis/modules/Database/Types/DatabaseRecordNotFoundCode";
+export type { UnitOfWorkUnavailableReason } from "@voltis/modules/Database/Types/UnitOfWorkUnavailableReason";
+export type { UntrackedRowReason } from "@voltis/modules/Database/Types/UntrackedRowReason";
+export type { ImmutableColumnKind } from "@voltis/modules/Database/Types/ImmutableColumnKind";
+export type { CommitSpansConnectionsReason } from "@voltis/modules/Database/Types/CommitSpansConnectionsDetails";
 
 // Config shape — used for type annotations in `config/database.ts`
 export type {

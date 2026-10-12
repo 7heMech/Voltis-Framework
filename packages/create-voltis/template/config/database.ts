@@ -87,6 +87,24 @@ export const databaseConfig: DatabaseConfigShape = {
         idleTimeoutMs: null,            // e.g. 30_000
     },
 
+    /**
+     * The unit of work — what repositories load and stage, and commit()
+     * writes. When an HTTP request or console command ends, it warns about
+     * staged writes that were never committed and, outside production,
+     * about tracked objects that changed but were never staged.
+     */
+    orm: {
+        // Warn (outside production) when one request or command tracks more
+        // objects than this — counted per request scope, not process-wide.
+        // chunk() and clear() keep long loops lean. null → off.
+        trackedObjectWarningThreshold: 10_000,
+
+        // Also run the changed-but-never-staged check in production. It
+        // compares every tracked object when a request ends, so turn it on
+        // to hunt a suspected forgotten stage(), then off again.
+        warnUnstagedChangesInProduction: false,
+    },
+
     connections: {
         primary: {
             driver: 'postgres',

@@ -1,0 +1,43 @@
+import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import type { UnitOfWorkUnavailableReason } from "@voltis/modules/Database/Types/UnitOfWorkUnavailableReason";
+
+/**
+ * The unit of work could not serve a call. It lives in a request scope:
+ * one per HTTP request and one per console command run. Outside any
+ * scope, staging and `afterCommit()` are refused (`no-scope`); once the
+ * scope a call belongs to has ended, every call is refused
+ * (`scope-ended`).
+ */
+export class UnitOfWorkUnavailableError extends DatabaseError
+{
+    public static override readonly displayName: string = "UnitOfWorkUnavailableError";
+
+    public override readonly code = "database-unit-of-work-unavailable" as const;
+    public readonly reason: UnitOfWorkUnavailableReason;
+
+    /** The call that was refused, such as `stage()` or `commit()`. */
+    public readonly operation: string;
+
+    public constructor(reason: UnitOfWorkUnavailableReason, operation: string, options?: { cause?: unknown })
+    {
+        super(UnitOfWorkUnavailableError.messageFor(reason, operation), options);
+        this.name = "UnitOfWorkUnavailableError";
+        this.reason = reason;
+        this.operation = operation;
+    }
+
+    private static messageFor(reason: UnitOfWorkUnavailableReason, operation: string): string
+    {
+        if (reason === "scope-ended")
+        {
+            return `${operation} was called after the request scope it belongs to had ended: a promise or timer ` +
+                `outlived the HTTP request or console command that started it, and that scope's unit of work is ` +
+                `gone. Await the work before the handler or command returns.`;
+        }
+
+        return `${operation} needs the unit of work, which lives in a request scope, and no scope is active: this ` +
+            `code runs outside any HTTP request or console command (a module's boot(), the serve process, or a ` +
+            `command declaring runsInRequestScope = false). For work outside a request, open a scope with ` +
+            `RequestScope.run(...) and dispose its store when the work ends.`;
+    }
+}
