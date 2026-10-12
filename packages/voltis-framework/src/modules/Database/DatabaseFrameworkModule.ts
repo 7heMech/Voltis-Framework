@@ -9,8 +9,8 @@ import { DatabaseRequestState } from "@voltis/modules/Database/Internal/Database
 import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
 import { setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import { setGlobalUnitOfWork } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkAccessor";
-import { UnitOfWork } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWork";
+import { setGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
 import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
@@ -123,11 +123,11 @@ export class DatabaseFrameworkModule extends FrameworkModule
         // container round-trip. DB.bind(...) is this same accessor.
         setGlobalDatabaseManager(manager);
 
-        // The unit of work is slot-only: its consumers — repositories and
-        // the base classes' commit methods — have no wiring path, and no
-        // userland code names the engine, so it is never registered on
-        // the container.
-        setGlobalUnitOfWork(new UnitOfWork(UnitOfWorkSettings.fromConfig(
+        // The unit-of-work engine is slot-only: its consumers —
+        // repositories and the base classes' commit methods — have no
+        // wiring path, and no userland code names the engine, so it is
+        // never registered on the container.
+        setGlobalUnitOfWorkEngine(new UnitOfWorkEngine(UnitOfWorkSettings.fromConfig(
             databaseConfig.orm,
             config.get<string>("app.environment") === "production"
         )));

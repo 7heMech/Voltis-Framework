@@ -1,5 +1,5 @@
 import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-import type { UnitOfWork } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWork";
+import type { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
 
 /**
  * Global slot for the unit-of-work engine — see
@@ -15,8 +15,8 @@ import type { UnitOfWork } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfW
  * `database.orm` settings, so a read before `DatabaseFrameworkModule`
  * binds it fails loud.
  */
-const unitOfWorkSlot = new GlobalServiceSlot<UnitOfWork>({
-    slotKey: "voltis.framework.GlobalUnitOfWorkAccessor.slot",
+const unitOfWorkEngineSlot = new GlobalServiceSlot<UnitOfWorkEngine>({
+    slotKey: "voltis.framework.GlobalUnitOfWorkEngineAccessor.slot",
     serviceLabel: "The unit of work (repositories, commit(), transactional())",
     bootHint:
         "was used before the Database module finished its boot. " +
@@ -24,22 +24,22 @@ const unitOfWorkSlot = new GlobalServiceSlot<UnitOfWork>({
         "before staging or committing.",
 });
 
-export function setGlobalUnitOfWork(unitOfWork: UnitOfWork): void
+export function setGlobalUnitOfWorkEngine(unitOfWorkEngine: UnitOfWorkEngine): void
 {
-    unitOfWorkSlot.bind(unitOfWork);
+    unitOfWorkEngineSlot.bind(unitOfWorkEngine);
 }
 
-export function getGlobalUnitOfWork(): UnitOfWork
+export function getGlobalUnitOfWorkEngine(): UnitOfWorkEngine
 {
-    return unitOfWorkSlot.get();
+    return unitOfWorkEngineSlot.get();
 }
 
-export function hasGlobalUnitOfWork(): boolean
+export function hasGlobalUnitOfWorkEngine(): boolean
 {
-    return unitOfWorkSlot.isBound();
+    return unitOfWorkEngineSlot.isBound();
 }
 
-export function resetGlobalUnitOfWork(): void
+export function resetGlobalUnitOfWorkEngine(): void
 {
-    unitOfWorkSlot.reset();
+    unitOfWorkEngineSlot.reset();
 }

@@ -4,9 +4,9 @@ import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/R
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import { resetGlobalUnitOfWork, setGlobalUnitOfWork } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkAccessor";
+import { resetGlobalUnitOfWorkEngine, setGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { UnitOfWork } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWork";
+import { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
 import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
@@ -99,7 +99,7 @@ function buildHarness(): TrackingHarness
 
     openManagers.push(manager);
     setGlobalDatabaseManager(manager);
-    setGlobalUnitOfWork(new UnitOfWork(UnitOfWorkSettings.fromConfig(undefined, false)));
+    setGlobalUnitOfWorkEngine(new UnitOfWorkEngine(UnitOfWorkSettings.fromConfig(undefined, false)));
 
     return {
         repository: new DocumentRepository(),
@@ -131,7 +131,7 @@ afterEach(async () =>
         restoreLogger();
     }
 
-    resetGlobalUnitOfWork();
+    resetGlobalUnitOfWorkEngine();
     resetGlobalDatabaseManager();
 });
 

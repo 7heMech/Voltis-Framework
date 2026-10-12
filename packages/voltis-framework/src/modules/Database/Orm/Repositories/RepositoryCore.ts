@@ -1,7 +1,7 @@
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
 import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import { getGlobalUnitOfWork } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkAccessor";
+import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
 import { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/RepositoryQuery";
@@ -31,11 +31,13 @@ type KeyLookup<EntityType extends object> =
 /**
  * The core both repository tiers stand on: the table, the connection
  * it lives on, the finders, the narrowed query view, staging, and the
- * `.read` / `.write` pins. A repository is stateless — every
- * per-request fact lives in the calling request's unit of work, which
- * it reaches through the Database module's slots, as it does its
- * connection — so any lifetime is safe, and a subclass declares a
- * constructor only for dependencies of its own.
+ * `.read` / `.write` pins. A repository holds no per-request state:
+ * only what it works out once from its table declaration (its key
+ * matcher, its binding, its pinned views). Every per-request fact lives
+ * in the calling request's unit of work, which it reaches through the
+ * Database module's slots, as it does its connection, so any lifetime
+ * is safe, and a subclass declares a constructor only for dependencies
+ * of its own.
  *
  * Reads inside a request scope come back tracked: a row read twice in
  * one request is the same object. Outside any scope they come back
@@ -176,7 +178,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      */
     public stage(persistedObject: StageableType): void
     {
-        getGlobalUnitOfWork().stage(persistedObject, this.binding);
+        getGlobalUnitOfWorkEngine().stage(persistedObject, this.binding);
     }
 
     /**
@@ -185,13 +187,13 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      */
     public remove(persistedObject: StageableType): void
     {
-        getGlobalUnitOfWork().remove(persistedObject, this.binding);
+        getGlobalUnitOfWorkEngine().remove(persistedObject, this.binding);
     }
 
     /** Takes an object out of the next commit; it stays loaded. */
     public unstage(persistedObject: StageableType): void
     {
-        getGlobalUnitOfWork().unstage(persistedObject);
+        getGlobalUnitOfWorkEngine().unstage(persistedObject);
     }
 
     /**
@@ -234,7 +236,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      */
     protected async hydrateRows(rows: readonly DatabaseRow[], operation: RepositoryReadOperation): Promise<readonly EntityType[]>
     {
-        const state = getGlobalUnitOfWork().stateForReading(operation);
+        const state = getGlobalUnitOfWorkEngine().stateForReading(operation);
 
         return rows.map((row) => this.hydrateRow(row, state));
     }
@@ -292,7 +294,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     private async lookUp(key: RepositoryKey<TableType>, operation: KeyFinderOperation): Promise<KeyLookup<EntityType>>
     {
         const recordedKey = this.keyMatcher.keyFromArgument(key, operation);
-        const state = getGlobalUnitOfWork().stateForReading(operation);
+        const state = getGlobalUnitOfWorkEngine().stateForReading(operation);
         const heldObject = state?.identityMap.find(this.binding, recordedKey.normalised) ?? null;
 
         if (heldObject !== null)

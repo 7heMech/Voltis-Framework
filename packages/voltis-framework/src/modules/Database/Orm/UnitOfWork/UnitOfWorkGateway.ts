@@ -1,6 +1,6 @@
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
-import { getGlobalUnitOfWork } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkAccessor";
+import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 
@@ -37,7 +37,7 @@ export class UnitOfWorkGateway
             return;
         }
 
-        await getGlobalUnitOfWork().commit();
+        await getGlobalUnitOfWorkEngine().commit();
     }
 
     public static async transactional<ResultType>(
@@ -45,7 +45,7 @@ export class UnitOfWorkGateway
         options?: TransactionalOptions<ResultType>
     ): Promise<ResultType>
     {
-        return await getGlobalUnitOfWork().transactional(work, options);
+        return await getGlobalUnitOfWorkEngine().transactional(work, options);
     }
 
     public static discard(): void
@@ -55,7 +55,7 @@ export class UnitOfWorkGateway
             return;
         }
 
-        getGlobalUnitOfWork().discard();
+        getGlobalUnitOfWorkEngine().discard();
     }
 
     public static afterCommit(callback: TransactionHook): void
@@ -65,7 +65,7 @@ export class UnitOfWorkGateway
             throw new UnitOfWorkUnavailableError("no-scope", "afterCommit()");
         }
 
-        getGlobalUnitOfWork().afterCommit(callback);
+        getGlobalUnitOfWorkEngine().afterCommit(callback);
     }
 
     public static clear(): void
@@ -75,7 +75,7 @@ export class UnitOfWorkGateway
             return;
         }
 
-        getGlobalUnitOfWork().clear();
+        getGlobalUnitOfWorkEngine().clear();
     }
 
     /**

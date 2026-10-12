@@ -1,5 +1,5 @@
 import { RowNotPersistedError } from "@voltis/modules/Database/Errors/RowNotPersistedError";
-import { getGlobalUnitOfWork } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkAccessor";
+import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import { RepositoryCore } from "@voltis/modules/Database/Orm/Repositories/RepositoryCore";
 import { RowWriteShape } from "@voltis/modules/Database/Orm/Repositories/Internal/RowWriteShape";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
@@ -69,7 +69,7 @@ export abstract class TableRepository<TableType extends AnyTable>
      */
     public persisted(row: StageableRow<TableType>): MutableRow<TableType>
     {
-        if (getGlobalUnitOfWork().isTracked(row) === false)
+        if (getGlobalUnitOfWorkEngine().isTracked(row) === false)
         {
             throw new RowNotPersistedError(this.tableName);
         }

@@ -20,11 +20,19 @@ type UnitOfWorkScope =
     | { readonly status: "frameless" };
 
 /**
- * The unit of work's engine: one stateless singleton, behind the
- * Database module's slot, that finds the calling code's request scope
- * and serves the call from that scope's state. A scope's state is
- * created on first use and lives in the scope's instance store, so no
- * request can reach another's.
+ * The unit-of-work engine: one instance for the process, behind the
+ * Database module's slot. Each request scope's unit of work — its
+ * identity map, staged writes and waiting callbacks — is a
+ * `UnitOfWorkState` in that scope's instance store, created on first
+ * use; the engine finds the calling code's scope and serves the call
+ * from that state, so no request can reach another's.
+ *
+ * What the engine holds across requests is the persistence registry:
+ * a map weakly keyed by object, from each object a request's unit of
+ * work has tracked to its record — the state that owns it, its key as
+ * loaded and its snapshot. Being process-wide is what lets it recognise
+ * an object another request loaded, which it refuses to write; being
+ * weakly keyed, a record goes with its object.
  *
  * Outside any request scope (a module's `boot()`, the `serve` process,
  * a command declaring `runsInRequestScope = false`), there is no state
@@ -33,9 +41,9 @@ type UnitOfWorkScope =
  * have been staged. After the scope a call belongs to has ended, every
  * call is refused.
  */
-export class UnitOfWork
+export class UnitOfWorkEngine
 {
-    public static readonly displayName: string = "UnitOfWork";
+    public static readonly displayName: string = "UnitOfWorkEngine";
 
     private readonly registry: PersistenceRegistry = new PersistenceRegistry();
     private readonly scopeEndReporter: ScopeEndReporter;
