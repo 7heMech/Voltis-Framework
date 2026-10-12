@@ -17,6 +17,16 @@ export { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 // that would otherwise be silent no-ops. Config-load phase only.
 export { DatabaseSsl } from "@voltis/modules/Database/Config/DatabaseSsl";
 
+// Repositories — a table repository hands out the table's rows, tracked
+// by the request's unit of work; app code extends them through the
+// shared bases, staging with stage() / remove() and writing with commit().
+export { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
+export type { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/RepositoryQuery";
+export type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
+export type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
+export type { NewRow } from "@voltis/modules/Database/Orm/Types/NewRow";
+export type { FindOrFailOptions } from "@voltis/modules/Database/Orm/Types/FindOrFailOptions";
+
 // Errors — `DatabaseError` is the family base; catching it via a
 // single `{ exceptions: [DatabaseError], handler: ... }` mapping on
 // `HttpKernel` covers every database failure mode.
@@ -265,6 +275,7 @@ export type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/Da
 export type { DatabaseQueryBuildCode } from "@voltis/modules/Database/Types/DatabaseQueryBuildCode";
 export type { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
 export type { DatabaseRecordNotFoundCode } from "@voltis/modules/Database/Types/DatabaseRecordNotFoundCode";
+export type { UnitOfWorkOperation } from "@voltis/modules/Database/Types/UnitOfWorkOperation";
 export type { UnitOfWorkUnavailableReason } from "@voltis/modules/Database/Types/UnitOfWorkUnavailableReason";
 export type { UntrackedRowReason } from "@voltis/modules/Database/Types/UntrackedRowReason";
 export type { ImmutableColumnKind } from "@voltis/modules/Database/Types/ImmutableColumnKind";

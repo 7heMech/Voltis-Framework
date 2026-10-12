@@ -1,4 +1,5 @@
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 
@@ -12,8 +13,15 @@ export type PersistenceRecord = {
     readonly owner: UnitOfWorkState;
     readonly binding: PersistenceBinding;
 
-    /** The primary key as loaded, normalised the way the identity map keys it. */
-    readonly normalisedKey: string;
+    /**
+     * The primary key as loaded: the stored row the object stands for,
+     * whatever its key fields hold now.
+     */
+    readonly key: RecordedKey;
 
+    /**
+     * The object's write shape when it was loaded, or after its last
+     * commit, copied so that nothing in it changes with the object.
+     */
     readonly snapshot: WriteShape;
 };

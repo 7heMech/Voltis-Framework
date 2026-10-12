@@ -17,7 +17,7 @@ Reach for `Result` when failure is a **normal outcome** the caller should reason
 - Config lookups (the canonical demo — `ConfigRepository.tryGet`)
 - Parsers (URLs, JSON, custom DSLs)
 - Validators when the caller may want to branch rather than throw
-- Repository finders where "not found" is part of the contract (`findById`, `findByEmail`)
+- Finders of your own whose "not found" carries a typed failure the caller branches on (an account that is missing, or suspended). The framework's repository finders return `T | null` from `find()` and throw `EntityNotFoundError` from `findOrFail()` instead: absence carries no payload, and strict TypeScript already forces the null check
 - Optional resolutions where the absence of a value is meaningful
 
 In each case, failure is not exceptional — it is part of the function's vocabulary.

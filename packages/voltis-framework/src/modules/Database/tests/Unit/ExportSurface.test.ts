@@ -77,6 +77,7 @@ describe("voltis/database export surface", () => {
             "StaleEntityError",
             "StatementTimeoutError",
             "StreamIdleTimeoutError",
+            "TableRepository",
             "TransactionAbortedError",
             "TransactionOptionsInvalidError",
             "TransactionSettledError",

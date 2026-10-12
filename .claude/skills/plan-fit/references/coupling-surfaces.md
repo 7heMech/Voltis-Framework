@@ -190,6 +190,10 @@ The engine (`Database/Orm/UnitOfWork/UnitOfWork`) is a stateless singleton on `D
 
 `Database/Orm/Internal/DomainBridge` is the only Database file that imports `Domain/Internal/` (`StructuralEquality` for value comparison, `EntityIdentityProtocol` for assigning and clearing database-generated ids); Domain imports nothing from Database. Check: new ORM code compares values and assigns identities through the bridge, and Domain types (`EntityKey`, `EntityIdentityCarrier`) are imported from `Domain/Types/`, never from `Domain/Internal/`. Why it bites: a second importer spreads Domain's internal protocol across the module, and a Domain → Database import would close a cycle between two modules meant to stay one-directional.
 
+## 45. Snapshots copy what the equality judge compares by content
+
+`Database/Orm/UnitOfWork/WriteShapeSnapshot` takes every snapshot the unit of work later compares an object against, copying arrays, plain objects and `Uint8Array`s so nothing in a snapshot changes with the object; `Domain/Internal/StructuralEquality` (reached through `DomainBridge`, entry 44) compares exactly those kinds by content, and everything else by `equals()` or identity. Check: a new place that records or refreshes a snapshot (the commit's apply, tier-2 hydration) goes through `WriteShapeSnapshot.capture`; a kind `StructuralEquality` starts comparing by content is copied by the snapshot too, and a kind the snapshot copies is compared by content. Why it bites: a cell shared with the object compares equal to itself after an in-place edit, so the change is silently never written; a cell copied but compared by identity never compares equal, so every commit rewrites it.
+
 ---
 
 ## How to extend this map

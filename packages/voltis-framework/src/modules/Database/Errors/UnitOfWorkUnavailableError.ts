@@ -1,4 +1,5 @@
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import type { UnitOfWorkOperation } from "@voltis/modules/Database/Types/UnitOfWorkOperation";
 import type { UnitOfWorkUnavailableReason } from "@voltis/modules/Database/Types/UnitOfWorkUnavailableReason";
 
 /**
@@ -16,9 +17,9 @@ export class UnitOfWorkUnavailableError extends DatabaseError
     public readonly reason: UnitOfWorkUnavailableReason;
 
     /** The call that was refused, such as `stage()` or `commit()`. */
-    public readonly operation: string;
+    public readonly operation: UnitOfWorkOperation;
 
-    public constructor(reason: UnitOfWorkUnavailableReason, operation: string, options?: { cause?: unknown })
+    public constructor(reason: UnitOfWorkUnavailableReason, operation: UnitOfWorkOperation, options?: { cause?: unknown })
     {
         super(UnitOfWorkUnavailableError.messageFor(reason, operation), options);
         this.name = "UnitOfWorkUnavailableError";
@@ -26,7 +27,7 @@ export class UnitOfWorkUnavailableError extends DatabaseError
         this.operation = operation;
     }
 
-    private static messageFor(reason: UnitOfWorkUnavailableReason, operation: string): string
+    private static messageFor(reason: UnitOfWorkUnavailableReason, operation: UnitOfWorkOperation): string
     {
         if (reason === "scope-ended")
         {

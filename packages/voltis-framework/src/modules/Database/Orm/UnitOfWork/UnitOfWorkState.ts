@@ -5,11 +5,13 @@ import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/Staged
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { StagingPersistence } from "@voltis/modules/Database/Orm/Types/StagingPersistence";
 import { IdentityMap } from "@voltis/modules/Database/Orm/UnitOfWork/IdentityMap";
 import type { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import type { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
 import { StagedSet } from "@voltis/modules/Database/Orm/UnitOfWork/StagedSet";
+import { WriteShapeSnapshot } from "@voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 
 /**
@@ -80,6 +82,37 @@ export class UnitOfWorkState
     public get isEnded(): boolean
     {
         return this.ended;
+    }
+
+    /**
+     * The object this scope tracks for a loaded row: the one it already
+     * holds for the row's key, so a row read twice comes back as the same
+     * object with any changes made to it, or — the first time — the
+     * object `materialise` builds, recorded with the key it was loaded
+     * under and a snapshot of its write shape. Synchronous from the
+     * lookup to the recording, so two reads of one row resolving
+     * together still share one object.
+     */
+    public trackLoaded(binding: PersistenceBinding, key: RecordedKey, materialise: () => object): object
+    {
+        const heldObject = this.identityMap.find(binding, key.normalised);
+
+        if (heldObject !== null)
+        {
+            return heldObject;
+        }
+
+        const loadedObject = materialise();
+
+        this.registry.register(loadedObject, {
+            owner: this,
+            binding: binding,
+            key: key,
+            snapshot: WriteShapeSnapshot.capture(binding.readWriteShape(loadedObject)),
+        });
+        this.identityMap.remember(binding, key.normalised, loadedObject);
+
+        return loadedObject;
     }
 
     /**
@@ -158,8 +191,9 @@ export class UnitOfWorkState
     /**
      * Whether an object being staged or removed is new to the unit of
      * work or tracked by this scope. Refuses an object another scope
-     * owns, and one this scope tracks or has staged somewhere other than
-     * the binding names.
+     * owns, one this scope tracks or has staged somewhere other than the
+     * binding names, and an untracked object that already holds a key
+     * only the database could have given it.
      */
     private classify(stagedObject: object, binding: PersistenceBinding): StagingPersistence
     {
@@ -187,10 +221,15 @@ export class UnitOfWorkState
             UnitOfWorkState.requireSameDestination(stagedObject, stagedBinding, binding);
         }
 
-        // TODO: refuse an untracked object that already carries a
-        // database-generated key (UntrackedRowError, reason
-        // "carries-generated-key") once repositories supply the table's
-        // key facts.
+        if (binding.keyIsDatabaseGenerated && binding.readKey(stagedObject) !== null)
+        {
+            throw new UntrackedRowError(
+                "carries-generated-key",
+                PersistedSubject.tableNameOf(binding.table),
+                PersistedSubject.entityNameOf(stagedObject, binding.mapping)
+            );
+        }
+
         return "new";
     }
 

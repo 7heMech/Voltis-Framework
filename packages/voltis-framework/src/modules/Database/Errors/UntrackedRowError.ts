@@ -5,9 +5,10 @@ import type { UntrackedRowReason } from "@voltis/modules/Database/Types/Untracke
 /**
  * The unit of work refused an object it cannot place: an untracked
  * object that already carries a database-generated key (a row read with
- * the query builder, or a copy of one), an object this request tracks
- * under another repository or table, or a new object whose INSERT
- * collided with a stored row's primary key. `reason` names which.
+ * the query builder or outside any request scope, or a copy of one), an
+ * object this request already holds through another repository or
+ * table, or a new object whose INSERT collided with a stored row's
+ * primary key. `reason` names which.
  */
 export class UntrackedRowError extends DatabaseError
 {
@@ -40,12 +41,13 @@ export class UntrackedRowError extends DatabaseError
         {
             case "carries-generated-key":
                 return `The unit of work cannot write ${subject} that carries a database-generated key but was ` +
-                    `not loaded by this request: a row read with the query builder, or a copy of one. Find it ` +
-                    `through the repository and change that object instead, or create a new one.`;
+                    `not loaded by this request: a row read with the query builder or outside any request scope, or ` +
+                    `a copy of one. Find it through the repository and change that object instead, or create a new ` +
+                    `one.`;
             case "tracked-elsewhere":
-                return `The unit of work cannot write ${subject} through this repository: this request tracks the ` +
-                    `object under another repository or table, and an object is written by the repository that ` +
-                    `loaded it.`;
+                return `The unit of work cannot write ${subject} through this repository: this request already ` +
+                    `holds the object through another repository or table, where it was loaded or staged, and an ` +
+                    `object is written only where it is held.`;
             case "primary-key-collision":
                 return `Inserting ${subject} collided with a stored row's primary key: the object is new to this ` +
                     `unit of work, but a row with its key already exists. Find that row and change it, or give the ` +

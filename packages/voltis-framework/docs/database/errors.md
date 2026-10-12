@@ -719,16 +719,16 @@ Thrown by repositories and the unit of work: refusals before any SQL is sent, an
 | Extends | [`RecordNotFoundError`](#recordnotfounderror), so a mapping for that class covers repository lookups too |
 | `code` | `"database-entity-not-found"` |
 | Fields | `tableName: string`, `sql: string` (inherited) |
-| Fires when | A repository's `findOrFail()`, or a repository query's `firstOrFail()`, matched no row and no `notFound` override applied. |
+| Fires when | A repository's `findOrFail()` matched no row and neither the call's `notFound` nor an overridden `notFoundError(key)` replaced the error, or a repository query's `firstOrFail()` matched no row and was given no `notFound`. A query has no key, so `notFoundError(key)` plays no part there. |
 
 ```
 No row of table 'users' matched — statement: select "users"."id" as "c0",
-"users"."email" as "c1" from "users" where "users"."id" = $1 limit 1. Use
+"users"."email" as "c1" from "users" where "users"."id" = $1 limit $2. Use
 find() for lookups that may legitimately match nothing, or pass notFound to
 findOrFail() to throw an error of your own.
 ```
 
-**Resolution:** pass `notFound` to the call, or override the repository's `notFoundError(key)`, to throw an error of your own — a domain exception your handler maps to a 404, say. Where absence is a normal outcome, `find()` returns `null`.
+**Resolution:** pass `notFound` to the call, or override the repository's `notFoundError(key)` for its key lookups, to throw an error of your own — a domain exception your handler maps to a 404, say. Where absence is a normal outcome, `find()` returns `null`.
 
 ### `RepositoryDefinitionError`
 
@@ -736,22 +736,23 @@ findOrFail() to throw an error of your own.
 |---|---|
 | `code` | `"database-repository-definition-invalid"` |
 | Fields | `repositoryName: string` |
-| Fires when | A repository's declaration cannot work: a relation whose foreign key is missing, ambiguous or composite, a part that does not point at its root, a timestamp or version column of the wrong type, a duplicate translation naming a constraint the table lacks, or an entity without the identity protocol where the database generates its key. Refused when the declaration is first used. |
+| Fires when | A repository's declaration cannot work: a table without a primary key, a relation whose foreign key is missing, ambiguous or composite, a part that does not point at its root, a timestamp or version column of the wrong type, a duplicate translation naming a constraint the table lacks, or an entity without the identity protocol where the database generates its key. Refused when the declaration is first used. |
 
 ```
-The repository 'PostRepository' cannot work as declared: the relation 'author'
-found no foreign key from 'posts' to 'users'. Name it with belongsTo(users, {
-foreignKey: posts.authorId }).
+The repository 'AuditLogRepository' cannot work as declared: the table
+'audit_log' declares no primary key, and a repository finds, tracks and writes
+rows by their key. Declare one with .primaryKey() on a column, or the table's
+primaryKey setting for a composite key.
 ```
 
-**Resolution:** the message names the declaration and the fix — usually naming the foreign key explicitly, or correcting a column's type.
+**Resolution:** the message names the declaration and the fix — declaring a primary key, naming a foreign key explicitly, or correcting a column's type.
 
 ### `UnitOfWorkUnavailableError`
 
 | | |
 |---|---|
 | `code` | `"database-unit-of-work-unavailable"` |
-| Fields | `reason: UnitOfWorkUnavailableReason` (a union type from `voltis/database`) — `"no-scope"` or `"scope-ended"`; `operation: string` — the call that was refused |
+| Fields | `reason: UnitOfWorkUnavailableReason` (a union type from `voltis/database`) — `"no-scope"` or `"scope-ended"`; `operation: UnitOfWorkOperation` (a union type from `voltis/database`) — the call that was refused, as written: one of the unit of work's own verbs (`"stage()"`, `"commit()"`, …) or a repository read that tracks what it loads (`"find()"`, `"paginate()"`, …) |
 | Fires when | The unit of work could not serve a call. It lives in a request scope — one per HTTP request, one per console command run. Outside any scope, staging and `afterCommit()` are refused (`no-scope`), while `commit()` and `discard()` do nothing. Once the scope a call belongs to has ended — a promise or timer that outlived its request — every call is refused (`scope-ended`). |
 
 ```
@@ -787,16 +788,16 @@ singletons and caches.
 |---|---|
 | `code` | `"database-untracked-row"` |
 | Fields | `reason: UntrackedRowReason` (a union type from `voltis/database`) — `"carries-generated-key"`, `"tracked-elsewhere"` or `"primary-key-collision"`; `tableName: string`; `entityName: string \| null` |
-| Fires when | The unit of work cannot place an object: an untracked object that already carries a database-generated key — a row read with the query builder, or a copy of one (`carries-generated-key`); an object this request tracks under another repository or table (`tracked-elsewhere`); or a new object whose INSERT collided with a stored row's primary key (`primary-key-collision`). |
+| Fires when | The unit of work cannot place an object: an untracked object that already carries a database-generated key — a row read with the query builder or outside any request scope, or a copy of one (`carries-generated-key`); an object this request already holds, loaded or staged, through another repository or table (`tracked-elsewhere`); or a new object whose INSERT collided with a stored row's primary key (`primary-key-collision`). |
 
 ```
 The unit of work cannot write a row of table 'users' that carries a
 database-generated key but was not loaded by this request: a row read with the
-query builder, or a copy of one. Find it through the repository and change
-that object instead, or create a new one.
+query builder or outside any request scope, or a copy of one. Find it through
+the repository and change that object instead, or create a new one.
 ```
 
-**Resolution:** change the object the repository loaded, not a copy, and write an object through the repository that loaded it. For a collision, find the stored row and change it, or give the new object a key of its own.
+**Resolution:** change the object the repository loaded, not a copy, and write an object through the repository that holds it. For a collision, find the stored row and change it, or give the new object a key of its own.
 
 ### `RowNotPersistedError`
 
@@ -804,15 +805,16 @@ that object instead, or create a new one.
 |---|---|
 | `code` | `"database-row-not-persisted"` |
 | Fields | `tableName: string` |
-| Fires when | `persisted(row)` is called on a row made with `make()` before the commit that inserts it. |
+| Fires when | `persisted(row)` is called on a row the unit of work holds no record of: one made with `make()` before the commit that inserts it, or one read with the query builder or outside any request scope. |
 
 ```
-persisted() was called on a row of table 'users' that has not been committed
-yet: its database-filled columns do not exist until the commit that inserts
-it. Call commit() first, then persisted(row).
+persisted() was called on a row of table 'users' that the unit of work holds
+no record of, so its stored columns are not known: a row made with make()
+before the commit that inserts it, or one read with the query builder or
+outside any request scope. Call commit() first, then persisted(row).
 ```
 
-**Resolution:** call `commit()` first. Until then the row's database-filled columns — a generated key, defaults — do not exist, so the stored row's type would be a lie.
+**Resolution:** call `commit()` first. Until then the row's database-filled columns — a generated key, defaults — do not exist, so the stored row's type would be a lie. A row a repository loaded inside a request needs no `persisted()`: it is typed in full already.
 
 ### `ImmutableColumnChangedError`
 

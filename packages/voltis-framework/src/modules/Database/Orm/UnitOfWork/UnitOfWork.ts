@@ -1,12 +1,14 @@
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
 import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
 import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
+import type { UnitOfWorkOperation } from "@voltis/modules/Database/Types/UnitOfWorkOperation";
 
 /**
  * Where a unit-of-work call runs: inside a live request scope, with its
@@ -48,7 +50,7 @@ export class UnitOfWork
      * request scope, where reads return untracked objects. Refused once
      * the calling code's scope has ended.
      */
-    public stateForReading(operation: string): UnitOfWorkState | null
+    public stateForReading(operation: RepositoryReadOperation): UnitOfWorkState | null
     {
         const scope = this.resolveScope();
 
@@ -61,6 +63,15 @@ export class UnitOfWork
             case "frameless":
                 return null;
         }
+    }
+
+    /**
+     * Whether the unit of work holds a record of the object: loaded, or
+     * stored by a commit, in any request.
+     */
+    public isTracked(persistedObject: object): boolean
+    {
+        return this.registry.recordFor(persistedObject) !== null;
     }
 
     public stage(stagedObject: object, binding: PersistenceBinding): void
@@ -157,7 +168,7 @@ export class UnitOfWork
         scope.state.clear();
     }
 
-    private requireLiveState(operation: string): UnitOfWorkState
+    private requireLiveState(operation: UnitOfWorkOperation): UnitOfWorkState
     {
         const scope = this.resolveScope();
 
