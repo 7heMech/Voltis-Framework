@@ -1,10 +1,12 @@
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 
 /**
- * The foreign keys among the tables one commit writes form a cycle, so
- * no table can be written first. A cycle is accepted only when every
- * foreign key in it is declared `deferrable initially deferred`, which
- * moves the check to COMMIT.
+ * The foreign keys among the tables one commit inserts into, or deletes
+ * from, form a cycle, so no table can be written first. A key declared
+ * `deferrable initially deferred` is checked at COMMIT and orders
+ * nothing, so declaring one key in the cycle that way breaks it; a
+ * cycle among tables that are only updated needs no order and is never
+ * refused.
  */
 export class WriteOrderCycleError extends DatabaseError
 {

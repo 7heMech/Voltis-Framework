@@ -74,6 +74,26 @@ export class PrimaryKeyMatcher
     }
 
     /**
+     * The key columns whose value an object no longer holds as it was
+     * loaded — changed or emptied — in key order, compared the way keys
+     * are normalised, so a key read as a string still matches the same
+     * key held as a number.
+     */
+    public changedKeyColumns(persistedObject: object, loadedKey: RecordedKey): readonly string[]
+    {
+        return this.keyPropertyNames.filter((keyPropertyName) =>
+        {
+            const cell = Reflect.get(persistedObject, keyPropertyName) as DatabaseValue | undefined;
+            const loadedCell = loadedKey.cells[keyPropertyName];
+
+            return cell === undefined
+                || cell === null
+                || loadedCell === undefined
+                || PrimaryKeyMatcher.normaliseCell(cell) !== PrimaryKeyMatcher.normaliseCell(loadedCell);
+        });
+    }
+
+    /**
      * A finder's key argument as a recorded key: the key column's value
      * for a one-column key, or an object naming every key column — and
      * nothing else — for a composite one. Refused with `QueryBuildError`

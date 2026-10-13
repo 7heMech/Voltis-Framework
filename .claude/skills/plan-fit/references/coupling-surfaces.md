@@ -194,6 +194,10 @@ The engine (`Database/Orm/UnitOfWork/UnitOfWorkEngine`) is one process-wide inst
 
 `Database/Orm/UnitOfWork/WriteShapeSnapshot` takes every snapshot the unit of work later compares an object against, copying arrays, plain objects and `Uint8Array`s so nothing in a snapshot changes with the object; `Domain/Internal/StructuralEquality` (reached through `DomainBridge`, entry 44) compares exactly those kinds by content, and everything else by `equals()` or identity. Check: a new place that records or refreshes a snapshot (the commit's apply, tier-2 hydration) goes through `WriteShapeSnapshot.capture`; a kind `StructuralEquality` starts comparing by content is copied by the snapshot too, and a kind the snapshot copies is compared by content. Why it bites: a cell shared with the object compares equal to itself after an in-place edit, so the change is silently never written; a cell copied but compared by identity never compares equal, so every commit rewrites it.
 
+## 46. A commit's write order reads the schema's foreign keys
+
+`Database/Orm/UnitOfWork/WriteOrder` orders a commit's writes from the foreign keys of the tables it writes: `TableDefinition.foreignKeys`, each key's `target()` thunk (called at the first commit that writes the table, then cached per definition), `ColumnOwnership.ownerOf` on the first target column to find the referenced definition, and `deferrable` (`initially deferred` keys order nothing). Tables are compared by `TableDefinition` identity, so an `alias()` reference's columns resolve to their table. Check: a change to how a foreign key records its target, or to which references `ColumnOwnership` registers, keeps `WriteOrder` able to find the referenced table; a new deferrability state is classified there; `CommitPlanner` stays the only caller. Why it bites: a target the order cannot resolve orders nothing, so a parent row can be written after its child and the INSERT fails on the foreign key at the database instead of being ordered correctly.
+
 ---
 
 ## How to extend this map

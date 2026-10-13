@@ -261,6 +261,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
                 table: root.table.$definition,
                 readWriteShape: (persistedObject) => root.readWriteShape(persistedObject),
                 readKey: (persistedObject) => keyMatcher.readKey(persistedObject),
+                changedKeyColumns: (persistedObject, loadedKey) => keyMatcher.changedKeyColumns(persistedObject, loadedKey),
                 keyIsDatabaseGenerated: keyMatcher.isDatabaseGenerated,
             };
         }

@@ -6,7 +6,9 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  * against: a copy sharing nothing the object can change in place. A
  * JSON document, an array or a byte array held by reference would change
  * along with the object, so an edit made inside the cell would compare
- * equal to its own snapshot and never be written.
+ * equal to its own snapshot and never be written. A commit's plan copies
+ * the values it writes the same way, so an edit made while the commit
+ * runs cannot change them.
  *
  * It copies what `StructuralEquality` compares by content — arrays,
  * plain objects and `Uint8Array`s — so an unchanged copy still compares

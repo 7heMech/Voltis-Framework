@@ -127,6 +127,16 @@ export class DatabaseManager
         return builtConnection;
     }
 
+    /**
+     * The name `connection()` resolves to when given none. Throws
+     * `DatabaseNotConfiguredError` when the app declares no default
+     * connection.
+     */
+    public defaultConnectionName(): string
+    {
+        return this.requireDefaultConnectionName();
+    }
+
     /** The names declared in `database.connections`, in config order. */
     public configuredConnectionNames(): readonly string[]
     {

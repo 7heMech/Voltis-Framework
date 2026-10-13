@@ -1,12 +1,16 @@
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
+import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
+import { CommitPlanner } from "@voltis/modules/Database/Orm/UnitOfWork/CommitPlanner";
 import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
 import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
+import { WriteOrder } from "@voltis/modules/Database/Orm/UnitOfWork/WriteOrder";
+import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 import type { UnitOfWorkOperation } from "@voltis/modules/Database/Types/UnitOfWorkOperation";
 
@@ -47,10 +51,12 @@ export class UnitOfWorkEngine
 
     private readonly registry: PersistenceRegistry = new PersistenceRegistry();
     private readonly scopeEndReporter: ScopeEndReporter;
+    private readonly commitPlanner: CommitPlanner;
 
     public constructor(settings: UnitOfWorkSettings)
     {
         this.scopeEndReporter = new ScopeEndReporter(settings, this.registry);
+        this.commitPlanner = new CommitPlanner(new WriteOrder());
     }
 
     /**
@@ -117,10 +123,20 @@ export class UnitOfWorkEngine
             throw new UnitOfWorkUnavailableError("scope-ended", "commit()");
         }
 
-        // TODO: plan, execute and apply the staged writes, then run the
-        // after-commit callbacks — the commit pipeline lands with the
-        // planner and the executor.
-        throw new Error("commit() inside a request scope is not implemented yet.");
+        const state = scope.state;
+
+        await state.commitInTurn(async () =>
+        {
+            // Planned when its turn comes, so it takes what is staged by
+            // then; anything staged later waits for the next commit.
+            this.commitPlanner.plan(state.stagedSet.entries(), state, UnitOfWorkEngine.connectionNameOf);
+
+            // TODO: execute the plan in its transaction shape, apply it
+            // once the work stands, and run the after-commit callbacks —
+            // lands with the commit executor. Planning alone runs until
+            // then, so its refusals already fire before any SQL.
+            throw new Error("commit() planned the staged writes, but executing them is not implemented yet.");
+        });
     }
 
     public async transactional<ResultType>(
@@ -174,6 +190,15 @@ export class UnitOfWorkEngine
         }
 
         scope.state.clear();
+    }
+
+    /**
+     * The connection a table's writes go through: its own setting, or
+     * the default connection.
+     */
+    private static connectionNameOf(table: TableDefinition): string
+    {
+        return table.connection ?? getGlobalDatabaseManager().defaultConnectionName();
     }
 
     private requireLiveState(operation: UnitOfWorkOperation): UnitOfWorkState

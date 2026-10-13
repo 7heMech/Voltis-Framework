@@ -6,7 +6,7 @@ import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowE
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
-import type { StagingPersistence } from "@voltis/modules/Database/Orm/Types/StagingPersistence";
+import type { StagingClassification } from "@voltis/modules/Database/Orm/Types/StagingClassification";
 import { IdentityMap } from "@voltis/modules/Database/Orm/UnitOfWork/IdentityMap";
 import type { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import type { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
@@ -40,6 +40,10 @@ export class UnitOfWorkState
     private readonly scopeEndReporter: ScopeEndReporter;
     private readonly pendingAfterCommitCallbacks: TransactionHook[] = [];
     private ended: boolean = false;
+
+    // The commit this scope started last, which the next one waits for;
+    // `null` until the first.
+    private latestCommit: Promise<void> | null = null;
 
     private constructor(registry: PersistenceRegistry, scopeEndReporter: ScopeEndReporter)
     {
@@ -128,13 +132,37 @@ export class UnitOfWorkState
     /** Stages an object's removal, or drops a new object's staged insert. */
     public remove(stagedObject: object, binding: PersistenceBinding): void
     {
-        this.stagedSet.remove(stagedObject, binding, this.classify(stagedObject, binding));
+        this.stagedSet.remove(stagedObject, binding, this.classify(stagedObject, binding).persistence);
     }
 
     /** Takes an object out of the next commit; it stays tracked. */
     public unstage(stagedObject: object): void
     {
         this.stagedSet.unstage(stagedObject);
+    }
+
+    /**
+     * Runs a commit once every commit this scope started before it has
+     * settled, however each ended, so a request's commits run one at a
+     * time, in the order they were called.
+     */
+    public async commitInTurn(commitWork: () => Promise<void>): Promise<void>
+    {
+        const previousCommit = this.latestCommit;
+        const thisCommit = (async (): Promise<void> =>
+        {
+            if (previousCommit !== null)
+            {
+                // Its outcome is its own caller's to handle; this commit
+                // only waits for it to finish.
+                await Promise.allSettled([previousCommit]);
+            }
+
+            await commitWork();
+        })();
+
+        this.latestCommit = thisCommit;
+        await thisCommit;
     }
 
     public queueAfterCommit(callback: TransactionHook): void
@@ -189,13 +217,14 @@ export class UnitOfWorkState
     }
 
     /**
-     * Whether an object being staged or removed is new to the unit of
-     * work or tracked by this scope. Refuses an object another scope
-     * owns, one this scope tracks or has staged somewhere other than the
-     * binding names, and an untracked object that already holds a key
-     * only the database could have given it.
+     * Whether an object being staged, removed or committed is new to the
+     * unit of work or tracked by this scope, with the record this scope
+     * holds for a tracked one. Refuses an object another scope owns, one
+     * this scope tracks or has staged somewhere other than the binding
+     * names, and an untracked object that already holds a key only the
+     * database could have given it.
      */
-    private classify(stagedObject: object, binding: PersistenceBinding): StagingPersistence
+    public classify(stagedObject: object, binding: PersistenceBinding): StagingClassification
     {
         const record = this.registry.recordFor(stagedObject);
 
@@ -211,7 +240,7 @@ export class UnitOfWorkState
 
             UnitOfWorkState.requireSameDestination(stagedObject, record.binding, binding);
 
-            return "tracked";
+            return { persistence: "tracked", record: record };
         }
 
         const stagedBinding = this.stagedSet.bindingFor(stagedObject);
@@ -230,7 +259,7 @@ export class UnitOfWorkState
             );
         }
 
-        return "new";
+        return { persistence: "new" };
     }
 
     private static requireSameDestination(

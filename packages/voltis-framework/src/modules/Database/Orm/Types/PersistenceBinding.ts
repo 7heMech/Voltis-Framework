@@ -26,6 +26,12 @@ export type PersistenceBinding = {
     readonly readKey: (persistedObject: object) => RecordedKey | null;
 
     /**
+     * The key columns whose value an object no longer holds as it was
+     * loaded — changed or emptied — in key order.
+     */
+    readonly changedKeyColumns: (persistedObject: object, loadedKey: RecordedKey) => readonly string[];
+
+    /**
      * Whether the database generates the table's key, so an object
      * cannot hold one unless it came from the database.
      */
