@@ -74,6 +74,20 @@ export class PrimaryKeyMatcher
     }
 
     /**
+     * The key columns an object holds no value in — absent or null — in
+     * key order.
+     */
+    public emptyKeyColumns(persistedObject: object): readonly string[]
+    {
+        return this.keyPropertyNames.filter((keyPropertyName) =>
+        {
+            const cell = Reflect.get(persistedObject, keyPropertyName) as DatabaseValue | undefined;
+
+            return cell === undefined || cell === null;
+        });
+    }
+
+    /**
      * The key columns whose value an object no longer holds as it was
      * loaded — changed or emptied — in key order, compared the way keys
      * are normalised, so a key read as a string still matches the same

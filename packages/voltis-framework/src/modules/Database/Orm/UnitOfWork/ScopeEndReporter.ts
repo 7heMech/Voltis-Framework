@@ -2,7 +2,6 @@ import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome"
 import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import type { PersistenceRecord } from "@voltis/modules/Database/Orm/Types/PersistenceRecord";
-import type { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import type { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import { log } from "@voltis/modules/Logging/Helpers/log";
@@ -23,12 +22,10 @@ export class ScopeEndReporter
     public static readonly displayName: string = "ScopeEndReporter";
 
     private readonly settings: UnitOfWorkSettings;
-    private readonly registry: PersistenceRegistry;
 
-    public constructor(settings: UnitOfWorkSettings, registry: PersistenceRegistry)
+    public constructor(settings: UnitOfWorkSettings)
     {
         this.settings = settings;
-        this.registry = registry;
     }
 
     public report(state: UnitOfWorkState, outcome: ScopeOutcome): void
@@ -76,21 +73,11 @@ export class ScopeEndReporter
         const changedObjectsByTable: Record<string, number> = {};
         let changedObjectCount = 0;
 
-        for (const trackedObject of state.identityMap.trackedObjects())
+        for (const { trackedObject, record } of state.identityMap.trackedEntries())
         {
             if (state.stagedSet.operationFor(trackedObject) !== null)
             {
                 continue;
-            }
-
-            const record = this.registry.recordFor(trackedObject);
-
-            if (record === null)
-            {
-                throw new Error(
-                    "The identity map holds an object the persistence registry has no record of — every tracked " +
-                    "object is recorded when it is tracked, so the two have drifted apart."
-                );
             }
 
             if (ScopeEndReporter.hasChangedSinceSnapshot(trackedObject, record) === false)

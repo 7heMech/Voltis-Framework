@@ -55,7 +55,7 @@ export class UnitOfWorkEngine
 
     public constructor(settings: UnitOfWorkSettings)
     {
-        this.scopeEndReporter = new ScopeEndReporter(settings, this.registry);
+        this.scopeEndReporter = new ScopeEndReporter(settings);
         this.commitPlanner = new CommitPlanner(new WriteOrder());
     }
 

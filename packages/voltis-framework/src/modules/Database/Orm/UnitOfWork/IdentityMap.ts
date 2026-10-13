@@ -1,18 +1,21 @@
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
+import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
 import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
 
 /**
  * One request scope's tracked objects, keyed by what each is tracked as,
  * its table and its normalised primary key, so a row read twice in one
- * request comes back as the same object. Holds its objects strongly
- * until the scope ends or `clear()` drops them.
+ * request comes back as the same object. Each is held as its entry, the
+ * one the persistence registry holds, so every object here comes with
+ * its record. Holds its entries strongly until the scope ends or
+ * `clear()` drops them.
  */
 export class IdentityMap
 {
     public static readonly displayName: string = "IdentityMap";
 
-    private readonly objectsByMapping: Map<PersistenceMapping, Map<TableDefinition, Map<string, object>>> = new Map();
+    private readonly entriesByMapping: Map<PersistenceMapping, Map<TableDefinition, Map<string, TrackedObjectEntry>>> = new Map();
     private trackedObjectCount: number = 0;
 
     /** The number of objects held. */
@@ -24,84 +27,79 @@ export class IdentityMap
     /** The object tracked for this key, or `null` when this request holds none. */
     public find(binding: PersistenceBinding, normalisedKey: string): object | null
     {
-        return this.objectsByMapping.get(binding.mapping)?.get(binding.table)?.get(normalisedKey) ?? null;
+        return this.entriesByMapping.get(binding.mapping)?.get(binding.table)?.get(normalisedKey)?.trackedObject ?? null;
     }
 
     /**
-     * Tracks an object under its key. One key holds one object for the
-     * whole scope, so tracking a second object under a key that already
-     * holds one is a framework bug, refused loudly: the caller must
-     * answer from `find()` first.
+     * The object tracked for this key: the one held, or — only when none
+     * is — the one `createEntry` tracks now, which is then held for the
+     * rest of the scope. One key holds one object.
      */
-    public remember(binding: PersistenceBinding, normalisedKey: string, trackedObject: object): void
+    public objectFor(binding: PersistenceBinding, normalisedKey: string, createEntry: () => TrackedObjectEntry): object
     {
-        const objectsByKey = this.objectsByKeyFor(binding);
-        const heldObject = objectsByKey.get(normalisedKey);
+        const entriesByKey = this.entriesByKeyFor(binding);
+        const heldEntry = entriesByKey.get(normalisedKey);
 
-        if (heldObject === trackedObject)
+        if (heldEntry !== undefined)
         {
-            return;
+            return heldEntry.trackedObject;
         }
 
-        if (heldObject !== undefined)
-        {
-            throw new Error(
-                "The identity map already holds another object for this key — one key holds one object per " +
-                "request scope, so the caller must answer from find() before tracking."
-            );
-        }
+        const createdEntry = createEntry();
 
-        objectsByKey.set(normalisedKey, trackedObject);
+        entriesByKey.set(normalisedKey, createdEntry);
         this.trackedObjectCount += 1;
+
+        return createdEntry.trackedObject;
     }
 
     /** Stops tracking the object held for this key, if any. */
     public forget(binding: PersistenceBinding, normalisedKey: string): void
     {
-        const objectsByKey = this.objectsByMapping.get(binding.mapping)?.get(binding.table);
+        const entriesByKey = this.entriesByMapping.get(binding.mapping)?.get(binding.table);
 
-        if (objectsByKey?.delete(normalisedKey) === true)
+        if (entriesByKey?.delete(normalisedKey) === true)
         {
             this.trackedObjectCount -= 1;
         }
     }
 
-    /** Every object held, in no particular order. */
-    public *trackedObjects(): IterableIterator<object>
+    /** Every entry held, in no particular order. */
+    public *trackedEntries(): IterableIterator<TrackedObjectEntry>
     {
-        for (const objectsByTable of this.objectsByMapping.values())
+        for (const entriesByTable of this.entriesByMapping.values())
         {
-            for (const objectsByKey of objectsByTable.values())
+            for (const entriesByKey of entriesByTable.values())
             {
-                yield* objectsByKey.values();
+                yield* entriesByKey.values();
             }
         }
     }
 
     public clear(): void
     {
-        this.objectsByMapping.clear();
+        this.entriesByMapping.clear();
         this.trackedObjectCount = 0;
     }
 
-    private objectsByKeyFor(binding: PersistenceBinding): Map<string, object>
+    private entriesByKeyFor(binding: PersistenceBinding): Map<string, TrackedObjectEntry>
     {
-        let objectsByTable = this.objectsByMapping.get(binding.mapping);
+        let entriesByTable = this.entriesByMapping.get(binding.mapping);
 
-        if (objectsByTable === undefined)
+        if (entriesByTable === undefined)
         {
-            objectsByTable = new Map();
-            this.objectsByMapping.set(binding.mapping, objectsByTable);
+            entriesByTable = new Map();
+            this.entriesByMapping.set(binding.mapping, entriesByTable);
         }
 
-        let objectsByKey = objectsByTable.get(binding.table);
+        let entriesByKey = entriesByTable.get(binding.table);
 
-        if (objectsByKey === undefined)
+        if (entriesByKey === undefined)
         {
-            objectsByKey = new Map();
-            objectsByTable.set(binding.table, objectsByKey);
+            entriesByKey = new Map();
+            entriesByTable.set(binding.table, entriesByKey);
         }
 
-        return objectsByKey;
+        return entriesByKey;
     }
 }

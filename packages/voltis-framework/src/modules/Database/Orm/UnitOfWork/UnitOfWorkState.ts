@@ -99,24 +99,23 @@ export class UnitOfWorkState
      */
     public trackLoaded(binding: PersistenceBinding, key: RecordedKey, materialise: () => object): object
     {
-        const heldObject = this.identityMap.find(binding, key.normalised);
-
-        if (heldObject !== null)
+        return this.identityMap.objectFor(binding, key.normalised, () =>
         {
-            return heldObject;
-        }
+            const loadedObject = materialise();
+            const entry = {
+                trackedObject: loadedObject,
+                record: {
+                    owner: this,
+                    binding: binding,
+                    key: key,
+                    snapshot: WriteShapeSnapshot.capture(binding.readWriteShape(loadedObject)),
+                },
+            };
 
-        const loadedObject = materialise();
+            this.registry.register(entry);
 
-        this.registry.register(loadedObject, {
-            owner: this,
-            binding: binding,
-            key: key,
-            snapshot: WriteShapeSnapshot.capture(binding.readWriteShape(loadedObject)),
+            return entry;
         });
-        this.identityMap.remember(binding, key.normalised, loadedObject);
-
-        return loadedObject;
     }
 
     /**

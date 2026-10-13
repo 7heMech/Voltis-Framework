@@ -1,5 +1,6 @@
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
+import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
@@ -280,9 +281,16 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
 
         if (key === null)
         {
-            throw new Error(
-                `A row read from '${this.tableName}' holds no complete primary key — every key column of a stored ` +
-                `row is NOT NULL, so the row cannot be tracked.`
+            // A table that has the key its declaration names never stores
+            // a row without it, so the two disagree.
+            const emptyColumns = this.keyMatcher.emptyKeyColumns(row).map((columnPropertyName) => `'${columnPropertyName}'`);
+
+            throw new RepositoryDefinitionError(
+                this.repositoryName,
+                `a row read from table '${this.tableName}' has no value in its primary-key ` +
+                `${emptyColumns.length === 1 ? "column" : "columns"} ${emptyColumns.join(", ")}, so the table in ` +
+                `the database does not have the primary key its declaration names. A repository finds and tracks ` +
+                `rows by their key: declare the key the table really has, or give the table that key in the database.`
             );
         }
 
@@ -343,13 +351,19 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
         }
     }
 
+    /** The repository's class name, read in a way minification cannot mangle. */
+    private get repositoryName(): string
+    {
+        return readConstructorName(this.root().constructor);
+    }
+
     private get keyMatcher(): PrimaryKeyMatcher
     {
         const root = this.root();
 
         if (root.keyMatcherMemo === null)
         {
-            root.keyMatcherMemo = new PrimaryKeyMatcher(root.table, readConstructorName(root.constructor));
+            root.keyMatcherMemo = new PrimaryKeyMatcher(root.table, root.repositoryName);
         }
 
         return root.keyMatcherMemo;

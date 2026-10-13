@@ -736,7 +736,7 @@ findOrFail() to throw an error of your own.
 |---|---|
 | `code` | `"database-repository-definition-invalid"` |
 | Fields | `repositoryName: string` |
-| Fires when | A repository's declaration cannot work: a table without a primary key, a relation whose foreign key is missing, ambiguous or composite, a part that does not point at its root, a timestamp or version column of the wrong type, a duplicate translation naming a constraint the table lacks, or an entity without the identity protocol where the database generates its key. Refused when the declaration is first used. |
+| Fires when | A repository's declaration cannot work: a table without a primary key, a relation whose foreign key is missing, ambiguous or composite, a part that does not point at its root, a timestamp or version column of the wrong type, a duplicate translation naming a constraint the table lacks, or an entity without the identity protocol where the database generates its key. Refused when the declaration is first used. Also refused at a read inside a request scope that returns a row with no value in a declared primary-key column: the table in the database does not have the key its declaration names, so the row cannot be tracked. |
 
 ```
 The repository 'AuditLogRepository' cannot work as declared: the table
