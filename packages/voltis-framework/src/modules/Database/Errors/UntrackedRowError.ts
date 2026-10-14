@@ -7,8 +7,9 @@ import type { UntrackedRowReason } from "@voltis/modules/Database/Types/Untracke
  * object that already carries a database-generated key (a row read with
  * the query builder or outside any request scope, or a copy of one), an
  * object this request already holds through another repository or
- * table, or a new object whose INSERT collided with a stored row's
- * primary key. `reason` names which.
+ * table, a part an aggregate holds that belongs to another owner, or a
+ * new object whose INSERT collided with a stored row's primary key.
+ * `reason` names which.
  */
 export class UntrackedRowError extends DatabaseError
 {
@@ -48,6 +49,11 @@ export class UntrackedRowError extends DatabaseError
                 return `The unit of work cannot write ${subject} through this repository: this request already ` +
                     `holds the object through another repository or table, where it was loaded or staged, and an ` +
                     `object is written only where it is held.`;
+            case "part-owned-elsewhere":
+                return `The unit of work cannot write ${subject} as a part where it is now held: it was loaded as ` +
+                    `a part of another owner, or of another of its owner's parts, or this commit already writes it ` +
+                    `as a part. A part belongs to one owner: remove it from the owner that holds it, and give the ` +
+                    `new owner a new part instead.`;
             case "primary-key-collision":
                 return `Inserting ${subject} collided with a stored row's primary key: the object is new to this ` +
                     `unit of work, but a row with its key already exists. Find that row and change it, or give the ` +

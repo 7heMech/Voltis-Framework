@@ -26,8 +26,11 @@ export class PrimaryKeyMatcher
      */
     public readonly isDatabaseGenerated: boolean;
 
+    /** The key's columns, by property name, in key order. */
+    public readonly keyPropertyNames: readonly string[];
+
     private readonly table: AnyTable;
-    private readonly keyPropertyNames: readonly string[];
+    private readonly repositoryName: string;
 
     public constructor(table: AnyTable, repositoryName: string)
     {
@@ -44,6 +47,7 @@ export class PrimaryKeyMatcher
         }
 
         this.table = table;
+        this.repositoryName = repositoryName;
         this.keyPropertyNames = definition.primaryKey;
         this.isDatabaseGenerated = definition.columns.some(
             (column) => definition.primaryKey.includes(column.propertyName) && column.definition.isGenerated
@@ -74,17 +78,37 @@ export class PrimaryKeyMatcher
     }
 
     /**
-     * The key columns an object holds no value in — absent or null — in
-     * key order.
+     * The key of a row read from the table. Refused with
+     * `RepositoryDefinitionError` when the row has no value in a key
+     * column, naming only the empty columns: a table that has the key its
+     * declaration names never stores such a row, so the two disagree.
      */
-    public emptyKeyColumns(persistedObject: object): readonly string[]
+    public requireStoredRowKey(row: object): RecordedKey
     {
-        return this.keyPropertyNames.filter((keyPropertyName) =>
-        {
-            const cell = Reflect.get(persistedObject, keyPropertyName) as DatabaseValue | undefined;
+        const key = this.readKey(row);
 
-            return cell === undefined || cell === null;
-        });
+        if (key === null)
+        {
+            const emptyColumns = this.keyPropertyNames
+                .filter((keyPropertyName) =>
+                {
+                    const cell = Reflect.get(row, keyPropertyName) as DatabaseValue | undefined;
+
+                    return cell === undefined || cell === null;
+                })
+                .map((columnPropertyName) => `'${columnPropertyName}'`);
+
+            throw new RepositoryDefinitionError(
+                this.repositoryName,
+                `a row read from table '${PersistedSubject.tableNameOf(this.table.$definition)}' has no value in its ` +
+                `primary-key ${emptyColumns.length === 1 ? "column" : "columns"} ${emptyColumns.join(", ")}, so the ` +
+                `table in the database does not have the primary key its declaration names. A repository finds and ` +
+                `tracks rows by their key: declare the key the table really has, or give the table that key in the ` +
+                `database.`
+            );
+        }
+
+        return key;
     }
 
     /**

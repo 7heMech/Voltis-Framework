@@ -36,8 +36,9 @@ export class PersistedSubject
     }
 
     /**
-     * The entity class name of an object tracked as an aggregate root,
-     * read in a way minification cannot mangle, or `null` for a row.
+     * The class name of an object an aggregate repository tracks, its
+     * root or one of its parts, read in a way minification cannot
+     * mangle, or `null` for a row.
      */
     public static entityNameOf(persistedObject: object, mapping: PersistenceMapping): string | null
     {

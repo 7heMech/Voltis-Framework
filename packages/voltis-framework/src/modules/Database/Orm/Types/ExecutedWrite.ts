@@ -5,7 +5,8 @@ import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 /**
  * A planned write once its statement has run and the answer matched the
  * plan: an INSERT with the row it returned and the whole key that row
- * holds, an UPDATE that changed its one row, or a DELETE. A commit's
+ * holds, an UPDATE that changed its one row, a DELETE of a removed row,
+ * or the DELETE of the part rows a removed owner held. A commit's
  * statements produce one for each write they ran.
  */
 export type ExecutedWrite =
@@ -22,4 +23,8 @@ export type ExecutedWrite =
     | {
         readonly operation: "delete";
         readonly write: Extract<PlannedWrite, { readonly operation: "delete" }>;
+    }
+    | {
+        readonly operation: "delete-parts";
+        readonly write: Extract<PlannedWrite, { readonly operation: "delete-parts" }>;
     };

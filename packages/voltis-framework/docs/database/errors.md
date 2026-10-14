@@ -357,6 +357,7 @@ The `ValidationException` renders as the same 422 the rule gives — copy the ru
 - **A deferred unique constraint fails at `COMMIT`,** so only a catch outside the transaction sees it. Under serialisable isolation, losing the race can surface as a retryable [`SerializationFailureError`](#serializationfailureerror) instead.
 - **Skipping a duplicate needs no pre-check:** `insert(users).values({ email, name }).onConflict(users.email).doNothing().returning(users.id).first()` resolves to `null` when the email was already taken — see [Upserts and merge](./query-builder/upserts-and-merge.md#donothing-and-onconflictdonothing). Under the default read-committed isolation it aborts nothing; a conflict on another unique constraint still raises, and under repeatable read or serialisable a conflict with a row the snapshot cannot see raises a `SerializationFailureError`.
 - **`.exists()` has the same window, and only a foreign key closes it.** With one, a write that references a row deleted after the check fails with a plain `QueryExecutionError`, SQLSTATE `23503`. Without one, the write succeeds.
+- **A repository can translate it for you.** Name the key with `duplicateOf()` in the repository's `duplicates`, and a commit's write that breaks it throws the error the translation returns, with the violation as its `cause`. A table with translations has its rows inserted one per statement, so the violation names the object that caused it. A new object whose INSERT meets a stored row's primary key throws [`UntrackedRowError`](#untrackedrowerror) (`primary-key-collision`) instead.
 
 ### `EmptyResultError`
 
@@ -747,7 +748,7 @@ findOrFail() to throw an error of your own.
 |---|---|
 | `code` | `"database-repository-definition-invalid"` |
 | Fields | `repositoryName: string` |
-| Fires when | A repository's declaration cannot work: a table without a primary key, a relation whose foreign key is missing, ambiguous or composite, a part that does not point at its root, a timestamp or version column of the wrong type, a duplicate translation naming a constraint the table lacks, or an entity without the identity protocol where the database generates its key. Refused when the declaration is first used. Also refused at a read inside a request scope that returns a row with no value in a declared primary-key column: the table in the database does not have the key its declaration names, so the row cannot be tracked. |
+| Fires when | A repository's declaration cannot work: a table without a primary key; a relation whose foreign key is missing, ambiguous or composite; a timestamp or version column of the wrong type; parts declared with `parts()` over another table than the repository's; a part that does not point at its owner the way the commit relies on — its `via` column must be a NOT NULL column of the part's own table, with a foreign key to the owner's one-column primary key that is not checked only at `COMMIT`, outside the part table's own primary key, and the part's table must be on its owner's connection; or a `duplicateOf()` that names a column of another table, columns that no unique constraint, unique index or primary key of the table covers exactly, or a key another translation already names. Refused when the declaration is first used. At a commit, before any SQL: a new object that does not extend `Entity` on a table whose key the database generates, since the identity protocol is how an inserted object takes its key; and a new entity whose id is pending over a composite key, over a key column not read as a string or a number, or over a key column the database does not fill (neither generated nor given a default). At a read: a row read inside a request scope with no value in a declared primary-key column, since the table in the database does not have the key its declaration names; and an `ownsOne()` part whose owner has several rows in the part's table. |
 
 ```
 The repository 'AuditLogRepository' cannot work as declared: the table
@@ -798,8 +799,8 @@ singletons and caches.
 | | |
 |---|---|
 | `code` | `"database-untracked-row"` |
-| Fields | `reason: UntrackedRowReason` (a union type from `voltis/database`) — `"carries-generated-key"`, `"tracked-elsewhere"` or `"primary-key-collision"`; `tableName: string`; `entityName: string \| null` |
-| Fires when | The unit of work cannot place an object: an untracked object that already carries a database-generated key — a row read with the query builder or outside any request scope, or a copy of one (`carries-generated-key`); an object this request already holds, loaded or staged, through another repository or table (`tracked-elsewhere`); or a new object whose INSERT collided with a stored row's primary key (`primary-key-collision`). |
+| Fields | `reason: UntrackedRowReason` (a union type from `voltis/database`) — `"carries-generated-key"`, `"tracked-elsewhere"`, `"part-owned-elsewhere"` or `"primary-key-collision"`; `tableName: string`; `entityName: string \| null` |
+| Fires when | The unit of work cannot place an object: an untracked object that already carries a database-generated key — a row read with the query builder or outside any request scope, or a copy of one (`carries-generated-key`); an object this request already holds, loaded or staged, through another repository or table (`tracked-elsewhere`); a part an aggregate holds that was loaded as a part of another owner, or of another of its owner's parts, or that the commit already writes as a part (`part-owned-elsewhere`); or a new object whose INSERT collided with a stored row's primary key (`primary-key-collision`). |
 
 ```
 The unit of work cannot write a row of table 'users' that carries a
@@ -808,7 +809,7 @@ query builder or outside any request scope, or a copy of one. Find it through
 the repository and change that object instead, or create a new one.
 ```
 
-**Resolution:** change the object the repository loaded, not a copy, and write an object through the repository that holds it. For a collision, find the stored row and change it, or give the new object a key of its own.
+**Resolution:** change the object the repository loaded, not a copy, and write an object through the repository that holds it. To move a part to another owner, remove it from the owner that holds it and give the new owner a new part. For a collision, find the stored row and change it, or give the new object a key of its own.
 
 ### `RowNotPersistedError`
 

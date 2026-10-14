@@ -12,11 +12,13 @@ type CyclePolicy = "refuse" | "break-by-name";
  * The order a commit's writes go out in, set by the foreign keys among
  * the tables it writes: INSERTs first, a referenced table's before
  * those of the tables that reference it; then UPDATEs, in the same
- * table order; then DELETEs, the referencing tables' first. Tables no
- * foreign key relates go by name, so two commits writing the same
- * tables reach them in the same order. Within a table, writes keep their
- * staging order, so a self-referencing table writes a parent first when
- * it was staged first.
+ * table order; then DELETEs, the referencing tables' first, since that
+ * phase orders its tables the same way and then reverses them. Tables
+ * no foreign key relates go by name (reversed, in the DELETE phase), so
+ * two commits writing the same tables reach them in the same order.
+ * Within a table, writes keep their staging order, so a
+ * self-referencing table writes a parent first when it was staged
+ * first.
  *
  * A foreign key declared `deferrable initially deferred` is checked at
  * COMMIT, so it orders nothing. A cycle of the others is refused with
@@ -37,7 +39,9 @@ export class WriteOrder
     {
         const inserts = writes.filter((write) => write.operation === "insert");
         const updates = writes.filter((write) => write.operation === "update");
-        const deletes = writes.filter((write) => write.operation === "delete");
+        // A removal's part rows go in the DELETE phase, ordered by their
+        // tables like any other DELETE: parts before their owners.
+        const deletes = writes.filter((write) => write.operation === "delete" || write.operation === "delete-parts");
 
         return [
             ...WriteOrder.inTableOrder(inserts, this.orderTables(WriteOrder.tablesOf(inserts), "refuse")),

@@ -1,7 +1,9 @@
 import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
+import type { DuplicateTranslator } from "@voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
 import type { AppliedInsertedRow } from "@voltis/modules/Database/Orm/Types/AppliedInsertedRow";
+import type { OwnedPartBinding } from "@voltis/modules/Database/Orm/Types/OwnedPartBinding";
 import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
@@ -33,6 +35,12 @@ export type PersistenceBinding = {
     readonly readKey: (persistedObject: object) => RecordedKey | null;
 
     /**
+     * Reads the primary key off a row the database returned, or `null`
+     * when the row lacks a key cell.
+     */
+    readonly readStoredKey: (storedRow: DatabaseRow) => RecordedKey | null;
+
+    /**
      * The key columns whose value an object no longer holds as it was
      * loaded — changed or emptied — in key order.
      */
@@ -54,9 +62,33 @@ export type PersistenceBinding = {
      * Brings a newly inserted object up to date with the row its INSERT
      * returned — a row takes the key and the columns the database
      * filled, an entity its identity — without undoing a change made to
-     * the object after its INSERT was planned, which `sentValues`, what
-     * the INSERT sent, tells apart. Returns the undo for a rollback that
-     * undoes the INSERT, and the write shape the database now stores.
+     * the object after its INSERT was planned, which `plannedWriteShape`,
+     * its write shape when planned, tells apart. Returns the undo for a
+     * rollback that undoes the INSERT, and the write shape its snapshot
+     * records.
      */
-    readonly applyInsertedRow: (persistedObject: object, storedRow: DatabaseRow, sentValues: WriteShape) => AppliedInsertedRow;
+    readonly applyInsertedRow: (
+        persistedObject: object,
+        storedRow: DatabaseRow,
+        plannedWriteShape: WriteShape
+    ) => AppliedInsertedRow;
+
+    /**
+     * Refuses, before any SQL, a new object that cannot be inserted as
+     * declared — an entity without the identity protocol whose key the
+     * database generates, for one. A row always passes.
+     */
+    readonly requireInsertable: (persistedObject: object) => void;
+
+    /**
+     * The parts this binding's objects own, each with its own binding: an
+     * aggregate root's or a part's declared parts, and none for a row.
+     */
+    readonly ownedParts: readonly OwnedPartBinding[];
+
+    /**
+     * Decides which error a commit throws when writing one of this
+     * binding's objects breaks a unique key.
+     */
+    readonly duplicates: DuplicateTranslator;
 };

@@ -17,10 +17,18 @@ export { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 // that would otherwise be silent no-ops. Config-load phase only.
 export { DatabaseSsl } from "@voltis/modules/Database/Config/DatabaseSsl";
 
-// Repositories — a table repository hands out the table's rows, tracked
-// by the request's unit of work; app code extends them through the
-// shared bases, staging with stage() / remove() and writing with commit().
+// Repositories — a table repository hands out the table's rows, an
+// aggregate repository its aggregate roots with the parts they own; both
+// are tracked by the request's unit of work. App code extends them
+// through the shared bases, staging with stage() / remove() and writing
+// with commit(). parts() / ownsMany() / ownsOne() declare an aggregate's
+// parts, and duplicateOf() turns a unique violation into the app's error.
+export { AggregateRepository } from "@voltis/modules/Database/Orm/Repositories/AggregateRepository";
 export { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
+export { parts } from "@voltis/modules/Database/Orm/Helpers/parts";
+export { ownsMany } from "@voltis/modules/Database/Orm/Helpers/ownsMany";
+export { ownsOne } from "@voltis/modules/Database/Orm/Helpers/ownsOne";
+export { duplicateOf } from "@voltis/modules/Database/Orm/Helpers/duplicateOf";
 export type { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/RepositoryQuery";
 export type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 export type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";

@@ -1,6 +1,8 @@
 import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
 import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { PartMembership } from "@voltis/modules/Database/Orm/Parts/PartMembership";
+import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
 import type { PersistenceRecord } from "@voltis/modules/Database/Orm/Types/PersistenceRecord";
 import type { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
@@ -13,7 +15,10 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
  * how it is found; and tracked objects changed but never staged,
  * outside production unless `database.orm.warnUnstagedChangesInProduction`
  * asks for it there too, since that check compares every tracked
- * object. A scope that failed reports nothing: its staged writes were
+ * object. An object changed when its write shape differs from its
+ * snapshot, or the parts it owns differ from the parts it owned; the
+ * parts of a staged aggregate are written with it, so they are not
+ * reported. A scope that failed reports nothing: its staged writes were
  * abandoned on purpose. Both warnings name tables and counts, never a
  * value.
  */
@@ -72,15 +77,19 @@ export class ScopeEndReporter
     {
         const changedObjectsByTable: Record<string, number> = {};
         let changedObjectCount = 0;
+        const trackedEntries = [...state.identityMap.trackedEntries()];
+        const writtenWithStagedOwner = ScopeEndReporter.partsOfStagedOwners(trackedEntries, state);
 
-        for (const { trackedObject, record } of state.identityMap.trackedEntries())
+        for (const { trackedObject, record } of trackedEntries)
         {
-            if (state.stagedSet.operationFor(trackedObject) !== null)
+            if (state.stagedSet.operationFor(trackedObject) !== null || writtenWithStagedOwner.has(trackedObject))
             {
                 continue;
             }
 
-            if (ScopeEndReporter.hasChangedSinceSnapshot(trackedObject, record) === false)
+            const ownsOtherParts = PartMembership.isSame(record.ownedChildren, PartMembership.childrenOf(record.binding, trackedObject)) === false;
+
+            if (ScopeEndReporter.hasChangedSinceSnapshot(trackedObject, record) === false && ownsOtherParts === false)
             {
                 continue;
             }
@@ -101,6 +110,48 @@ export class ScopeEndReporter
             `written before committing.`,
             { changedObjectCount: changedObjectCount, changedObjectsByTable: changedObjectsByTable }
         );
+    }
+
+    /**
+     * The tracked parts that staged aggregates write with them, so the
+     * report does not count them as changes that were never staged.
+     *
+     * A part is never staged on its own: its aggregate's root is staged,
+     * and the root's commit writes every part the root owns, at every
+     * level. So a part changed under a staged root is not a lost change.
+     * It is written when the root commits, and if the root never commits,
+     * the root itself is reported as a staged write never committed.
+     *
+     * It works down from each staged object through the parts its record
+     * lists — the parts it owned when loaded or after its last commit,
+     * which are the tracked parts its commit updates or deletes — then
+     * through those parts' own parts, collecting each part once.
+     */
+    private static partsOfStagedOwners(trackedEntries: readonly TrackedObjectEntry[], state: UnitOfWorkState): ReadonlySet<object>
+    {
+        const entriesByObject = new Map(trackedEntries.map((entry) => [entry.trackedObject, entry]));
+        const writtenParts = new Set<object>();
+        const ownersToWalk = trackedEntries.filter((entry) => state.stagedSet.operationFor(entry.trackedObject) !== null);
+
+        for (let ownerEntry = ownersToWalk.pop(); ownerEntry !== undefined; ownerEntry = ownersToWalk.pop())
+        {
+            for (const ownedPart of [...ownerEntry.record.ownedChildren.values()].flat())
+            {
+                const partEntry = entriesByObject.get(ownedPart);
+
+                if (writtenParts.has(ownedPart) === false)
+                {
+                    writtenParts.add(ownedPart);
+
+                    if (partEntry !== undefined)
+                    {
+                        ownersToWalk.push(partEntry);
+                    }
+                }
+            }
+        }
+
+        return writtenParts;
     }
 
     /**

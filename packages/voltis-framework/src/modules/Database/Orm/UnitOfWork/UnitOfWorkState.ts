@@ -4,6 +4,7 @@ import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRe
 import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { PartMembership } from "@voltis/modules/Database/Orm/Parts/PartMembership";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { StagingClassification } from "@voltis/modules/Database/Orm/Types/StagingClassification";
@@ -104,9 +105,9 @@ export class UnitOfWorkState
      * holds for the row's key, so a row read twice comes back as the same
      * object with any changes made to it, or — the first time — the
      * object `materialise` builds, recorded with the key it was loaded
-     * under and a snapshot of its write shape. Synchronous from the
-     * lookup to the recording, so two reads of one row resolving
-     * together still share one object.
+     * under, a snapshot of its write shape and the parts it owns.
+     * Synchronous from the lookup to the recording, so two reads of one
+     * row resolving together still share one object.
      */
     public trackLoaded(binding: PersistenceBinding, key: RecordedKey, materialise: () => object): object
     {
@@ -120,6 +121,7 @@ export class UnitOfWorkState
                     binding: binding,
                     key: key,
                     snapshot: WriteShapeSnapshot.capture(binding.readWriteShape(loadedObject)),
+                    ownedChildren: PartMembership.childrenOf(binding, loadedObject),
                 },
             };
 

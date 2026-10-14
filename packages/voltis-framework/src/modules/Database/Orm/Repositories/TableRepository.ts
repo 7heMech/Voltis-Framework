@@ -8,6 +8,8 @@ import type { AppliedInsertedRow } from "@voltis/modules/Database/Orm/Types/Appl
 import type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
 import type { NewRow } from "@voltis/modules/Database/Orm/Types/NewRow";
 import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
+import type { ObjectBinding } from "@voltis/modules/Database/Orm/Types/ObjectBinding";
+import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 import type { StageableRow } from "@voltis/modules/Database/Orm/Types/StageableRow";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
@@ -88,14 +90,40 @@ export abstract class TableRepository<TableType extends AnyTable>
         return "row";
     }
 
-    protected override materialise(row: DatabaseRow): MutableRow<TableType>
+    protected override async hydrateRows(
+        rows: readonly DatabaseRow[],
+        operation: RepositoryReadOperation
+    ): Promise<readonly MutableRow<TableType>[]>
     {
+        const state = getGlobalUnitOfWorkEngine().stateForReading(operation);
+
         // The builder builds each row afresh and keeps no reference to it,
         // so the repository adopts it as the row it hands out.
-        return row as MutableRow<TableType>;
+        return rows.map((row) => this.hydrateRow(row, state, () => row as MutableRow<TableType>));
     }
 
-    protected override readWriteShape(persistedObject: object): WriteShape
+    /**
+     * How the unit of work reads and updates this repository's rows: a
+     * row's write shape is its declared columns, its key is read off the
+     * row itself, no new row is refused here, an inserted row takes the
+     * columns the database filled, and a row owns no parts.
+     */
+    protected override buildObjectBinding(): ObjectBinding
+    {
+        const keyMatcher = this.keyMatcher;
+
+        return {
+            readWriteShape: (persistedObject) => this.readWriteShape(persistedObject),
+            readKey: (persistedObject) => keyMatcher.readKey(persistedObject),
+            changedKeyColumns: (persistedObject, loadedKey) => keyMatcher.changedKeyColumns(persistedObject, loadedKey),
+            requireInsertable: () => undefined,
+            applyInsertedRow: (persistedObject, storedRow, plannedWriteShape) =>
+                this.applyInsertedRow(persistedObject, storedRow, plannedWriteShape),
+            ownedParts: [],
+        };
+    }
+
+    private readWriteShape(persistedObject: object): WriteShape
     {
         return RowWriteShape.read(this.table.$definition, persistedObject);
     }
@@ -107,14 +135,15 @@ export abstract class TableRepository<TableType extends AnyTable>
      * the change. The snapshot is the row as stored, so the next commit
      * sees that change: it writes it, or refuses it as for any loaded
      * row when it is a key.
+     *
      * Putting it back restores exactly the properties it took: one the
      * row did not have goes again, one it had takes its old value back,
      * so a rolled-back INSERT leaves no database-assigned key behind.
      */
-    protected override applyInsertedRow(persistedObject: object, storedRow: DatabaseRow, sentValues: WriteShape): AppliedInsertedRow
+    private applyInsertedRow(persistedObject: object, storedRow: DatabaseRow, plannedWriteShape: WriteShape): AppliedInsertedRow
     {
         const takenPropertyNames = Object.keys(storedRow).filter((columnPropertyName) =>
-            TableRepository.isUnchangedSincePlanned(persistedObject, sentValues, columnPropertyName)
+            TableRepository.isUnchangedSincePlanned(persistedObject, plannedWriteShape, columnPropertyName)
         );
         const previousProperties = takenPropertyNames.map((columnPropertyName) => ({
             columnPropertyName: columnPropertyName,
@@ -148,19 +177,24 @@ export abstract class TableRepository<TableType extends AnyTable>
 
     /**
      * Whether a row still holds a column as it did when its INSERT was
-     * planned: the value it sent, or, for a column it did not send,
-     * still nothing.
+     * planned: the value its write shape held then — what the INSERT
+     * sent — or, for a column it did not hold, still nothing.
      */
-    private static isUnchangedSincePlanned(persistedObject: object, sentValues: WriteShape, columnPropertyName: string): boolean
+    private static isUnchangedSincePlanned(
+        persistedObject: object,
+        plannedWriteShape: WriteShape,
+        columnPropertyName: string
+    ): boolean
     {
         const isHeldNow = Object.hasOwn(persistedObject, columnPropertyName);
 
-        if (Object.hasOwn(sentValues, columnPropertyName) === false)
+        if (Object.hasOwn(plannedWriteShape, columnPropertyName) === false)
         {
             return isHeldNow === false;
         }
 
-        return isHeldNow && DomainBridge.valuesEqual(Reflect.get(persistedObject, columnPropertyName), sentValues[columnPropertyName]);
+        return isHeldNow
+            && DomainBridge.valuesEqual(Reflect.get(persistedObject, columnPropertyName), plannedWriteShape[columnPropertyName]);
     }
 
     /**

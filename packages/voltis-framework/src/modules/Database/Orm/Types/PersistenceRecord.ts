@@ -1,3 +1,4 @@
+import type { OwnedChildren } from "@voltis/modules/Database/Orm/Types/OwnedChildren";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
@@ -24,4 +25,11 @@ export type PersistenceRecord = {
      * commit, copied so that nothing in it changes with the object.
      */
     readonly snapshot: WriteShape;
+
+    /**
+     * The parts the object owned when it was loaded, or after its last
+     * commit, by part name: what a commit's membership diff compares the
+     * parts it holds now with. Empty for an object that owns no parts.
+     */
+    readonly ownedChildren: OwnedChildren;
 };

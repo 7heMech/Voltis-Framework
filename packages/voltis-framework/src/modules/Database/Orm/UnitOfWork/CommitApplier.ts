@@ -1,6 +1,7 @@
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import type { CommitPlan } from "@voltis/modules/Database/Orm/Types/CommitPlan";
 import type { ExecutedWrite } from "@voltis/modules/Database/Orm/Types/ExecutedWrite";
+import type { OwnedChildren } from "@voltis/modules/Database/Orm/Types/OwnedChildren";
 import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
 import type { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import type { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
@@ -13,17 +14,18 @@ type WritesCommitPlan = Extract<CommitPlan, { readonly outcome: "writes" }>;
 
 type ExecutedInsert = Extract<ExecutedWrite, { readonly operation: "insert" }>;
 type ExecutedUpdate = Extract<ExecutedWrite, { readonly operation: "update" }>;
-type ExecutedDelete = Extract<ExecutedWrite, { readonly operation: "delete" }>;
+type ExecutedPartsDelete = Extract<ExecutedWrite, { readonly operation: "delete-parts" }>;
 
 /**
  * Applies a commit whose writes stand to the objects in memory. A new
  * object takes what its INSERT returned and is tracked under its key,
  * with the row as stored as its snapshot; an updated object's snapshot
- * becomes the write shape that was written; a removed object stops
- * being tracked, so it is new again; and the entries the commit took
- * leave the staged set. A change made to an object while its commit
- * ran is never undone: the snapshot is what the database holds, so the
- * next commit writes it.
+ * becomes the write shape that was written; a removed object, and the
+ * tracked parts its removal deleted, stop being tracked, so they are new
+ * again; an owner whose parts changed records the parts it owns now; and
+ * the entries the commit took leave the staged set. A change made to an
+ * object while its commit ran is never undone: the snapshot is what the
+ * database holds, so the next commit writes it.
  *
  * Every change to the objects and their tracking is undone through the
  * journal if a rollback later undoes the writes. The staged set is never
@@ -71,9 +73,17 @@ export class CommitApplier
                     CommitApplier.refreshSnapshot(executedWrite, undoSteps);
                     break;
                 case "delete":
-                    this.evictRemoved(executedWrite, state, undoSteps);
+                    this.evictEntry(executedWrite.write.entry, state, undoSteps);
+                    break;
+                case "delete-parts":
+                    this.evictRemovedParts(executedWrite, state, undoSteps);
                     break;
             }
+        }
+
+        for (const ownedPartsRefresh of plan.ownedPartsRefreshes)
+        {
+            CommitApplier.refreshOwnedParts(ownedPartsRefresh.entry, ownedPartsRefresh.ownedChildren, undoSteps);
         }
 
         // The writes stand, so the next commit must not write them again.
@@ -87,8 +97,11 @@ export class CommitApplier
      * one that never landed fails as `StaleEntityError` on its next
      * update. Updated and removed objects stay as they were, so staging
      * them again writes them again, which is harmless if the first write
-     * stood. Every entry the commit took leaves the staged set, so a
-     * retried `commit()` writes nothing twice.
+     * stood. An owner whose parts changed records both the parts it held
+     * and the parts it holds now: an inserted part is tracked as stored,
+     * and a removed one is deleted again by the next commit, harmlessly if
+     * its row is already gone. Every entry the commit took leaves the
+     * staged set, so a retried `commit()` writes nothing twice.
      */
     public applyLostCommit(plan: WritesCommitPlan, executedWrites: readonly ExecutedWrite[], state: UnitOfWorkState): number
     {
@@ -101,6 +114,15 @@ export class CommitApplier
                 this.trackInserted(executedWrite, state, []);
                 trackedInsertCount += 1;
             }
+        }
+
+        for (const ownedPartsRefresh of plan.ownedPartsRefreshes)
+        {
+            CommitApplier.refreshOwnedParts(
+                ownedPartsRefresh.entry,
+                CommitApplier.unionOf(ownedPartsRefresh.entry.record.ownedChildren, ownedPartsRefresh.ownedChildren),
+                []
+            );
         }
 
         // Cleared although the writes may not stand: writing them twice is
@@ -123,7 +145,7 @@ export class CommitApplier
         const binding = inserted.write.binding;
         const key = inserted.storedKey;
 
-        const appliedRow = binding.applyInsertedRow(insertedObject, inserted.storedRow, inserted.write.values);
+        const appliedRow = binding.applyInsertedRow(insertedObject, inserted.storedRow, inserted.write.writeShape);
 
         undoSteps.push(appliedRow.undo);
 
@@ -134,6 +156,7 @@ export class CommitApplier
                 binding: binding,
                 key: key,
                 snapshot: WriteShapeSnapshot.capture(appliedRow.storedWriteShape),
+                ownedChildren: inserted.write.ownedChildren,
             },
         };
         const replacedEntry = state.identityMap.track(binding, key.normalised, insertedEntry);
@@ -181,10 +204,19 @@ export class CommitApplier
         });
     }
 
-    private evictRemoved(removed: ExecutedDelete, state: UnitOfWorkState, undoSteps: (() => void)[]): void
+    /** A removed owner's tracked parts, deleted with its part rows, stop being tracked. */
+    private evictRemovedParts(removed: ExecutedPartsDelete, state: UnitOfWorkState, undoSteps: (() => void)[]): void
     {
-        const entry = removed.write.entry;
-        const binding = removed.write.binding;
+        for (const removedEntry of removed.write.removedEntries)
+        {
+            this.evictEntry(removedEntry, state, undoSteps);
+        }
+    }
+
+    /** A removed object stops being tracked, so it is new again. */
+    private evictEntry(entry: TrackedObjectEntry, state: UnitOfWorkState, undoSteps: (() => void)[]): void
+    {
+        const binding = entry.record.binding;
         const normalisedKey = entry.record.key.normalised;
 
         // TODO: a removal from a soft-delete table keeps the object
@@ -198,5 +230,61 @@ export class CommitApplier
             this.registry.register(entry);
             state.identityMap.track(binding, normalisedKey, entry);
         });
+    }
+
+    /**
+     * Brings an owner's record of the parts it owns up to date once a
+     * commit has written the parts it added or removed. The next commit
+     * compares the parts the owner holds then with this list to find what
+     * to insert and what to delete, so the list must match what is now
+     * stored. The owner's one entry is shared by the identity map and the
+     * registry, so replacing its record updates both.
+     */
+    private static refreshOwnedParts(entry: TrackedObjectEntry, ownedChildren: OwnedChildren, undoSteps: (() => void)[]): void
+    {
+        const recordBefore = entry.record;
+
+        // A record is never changed in place: the entry takes a new one,
+        // the same but for the parts it lists.
+        entry.record = { ...recordBefore, ownedChildren: ownedChildren };
+
+        // If the transaction this commit ran in rolls back, the parts it
+        // added or removed were never stored, so the entry goes back to
+        // the record listing the parts the owner had before.
+        undoSteps.push(() =>
+        {
+            entry.record = recordBefore;
+        });
+    }
+
+    /**
+     * Every part listed in either of two readings of an owner's parts, by
+     * part name and with no part twice: `held`, the parts its record
+     * listed before the commit, and `holdsNow`, the parts it holds now.
+     *
+     * Used only after a lost COMMIT, when no one knows whether the
+     * commit's writes stand, so the owner's record must be right either
+     * way:
+     *
+     * - a part the commit added stays listed, so the next commit treats
+     *   it as already owned and does not insert it a second time;
+     * - a part the commit removed stays listed too, so the next commit,
+     *   finding the owner no longer holds it, deletes it again, which
+     *   changes nothing if the first DELETE did land.
+     */
+    private static unionOf(held: OwnedChildren, holdsNow: OwnedChildren): OwnedChildren
+    {
+        const union = new Map<string, readonly object[]>();
+
+        // Every part name either reading lists.
+        for (const partName of new Set([...held.keys(), ...holdsNow.keys()]))
+        {
+            // The parts of that name from both readings, each part object
+            // once: a Set compares parts by identity and keeps the order
+            // they were first seen in.
+            union.set(partName, [...new Set([...(held.get(partName) ?? []), ...(holdsNow.get(partName) ?? [])])]);
+        }
+
+        return union;
     }
 }

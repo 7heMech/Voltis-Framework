@@ -2,6 +2,7 @@ import { EntityIdentityNotAssignedError } from "@voltis/modules/Domain/Errors/En
 import { Identity } from "@voltis/modules/Domain/Identity";
 import { EntityIdentityProtocol } from "@voltis/modules/Domain/Internal/EntityIdentityProtocol";
 import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
+import type { IdentityAssignment } from "@voltis/modules/Domain/Types/IdentityAssignment";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 
 /**
@@ -102,5 +103,15 @@ export abstract class Entity<IdType extends EntityKey>
     public [EntityIdentityProtocol.CLEAR](): void
     {
         this.identity = Identity.pending();
+    }
+
+    /**
+     * Identity protocol: where this entity's identity stands, read
+     * without `getId()`, which refuses a pending id. Called by the
+     * framework only.
+     */
+    public [EntityIdentityProtocol.READ](): IdentityAssignment<IdType>
+    {
+        return this.identity.assignment;
     }
 }

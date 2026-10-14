@@ -6,23 +6,29 @@ import { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/Com
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { ManualTransactionOpenError } from "@voltis/modules/Database/Errors/ManualTransactionOpenError";
 import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
+import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import type { CommitPlan } from "@voltis/modules/Database/Orm/Types/CommitPlan";
 import type { ExecutedWrite } from "@voltis/modules/Database/Orm/Types/ExecutedWrite";
+import type { PartRowSelection } from "@voltis/modules/Database/Orm/Types/PartRowSelection";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { PlannedWrite } from "@voltis/modules/Database/Orm/Types/PlannedWrite";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
+import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 import type { CommitApplier } from "@voltis/modules/Database/Orm/UnitOfWork/CommitApplier";
 import { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { ReturningQuery } from "@voltis/modules/Database/Query/Builders/ReturningQuery";
+import type { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { SingleColumnQuery } from "@voltis/modules/Database/Query/Expressions/Types/SingleColumnQuery";
 import { AfterCommitHookRunner } from "@voltis/modules/Database/Transactions/AfterCommitHookRunner";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
 import type { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
 type WritesCommitPlan = Extract<CommitPlan, { readonly outcome: "writes" }>;
@@ -31,27 +37,45 @@ type NothingToWritePlan = Extract<CommitPlan, { readonly outcome: "nothing-to-wr
 type PlannedInsert = Extract<PlannedWrite, { readonly operation: "insert" }>;
 type PlannedUpdate = Extract<PlannedWrite, { readonly operation: "update" }>;
 type PlannedDelete = Extract<PlannedWrite, { readonly operation: "delete" }>;
+type PlannedPartsDelete = Extract<PlannedWrite, { readonly operation: "delete-parts" }>;
 
 /** An INSERT of an object holding its whole key. */
 type KeyedInsert = PlannedInsert & { readonly heldKey: RecordedKey };
 
+/** INSERTs sharing one binding, in staging order: never none. */
+type BindingInserts = readonly [PlannedInsert, ...PlannedInsert[]];
+
 type ExecutedInsert = Extract<ExecutedWrite, { readonly operation: "insert" }>;
 
+/** The keys an attempt's INSERTs have returned so far, by the object each inserted. */
+type InsertedKeys = ReadonlyMap<object, RecordedKey>;
+
 /**
- * A statement the commit runs: built before the first is sent, and run
- * again on each attempt the transaction retries.
+ * An INSERT's query: built before the first statement is sent, or — for
+ * parts whose owners are new, with keys the database generates — built
+ * when its turn comes, once those owners' INSERTs have returned the keys
+ * its via cells take.
+ */
+type InsertQuery =
+    | { readonly state: "built"; readonly query: ReturningQuery<DatabaseRow> }
+    | { readonly state: "waiting-for-owner-keys"; readonly build: (insertedKeys: InsertedKeys) => ReturningQuery<DatabaseRow> };
+
+/**
+ * A statement the commit runs: built before the first is sent, save an
+ * INSERT waiting for its owners' keys, and run again on each attempt
+ * the transaction retries.
  */
 type CommitStatement =
     | {
         readonly kind: "insert-keyed-rows";
         readonly binding: PersistenceBinding;
-        readonly writes: readonly KeyedInsert[];
-        readonly query: ReturningQuery<DatabaseRow>;
+        readonly writes: readonly [KeyedInsert, ...KeyedInsert[]];
+        readonly query: InsertQuery;
     }
     | {
         readonly kind: "insert-one-row";
         readonly write: PlannedInsert;
-        readonly query: ReturningQuery<DatabaseRow>;
+        readonly query: InsertQuery;
     }
     | {
         readonly kind: "update";
@@ -62,6 +86,11 @@ type CommitStatement =
         readonly kind: "delete-rows";
         readonly binding: PersistenceBinding;
         readonly writes: readonly PlannedDelete[];
+        readonly execute: () => Promise<number>;
+    }
+    | {
+        readonly kind: "delete-part-rows";
+        readonly write: PlannedPartsDelete;
         readonly execute: () => Promise<number>;
     };
 
@@ -303,9 +332,10 @@ export class CommitExecutor
 
     /**
      * Runs the statements in order, checks every answer against the
-     * plan, and returns each write they ran with what it got back.
-     * `insideTransaction` says whether a failure rolls the writes back,
-     * which `CommitIntegrityError` reports.
+     * plan, and returns each write they ran with what it got back. A
+     * unique violation becomes what the written object's repository
+     * translates it to. `insideTransaction` says whether a failure rolls
+     * the writes back, which `CommitIntegrityError` reports.
      */
     private static async runStatements(
         statements: readonly CommitStatement[],
@@ -313,28 +343,72 @@ export class CommitExecutor
     ): Promise<readonly ExecutedWrite[]>
     {
         const executedWrites: ExecutedWrite[] = [];
+        const insertedKeys = new Map<object, RecordedKey>();
 
         for (const statement of statements)
         {
             switch (statement.kind)
             {
                 case "insert-keyed-rows":
-                    executedWrites.push(
-                        ...CommitExecutor.matchRowsByKey(statement, await statement.query.get(), insideTransaction)
+                {
+                    // Rows batch only into a table without duplicate
+                    // translations, so a batch's violation is translated
+                    // only when it is a primary-key collision, which names
+                    // the table and the class, never one row.
+                    const [firstWrite] = statement.writes;
+                    const returnedRows = await CommitExecutor.translatingDuplicates(
+                        async () => await CommitExecutor.queryOf(statement.query, insertedKeys).get(),
+                        statement.binding,
+                        firstWrite.stagedObject,
+                        "insert"
+                    );
+
+                    CommitExecutor.recordInsertedKeys(
+                        CommitExecutor.matchRowsByKey(statement, returnedRows, insideTransaction),
+                        insertedKeys,
+                        executedWrites
                     );
                     break;
+                }
                 case "insert-one-row":
-                    executedWrites.push(
-                        CommitExecutor.requireOneStoredRow(statement.write, await statement.query.get(), insideTransaction)
+                {
+                    const returnedRows = await CommitExecutor.translatingDuplicates(
+                        async () => await CommitExecutor.queryOf(statement.query, insertedKeys).get(),
+                        statement.write.binding,
+                        statement.write.stagedObject,
+                        "insert"
+                    );
+
+                    CommitExecutor.recordInsertedKeys(
+                        [CommitExecutor.requireOneStoredRow(statement.write, returnedRows, insideTransaction)],
+                        insertedKeys,
+                        executedWrites
                     );
                     break;
+                }
                 case "update":
-                    CommitExecutor.requireOneUpdatedRow(statement.write, await statement.execute(), insideTransaction);
+                {
+                    const affectedRowCount = await CommitExecutor.translatingDuplicates(
+                        statement.execute,
+                        statement.write.binding,
+                        statement.write.stagedObject,
+                        "update"
+                    );
+
+                    CommitExecutor.requireOneUpdatedRow(statement.write, affectedRowCount, insideTransaction);
                     executedWrites.push({ operation: "update", write: statement.write });
                     break;
+                }
                 case "delete-rows":
                     CommitExecutor.requireNoExtraDeletedRows(statement, await statement.execute(), insideTransaction);
                     executedWrites.push(...statement.writes.map((write): ExecutedWrite => ({ operation: "delete", write: write })));
+                    break;
+                case "delete-part-rows":
+                    // Any number of rows may go: every part row of the
+                    // removed owners, those added since they were loaded
+                    // included, and none when there were none.
+                    await statement.execute();
+                    executedWrites.push({ operation: "delete-parts", write: statement.write });
                     break;
             }
         }
@@ -343,11 +417,66 @@ export class CommitExecutor
     }
 
     /**
+     * Runs a write, turning a unique violation into what the written
+     * object's repository translates it to: the application's own error,
+     * an `UntrackedRowError` for a new object's primary-key collision, or
+     * the violation itself.
+     */
+    private static async translatingDuplicates<ResultType>(
+        write: () => Promise<ResultType>,
+        binding: PersistenceBinding,
+        writtenObject: object,
+        operation: "insert" | "update"
+    ): Promise<ResultType>
+    {
+        try
+        {
+            return await write();
+        }
+        catch (writeFailure)
+        {
+            if (writeFailure instanceof UniqueViolationError)
+            {
+                throw binding.duplicates.translate(writeFailure, writtenObject, operation);
+            }
+
+            throw writeFailure;
+        }
+    }
+
+    /**
+     * Keeps the keys an INSERT returned, which later INSERTs of the same
+     * attempt fill their parts' via cells from, beside the executed
+     * writes.
+     */
+    private static recordInsertedKeys(
+        executedInserts: readonly ExecutedInsert[],
+        insertedKeys: Map<object, RecordedKey>,
+        executedWrites: ExecutedWrite[]
+    ): void
+    {
+        for (const executedInsert of executedInserts)
+        {
+            insertedKeys.set(executedInsert.write.stagedObject, executedInsert.storedKey);
+            executedWrites.push(executedInsert);
+        }
+    }
+
+    /** The INSERT's query, built now when it was waiting for its owners' keys. */
+    private static queryOf(insertQuery: InsertQuery, insertedKeys: InsertedKeys): ReturningQuery<DatabaseRow>
+    {
+        return insertQuery.state === "built" ? insertQuery.query : insertQuery.build(insertedKeys);
+    }
+
+    /**
      * The statements for a plan, in its order: a table's inserts that
      * hold their keys as one multi-row INSERT, then the rest one per row
      * in staging order — a row whose key the database fills can only be
-     * matched to its object by going alone — one UPDATE per object, and
-     * a table's deletes as one DELETE.
+     * matched to its object by going alone — one UPDATE per object, a
+     * table's deletes as one DELETE, and one DELETE per removed owner's
+     * part table. A table whose repository declares duplicate
+     * translations inserts one row per statement, so a violation names
+     * its object.
      */
     private static prepareStatements(plan: WritesCommitPlan, connection: DatabaseConnection): readonly CommitStatement[]
     {
@@ -359,55 +488,170 @@ export class CommitExecutor
             const inserts = group.filter((write): write is PlannedInsert => write.operation === "insert");
             const updates = group.filter((write): write is PlannedUpdate => write.operation === "update");
             const deletes = group.filter((write): write is PlannedDelete => write.operation === "delete");
+            const partDeletes = group.filter((write): write is PlannedPartsDelete => write.operation === "delete-parts");
 
             const [firstDelete, ...laterDeletes] = deletes;
 
-            statements.push(...CommitExecutor.prepareInserts(inserts, connection));
+            for (const bindingInserts of CommitExecutor.groupByBinding(inserts))
+            {
+                statements.push(...CommitExecutor.prepareInserts(bindingInserts, connection));
+            }
+
             statements.push(...updates.map((write) => CommitExecutor.prepareUpdate(write, connection)));
 
             if (firstDelete !== undefined)
             {
                 statements.push(CommitExecutor.prepareDeletes([firstDelete, ...laterDeletes], connection));
             }
+
+            statements.push(...partDeletes.map((write) => CommitExecutor.preparePartsDelete(write, connection)));
         }
 
         return statements;
     }
 
-    // TODO: a table that declares duplicate translations writes its rows
-    // one per statement, so a unique violation names its row — lands
-    // with aggregate repositories.
-    private static prepareInserts(writes: readonly PlannedInsert[], connection: DatabaseConnection): readonly CommitStatement[]
+    /**
+     * One binding's INSERTs into a table. `writes` all share one binding,
+     * so they match returned rows and translate violations alike.
+     */
+    private static prepareInserts(writes: BindingInserts, connection: DatabaseConnection): readonly CommitStatement[]
     {
-        const keyedWrites = writes.filter((write): write is KeyedInsert => write.heldKey !== null);
-        const unkeyedWrites = writes.filter((write) => write.heldKey === null);
+        const batchesKeyedRows = writes[0].binding.duplicates.insertsOneRowPerStatement === false;
+        const batchedWrites = batchesKeyedRows
+            ? writes.filter((write): write is KeyedInsert => write.heldKey !== null)
+            : [];
+        const singleWrites = batchesKeyedRows ? writes.filter((write) => write.heldKey === null) : writes;
         const statements: CommitStatement[] = [];
-        const [firstKeyedWrite] = keyedWrites;
+        const [firstBatchedWrite, ...laterBatchedWrites] = batchedWrites;
 
-        if (firstKeyedWrite !== undefined)
+        if (firstBatchedWrite !== undefined)
         {
             statements.push({
                 kind: "insert-keyed-rows",
-                binding: firstKeyedWrite.binding,
-                writes: keyedWrites,
-                query: connection.insert(firstKeyedWrite.binding.tableReference)
-                    .values(keyedWrites.map((write) => write.values) as never)
-                    .returning() as ReturningQuery<DatabaseRow>,
+                binding: firstBatchedWrite.binding,
+                writes: [firstBatchedWrite, ...laterBatchedWrites],
+                query: CommitExecutor.insertQuery([firstBatchedWrite, ...laterBatchedWrites], connection),
             });
         }
 
-        for (const write of unkeyedWrites)
+        for (const write of singleWrites)
         {
-            statements.push({
-                kind: "insert-one-row",
-                write: write,
-                query: connection.insert(write.binding.tableReference)
-                    .values(write.values as never)
-                    .returning() as ReturningQuery<DatabaseRow>,
-            });
+            statements.push({ kind: "insert-one-row", write: write, query: CommitExecutor.insertQuery([write], connection) });
         }
 
         return statements;
+    }
+
+    /**
+     * The INSERT of these rows into their table, built now unless a row's
+     * via cell waits for an owner's INSERT in this commit.
+     */
+    private static insertQuery(writes: BindingInserts, connection: DatabaseConnection): InsertQuery
+    {
+        const buildQuery = (insertedKeys: InsertedKeys): ReturningQuery<DatabaseRow> =>
+            connection.insert(writes[0].binding.tableReference)
+                .values(writes.map((write) => CommitExecutor.valuesWithOwnerKey(write, insertedKeys)) as never)
+                .returning() as ReturningQuery<DatabaseRow>;
+
+        if (writes.some((write) => write.parentLink !== null))
+        {
+            return { state: "waiting-for-owner-keys", build: buildQuery };
+        }
+
+        return { state: "built", query: buildQuery(new Map()) };
+    }
+
+    /**
+     * What a row's INSERT sends: its planned values, and for a part whose
+     * owner is new, the via cell its owner's INSERT returned. The via
+     * column's foreign key orders the owner's table first, so the owner's
+     * key is here by then; were it not, the via column, which is NOT NULL,
+     * would refuse the row.
+     */
+    private static valuesWithOwnerKey(write: PlannedInsert, insertedKeys: InsertedKeys): WriteShape
+    {
+        const parentLink = write.parentLink;
+        const ownerKey = parentLink === null ? undefined : insertedKeys.get(parentLink.owner);
+
+        if (parentLink === null || ownerKey === undefined)
+        {
+            return write.values;
+        }
+
+        return {
+            ...write.values,
+            [parentLink.viaPropertyName]: ownerKey.cells[parentLink.ownerKeyPropertyName] as DatabaseValue,
+        };
+    }
+
+    /**
+     * A table's INSERTs split by binding, each group in staging order and
+     * the groups in the order their first write was staged.
+     */
+    private static groupByBinding(writes: readonly PlannedInsert[]): readonly BindingInserts[]
+    {
+        const groups = new Map<PersistenceBinding, [PlannedInsert, ...PlannedInsert[]]>();
+
+        for (const write of writes)
+        {
+            const matchingGroup = groups.get(write.binding);
+
+            if (matchingGroup === undefined)
+            {
+                groups.set(write.binding, [write]);
+            }
+            else
+            {
+                matchingGroup.push(write);
+            }
+        }
+
+        return [...groups.values()];
+    }
+
+    /**
+     * The DELETE of a removed owner's part rows: every row whose via cell
+     * holds one of the selected owners' keys.
+     */
+    private static preparePartsDelete(write: PlannedPartsDelete, connection: DatabaseConnection): CommitStatement
+    {
+        const query = connection.delete(write.binding.tableReference)
+            .where(CommitExecutor.ownedBy(write.selection, connection));
+
+        return { kind: "delete-part-rows", write: write, execute: async () => await query.execute() };
+    }
+
+    /**
+     * The condition a selection's part rows meet: a via cell holding one
+     * of the owner keys given, or one of the keys of the owner rows
+     * selected in turn. Those owner rows are read whether retired or not,
+     * since a retired owner's parts still go with it.
+     */
+    private static ownedBy(selection: PartRowSelection, connection: DatabaseConnection): BooleanExpression<string>
+    {
+        // A table reference carries one column object per declared
+        // property, and the via column is one of the part table's.
+        const viaColumn = Reflect.get(selection.partTable, selection.viaPropertyName) as Expression<DatabaseValue, string, boolean>;
+        const owners = selection.owners;
+
+        if (owners.kind === "key-values")
+        {
+            return viaColumn.in(owners.keyValues);
+        }
+
+        const ownerTable = owners.ownerSelection.partTable;
+        const ownerKeyColumn = Reflect.get(ownerTable, owners.ownerKeyPropertyName) as Expression<DatabaseValue, string, boolean>;
+
+        // The plan holds these tables as `AnyTable`, so the builder cannot
+        // type the projection or the condition from their declarations;
+        // the subquery is typed by hand as what it is: one column, the
+        // owner's key.
+        const ownerKeys = connection.from(ownerTable)
+            .withTrashed()
+            .select(ownerKeyColumn as never)
+            .where(CommitExecutor.ownedBy(owners.ownerSelection, connection) as never);
+
+        return viaColumn.in(ownerKeys as unknown as SingleColumnQuery<DatabaseValue | null, never>);
     }
 
     private static prepareUpdate(write: PlannedUpdate, connection: DatabaseConnection): CommitStatement
@@ -484,7 +728,7 @@ export class CommitExecutor
         statement: Extract<CommitStatement, { readonly kind: "insert-keyed-rows" }>,
         returnedRows: readonly DatabaseRow[],
         insideTransaction: boolean
-    ): readonly ExecutedWrite[]
+    ): readonly ExecutedInsert[]
     {
         const tableName = PersistedSubject.tableNameOf(statement.binding.table);
 
@@ -501,7 +745,7 @@ export class CommitExecutor
 
         for (const returnedRow of returnedRows)
         {
-            const returnedKey = statement.binding.readKey(returnedRow);
+            const returnedKey = statement.binding.readStoredKey(returnedRow);
 
             if (returnedKey === null || returnedRowsByKey.has(returnedKey.normalised))
             {
@@ -532,6 +776,10 @@ export class CommitExecutor
         });
     }
 
+    /**
+     * A single-row INSERT must return exactly one row holding its primary
+     * key — the key it sent, when the object held one.
+     */
     private static requireOneStoredRow(
         write: PlannedInsert,
         returnedRows: readonly DatabaseRow[],
@@ -539,13 +787,22 @@ export class CommitExecutor
     ): ExecutedInsert
     {
         const [storedRow, ...extraRows] = returnedRows;
-        const storedKey = storedRow === undefined ? null : write.binding.readKey(storedRow);
+        const storedKey = storedRow === undefined ? null : write.binding.readStoredKey(storedRow);
 
         if (storedRow === undefined || storedKey === null || extraRows.length > 0)
         {
             throw new CommitIntegrityError(
                 PersistedSubject.tableNameOf(write.binding.table),
                 `expected the INSERT to return one row holding its primary key, received ${returnedRows.length} row(s)`,
+                insideTransaction
+            );
+        }
+
+        if (write.heldKey !== null && write.heldKey.normalised !== storedKey.normalised)
+        {
+            throw new CommitIntegrityError(
+                PersistedSubject.tableNameOf(write.binding.table),
+                "the INSERT returned a primary key other than the one it sent",
                 insideTransaction
             );
         }

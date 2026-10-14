@@ -1,3 +1,4 @@
+import type { OwnedPartsRefresh } from "@voltis/modules/Database/Orm/Types/OwnedPartsRefresh";
 import type { PlannedWrite } from "@voltis/modules/Database/Orm/Types/PlannedWrite";
 import type { StagedEntry } from "@voltis/modules/Database/Orm/Types/StagedEntry";
 
@@ -17,4 +18,7 @@ export type CommitPlan =
         readonly committedEntries: readonly StagedEntry[];
         readonly connectionName: string;
         readonly writes: readonly PlannedWrite[];
+
+        /** The owners whose parts change, with the parts each owns after. */
+        readonly ownedPartsRefreshes: readonly OwnedPartsRefresh[];
     };

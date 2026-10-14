@@ -2,6 +2,7 @@ import { EntityIdentityProtocol } from "@voltis/modules/Domain/Internal/EntityId
 import { StructuralEquality } from "@voltis/modules/Domain/Internal/StructuralEquality";
 import type { EntityIdentityCarrier } from "@voltis/modules/Domain/Types/EntityIdentityCarrier";
 import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
+import type { IdentityAssignment } from "@voltis/modules/Domain/Types/IdentityAssignment";
 
 /**
  * The one place the Database module reaches into the Domain module's
@@ -46,5 +47,11 @@ export class DomainBridge
     public static clearIdentity(entity: EntityIdentityCarrier): void
     {
         EntityIdentityProtocol.clear(entity);
+    }
+
+    /** Where an entity's identity stands: assigned, with its id, or pending. */
+    public static identityOf(entity: EntityIdentityCarrier): IdentityAssignment<EntityKey>
+    {
+        return EntityIdentityProtocol.read(entity);
     }
 }

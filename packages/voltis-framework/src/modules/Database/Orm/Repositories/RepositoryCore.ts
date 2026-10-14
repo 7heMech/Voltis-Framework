@@ -1,13 +1,12 @@
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
-import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { DuplicateTranslator } from "@voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
 import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
 import { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/RepositoryQuery";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { AppliedInsertedRow } from "@voltis/modules/Database/Orm/Types/AppliedInsertedRow";
 import type { ColumnOf } from "@voltis/modules/Database/Orm/Types/ColumnOf";
 import type { DuplicateTranslation } from "@voltis/modules/Database/Orm/Types/DuplicateTranslation";
 import type { FindOrFailOptions } from "@voltis/modules/Database/Orm/Types/FindOrFailOptions";
@@ -15,10 +14,10 @@ import type { KeyFinderOperation } from "@voltis/modules/Database/Orm/Types/KeyF
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
 import type { RepositoryKey } from "@voltis/modules/Database/Orm/Types/RepositoryKey";
+import type { ObjectBinding } from "@voltis/modules/Database/Orm/Types/ObjectBinding";
 import type { RepositoryQueryState } from "@voltis/modules/Database/Orm/Types/RepositoryQueryState";
 import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 import type { RepositoryTimestamps } from "@voltis/modules/Database/Orm/Types/RepositoryTimestamps";
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
@@ -68,10 +67,10 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
 
     /**
      * The unique keys whose violation becomes the application's own
-     * error, each declared with `duplicateOf()`.
-     *
-     * TODO: read by the commit's duplicate translation, which lands with
-     * aggregate repositories.
+     * error, each declared with `duplicateOf()`: a commit's write of one
+     * of this repository's objects that breaks one throws what its
+     * translation returns for that object. Checked against the table's
+     * declared unique keys when the repository is first used.
      */
     protected readonly duplicates: readonly DuplicateTranslation<EntityType>[] = [];
 
@@ -221,35 +220,22 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
         return null;
     }
 
-    /** What the repository hands out for one loaded row. */
-    protected abstract materialise(row: DatabaseRow): EntityType;
-
     /**
-     * An object's write shape, which its snapshot and its commit diff are
-     * read from.
+     * How the unit of work reads and updates this repository's objects:
+     * the half of the repository's binding that each kind of repository
+     * supplies for itself. Built once, the first time the repository is
+     * used.
      */
-    protected abstract readWriteShape(persistedObject: object): WriteShape;
-
-    /**
-     * Brings an object this repository staged up to date with the row
-     * its INSERT returned, keeping any change made to it since the
-     * INSERT was planned, and returns what puts it back as it was with
-     * the write shape the database now stores.
-     */
-    protected abstract applyInsertedRow(persistedObject: object, storedRow: DatabaseRow, sentValues: WriteShape): AppliedInsertedRow;
+    protected abstract buildObjectBinding(): ObjectBinding;
 
     /**
      * What the repository hands out for loaded rows: tracked by the
      * calling request's unit of work when a scope is live, so a row the
      * request already holds comes back as the object it holds, or
-     * untracked outside any scope. Synchronous once the rows are here.
+     * untracked outside any scope. The scope is resolved once every read
+     * has returned, so a read that outlives its request is refused.
      */
-    protected async hydrateRows(rows: readonly DatabaseRow[], operation: RepositoryReadOperation): Promise<readonly EntityType[]>
-    {
-        const state = getGlobalUnitOfWorkEngine().stateForReading(operation);
-
-        return rows.map((row) => this.hydrateRow(row, state));
-    }
+    protected abstract hydrateRows(rows: readonly DatabaseRow[], operation: RepositoryReadOperation): Promise<readonly EntityType[]>;
 
     /** The table's name as messages print it. */
     protected get tableName(): string
@@ -270,47 +256,44 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
                 mapping: root.persistenceMapping,
                 table: root.table.$definition,
                 tableReference: root.table,
-                readWriteShape: (persistedObject) => root.readWriteShape(persistedObject),
-                readKey: (persistedObject) => keyMatcher.readKey(persistedObject),
-                changedKeyColumns: (persistedObject, loadedKey) => keyMatcher.changedKeyColumns(persistedObject, loadedKey),
                 keyIsDatabaseGenerated: keyMatcher.isDatabaseGenerated,
+                readStoredKey: (storedRow) => keyMatcher.readKey(storedRow),
                 whereKey: (key) => keyMatcher.whereKey(key),
                 whereAnyKey: (keys) => keyMatcher.whereAnyKey(keys),
-                applyInsertedRow: (persistedObject, storedRow, sentValues) => root.applyInsertedRow(persistedObject, storedRow, sentValues),
+                duplicates: DuplicateTranslator.forRepository(
+                    root.repositoryName,
+                    root.table,
+                    root.persistenceMapping,
+                    // The translations take this repository's own objects,
+                    // which are the only objects the unit of work hands them.
+                    root.duplicates as unknown as readonly DuplicateTranslation<object>[]
+                ),
+                ...root.buildObjectBinding(),
             };
         }
 
         return root.bindingMemo;
     }
 
-    private hydrateRow(row: DatabaseRow, state: UnitOfWorkState | null): EntityType
+    /**
+     * The object a loaded row stands for: `build`'s, outside any scope;
+     * inside one, the object `state` already holds for the row's key, or
+     * — only when it holds none — the one `build` makes now, tracked from
+     * then on.
+     */
+    protected hydrateRow(row: DatabaseRow, state: UnitOfWorkState | null, build: () => EntityType): EntityType
     {
         if (state === null)
         {
-            return this.materialise(row);
+            return build();
         }
 
-        const key = this.keyMatcher.readKey(row);
-
-        if (key === null)
-        {
-            // A table that has the key its declaration names never stores
-            // a row without it, so the two disagree.
-            const emptyColumns = this.keyMatcher.emptyKeyColumns(row).map((columnPropertyName) => `'${columnPropertyName}'`);
-
-            throw new RepositoryDefinitionError(
-                this.repositoryName,
-                `a row read from table '${this.tableName}' has no value in its primary-key ` +
-                `${emptyColumns.length === 1 ? "column" : "columns"} ${emptyColumns.join(", ")}, so the table in ` +
-                `the database does not have the primary key its declaration names. A repository finds and tracks ` +
-                `rows by their key: declare the key the table really has, or give the table that key in the database.`
-            );
-        }
+        const key = this.keyMatcher.requireStoredRowKey(row);
 
         // The identity map holds one object per mapping, table and key,
         // and this repository's binding names its own, so what it holds
         // here is one of this repository's objects.
-        return state.trackLoaded(this.binding, key, () => this.materialise(row)) as EntityType;
+        return state.trackLoaded(this.binding, key, build) as EntityType;
     }
 
     private async lookUp(key: RepositoryKey<TableType>, operation: KeyFinderOperation): Promise<KeyLookup<EntityType>>
@@ -349,7 +332,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     }
 
     /** The table's connection, or the default one, on the pinned or default side. */
-    private get connection(): DatabaseConnection
+    protected get connection(): DatabaseConnection
     {
         const connection = getGlobalDatabaseManager().connection(this.table.$definition.connection ?? undefined);
 
@@ -365,12 +348,12 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     }
 
     /** The repository's class name, read in a way minification cannot mangle. */
-    private get repositoryName(): string
+    protected get repositoryName(): string
     {
         return readConstructorName(this.root().constructor);
     }
 
-    private get keyMatcher(): PrimaryKeyMatcher
+    protected get keyMatcher(): PrimaryKeyMatcher
     {
         const root = this.root();
 

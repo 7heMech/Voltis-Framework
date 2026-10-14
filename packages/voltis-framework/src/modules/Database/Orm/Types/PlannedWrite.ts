@@ -1,3 +1,6 @@
+import type { OwnedChildren } from "@voltis/modules/Database/Orm/Types/OwnedChildren";
+import type { ParentLink } from "@voltis/modules/Database/Orm/Types/ParentLink";
+import type { PartRowSelection } from "@voltis/modules/Database/Orm/Types/PartRowSelection";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
@@ -15,8 +18,14 @@ export type PlannedWrite =
         readonly stagedObject: object;
         readonly binding: PersistenceBinding;
 
-        /** Every column the object holds. */
+        /**
+         * What the INSERT sends: the object's write shape, and for a part
+         * its owner's key in the via column, when it is known now.
+         */
         readonly values: WriteShape;
+
+        /** The object's write shape when planned: what its snapshot starts from. */
+        readonly writeShape: WriteShape;
 
         /**
          * The whole key the object held when it was planned, which the
@@ -24,6 +33,17 @@ export type PlannedWrite =
          * fills the key, so the INSERT goes alone and returns one row.
          */
         readonly heldKey: RecordedKey | null;
+
+        /**
+         * For a part whose owner is inserted in this commit with a key the
+         * database generates, where its via cell comes from once the
+         * owner's INSERT returns; `null` when `values` already holds it, or
+         * the object is no part.
+         */
+        readonly parentLink: ParentLink | null;
+
+        /** The parts the object owns as planned, which its record takes. */
+        readonly ownedChildren: OwnedChildren;
     }
     | {
         readonly operation: "update";
@@ -57,4 +77,21 @@ export type PlannedWrite =
          * stands.
          */
         readonly entry: TrackedObjectEntry;
+    }
+    | {
+        readonly operation: "delete-parts";
+
+        /** The object whose removal takes these parts with it. */
+        readonly stagedObject: object;
+
+        /** The part table's binding. */
+        readonly binding: PersistenceBinding;
+
+        readonly selection: PartRowSelection;
+
+        /**
+         * The tracked parts among the rows deleted, which leave the unit
+         * of work once the DELETE stands.
+         */
+        readonly removedEntries: readonly TrackedObjectEntry[];
     };
