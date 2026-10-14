@@ -4,9 +4,10 @@ import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/Persiste
 /**
  * An UPDATE the commit planned affected no row: the row was deleted
  * after this request loaded it, or — on a repository that checks a
- * version column — someone saved it since. The commit is rolled back
- * and nothing is applied, so the caller can load the row again and
- * reapply the change.
+ * version column — someone saved it since. None of the commit's writes
+ * stand — a commit inside a transaction is rolled back, and an UPDATE
+ * run on its own changed nothing — and nothing is applied, so the
+ * caller can load the row again and reapply the change.
  */
 export class StaleEntityError extends DatabaseError
 {
@@ -30,8 +31,8 @@ export class StaleEntityError extends DatabaseError
     {
         super(
             `Updating ${PersistedSubject.describe(tableName, entityName)} affected no row: ` +
-            `${StaleEntityError.describeCause(versionChecked)} The commit was rolled back and nothing was applied. ` +
-            `Load it again and reapply the change, or let the caller retry.`,
+            `${StaleEntityError.describeCause(versionChecked)} None of the commit's writes stand, and nothing ` +
+            `was applied. Load it again and reapply the change, or let the caller retry.`,
             options
         );
         this.name = "StaleEntityError";

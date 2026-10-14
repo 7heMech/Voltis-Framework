@@ -9,14 +9,20 @@ export type SavepointScopeFrameState = "open" | "released" | "rolled back" | "ab
  * how the scope ended: released into its parent, rolled back, or
  * abandoned, when the scope around it ended first and rolled it back
  * with it.
+ *
+ * A scope that queues outside work — the unit of work's flush — makes
+ * work from outside it wait until it ends (`waitUntilEnded()`) instead
+ * of refusing it.
  */
 export class SavepointScopeFrame
 {
     private currentState: SavepointScopeFrameState = "open";
+    private readonly endedSignal: PromiseWithResolvers<void> = Promise.withResolvers<void>();
 
     public constructor(
         public readonly savepointName: string,
-        public readonly parent: SavepointScopeFrame | null
+        public readonly parent: SavepointScopeFrame | null,
+        public readonly queuesOutsideWork: boolean = false
     )
     {
     }
@@ -24,6 +30,16 @@ export class SavepointScopeFrame
     public get state(): SavepointScopeFrameState
     {
         return this.currentState;
+    }
+
+    /**
+     * Returns a promise that settles once the scope has ended, however
+     * it ended. It never rejects, so work waiting on it re-enters the
+     * session and meets the rules as they then stand.
+     */
+    public waitUntilEnded(): Promise<void>
+    {
+        return this.endedSignal.promise;
     }
 
     /** True when this scope is `scope`, or was opened inside it at any depth. */
@@ -50,6 +66,7 @@ export class SavepointScopeFrame
         if (this.currentState === "open")
         {
             this.currentState = ending;
+            this.endedSignal.resolve();
         }
     }
 }

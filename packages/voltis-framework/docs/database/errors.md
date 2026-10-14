@@ -695,18 +695,29 @@ options at all.
 | | |
 |---|---|
 | `code` | `"database-after-commit-hook-failed"` |
-| Fields | `connectionName: string`, `hookPosition: number` (1-based, registration order) |
-| Fires when | An `afterCommit` hook fails under the opt-in `afterCommitHookFailure: "throw"` policy. Under the default `"log"` policy this class is never thrown — failing hooks are logged at error level and the queue continues. |
+| Fields | `connectionName: string \| null` — `null` for a unit-of-work callback after a `commit()` that had nothing to write, which involved no connection; `hookPosition: number` (1-based, registration order) |
+| Fires when | An `afterCommit` hook fails under the opt-in `afterCommitHookFailure: "throw"` policy — a transaction's hooks, and the unit of work's `afterCommit()` callbacks, which follow the same policy. Under the default `"log"` policy this class is never thrown — failing hooks are logged at error level and the queue continues. |
 
 ```
-An afterCommit hook (position 2) on connection 'primary' failed — the
-transaction had already COMMITTED, so the database changes are durable and
-only the hook's side effects are in doubt (failure attached as cause). Hooks
-after it were not run. Thrown because 'afterCommitHookFailure' is "throw";
-the default "log" mode reports hook failures at error level instead.
+An afterCommit hook (position 2) on connection 'primary' failed (failure
+attached as cause). The transaction had already COMMITTED, so the database
+changes are durable and only the hook's side effects are in doubt. The hooks
+registered after this one were not run. Thrown because 'afterCommitHookFailure'
+is "throw"; the default "log" mode logs a failed hook at error level and still
+runs the rest.
 ```
 
-**Resolution:** the commit STOOD — treat this as a follow-up failure, not a transaction failure. The hook's own error rides `cause`; hooks after the failing one did not run under `"throw"`.
+Unit-of-work callbacks run after a `commit()` that had nothing to write too. When one fails there:
+
+```
+An afterCommit callback (position 1) failed (failure attached as cause). It ran
+after a commit() that had nothing to write, so no data was at stake. The
+callbacks queued after this one were not run. Thrown because
+'afterCommitHookFailure' is "throw"; the default "log" mode logs a failed
+callback at error level and still runs the rest.
+```
+
+**Resolution:** the commit STOOD — treat this as a follow-up failure, not a transaction failure. The hook's own error rides `cause`; under `"throw"`, the hooks queued after the failing one did not run.
 
 ## Unit-of-work and repository errors
 
@@ -839,13 +850,13 @@ and remove the old one.
 |---|---|
 | `code` | `"database-stale-entity"` |
 | Fields | `tableName: string`, `entityName: string \| null`, `versionChecked: boolean` — whether the UPDATE also required the version loaded with the row |
-| Fires when | An UPDATE a commit planned affected no row: the row was deleted after this request loaded it, or — on a repository with a version column — someone saved it since. The commit is rolled back and nothing is applied. |
+| Fires when | An UPDATE a commit planned affected no row: the row was deleted after this request loaded it, or — on a repository with a version column — someone saved it since. None of the commit's writes stand and nothing is applied: a commit in its own transaction rolls back, a commit inside your transaction rolls back to its savepoint and your transaction carries on, and an UPDATE the commit ran on its own changed nothing. |
 
 ```
 Updating an entity of class 'Order' (table 'orders') affected no row: the row
 was deleted, or saved by someone else (its version moved on), after this
-request loaded it. The commit was rolled back and nothing was applied. Load it
-again and reapply the change, or let the caller retry.
+request loaded it. None of the commit's writes stand, and nothing was applied.
+Load it again and reapply the change, or let the caller retry.
 ```
 
 **Resolution:** load the row again and reapply the change, or let the caller retry — under optimistic locking, this error is the lock doing its job.
@@ -856,7 +867,7 @@ again and reapply the change, or let the caller retry.
 |---|---|
 | `code` | `"database-commit-spans-connections"` |
 | Fields | `reason: CommitSpansConnectionsReason` (a union type from `voltis/database`) — `"staged-writes"` or `"ambient-transaction"`; `connectionNames: readonly string[]` |
-| Fires when | One commit would write through more than one connection: the staged writes belong to tables on different connections (`staged-writes` — a staged object with nothing changed has no write and does not count), or the commit ran inside a `transactional()` on another connection than the writes' (`ambient-transaction`). Refused before any SQL is sent. |
+| Fires when | One commit would write through more than one connection: the staged writes belong to tables on different connections (`staged-writes` — a staged object with nothing changed has no write and does not count), or the commit ran inside a transaction — a `transactional()` or a `transaction()` callback — on another connection than the writes' (`ambient-transaction`). Refused before any SQL is sent. |
 
 ```
 commit() ran inside a transaction on connection 'analytics', but the staged
@@ -873,7 +884,7 @@ outside it.
 |---|---|
 | `code` | `"database-manual-transaction-open"` |
 | Fields | `connectionName: string` |
-| Fires when | `commit()` is called while a `beginTransaction()` handle is open on the connection the staged writes belong to, in the same request. |
+| Fires when | `commit()` has writes to make while a `beginTransaction()` handle is open, not yet committed or rolled back, on the connection those writes belong to, in the same request. Refused before any SQL is sent. |
 
 ```
 commit() was called while a beginTransaction() handle is open on connection
@@ -906,12 +917,22 @@ commit() calls inside one transactional().
 | | |
 |---|---|
 | `code` | `"database-commit-integrity"` |
-| Fields | `tableName: string` |
-| Fires when | The database's answer to a commit statement did not match the plan: rows returned by an INSERT that do not match the keys sent, or an UPDATE that affected more than one row. The commit is rolled back and nothing is applied to the objects in memory. Ordinary use cannot reach it. |
+| Fields | `tableName: string`, `rolledBack: boolean` — whether the commit's writes were rolled back: `false` when the commit ran a single statement on its own, which has taken effect |
+| Fires when | The database's answer to a commit statement did not match the plan: rows returned by an INSERT that do not match the keys sent, an UPDATE that affected more than one row, or a DELETE that affected more rows than it named. Nothing is applied to the objects in memory. A commit that ran in a transaction is rolled back — its own, or its savepoint inside yours; a single statement run on its own cannot be. Ordinary use cannot reach it. |
 
 ```
 commit() was rolled back because the database's answer for table 'orders' did
-not match the plan: expected 2 rows back from the INSERT, received 1. Nothing
+not match the plan: expected 2 row(s) back from the INSERT, received 1.
+Nothing was applied to the objects in memory. Check for a trigger or rule that
+changes the rows these statements target.
+```
+
+When the commit ran a single statement on its own:
+
+```
+commit() ran one statement on its own for table 'orders', and the database's
+answer did not match the plan: expected the UPDATE to affect one row, it
+affected 2. That statement has taken effect and cannot be rolled back; nothing
 was applied to the objects in memory. Check for a trigger or rule that changes
 the rows these statements target.
 ```

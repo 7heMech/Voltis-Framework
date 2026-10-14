@@ -9,10 +9,21 @@ import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey
 import type { StagingClassification } from "@voltis/modules/Database/Orm/Types/StagingClassification";
 import { IdentityMap } from "@voltis/modules/Database/Orm/UnitOfWork/IdentityMap";
 import type { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
+import { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
 import type { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
 import { StagedSet } from "@voltis/modules/Database/Orm/UnitOfWork/StagedSet";
 import { WriteShapeSnapshot } from "@voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
+import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
+
+/**
+ * One callback queued with `afterCommit()`, as its own entry: one
+ * function queued twice is two entries, and a rollback withdraws
+ * exactly the entry its work queued.
+ */
+type QueuedAfterCommitCallback = {
+    readonly callback: TransactionHook;
+};
 
 /**
  * One request scope's unit of work: the objects it tracks, its staged
@@ -38,7 +49,7 @@ export class UnitOfWorkState
 
     private readonly registry: PersistenceRegistry;
     private readonly scopeEndReporter: ScopeEndReporter;
-    private readonly pendingAfterCommitCallbacks: TransactionHook[] = [];
+    private readonly pendingAfterCommitCallbacks: QueuedAfterCommitCallback[] = [];
     private ended: boolean = false;
 
     // The commit this scope started last, which the next one waits for;
@@ -164,9 +175,57 @@ export class UnitOfWorkState
         await thisCommit;
     }
 
-    public queueAfterCommit(callback: TransactionHook): void
+    /**
+     * Queues a callback for the next successful commit. Queued inside a
+     * transaction (`surroundingSession`), it belongs to the work that
+     * queued it: if a rollback undoes that work before a commit takes
+     * the callback, the callback is withdrawn, so a retried attempt that
+     * queues it again runs it once.
+     */
+    public queueAfterCommit(callback: TransactionHook, surroundingSession: TransactionSession | null): void
     {
-        this.pendingAfterCommitCallbacks.push(callback);
+        const queuedCallback: QueuedAfterCommitCallback = { callback: callback };
+
+        if (surroundingSession !== null)
+        {
+            // Registered before the callback is queued: a scope that has
+            // already rolled back refuses the registration, and then
+            // nothing is queued.
+            RollbackJournal.forTransaction(surroundingSession, this).record(() =>
+            {
+                this.withdrawAfterCommit(queuedCallback);
+            });
+        }
+
+        this.pendingAfterCommitCallbacks.push(queuedCallback);
+    }
+
+    /**
+     * Hands over the callbacks waiting for the next commit, in the order
+     * they were queued, and stops holding them: a commit that stands
+     * runs them, or queues them on the transaction around it.
+     */
+    public takeAfterCommitCallbacks(): readonly TransactionHook[]
+    {
+        return this.pendingAfterCommitCallbacks.splice(0).map((queuedCallback) => queuedCallback.callback);
+    }
+
+    /**
+     * A callback a commit has already taken has left the queue, and the
+     * hook that commit queued for it follows the commit's own scope, so
+     * withdrawing it leaves nothing to do.
+     */
+    private withdrawAfterCommit(queuedCallback: QueuedAfterCommitCallback): void
+    {
+        const queuePosition = this.pendingAfterCommitCallbacks.indexOf(queuedCallback);
+
+        // `indexOf()` gives -1 when the callback is no longer queued: a
+        // commit already took it, or `discard()` dropped it, so there is
+        // nothing to withdraw.
+        if (queuePosition !== -1)
+        {
+            this.pendingAfterCommitCallbacks.splice(queuePosition, 1);
+        }
     }
 
     /**
@@ -217,7 +276,7 @@ export class UnitOfWorkState
 
     /**
      * Whether an object being staged, removed or committed is new to the
-     * unit of work or tracked by this scope, with the record this scope
+     * unit of work or tracked by this scope, with the entry this scope
      * holds for a tracked one. Refuses an object another scope owns, one
      * this scope tracks or has staged somewhere other than the binding
      * names, and an untracked object that already holds a key only the
@@ -225,10 +284,12 @@ export class UnitOfWorkState
      */
     public classify(stagedObject: object, binding: PersistenceBinding): StagingClassification
     {
-        const record = this.registry.recordFor(stagedObject);
+        const trackedEntry = this.registry.entryFor(stagedObject);
 
-        if (record !== null)
+        if (trackedEntry !== null)
         {
+            const record = trackedEntry.record;
+
             if (record.owner !== this)
             {
                 throw new CrossRequestEntityError(
@@ -239,7 +300,7 @@ export class UnitOfWorkState
 
             UnitOfWorkState.requireSameDestination(stagedObject, record.binding, binding);
 
-            return { persistence: "tracked", record: record };
+            return { persistence: "tracked", entry: trackedEntry };
         }
 
         const stagedBinding = this.stagedSet.bindingFor(stagedObject);

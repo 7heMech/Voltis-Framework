@@ -4,9 +4,9 @@ import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError
 import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import type { CommitPlan } from "@voltis/modules/Database/Orm/Types/CommitPlan";
-import type { PersistenceRecord } from "@voltis/modules/Database/Orm/Types/PersistenceRecord";
 import type { PlannedWrite } from "@voltis/modules/Database/Orm/Types/PlannedWrite";
 import type { StagedEntry } from "@voltis/modules/Database/Orm/Types/StagedEntry";
+import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { WriteOrder } from "@voltis/modules/Database/Orm/UnitOfWork/WriteOrder";
@@ -101,8 +101,8 @@ export class CommitPlanner
         }
 
         return entry.operation === "save"
-            ? this.planUpdate(entry, classification.record)
-            : [CommitPlanner.planDelete(entry, classification.record)];
+            ? this.planUpdate(entry, classification.entry)
+            : [CommitPlanner.planDelete(entry, classification.entry)];
     }
 
     private planInsert(entry: StagedEntry): PlannedWrite
@@ -120,7 +120,7 @@ export class CommitPlanner
             stagedObject: entry.stagedObject,
             binding: entry.binding,
             values: values,
-            holdsKey: entry.binding.readKey(entry.stagedObject) !== null,
+            heldKey: entry.binding.readKey(entry.stagedObject),
         };
     }
 
@@ -132,8 +132,9 @@ export class CommitPlanner
      * UPDATE finds its row by the key recorded at load, and the database
      * computes a generated column.
      */
-    private planUpdate(entry: StagedEntry, record: PersistenceRecord): readonly PlannedWrite[]
+    private planUpdate(entry: StagedEntry, trackedEntry: TrackedObjectEntry): readonly PlannedWrite[]
     {
+        const record = trackedEntry.record;
         const [changedKeyColumn] = entry.binding.changedKeyColumns(entry.stagedObject, record.key);
 
         if (changedKeyColumn !== undefined)
@@ -181,13 +182,13 @@ export class CommitPlanner
             operation: "update",
             stagedObject: entry.stagedObject,
             binding: entry.binding,
-            record: record,
+            entry: trackedEntry,
             changedValues: CommitPlanner.requireDefinedValues(entry, changedValues, "update"),
             writeShape: writeShape,
         }];
     }
 
-    private static planDelete(entry: StagedEntry, record: PersistenceRecord): PlannedWrite
+    private static planDelete(entry: StagedEntry, trackedEntry: TrackedObjectEntry): PlannedWrite
     {
         if (entry.binding.table.softDeleteColumn !== null)
         {
@@ -199,7 +200,7 @@ export class CommitPlanner
 
         // TODO: removing an aggregate root deletes its parts first — lands
         // with aggregate repositories.
-        return { operation: "delete", stagedObject: entry.stagedObject, binding: entry.binding, record: record };
+        return { operation: "delete", stagedObject: entry.stagedObject, binding: entry.binding, entry: trackedEntry };
     }
 
     /**

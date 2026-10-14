@@ -9,6 +9,7 @@ import { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection
 import { ProgrammedConnectionFactory } from "@voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import { TransactionRunnerTestFactory } from "@voltis/modules/Testing/Internal/Database/TransactionRunnerTestFactory";
 import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 
 const POOL_CONFIG_ENTRY: DatabaseConnectionConfig = {
@@ -45,6 +46,7 @@ function buildSession(connectionName: string): TransactionSession
         },
         afterCommitHookFailureMode: AfterCommitHookFailureMode.Log,
         slowQueryThresholdMs: null,
+        runner: TransactionRunnerTestFactory.forWritePool(connectionName, pool),
     });
 }
 

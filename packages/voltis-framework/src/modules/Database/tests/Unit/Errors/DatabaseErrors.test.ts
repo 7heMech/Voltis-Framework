@@ -110,7 +110,7 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: CommitIntegrityError,
         expectedCode: "database-commit-integrity",
         construct: (options) =>
-            new CommitIntegrityError("orders", "expected 2 rows back from the INSERT, received 1", options),
+            new CommitIntegrityError("orders", "expected 2 rows back from the INSERT, received 1", true, options),
     },
     {
         className: "CommitSpansConnectionsError",
@@ -972,9 +972,25 @@ describe("Database module errors", () => {
 
             expect(error.connectionName).toBe("primary");
             expect(error.hookPosition).toBe(2);
-            expect(error.message).toContain("the transaction had already COMMITTED");
+            expect(error.message).toContain("The transaction had already COMMITTED");
             expect(error.message).toContain("(position 2)");
-            expect(error.message).toContain('"log" mode reports hook failures');
+            expect(error.message).toContain('"log" mode logs a failed hook at error level and still runs the rest');
+        });
+
+        test("names what did not run as the hooks registered after the failing one, never the hooks after the commit", () => {
+            const error = new AfterCommitHookError("primary", 2);
+
+            expect(error.message).toContain("The hooks registered after this one were not run.");
+            expect(error.message).not.toContain("after it were not run");
+        });
+
+        test("after a commit() with nothing to write, says the callback ran and that only those queued after it were skipped", () => {
+            const error = new AfterCommitHookError(null, 1);
+
+            expect(error.connectionName).toBe(null);
+            expect(error.message).toContain("It ran after a commit() that had nothing to write, so no data was at stake.");
+            expect(error.message).toContain("The callbacks queued after this one were not run.");
+            expect(error.message).toContain('"log" mode logs a failed callback at error level and still runs the rest');
         });
     });
     describe("CursorDirectionError — a cursor handed to the wrong side of the walk", () => {

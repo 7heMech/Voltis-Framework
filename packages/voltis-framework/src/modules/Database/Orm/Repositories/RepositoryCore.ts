@@ -7,6 +7,7 @@ import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/Persiste
 import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
 import { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/RepositoryQuery";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
+import type { AppliedInsertedRow } from "@voltis/modules/Database/Orm/Types/AppliedInsertedRow";
 import type { ColumnOf } from "@voltis/modules/Database/Orm/Types/ColumnOf";
 import type { DuplicateTranslation } from "@voltis/modules/Database/Orm/Types/DuplicateTranslation";
 import type { FindOrFailOptions } from "@voltis/modules/Database/Orm/Types/FindOrFailOptions";
@@ -230,6 +231,14 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     protected abstract readWriteShape(persistedObject: object): WriteShape;
 
     /**
+     * Brings an object this repository staged up to date with the row
+     * its INSERT returned, keeping any change made to it since the
+     * INSERT was planned, and returns what puts it back as it was with
+     * the write shape the database now stores.
+     */
+    protected abstract applyInsertedRow(persistedObject: object, storedRow: DatabaseRow, sentValues: WriteShape): AppliedInsertedRow;
+
+    /**
      * What the repository hands out for loaded rows: tracked by the
      * calling request's unit of work when a scope is live, so a row the
      * request already holds comes back as the object it holds, or
@@ -260,10 +269,14 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
             root.bindingMemo = {
                 mapping: root.persistenceMapping,
                 table: root.table.$definition,
+                tableReference: root.table,
                 readWriteShape: (persistedObject) => root.readWriteShape(persistedObject),
                 readKey: (persistedObject) => keyMatcher.readKey(persistedObject),
                 changedKeyColumns: (persistedObject, loadedKey) => keyMatcher.changedKeyColumns(persistedObject, loadedKey),
                 keyIsDatabaseGenerated: keyMatcher.isDatabaseGenerated,
+                whereKey: (key) => keyMatcher.whereKey(key),
+                whereAnyKey: (keys) => keyMatcher.whereAnyKey(keys),
+                applyInsertedRow: (persistedObject, storedRow, sentValues) => root.applyInsertedRow(persistedObject, storedRow, sentValues),
             };
         }
 

@@ -127,6 +127,43 @@ function barrier(): { readonly reached: Promise<void>; readonly open: () => void
 
 const pause = (milliseconds: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
+/**
+ * `work` if it settles within the bound, or a rejection naming the
+ * bound: a waiter that is never woken fails the case instead of
+ * hanging the run.
+ */
+async function withinMilliseconds<ResultType>(work: Promise<ResultType>, milliseconds: number): Promise<ResultType>
+{
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const expiry = new Promise<never>((_resolve, reject) =>
+    {
+        timer = setTimeout(() => reject(new Error(`still waiting after ${milliseconds}ms`)), milliseconds);
+    });
+
+    try
+    {
+        return await Promise.race([work, expiry]);
+    }
+    finally
+    {
+        if (timer !== null)
+        {
+            clearTimeout(timer);
+        }
+    }
+}
+
+/**
+ * The texts from the first savepoint on — what a case's scopes and
+ * their neighbours sent.
+ */
+function textsFromFirstSavepoint(harness: ScopeHarness): readonly string[]
+{
+    const texts = harness.texts();
+
+    return texts.slice(texts.indexOf('savepoint "voltis_savepoint_1"'));
+}
+
 describe("savepoint scopes run one at a time", () => {
     describe("sibling scopes under Promise.all", () => {
         test("two nested transaction() calls started together are refused before the second opens — nothing half-runs", async () => {
@@ -664,6 +701,224 @@ describe("savepoint scopes run one at a time", () => {
             });
 
             expect(events).toEqual(["released inner undo", "outer afterCommit"]);
+        });
+    });
+
+    // The unit of work flushes a commit inside a transaction as a
+    // savepoint scope of its own. A flush runs only its own statements
+    // and never waits on work outside it, so work beside it can wait
+    // its turn instead of being refused: a commit under Promise.all
+    // beside a read must not fail on timing.
+    describe("the unit of work's flush makes the work beside it wait", () => {
+        test("a sibling's statement while a flush is open waits, then runs after the flush's RELEASE, outside its savepoint", async () => {
+            const harness = buildHarness();
+            const flushIsOpen = barrier();
+            const flushMayFinish = barrier();
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                const session = activeSession();
+
+                await Promise.all([
+                    session.runner!.runFlushScope(session, async () =>
+                    {
+                        flushIsOpen.open();
+                        await transaction.insert("insert inside the flush");
+                        await flushMayFinish.reached;
+                    }),
+                    (async () =>
+                    {
+                        await flushIsOpen.reached;
+
+                        const siblingInsert = transaction.insert("insert from the sibling");
+
+                        // Long enough for the sibling to have run, were it
+                        // not waiting for the flush.
+                        await pause(5);
+                        flushMayFinish.open();
+                        await withinMilliseconds(siblingInsert, 2_000);
+                    })(),
+                ]);
+            });
+
+            expect(textsFromFirstSavepoint(harness)).toEqual([
+                'savepoint "voltis_savepoint_1"',
+                "insert inside the flush",
+                'release savepoint "voltis_savepoint_1"',
+                "insert from the sibling",
+                "commit",
+            ]);
+        });
+
+        test("a flush that rolls back releases the work waiting on it, which then runs in the transaction", async () => {
+            const harness = buildHarness();
+            const flushIsOpen = barrier();
+            const flushMayFinish = barrier();
+            let flushFailure: unknown = null;
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                const session = activeSession();
+
+                await Promise.all([
+                    (async () =>
+                    {
+                        flushFailure = await failureOf(session.runner!.runFlushScope(session, async () =>
+                        {
+                            flushIsOpen.open();
+                            await transaction.insert("insert inside the flush");
+                            await flushMayFinish.reached;
+                            throw new Error("the flush fails");
+                        }));
+                    })(),
+                    (async () =>
+                    {
+                        await flushIsOpen.reached;
+
+                        const siblingInsert = transaction.insert("insert from the sibling");
+
+                        await pause(5);
+                        flushMayFinish.open();
+                        await withinMilliseconds(siblingInsert, 2_000);
+                    })(),
+                ]);
+            });
+
+            expect((flushFailure as Error).message).toBe("the flush fails");
+            expect(textsFromFirstSavepoint(harness)).toEqual([
+                'savepoint "voltis_savepoint_1"',
+                "insert inside the flush",
+                'rollback to savepoint "voltis_savepoint_1"',
+                'release savepoint "voltis_savepoint_1"',
+                "insert from the sibling",
+                "commit",
+            ]);
+        });
+
+        test("a savepoint scope opened beside a flush waits for it, then opens", async () => {
+            const harness = buildHarness();
+            const flushIsOpen = barrier();
+            const flushMayFinish = barrier();
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                const session = activeSession();
+
+                await Promise.all([
+                    session.runner!.runFlushScope(session, async () =>
+                    {
+                        flushIsOpen.open();
+                        await flushMayFinish.reached;
+                    }),
+                    (async () =>
+                    {
+                        await flushIsOpen.reached;
+
+                        const siblingScope = transaction.savepoint(async () =>
+                        {
+                            await transaction.insert("insert in the sibling's scope");
+                        });
+
+                        await pause(5);
+                        flushMayFinish.open();
+                        await withinMilliseconds(siblingScope, 2_000);
+                    })(),
+                ]);
+            });
+
+            expect(textsFromFirstSavepoint(harness)).toEqual([
+                'savepoint "voltis_savepoint_1"',
+                'release savepoint "voltis_savepoint_1"',
+                'savepoint "voltis_savepoint_2"',
+                "insert in the sibling's scope",
+                'release savepoint "voltis_savepoint_2"',
+                "commit",
+            ]);
+        });
+
+        test("a hook a sibling registers while a flush is open belongs to the sibling, and survives the flush's rollback", async () => {
+            const harness = buildHarness();
+            const flushIsOpen = barrier();
+            const flushMayFinish = barrier();
+            const events: string[] = [];
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                const session = activeSession();
+
+                await Promise.all([
+                    failureOf(session.runner!.runFlushScope(session, async () =>
+                    {
+                        flushIsOpen.open();
+                        await flushMayFinish.reached;
+                        throw new Error("the flush fails");
+                    })),
+                    (async () =>
+                    {
+                        await flushIsOpen.reached;
+                        transaction.afterCommit(() =>
+                        {
+                            events.push("sibling afterCommit");
+                        });
+                        flushMayFinish.open();
+                    })(),
+                ]);
+            });
+
+            expect(harness.texts()).toContain('rollback to savepoint "voltis_savepoint_1"');
+            expect(events).toEqual(["sibling afterCommit"]);
+        });
+
+        test("an empty batch() beside a flush resolves, since a full one would wait rather than be refused", async () => {
+            const harness = buildHarness();
+            const flushIsOpen = barrier();
+            const flushMayFinish = barrier();
+            let emptyBatchFailure: unknown = "not yet run";
+
+            await harness.connection.transaction(async () =>
+            {
+                const session = activeSession();
+
+                await Promise.all([
+                    session.runner!.runFlushScope(session, async () =>
+                    {
+                        flushIsOpen.open();
+                        await flushMayFinish.reached;
+                    }),
+                    (async () =>
+                    {
+                        await flushIsOpen.reached;
+                        emptyBatchFailure = await failureOf(harness.connection.batch([]));
+                        flushMayFinish.open();
+                    })(),
+                ]);
+            });
+
+            expect(emptyBatchFailure).toBeNull();
+        });
+
+        test("a user scope still refuses the work beside it, where a flush would make it wait", async () => {
+            const harness = buildHarness();
+            const scopeIsOpen = barrier();
+            let siblingFailure: unknown = null;
+
+            await harness.connection.transaction(async (transaction) =>
+            {
+                await Promise.all([
+                    transaction.savepoint(async () =>
+                    {
+                        scopeIsOpen.open();
+                        await pause(5);
+                    }),
+                    (async () =>
+                    {
+                        await scopeIsOpen.reached;
+                        siblingFailure = await failureOf(transaction.insert("insert from the sibling"));
+                    })(),
+                ]);
+            });
+
+            expectConflict(siblingFailure, SavepointScopeConflict.OutsideOpenScope);
         });
     });
 });

@@ -1,8 +1,10 @@
 import { RowNotPersistedError } from "@voltis/modules/Database/Errors/RowNotPersistedError";
 import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
 import { RepositoryCore } from "@voltis/modules/Database/Orm/Repositories/RepositoryCore";
 import { RowWriteShape } from "@voltis/modules/Database/Orm/Repositories/Internal/RowWriteShape";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
+import type { AppliedInsertedRow } from "@voltis/modules/Database/Orm/Types/AppliedInsertedRow";
 import type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
 import type { NewRow } from "@voltis/modules/Database/Orm/Types/NewRow";
 import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
@@ -96,6 +98,69 @@ export abstract class TableRepository<TableType extends AnyTable>
     protected override readWriteShape(persistedObject: object): WriteShape
     {
         return RowWriteShape.read(this.table.$definition, persistedObject);
+    }
+
+    /**
+     * A new row takes the columns its INSERT returned — the key and
+     * defaults the database filled, and generated columns — apart from a
+     * column changed on the row since its INSERT was planned, which keeps
+     * the change. The snapshot is the row as stored, so the next commit
+     * sees that change: it writes it, or refuses it as for any loaded
+     * row when it is a key.
+     * Putting it back restores exactly the properties it took: one the
+     * row did not have goes again, one it had takes its old value back,
+     * so a rolled-back INSERT leaves no database-assigned key behind.
+     */
+    protected override applyInsertedRow(persistedObject: object, storedRow: DatabaseRow, sentValues: WriteShape): AppliedInsertedRow
+    {
+        const takenPropertyNames = Object.keys(storedRow).filter((columnPropertyName) =>
+            TableRepository.isUnchangedSincePlanned(persistedObject, sentValues, columnPropertyName)
+        );
+        const previousProperties = takenPropertyNames.map((columnPropertyName) => ({
+            columnPropertyName: columnPropertyName,
+            wasHeld: Object.hasOwn(persistedObject, columnPropertyName),
+            previousValue: Reflect.get(persistedObject, columnPropertyName) as unknown,
+        }));
+
+        for (const columnPropertyName of takenPropertyNames)
+        {
+            Reflect.set(persistedObject, columnPropertyName, storedRow[columnPropertyName]);
+        }
+
+        return {
+            undo: () =>
+            {
+                for (const { columnPropertyName, wasHeld, previousValue } of previousProperties)
+                {
+                    if (wasHeld)
+                    {
+                        Reflect.set(persistedObject, columnPropertyName, previousValue);
+                    }
+                    else
+                    {
+                        Reflect.deleteProperty(persistedObject, columnPropertyName);
+                    }
+                }
+            },
+            storedWriteShape: this.readWriteShape(storedRow),
+        };
+    }
+
+    /**
+     * Whether a row still holds a column as it did when its INSERT was
+     * planned: the value it sent, or, for a column it did not send,
+     * still nothing.
+     */
+    private static isUnchangedSincePlanned(persistedObject: object, sentValues: WriteShape, columnPropertyName: string): boolean
+    {
+        const isHeldNow = Object.hasOwn(persistedObject, columnPropertyName);
+
+        if (Object.hasOwn(sentValues, columnPropertyName) === false)
+        {
+            return isHeldNow === false;
+        }
+
+        return isHeldNow && DomainBridge.valuesEqual(Reflect.get(persistedObject, columnPropertyName), sentValues[columnPropertyName]);
     }
 
     /**

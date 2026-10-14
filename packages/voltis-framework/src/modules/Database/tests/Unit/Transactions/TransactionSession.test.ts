@@ -18,6 +18,7 @@ import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/Sav
 import { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
+import { TransactionRunnerTestFactory } from "@voltis/modules/Testing/Internal/Database/TransactionRunnerTestFactory";
 import {
     CapturingTransport,
     installCapturingLogger,
@@ -77,6 +78,7 @@ function buildSessionHarness(options: {
         },
         afterCommitHookFailureMode: AfterCommitHookFailureMode.Log,
         slowQueryThresholdMs: options.slowQueryThresholdMs ?? null,
+        runner: TransactionRunnerTestFactory.forWritePool("session-unit", pool),
     });
 
     return {

@@ -53,6 +53,42 @@ export class IdentityMap
         return createdEntry.trackedObject;
     }
 
+    /**
+     * Holds `entry` for this key, replacing the entry held for it, which
+     * is returned — `null` when there was none. One key holds one
+     * object: a row a commit inserted takes its key from an object loaded
+     * earlier whose row left the database another way.
+     */
+    public track(binding: PersistenceBinding, normalisedKey: string, entry: TrackedObjectEntry): TrackedObjectEntry | null
+    {
+        const entriesByKey = this.entriesByKeyFor(binding);
+        const replacedEntry = entriesByKey.get(normalisedKey) ?? null;
+
+        entriesByKey.set(normalisedKey, entry);
+
+        if (replacedEntry === null)
+        {
+            this.trackedObjectCount += 1;
+        }
+
+        return replacedEntry;
+    }
+
+    /**
+     * Stops tracking `entry` under this key, and only `entry`: an entry
+     * another object took the key with since is left alone.
+     */
+    public forgetEntry(binding: PersistenceBinding, normalisedKey: string, entry: TrackedObjectEntry): void
+    {
+        const entriesByKey = this.entriesByMapping.get(binding.mapping)?.get(binding.table);
+
+        if (entriesByKey?.get(normalisedKey) === entry)
+        {
+            entriesByKey.delete(normalisedKey);
+            this.trackedObjectCount -= 1;
+        }
+    }
+
     /** Stops tracking the object held for this key, if any. */
     public forget(binding: PersistenceBinding, normalisedKey: string): void
     {

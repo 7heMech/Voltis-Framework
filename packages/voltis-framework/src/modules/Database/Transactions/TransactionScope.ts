@@ -81,6 +81,19 @@ export abstract class TransactionScope
         return ambientSession;
     }
 
+    /**
+     * The innermost active session the calling code runs in, on any
+     * connection — `null` outside every transaction. A transaction on
+     * another connection extends the map with its session last, so the
+     * innermost is the last one still unsettled.
+     */
+    public static innermostActiveSession(): TransactionSession | null
+    {
+        const activeSessions = [...TransactionScope.currentMap().values()].filter((session) => session.isSettled === false);
+
+        return activeSessions.at(-1) ?? null;
+    }
+
     public static currentMap(): ReadonlyMap<string, TransactionSession>
     {
         return TransactionScope.readStorage().getStore() ?? TransactionScope.EMPTY_MAP;

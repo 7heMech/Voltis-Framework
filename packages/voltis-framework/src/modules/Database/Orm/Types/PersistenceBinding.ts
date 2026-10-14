@@ -1,7 +1,11 @@
+import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
+import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
+import type { AppliedInsertedRow } from "@voltis/modules/Database/Orm/Types/AppliedInsertedRow";
 import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
+import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 
 /**
  * Which table, and as what, the unit of work writes an object to — what
@@ -12,6 +16,9 @@ import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 export type PersistenceBinding = {
     readonly mapping: PersistenceMapping;
     readonly table: TableDefinition;
+
+    /** The table reference the commit's statements are built on. */
+    readonly tableReference: AnyTable;
 
     /**
      * Reads an object's current write shape: a row's writable declared
@@ -36,4 +43,20 @@ export type PersistenceBinding = {
      * cannot hold one unless it came from the database.
      */
     readonly keyIsDatabaseGenerated: boolean;
+
+    /** The condition that selects the row with this key. */
+    readonly whereKey: (key: RecordedKey) => BooleanExpression<string>;
+
+    /** The condition that selects the rows with any of these keys. */
+    readonly whereAnyKey: (keys: readonly RecordedKey[]) => BooleanExpression<string>;
+
+    /**
+     * Brings a newly inserted object up to date with the row its INSERT
+     * returned — a row takes the key and the columns the database
+     * filled, an entity its identity — without undoing a change made to
+     * the object after its INSERT was planned, which `sentValues`, what
+     * the INSERT sent, tells apart. Returns the undo for a rollback that
+     * undoes the INSERT, and the write shape the database now stores.
+     */
+    readonly applyInsertedRow: (persistedObject: object, storedRow: DatabaseRow, sentValues: WriteShape) => AppliedInsertedRow;
 };

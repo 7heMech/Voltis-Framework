@@ -127,10 +127,14 @@ export class DatabaseFrameworkModule extends FrameworkModule
         // repositories and the base classes' commit methods — have no
         // wiring path, and no userland code names the engine, so it is
         // never registered on the container.
-        setGlobalUnitOfWorkEngine(new UnitOfWorkEngine(UnitOfWorkSettings.fromConfig(
-            databaseConfig.orm,
-            config.get<string>("app.environment") === "production"
-        )));
+        setGlobalUnitOfWorkEngine(new UnitOfWorkEngine(
+            UnitOfWorkSettings.fromConfig(
+                databaseConfig.orm,
+                databaseConfig.transactions,
+                config.get<string>("app.environment") === "production"
+            ),
+            container
+        ));
 
         // The container only uses these classes as lookup tokens and
         // never calls `new` on them itself; the casts bridge the strict

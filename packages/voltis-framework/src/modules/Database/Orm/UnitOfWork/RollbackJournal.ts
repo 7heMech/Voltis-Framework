@@ -1,0 +1,102 @@
+import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
+import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+
+/**
+ * How the unit of work undoes what it changed in memory on the strength
+ * of a transaction's work, if a rollback later undoes that work: the
+ * transaction's own rollback, a retried attempt's included, or the
+ * rollback of a savepoint scope around the change. It undoes what a
+ * commit inside a transaction applied to its objects, and withdraws a
+ * callback queued inside a transaction that no commit has taken yet.
+ * Each undo is a rollback listener on the transaction's session,
+ * registered from the scope of the calling code, so it runs when that
+ * scope's work is undone — and registered before the change it undoes
+ * is made, since a scope that has already rolled back refuses the
+ * registration, and then nothing is changed.
+ *
+ * An undo does nothing once its request scope has ended: the state it
+ * would restore is gone, which happens when a nested command's unit of
+ * work committed inside an outer transaction that rolls back after the
+ * command finished. A commit outside any transaction stands once it
+ * returns, so its journal records nothing.
+ */
+export class RollbackJournal
+{
+    public static readonly displayName: string = "RollbackJournal";
+
+    private readonly session: TransactionSession | null;
+    private readonly state: UnitOfWorkState;
+
+    private constructor(session: TransactionSession | null, state: UnitOfWorkState)
+    {
+        this.session = session;
+        this.state = state;
+    }
+
+    /**
+     * A journal for changes the calling code makes on the strength of
+     * its work in `session`'s transaction.
+     */
+    public static forTransaction(session: TransactionSession, state: UnitOfWorkState): RollbackJournal
+    {
+        return new RollbackJournal(session, state);
+    }
+
+    /** The journal of a commit that stands once it returns: it records nothing. */
+    public static forStandingCommit(state: UnitOfWorkState): RollbackJournal
+    {
+        return new RollbackJournal(null, state);
+    }
+
+    /**
+     * Registers `undo` to run if a rollback undoes the transaction work
+     * the calling code is doing: the rollback of the savepoint scope it
+     * runs in or of one around it, or the transaction's own, a retried
+     * attempt's included. A COMMIT drops it unrun, even one whose answer
+     * was lost. This is how memory stays in step with the database: what
+     * the unit of work changed on the strength of that work is put back
+     * when the work is undone.
+     *
+     * Call it before making the change `undo` reverses. From a scope that
+     * has already rolled back, or once the transaction is settling, the
+     * registration throws, and the change is then never made. `undo` must
+     * be synchronous: it runs during the rollback, and nothing would
+     * await a promise it returned. It does nothing once the request
+     * scope's unit of work has ended, and a journal made with
+     * `forStandingCommit()` records nothing, since that commit stands once
+     * it returns.
+     *
+     * ```ts
+     * // Inside a transaction, an updated object's snapshot moves on once
+     * // its UPDATE stands, and moves back if a rollback undoes the UPDATE.
+     * const journal = RollbackJournal.forTransaction(session, state);
+     * const recordBefore = entry.record;
+     *
+     * journal.record(() =>
+     * {
+     *     entry.record = recordBefore;
+     * });
+     *
+     * entry.record = { ...recordBefore, snapshot: writtenShape };
+     * ```
+     */
+    public record(undo: () => undefined): void
+    {
+        if (this.session === null)
+        {
+            return;
+        }
+
+        const state = this.state;
+
+        this.session.registerRollbackListener(() =>
+        {
+            if (state.isEnded === false)
+            {
+                undo();
+            }
+
+            return undefined;
+        });
+    }
+}

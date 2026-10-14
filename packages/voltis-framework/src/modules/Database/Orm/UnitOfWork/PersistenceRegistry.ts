@@ -24,6 +24,15 @@ export class PersistenceRegistry
         return this.entriesByObject.get(persistedObject)?.record ?? null;
     }
 
+    /**
+     * The object's entry — the one the tracking scope's identity map
+     * holds too — or `null` when the unit of work has never tracked it.
+     */
+    public entryFor(persistedObject: object): TrackedObjectEntry | null
+    {
+        return this.entriesByObject.get(persistedObject) ?? null;
+    }
+
     /** Records an object as tracked, replacing any entry it had. */
     public register(entry: TrackedObjectEntry): void
     {

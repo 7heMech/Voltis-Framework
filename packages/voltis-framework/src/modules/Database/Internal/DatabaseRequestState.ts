@@ -58,6 +58,24 @@ export class DatabaseRequestState
         this.armDisposalSweep(store);
     }
 
+    /**
+     * Whether a `beginTransaction()` handle on this connection is still
+     * open in this invocation — what the unit of work refuses to commit
+     * beside, since its writes would not be part of that transaction.
+     */
+    public hasOpenManualTransactionOn(connectionName: string): boolean
+    {
+        for (const handle of this.openManualTransactionRegisteredAtMs.keys())
+        {
+            if (handle.connectionName === connectionName && handle.isSettled === false)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** A settled handle needs no net — the settle path clears its registration. */
     public clearSettledManualTransaction(handle: OpenManualTransaction): void
     {

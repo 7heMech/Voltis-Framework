@@ -275,6 +275,31 @@ describe("DatabaseRequestState", () => {
         });
     });
 
+    describe("hasOpenManualTransactionOn — the handle the unit of work refuses to commit beside", () => {
+        test("an open handle on the connection counts, and one on another connection does not", () => {
+            const requestState = new DatabaseRequestState();
+
+            requestState.registerOpenManualTransaction(stubOpenTransaction({ connectionName: "primary" }), new RequestScopedInstanceStore());
+
+            expect(requestState.hasOpenManualTransactionOn("primary")).toBe(true);
+            expect(requestState.hasOpenManualTransactionOn("analytics")).toBe(false);
+        });
+
+        test("a handle whose commit() or rollback() is still running no longer counts, though its registration is not yet cleared", () => {
+            const requestState = new DatabaseRequestState();
+            const settlingTransaction = stubOpenTransaction({ connectionName: "primary" });
+
+            requestState.registerOpenManualTransaction(settlingTransaction, new RequestScopedInstanceStore());
+
+            // A handle reads as settled from the moment commit() or
+            // rollback() is called; its registration is cleared only when
+            // that call finishes, after the COMMIT or ROLLBACK round trip.
+            settlingTransaction.isSettled = true;
+
+            expect(requestState.hasOpenManualTransactionOn("primary")).toBe(false);
+        });
+    });
+
     describe("connection names are opaque keys, matched exactly", () => {
         // A Set keys on the string itself. A plain-object store would
         // answer these off the prototype chain — `"constructor" in {}`

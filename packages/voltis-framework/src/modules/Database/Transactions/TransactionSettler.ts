@@ -1,5 +1,4 @@
-import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
-import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import { AfterCommitHookRunner } from "@voltis/modules/Database/Transactions/AfterCommitHookRunner";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
@@ -291,7 +290,7 @@ export class TransactionSettler
         session.dropRollbackListeners();
         await session.pool.release(session.pooledConnection);
         this.logSettled(session, "committed", attemptContext);
-        await this.runAfterCommitHooks(session.drainAfterCommitHooks(), session.afterCommitHookFailureMode);
+        await AfterCommitHookRunner.run(session.drainAfterCommitHooks(), session.afterCommitHookFailureMode, this.connectionName);
     }
 
     /**
@@ -387,37 +386,6 @@ export class TransactionSettler
     private discardsHooksForRetry(attemptContext: AttemptContext, failure: unknown): boolean
     {
         return attemptContext.willRetryOnClass40 && TransactionSettler.isRetryableFailure(failure);
-    }
-
-    private async runAfterCommitHooks(
-        hooks: readonly TransactionHook[],
-        failureMode: AfterCommitHookFailureMode
-    ): Promise<void>
-    {
-        for (const [hookIndex, hook] of hooks.entries())
-        {
-            try
-            {
-                await hook();
-            }
-            catch (hookFailure)
-            {
-                if (failureMode === AfterCommitHookFailureMode.Throw)
-                {
-                    throw new AfterCommitHookError(this.connectionName, hookIndex + 1, { cause: hookFailure });
-                }
-
-                log().channel("Database").error(
-                    `An afterCommit hook (position ${hookIndex + 1}) on '${this.connectionName}' failed — the ` +
-                    `commit stood; remaining hooks continue (afterCommitHookFailure: "log").`,
-                    {
-                        connection: this.connectionName,
-                        hookPosition: hookIndex + 1,
-                        error: hookFailure instanceof Error ? hookFailure.message : String(hookFailure),
-                    }
-                );
-            }
-        }
     }
 
     private async runAfterRollbackHooks(hooks: readonly TransactionHook[]): Promise<void>

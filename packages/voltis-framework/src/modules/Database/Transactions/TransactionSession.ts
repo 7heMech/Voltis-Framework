@@ -23,6 +23,7 @@ import type { StatementDescription } from "@voltis/modules/Database/Query/Execut
 import type { TransactionBeginModes } from "@voltis/modules/Database/Types/TransactionBeginModes";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 import type { TransactionRollbackListener } from "@voltis/modules/Database/Types/TransactionRollbackListener";
+import type { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
 import type { TransactionStatementContext } from "@voltis/modules/Database/Types/TransactionStatementContext";
 
 type TransactionSessionDependencies = {
@@ -36,6 +37,12 @@ type TransactionSessionDependencies = {
 
     /** Optional so a hand-built session (the two test bags) annotates nothing; the runner always passes the entry's. */
     readonly annotator?: StatementAnnotator;
+
+    /**
+     * The runner that opened the session, which the unit of work opens
+     * its flush scopes through.
+     */
+    readonly runner: TransactionRunner;
 };
 
 /**
@@ -47,6 +54,15 @@ type TransactionSessionDependencies = {
 type ScopedRegistration<Registered> = {
     readonly registered: Registered;
     readonly scope: SavepointScopeFrame | null;
+};
+
+/** How `openSavepointScope()` opens a scope. */
+type OpenSavepointScopeOptions = {
+    /**
+     * Whether work from outside the scope waits until it ends instead of
+     * being refused — true only for the unit of work's flush.
+     */
+    readonly queuesOutsideWork: boolean;
 };
 
 /**
@@ -63,9 +79,11 @@ type ScopedRegistration<Registered> = {
  * tracking race-free under `Promise.all` inside a callback); the
  * aborted and settled states with their typed guards; the savepoint
  * name counter and the stack of open savepoint scopes, with the rule
- * that only work from the innermost one may run; the hook queues and
- * the rollback-listener journal, each entry tagged with the scope
- * that registered it; and the per-statement observability (slow-query
+ * that only work from the innermost one may run — work from outside the
+ * unit of work's open flush waits for it instead of being refused; the
+ * hook queues and the rollback-listener journal, each entry tagged
+ * with the scope that registered it; and the per-statement
+ * observability (slow-query
  * reporting with `inTransaction: true`, the warn-once pin-override
  * report). The `TransactionRunner` remains the only composer and
  * sender of BEGIN / COMMIT / ROLLBACK / SAVEPOINT text — this class
@@ -91,6 +109,9 @@ export class TransactionSession
 
     /** Every statement this session sends — the stream lease's cursor open included — passes through it last. */
     public readonly annotator: StatementAnnotator;
+
+    /** The runner that opened the session. */
+    public readonly runner: TransactionRunner;
 
     private readonly slowQueryThresholdMs: number | null;
 
@@ -125,6 +146,7 @@ export class TransactionSession
         this.afterCommitHookFailureMode = dependencies.afterCommitHookFailureMode;
         this.slowQueryThresholdMs = dependencies.slowQueryThresholdMs;
         this.annotator = dependencies.annotator ?? StatementAnnotator.disabled();
+        this.runner = dependencies.runner;
         this.startedAtMonotonicMs = performance.now();
     }
 
@@ -253,6 +275,16 @@ export class TransactionSession
         context: TransactionStatementContext
     ): Promise<DriverQueryResult>
     {
+        const blockingFlushScope = context.guard === "guarded" ? this.flushScopeBlockingCaller() : null;
+
+        if (blockingFlushScope !== null)
+        {
+            // Work beside the unit of work's flush waits for it, then
+            // comes back through this door under the rules as they then
+            // stand.
+            return blockingFlushScope.waitUntilEnded().then(() => this.executeStatement(statement, context));
+        }
+
         this.guardStatement(context.guard);
         this.reportPinOverrideIfAny(context);
 
@@ -309,6 +341,12 @@ export class TransactionSession
             guard: "guarded",
             countsTowardStatementTotal: true,
         };
+        const blockingFlushScope = this.flushScopeBlockingCaller();
+
+        if (blockingFlushScope !== null)
+        {
+            return blockingFlushScope.waitUntilEnded().then(() => this.executeRawStatement(sqlText, options));
+        }
 
         this.guardStatement(context.guard);
         this.reportPinOverrideIfAny(context);
@@ -687,32 +725,69 @@ export class TransactionSession
     }
 
     /**
-     * The check a new savepoint scope runs before it is entered, also
-     * run by an empty `batch()` so it refuses exactly as a full one
-     * would: the session must be usable, and the caller must be
-     * inside the innermost open scope.
+     * The check an empty `batch()` runs so it refuses exactly as a full
+     * one would: the session must be usable, and the caller must be
+     * inside the innermost open scope — unless that scope is a flush,
+     * which a full batch would wait for rather than be refused by.
      */
     public assertMayOpenSavepointScope(): void
     {
         this.assertUsableForNewWork();
+
+        if (this.flushScopeBlockingCaller() !== null)
+        {
+            return;
+        }
+
         this.assertCallerInsideInnermostScope("savepoint scope");
     }
 
     /**
-     * Open a savepoint scope as the innermost one, after
-     * {@link assertMayOpenSavepointScope}, and return its frame with
-     * the next savepoint name — monotonic per session, so a refused
-     * scope claims none. From here until the scope ends, only work
-     * from inside it may run.
+     * Whether an open flush scope makes the caller's work wait. A caller
+     * that is not blocked goes on without awaiting anything, so a scope
+     * or a stream opens in the same step it was asked for.
      */
-    public openSavepointScope(): SavepointScopeFrame
+    public flushScopeBlocksCaller(): boolean
     {
-        this.assertMayOpenSavepointScope();
+        return this.flushScopeBlockingCaller() !== null;
+    }
+
+    /**
+     * Waits while an open flush scope makes the caller's work wait, so a
+     * stream's first pull and a new savepoint scope take their turn
+     * after it, as a statement does.
+     */
+    public async waitWhileFlushScopeBlocksCaller(): Promise<void>
+    {
+        for (
+            let blockingFlushScope = this.flushScopeBlockingCaller();
+            blockingFlushScope !== null;
+            blockingFlushScope = this.flushScopeBlockingCaller()
+        )
+        {
+            await blockingFlushScope.waitUntilEnded();
+        }
+    }
+
+    /**
+     * Open a savepoint scope as the innermost one and return its frame
+     * with the next savepoint name — monotonic per session, so a refused
+     * scope claims none. The session must be usable and the caller
+     * inside the innermost open scope; a caller beside an open flush
+     * scope waits with {@link waitWhileFlushScopeBlocksCaller} first.
+     * From here until the scope ends, only work from inside it may run;
+     * a scope that queues outside work makes the rest wait instead.
+     */
+    public openSavepointScope(options: OpenSavepointScopeOptions = { queuesOutsideWork: false }): SavepointScopeFrame
+    {
+        this.assertUsableForNewWork();
+        this.assertCallerInsideInnermostScope("savepoint scope");
         this.savepointNameCounter += 1;
 
         const scope = new SavepointScopeFrame(
             `voltis_savepoint_${this.savepointNameCounter}`,
-            this.openSavepointScopes.at(-1) ?? null
+            this.openSavepointScopes.at(-1) ?? null,
+            options.queuesOutsideWork
         );
 
         this.openSavepointScopes.push(scope);
@@ -1022,6 +1097,28 @@ export class TransactionSession
         {
             throw new TransactionAbortedError(this.connectionName, { cause: this.abortedCauseError });
         }
+    }
+
+    /**
+     * The open flush scope the caller's work must wait for: the
+     * innermost open scope, when it queues outside work and the work
+     * runs outside it. `null` when nothing makes the caller wait. Read
+     * from the raw frame, so a refusal the caller has coming — work
+     * from a scope that rolled back — is made once it comes back
+     * through the door.
+     */
+    private flushScopeBlockingCaller(): SavepointScopeFrame | null
+    {
+        const innermostOpenScope = this.openSavepointScopes.at(-1) ?? null;
+
+        if (innermostOpenScope === null || innermostOpenScope.queuesOutsideWork === false)
+        {
+            return null;
+        }
+
+        const callerScope = SavepointScopeContext.frameFor(this);
+
+        return callerScope !== null && callerScope.isWithin(innermostOpenScope) ? null : innermostOpenScope;
     }
 
     /**

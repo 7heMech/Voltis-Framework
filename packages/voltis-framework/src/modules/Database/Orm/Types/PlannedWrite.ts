@@ -1,5 +1,6 @@
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
-import type { PersistenceRecord } from "@voltis/modules/Database/Orm/Types/PersistenceRecord";
+import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
+import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 
 /**
@@ -18,11 +19,11 @@ export type PlannedWrite =
         readonly values: WriteShape;
 
         /**
-         * Whether the object holds its whole key, so the row the INSERT
-         * returns can be matched to it by key; `false` when the database
-         * fills the key.
+         * The whole key the object held when it was planned, which the
+         * row its INSERT returns is matched by; `null` when the database
+         * fills the key, so the INSERT goes alone and returns one row.
          */
-        readonly holdsKey: boolean;
+        readonly heldKey: RecordedKey | null;
     }
     | {
         readonly operation: "update";
@@ -30,10 +31,11 @@ export type PlannedWrite =
         readonly binding: PersistenceBinding;
 
         /**
-         * The object's record: its key as loaded, never the object's own,
-         * selects the row.
+         * The object's tracked entry. Its record's key as loaded, never
+         * the object's own, selects the row, and its snapshot is replaced
+         * once the UPDATE stands.
          */
-        readonly record: PersistenceRecord;
+        readonly entry: TrackedObjectEntry;
 
         /** The columns that changed since the snapshot, with their new values. */
         readonly changedValues: WriteShape;
@@ -49,6 +51,10 @@ export type PlannedWrite =
         readonly stagedObject: object;
         readonly binding: PersistenceBinding;
 
-        /** The object's record: its key as loaded selects the row. */
-        readonly record: PersistenceRecord;
+        /**
+         * The object's tracked entry: its record's key as loaded selects
+         * the row, and the entry leaves the unit of work once the DELETE
+         * stands.
+         */
+        readonly entry: TrackedObjectEntry;
     };

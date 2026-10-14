@@ -99,7 +99,7 @@ function buildHarness(): TrackingHarness
 
     openManagers.push(manager);
     setGlobalDatabaseManager(manager);
-    setGlobalUnitOfWorkEngine(new UnitOfWorkEngine(UnitOfWorkSettings.fromConfig(undefined, false)));
+    setGlobalUnitOfWorkEngine(new UnitOfWorkEngine(UnitOfWorkSettings.fromConfig(undefined, undefined, false), container));
 
     return {
         repository: new DocumentRepository(),

@@ -10,7 +10,7 @@ import type { StagingPersistence } from "@voltis/modules/Database/Orm/Types/Stag
  * which decides what a removal means:
  *
  * - `stage` saves an object, and cancels a staged removal; staging a
- *   saved object again changes nothing.
+ *   saved object again keeps it staged as it was.
  * - `remove` turns a tracked object's staged save into a removal, and
  *   drops a new object's staged save outright, since nothing of it is
  *   stored yet; removing a new, unstaged object does nothing.
@@ -52,13 +52,10 @@ export class StagedSet
 
     public stage(stagedObject: object, binding: PersistenceBinding): void
     {
-        const entry = this.entriesByObject.get(stagedObject);
-
-        if (entry?.operation === "save")
-        {
-            return;
-        }
-
+        // A fresh entry even when the object's save is already staged, so
+        // a commit already running with the earlier entry leaves this one
+        // staged, and the next commit writes what changed since. The map
+        // keeps the object's first position.
         this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: "save" });
     }
 
@@ -80,6 +77,23 @@ export class StagedSet
         }
 
         this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: "remove" });
+    }
+
+    /**
+     * Removes the entries a commit took, once it is done with them, so
+     * the next commit does not write them again. An object staged again
+     * while the commit ran holds a fresh entry, so it stays staged and
+     * the next commit writes its later changes.
+     */
+    public clearCommitted(committedEntries: readonly StagedEntry[]): void
+    {
+        for (const committedEntry of committedEntries)
+        {
+            if (this.entriesByObject.get(committedEntry.stagedObject) === committedEntry)
+            {
+                this.entriesByObject.delete(committedEntry.stagedObject);
+            }
+        }
     }
 
     public unstage(stagedObject: object): void

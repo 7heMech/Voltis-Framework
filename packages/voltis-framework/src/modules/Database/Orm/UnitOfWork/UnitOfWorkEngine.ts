@@ -1,9 +1,12 @@
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
 import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
+import { CommitApplier } from "@voltis/modules/Database/Orm/UnitOfWork/CommitApplier";
+import { CommitExecutor } from "@voltis/modules/Database/Orm/UnitOfWork/CommitExecutor";
 import { CommitPlanner } from "@voltis/modules/Database/Orm/UnitOfWork/CommitPlanner";
 import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
@@ -11,6 +14,7 @@ import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfW
 import type { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { WriteOrder } from "@voltis/modules/Database/Orm/UnitOfWork/WriteOrder";
 import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
+import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 import type { UnitOfWorkOperation } from "@voltis/modules/Database/Types/UnitOfWorkOperation";
 
@@ -52,11 +56,21 @@ export class UnitOfWorkEngine
     private readonly registry: PersistenceRegistry = new PersistenceRegistry();
     private readonly scopeEndReporter: ScopeEndReporter;
     private readonly commitPlanner: CommitPlanner;
+    private readonly commitExecutor: CommitExecutor;
 
-    public constructor(settings: UnitOfWorkSettings)
+    /**
+     * `container` resolves the calling request's database state, which
+     * says whether a `beginTransaction()` handle is open beside a commit.
+     */
+    public constructor(settings: UnitOfWorkSettings, container: ServiceContainer)
     {
         this.scopeEndReporter = new ScopeEndReporter(settings);
         this.commitPlanner = new CommitPlanner(new WriteOrder());
+        this.commitExecutor = new CommitExecutor(
+            new CommitApplier(this.registry),
+            settings.afterCommitHookFailureMode,
+            container
+        );
     }
 
     /**
@@ -103,12 +117,24 @@ export class UnitOfWorkEngine
         this.requireLiveState("unstage()").unstage(stagedObject);
     }
 
-    /** Queues a callback for after the next successful commit. */
+    /**
+     * Queues a callback for after the next successful commit. Queued
+     * inside a transaction, it is withdrawn if a rollback undoes the work
+     * that queued it before a commit takes it; from work a rolled-back
+     * savepoint scope left running, it is refused like that work's
+     * statements.
+     */
     public afterCommit(callback: TransactionHook): void
     {
-        this.requireLiveState("afterCommit()").queueAfterCommit(callback);
+        this.requireLiveState("afterCommit()").queueAfterCommit(callback, TransactionScope.innermostActiveSession());
     }
 
+    /**
+     * Writes what is staged: planned, every refusal made before any SQL,
+     * then executed in its transaction shape and applied to memory once
+     * the writes stand. The callbacks waiting for a commit run after it
+     * stands, or join the COMMIT of the transaction around it.
+     */
     public async commit(): Promise<void>
     {
         const scope = this.resolveScope();
@@ -129,19 +155,25 @@ export class UnitOfWorkEngine
         {
             // Planned when its turn comes, so it takes what is staged by
             // then; anything staged later waits for the next commit.
-            this.commitPlanner.plan(state.stagedSet.entries(), state, UnitOfWorkEngine.connectionNameOf);
+            const plan = this.commitPlanner.plan(state.stagedSet.entries(), state, UnitOfWorkEngine.connectionNameOf);
 
-            // TODO: execute the plan in its transaction shape, apply it
-            // once the work stands, and run the after-commit callbacks —
-            // lands with the commit executor. Planning alone runs until
-            // then, so its refusals already fire before any SQL.
-            throw new Error("commit() planned the staged writes, but executing them is not implemented yet.");
+            await this.commitExecutor.run(plan, state);
         });
     }
 
+    /**
+     * Runs `work` in a transaction on the given connection, or the
+     * default one, which the commits inside it flush into: their writes
+     * stand or fall with it at its COMMIT, when `work` returns. The
+     * `connection` and `afterCommit` options are taken out before the
+     * transaction opens, so a nested `transactional()` compares only real
+     * transaction options with the one it joins. The `afterCommit` option
+     * is queued when `work` returns, with its result, after every callback
+     * queued inside it, and runs once, after the outermost COMMIT.
+     */
     public async transactional<ResultType>(
-        _work: () => Promise<ResultType>,
-        _options?: TransactionalOptions<ResultType>
+        work: () => Promise<ResultType>,
+        options?: TransactionalOptions<ResultType>
     ): Promise<ResultType>
     {
         if (this.resolveScope().status === "ended")
@@ -149,11 +181,22 @@ export class UnitOfWorkEngine
             throw new UnitOfWorkUnavailableError("scope-ended", "transactional()");
         }
 
-        // TODO: run work inside db(connection).transaction(...) with
-        // connection and afterCommit removed from the options, queue the
-        // afterCommit option with the result, and let commits inside it
-        // flush within it — lands with the executor.
-        throw new Error("transactional() is not implemented yet.");
+        const { connection: connectionName, afterCommit: afterCommitCallback, ...transactionOptions } = options ?? {};
+
+        return await getGlobalDatabaseManager().connection(connectionName).transaction(async (transaction) =>
+        {
+            const result = await work();
+
+            if (afterCommitCallback !== undefined)
+            {
+                transaction.afterCommit(async () =>
+                {
+                    await afterCommitCallback(result);
+                });
+            }
+
+            return result;
+        }, transactionOptions);
     }
 
     /** Drops the staged writes and the waiting callbacks. */

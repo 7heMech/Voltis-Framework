@@ -252,6 +252,7 @@ export class TransactionRunner
             afterCommitHookFailureMode: hookFailureMode,
             slowQueryThresholdMs: this.slowQueryThresholdMs,
             annotator: this.annotator,
+            runner: this,
         });
         const handle = new ManualDatabaseTransaction({
             session,
@@ -304,16 +305,50 @@ export class TransactionRunner
      * refuses work from outside it, and the scope may not finish while
      * one it started is still open — releasing would destroy that
      * inner savepoint under work still running, so it rolls back and
-     * throws `SavepointScopeConflictError` instead.
+     * throws `SavepointScopeConflictError` instead. A scope opened
+     * beside the unit of work's flush waits for the flush to end.
      */
     public async runSavepointScope<ReturnType>(
         session: TransactionSession,
         work: () => Promise<ReturnType>
     ): Promise<ReturnType>
     {
+        return await this.runScope(session, work, false);
+    }
+
+    /**
+     * The unit of work's flush, as a savepoint scope that makes work
+     * from outside it wait until it ends rather than refusing it: a
+     * flush runs only its own statements, so nothing outside it can be
+     * waiting on it in turn. The commit executor's entry point — the
+     * transaction handle has no way to reach it.
+     */
+    public async runFlushScope<ReturnType>(
+        session: TransactionSession,
+        work: () => Promise<ReturnType>
+    ): Promise<ReturnType>
+    {
+        return await this.runScope(session, work, true);
+    }
+
+    private async runScope<ReturnType>(
+        session: TransactionSession,
+        work: () => Promise<ReturnType>,
+        queuesOutsideWork: boolean
+    ): Promise<ReturnType>
+    {
+        // Only a caller beside the unit of work's flush awaits here: any
+        // other opens its scope in the step it was asked for.
+        if (session.flushScopeBlocksCaller())
+        {
+            await session.waitWhileFlushScopeBlocksCaller();
+        }
+
         // Refuses a settled or aborted session, and a caller outside
-        // the innermost open scope, before anything is sent.
-        const scope = session.openSavepointScope();
+        // the innermost open scope, before anything is sent. Nothing
+        // awaits between the wait above and this, so no other scope can
+        // open in between.
+        const scope = session.openSavepointScope({ queuesOutsideWork: queuesOutsideWork });
         const savepointName = scope.savepointName;
         const scopeDepth = session.savepointDepth;
         let scopeEnding: "released" | "rolled back" = "rolled back";
@@ -507,6 +542,7 @@ export class TransactionRunner
             afterCommitHookFailureMode: hookFailureMode,
             slowQueryThresholdMs: this.slowQueryThresholdMs,
             annotator: this.annotator,
+            runner: this,
         });
         const handle = new DatabaseTransaction({
             session,
