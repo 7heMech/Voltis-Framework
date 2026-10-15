@@ -11,6 +11,7 @@ import { foreignKey } from "@voltis/modules/Database/Schema/Helpers/foreignKey";
 import { index } from "@voltis/modules/Database/Schema/Helpers/index";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
+import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
@@ -466,6 +467,58 @@ describe("TableDefinition", () => {
 
             expect(definition.columns.map((column) => column.propertyName)).toEqual(["constructor"]);
             expect(definition.hasColumn("constructor")).toBe(true);
+        });
+    });
+
+    describe("the softDeletes setting", () => {
+        test("true means the deletedAt column softDeletes() declares", () => {
+            const definition = declareTable("t", { a: text(), ...softDeletes() }, { softDeletes: true });
+
+            expect(definition.softDeleteColumn).toBe("deletedAt");
+        });
+
+        test("a string names a column declared another way", () => {
+            const definition = declareTable("t", { a: text(), archivedAt: timestamptz(3).nullable() }, { softDeletes: "archivedAt" });
+
+            expect(definition.softDeleteColumn).toBe("archivedAt");
+        });
+
+        test("a deletedAt column alone turns nothing on: without the setting every row stays live", () => {
+            expect(declareTable("t", { a: text(), ...softDeletes() }).softDeleteColumn).toBeNull();
+        });
+
+        test("true on a table that declares no deletedAt column is refused, naming the fix", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text() }, { softDeletes: true }));
+
+            expect(error.message).toContain("the softDeletes setting is true, which means the deletedAt column softDeletes() declares");
+            expect(error.message).toContain("spread ...softDeletes() into the columns");
+            expect([error.tableName, error.columnName]).toEqual(["t", "deletedAt"]);
+        });
+
+        test("a string naming no declared column is refused by its own message", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text() }, { softDeletes: "archivedAt" }));
+
+            expect(error.message).toContain("the softDeletes setting names 'archivedAt', which is not a declared column");
+        });
+
+        test("true runs the checks a named column does: a NOT NULL deletedAt is refused", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text(), deletedAt: timestamptz(3) }, { softDeletes: true }));
+
+            expect(error.message).toContain("the softDeletes column must be nullable");
+        });
+
+        test("…and so is a deletedAt that is not a timestamptz", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text(), deletedAt: text().nullable() }, { softDeletes: true }));
+
+            expect(error.message).toContain("the softDeletes column must be a timestamptz");
+        });
+
+        test("a value that is neither true nor a column name is refused without echoing it", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text(), ...softDeletes() }, { softDeletes: false as never }));
+
+            expect(error.message).toContain("the softDeletes setting takes true");
+            expect(error.message).not.toContain("'false'");
+            expect(error.columnName).toBeNull();
         });
     });
 

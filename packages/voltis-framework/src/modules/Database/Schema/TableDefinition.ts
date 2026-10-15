@@ -9,6 +9,7 @@ import type { ResolvedCheckConstraint } from "@voltis/modules/Database/Schema/Ty
 import type { ResolvedForeignKey } from "@voltis/modules/Database/Schema/Types/ResolvedForeignKey";
 import type { ResolvedIndex } from "@voltis/modules/Database/Schema/Types/ResolvedIndex";
 import type { ResolvedUniqueConstraint } from "@voltis/modules/Database/Schema/Types/ResolvedUniqueConstraint";
+import type { SoftDeleteColumns } from "@voltis/modules/Database/Schema/Types/SoftDeleteColumns";
 import type { TableConstraints } from "@voltis/modules/Database/Schema/Types/TableConstraints";
 import type { TableDeclarationOptions } from "@voltis/modules/Database/Schema/Types/TableDeclarationOptions";
 
@@ -37,6 +38,9 @@ export class TableDefinition
         foreignKeys: [],
     };
 
+    /** The column `softDeletes: true` means: the one `softDeletes()` declares. */
+    private static readonly CONVENTIONAL_SOFT_DELETE_COLUMN: keyof SoftDeleteColumns = "deletedAt";
+
     public readonly name: string;
     public readonly schema: string | null;
     public readonly columnNaming: ColumnNaming;
@@ -48,8 +52,9 @@ export class TableDefinition
 
     /**
      * The property of the column whose non-null value marks a row
-     * retired, when the `softDeletes` option names one; `null` when the
-     * table keeps every row live.
+     * retired, when the `softDeletes` option is set — `deletedAt` for
+     * `true`, or the column it names; `null` when the table keeps every
+     * row live.
      */
     public readonly softDeleteColumn: string | null;
     public readonly comment: string | null;
@@ -234,24 +239,40 @@ export class TableDefinition
     }
 
     /**
-     * The `softDeletes` setting, checked against the column it names:
-     * it must be declared, nullable (a live row holds `null`), and a
-     * `timestamptz` (it records the instant the row was retired).
+     * The `softDeletes` setting, checked against the column it means:
+     * `true` means `deletedAt`, the column `softDeletes()` declares, and
+     * a string names a column declared another way. The column must be
+     * declared, nullable (a live row holds `null`), and a `timestamptz`
+     * (it records the instant the row was retired).
      */
-    private resolveSoftDeleteColumn(declaredColumn: string | undefined): string | null
+    private resolveSoftDeleteColumn(declaredSetting: true | string | undefined): string | null
     {
-        if (declaredColumn === undefined)
+        if (declaredSetting === undefined)
         {
             return null;
         }
 
-        const column = this.columnsByProperty.get(declaredColumn);
+        if (declaredSetting !== true && typeof declaredSetting !== "string")
+        {
+            throw new SchemaDefinitionError(
+                "the softDeletes setting takes true, for the deletedAt column softDeletes() declares, or the property " +
+                "name of the column that marks a row retired",
+                { tableName: this.name, columnName: null }
+            );
+        }
+
+        const columnPropertyName = declaredSetting === true ? TableDefinition.CONVENTIONAL_SOFT_DELETE_COLUMN : declaredSetting;
+        const column = this.columnsByProperty.get(columnPropertyName);
 
         if (column === undefined)
         {
             throw new SchemaDefinitionError(
-                `the softDeletes setting names '${declaredColumn}', which is not a declared column`,
-                { tableName: this.name, columnName: declaredColumn }
+                declaredSetting === true
+                    ? "the softDeletes setting is true, which means the deletedAt column softDeletes() declares, and no " +
+                      "deletedAt column is declared; spread ...softDeletes() into the columns, or name the column that " +
+                      "marks a row retired"
+                    : `the softDeletes setting names '${columnPropertyName}', which is not a declared column`,
+                { tableName: this.name, columnName: columnPropertyName }
             );
         }
 
@@ -260,7 +281,7 @@ export class TableDefinition
             throw new SchemaDefinitionError(
                 "the softDeletes column must be nullable — a live row holds null in it; declare it as " +
                 "softDeletes() does, timestamptz(3).nullable()",
-                { tableName: this.name, columnName: declaredColumn }
+                { tableName: this.name, columnName: columnPropertyName }
             );
         }
 
@@ -269,11 +290,11 @@ export class TableDefinition
             throw new SchemaDefinitionError(
                 "the softDeletes column must be a timestamptz — it records the instant the row was retired; declare it " +
                 "as softDeletes() does, timestamptz(3).nullable()",
-                { tableName: this.name, columnName: declaredColumn }
+                { tableName: this.name, columnName: columnPropertyName }
             );
         }
 
-        return declaredColumn;
+        return columnPropertyName;
     }
 
     private resolvePrimaryKey(declaredKey: readonly string[] | undefined): readonly string[]

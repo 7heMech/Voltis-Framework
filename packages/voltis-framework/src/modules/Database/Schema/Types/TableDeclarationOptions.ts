@@ -11,7 +11,7 @@ export type TableDeclarationOptions = {
     readonly schema?: string;
     readonly columnNaming?: ColumnNaming;
     readonly primaryKey?: readonly string[];
-    readonly softDeletes?: string;
+    readonly softDeletes?: true | string;
     readonly comment?: string;
     readonly connection?: string;
 };

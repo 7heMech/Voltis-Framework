@@ -1,5 +1,6 @@
 import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
 import type { ColumnNaming } from "@voltis/modules/Database/Types/ColumnNaming";
+import type { SoftDeleteColumns } from "@voltis/modules/Database/Schema/Types/SoftDeleteColumns";
 import type { Table } from "@voltis/modules/Database/Schema/Types/Table";
 import type { TableConstraintCallbacks } from "@voltis/modules/Database/Schema/Types/TableConstraintCallbacks";
 
@@ -21,13 +22,18 @@ export type TableOptions<Name extends string, Definitions extends ColumnDefiniti
         /** A composite primary key; `.primaryKey()` on one column is the shorthand. */
         readonly primaryKey?: readonly (keyof Definitions & string)[];
         /**
-         * The column whose non-null value marks a row retired — a
-         * nullable `timestamptz`, as `softDeletes()` declares it. Every
-         * query-builder read of the table then hides retired rows
+         * Turns soft deletes on, naming the column whose non-null value
+         * marks a row retired — a nullable `timestamptz`, as
+         * `softDeletes()` declares it. `true` means that column,
+         * `deletedAt`, and is a compile error when the table does not
+         * declare it; a string names a column declared another way.
+         * Every query-builder read of the table then hides retired rows
          * unless it says `withTrashed()` / `onlyTrashed()`; writes to
          * the table run as written.
          */
-        readonly softDeletes?: keyof Definitions & string;
+        readonly softDeletes?:
+            | (keyof SoftDeleteColumns extends keyof Definitions ? true : never)
+            | (keyof Definitions & string);
 
         /** The table comment, recorded only. */
         readonly comment?: string;

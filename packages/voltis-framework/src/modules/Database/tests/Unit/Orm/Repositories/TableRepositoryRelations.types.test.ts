@@ -14,6 +14,7 @@ import {
     table,
     TableRepository,
     text,
+    timestamptz,
 } from "@voltis/modules/Database/main";
 import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
 import { Identity } from "@voltis/modules/Domain/Identity";
@@ -73,8 +74,10 @@ const members = table("members", {
     name: text(),
     mentorId: foreignId((): ReferencedColumn => members.id),
     ...softDeletes(),
-}, { softDeletes: "deletedAt" });
+}, { softDeletes: true });
 const reviewers = alias(members, "reviewers");
+// Soft deletes over a column declared another way, named by the setting.
+const archives = table("archives", { id: idPrimaryKey(), archivedAt: timestamptz(3).nullable() }, { softDeletes: "archivedAt" });
 const authors = alias(users, "authors");
 // Hand-written annotations, which drop the no-soft-deletes mark `table()` gives.
 const annotatedUsers: TableReference<"users", (typeof users)["$definitions"]> = users;
@@ -269,6 +272,7 @@ async function retiredRowShapes(): Promise<void>
         Expect<Equal<typeof authors extends NoSoftDeletesTable ? true : false, true>>,
         Expect<Equal<typeof members extends NoSoftDeletesTable ? true : false, false>>,
         Expect<Equal<typeof reviewers extends NoSoftDeletesTable ? true : false, false>>,
+        Expect<Equal<typeof archives extends NoSoftDeletesTable ? true : false, false>>,
         // A hand-written annotation drops the mark, so the relation is
         // read the safe way, as one whose row may be retired.
         Expect<Equal<null extends typeof annotatedPost.author ? true : false, true>>,
@@ -288,7 +292,7 @@ async function retiredRowShapes(): Promise<void>
         Expect<Equal<typeof nestedUnderTrashed.member.mentor, WithRelations<MemberRow, {}> | null>>,
     ];
 
-    const retiredShapesHold: _RetiredShapes = [true, true, true, true, true, true, true, true, true, true, true, true, true];
+    const retiredShapesHold: _RetiredShapes = [true, true, true, true, true, true, true, true, true, true, true, true, true, true];
 
     // @ts-expect-error — a retired member loads as null, so its name needs a check
     void hidden.member.name;
@@ -354,6 +358,11 @@ async function refusedShapes(): Promise<void>
 
 function refusedDeclarations(): void
 {
+    // @ts-expect-error — true means the deletedAt column, which this table does not declare
+    table("plain", { id: idPrimaryKey(), name: text() }, { softDeletes: true });
+    // @ts-expect-error — the setting takes true or a column's name, never false
+    table("plain", { id: idPrimaryKey(), ...softDeletes() }, { softDeletes: false });
+
     relations(posts, {
         // @ts-expect-error — a belongsTo() whose column is not the owner's
         author: belongsTo(users, comments.authorId),

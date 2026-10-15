@@ -27,12 +27,12 @@ import type { TableOptions } from "@voltis/modules/Database/Schema/Types/TableOp
 export function table<
     Name extends string,
     Definitions extends ColumnDefinitions,
-    SoftDeleteColumn extends (keyof Definitions & string) | undefined = undefined
+    SoftDeleteSetting extends true | (keyof Definitions & string) | undefined = undefined
 >(
     name: Name,
     definitions: Definitions,
-    options: TableOptions<Name, Definitions> & { readonly softDeletes?: SoftDeleteColumn } = {}
-): SoftDeleteColumn extends string ? Table<Name, Definitions> : Table<Name, Definitions> & NoSoftDeletesTable
+    options: TableOptions<Name, Definitions> & { readonly softDeletes?: SoftDeleteSetting } = {}
+): SoftDeleteSetting extends undefined ? Table<Name, Definitions> & NoSoftDeletesTable : Table<Name, Definitions>
 {
     const { indexes, uniques, checks, foreignKeys, ...declarationOptions } = options;
     const provisional = new TableDefinition(name, definitions, declarationOptions);
@@ -43,15 +43,15 @@ export function table<
     // them — the cast asserts the shape the constructor just built.
     if (indexes === undefined && uniques === undefined && checks === undefined && foreignKeys === undefined)
     {
-        return new TableReference(provisional, name) as unknown as SoftDeleteColumn extends string
-            ? Table<Name, Definitions>
-            : Table<Name, Definitions> & NoSoftDeletesTable;
+        return new TableReference(provisional, name) as unknown as SoftDeleteSetting extends undefined
+            ? Table<Name, Definitions> & NoSoftDeletesTable
+            : Table<Name, Definitions>;
     }
 
     const provisionalReference = new TableReference(provisional, name) as unknown as Table<Name, Definitions>;
     const tableLevelConstraints = new TableConstraintResolver(provisionalReference).resolve(options);
 
-    return new TableReference(provisional.withConstraints(tableLevelConstraints), name) as unknown as SoftDeleteColumn extends string
-        ? Table<Name, Definitions>
-        : Table<Name, Definitions> & NoSoftDeletesTable;
+    return new TableReference(provisional.withConstraints(tableLevelConstraints), name) as unknown as SoftDeleteSetting extends undefined
+        ? Table<Name, Definitions> & NoSoftDeletesTable
+        : Table<Name, Definitions>;
 }

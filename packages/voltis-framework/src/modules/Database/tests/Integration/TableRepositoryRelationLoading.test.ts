@@ -49,7 +49,8 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
  * pinned by the statement text.
  */
 
-const users = table("users", { id: idPrimaryKey(), name: text(), ...softDeletes() }, { softDeletes: "deletedAt" });
+// users takes the setting's shorthand, true; comments, below, names its column.
+const users = table("users", { id: idPrimaryKey(), name: text(), ...softDeletes() }, { softDeletes: true });
 const posts = table("posts", {
     id: idPrimaryKey(),
     title: text(),

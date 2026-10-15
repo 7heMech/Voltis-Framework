@@ -331,7 +331,7 @@ The timestamp helpers declare the conventional timestamp columns, spread into th
 | Helper | Declares |
 |---|---|
 | `timestamps()` | `{ createdAt, updatedAt }`, each `timestamptz(3).default(now())` — nothing updates `updatedAt` on an update; set it in the `set()` that changes the row |
-| `softDeletes()` | `{ deletedAt }`, a `timestamptz(3).nullable()` — the helper only declares the column; the table's `softDeletes: 'deletedAt'` option is what makes every query-builder read hide retired rows (`withTrashed()` / `onlyTrashed()` opt out) |
+| `softDeletes()` | `{ deletedAt }`, a `timestamptz(3).nullable()` — the helper only declares the column; the table's `softDeletes: true` option, which means this column, is what makes every query-builder read hide retired rows (`withTrashed()` / `onlyTrashed()` opt out). A column declared another way is named instead: `softDeletes: 'archivedAt'` |
 
 ```typescript
 // modules/Billing/Infrastructure/Persistence/Schema/CreditNotesTable.ts
