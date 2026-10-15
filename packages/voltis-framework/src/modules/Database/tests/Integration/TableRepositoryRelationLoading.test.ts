@@ -35,9 +35,11 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
 /**
  * How a table repository loads the relations it declares: one query per
  * relation per level for every row read, with the related rows matched
- * by key and tracked as their own table's rows; a `belongsTo()` loads
- * its row retired or not, while the other kinds leave retired rows out;
- * a dangling key is refused rather than handed back as `null`; a
+ * by key and tracked as their own table's rows; every kind leaves
+ * retired related rows out unless the handle asks with `withTrashed()`,
+ * a `belongsTo()` loading `null` for a retired row; a dangling key —
+ * one no row holds, live or retired — is refused rather than handed
+ * back as `null`; a
  * narrowing runs inside the batched query, and a load never asks for
  * two sets of one relation; `defaultWith` loads on every read; and a
  * relation-loaded row stages through its own table's repository.
@@ -67,7 +69,8 @@ const postTags = table("post_tags", {
     id: idPrimaryKey(),
     postId: foreignId((): ReferencedColumn => posts.id),
     tagId: foreignId((): ReferencedColumn => tags.id),
-});
+    ...softDeletes(),
+}, { softDeletes: "deletedAt" });
 const profiles = table("profiles", { id: idPrimaryKey(), userId: foreignId((): ReferencedColumn => users.id), bio: text() });
 // A plain bigint() column reads as a string, while the posts key reads as a number.
 const audits = table("audits", { id: idPrimaryKey(), postId: bigint().references((): ReferencedColumn => posts.id), note: text() });
@@ -159,10 +162,10 @@ function bindStoredPosts(options: { readonly withReadReplica?: boolean } = {}): 
         ])
         .hold("tags", [{ id: 1, name: "red", deleted_at: null }, { id: 2, name: "blue", deleted_at: null }])
         .hold("post_tags", [
-            { id: 1, post_id: 1, tag_id: 2 },
-            { id: 2, post_id: 1, tag_id: 1 },
-            { id: 3, post_id: 2, tag_id: 1 },
-            { id: 4, post_id: 2, tag_id: 1 },
+            { id: 1, post_id: 1, tag_id: 2, deleted_at: null },
+            { id: 2, post_id: 1, tag_id: 1, deleted_at: null },
+            { id: 3, post_id: 2, tag_id: 1, deleted_at: null },
+            { id: 4, post_id: 2, tag_id: 1, deleted_at: null },
         ])
         .hold("profiles", [{ id: 1, user_id: 1, bio: "ann's profile" }])
         .hold("audits", [{ id: 1, post_id: "1", note: "reviewed" }]);
@@ -170,6 +173,27 @@ function bindStoredPosts(options: { readonly withReadReplica?: boolean } = {}): 
     boundDatabases.push(database);
 
     return database;
+}
+
+/** When the retired rows below were retired; the fake hands cells back undecoded. */
+const RETIRED_AT = "2026-10-01 00:00:00+00";
+
+/**
+ * The stored posts, plus cat, a retired user, as the author of post 3
+ * and of comment 13 on post 1; a retired comment 14 on post 1; and a
+ * retired tag linked to post 1.
+ */
+function bindStoredPostsWithRetiredRows(): FakeOrmDatabase
+{
+    return bindStoredPosts()
+        .hold("users", [{ id: 3, name: "cat", deleted_at: RETIRED_AT }])
+        .hold("posts", [{ id: 3, title: "third", author_id: 3, editor_id: null }])
+        .hold("comments", [
+            { id: 13, post_id: 1, author_id: 3, body: "by a retired user", approved: true, deleted_at: null },
+            { id: 14, post_id: 1, author_id: 1, body: "retired", approved: true, deleted_at: RETIRED_AT },
+        ])
+        .hold("tags", [{ id: 3, name: "retired tag", deleted_at: RETIRED_AT }])
+        .hold("post_tags", [{ id: 5, post_id: 1, tag_id: 3, deleted_at: null }]);
 }
 
 /** The table each select read, in the order they were sent. */
@@ -234,8 +258,8 @@ describe("loading relations with with()", () => {
         {
             const [first, second] = await repository.with(author, commentsRelation.author, tagsRelation).findMany([1, 2]);
 
-            expect([first?.author.name, second?.author.name]).toEqual(["ann", "bob"]);
-            expect(first?.comments.map((comment) => [comment.body, comment.author.name])).toEqual([
+            expect([first?.author?.name, second?.author?.name]).toEqual(["ann", "bob"]);
+            expect(first?.comments.map((comment) => [comment.body, comment.author?.name])).toEqual([
                 ["second comment", "ann"],
                 ["first comment", "bob"],
             ]);
@@ -264,20 +288,6 @@ describe("loading relations with with()", () => {
             expect(bob as object).toBe(second?.author as object);
             expect(database.statements().length).toBe(statementsBefore);
         });
-    });
-
-    test("a belongsTo() reads its related row retired or not, while a hasMany() and a belongsToMany() leave retired rows out", async () => {
-        const database = bindStoredPosts();
-        const repository = new PostRepository();
-
-        await runInTestRequestScope(async () =>
-        {
-            await repository.with(repository.relations.author, repository.relations.comments, repository.relations.tags).findOrFail(1);
-        });
-
-        expect(selectOf(database, "users").text).not.toContain('"users"."deleted_at" is null');
-        expect(selectOf(database, "comments").text).toContain('"comments"."deleted_at" is null');
-        expect(selectOf(database, "tags").text).toContain('"tags"."deleted_at" is null');
     });
 
     test("a hasMany() asks for its rows in the related table's key order and keeps that order per row", async () => {
@@ -335,8 +345,8 @@ describe("loading relations with with()", () => {
 
         const [first, second] = await runInTestRequestScope(async () => await repository.with(repository.relations.author.profile).findMany([1, 2]));
 
-        expect(first?.author.profile?.bio).toBe("ann's profile");
-        expect(second?.author.profile).toBeNull();
+        expect(first?.author?.profile?.bio).toBe("ann's profile");
+        expect(second?.author?.profile).toBeNull();
     });
 
     test("a hasOne() that finds several rows for one row is refused, naming the fix", async () => {
@@ -350,8 +360,142 @@ describe("loading relations with with()", () => {
     });
 });
 
+describe("retired related rows", () => {
+    test("a hasMany() and a belongsToMany() leave retired rows out in their query, the pivot's own included", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            await repository.with(repository.relations.comments, repository.relations.tags).findOrFail(1);
+        });
+
+        expect(selectOf(database, "comments").text).toContain('"comments"."deleted_at" is null');
+        expect(selectOf(database, "post_tags").text).toContain('"post_tags"."deleted_at" is null');
+        expect(selectOf(database, "tags").text).toContain('"tags"."deleted_at" is null');
+    });
+
+    test("a belongsTo() whose key holds a retired row loads null, and the retired row stays untracked", async () => {
+        const database = bindStoredPostsWithRetiredRows();
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const [first, third] = await repository.with(repository.relations.author).findMany([1, 3]);
+            const statementsBefore = database.statements().length;
+
+            expect([first?.author?.name, third?.author]).toEqual(["ann", null]);
+
+            // The retired row was set aside, never tracked: find()
+            // answers from the identity map when it holds a row, so a
+            // query here proves it holds none.
+            await new UserRepository().find(3);
+
+            expect(database.statements().length).toBe(statementsBefore + 1);
+        });
+
+        // One statement reads the live and retired rows together, so a
+        // retired row is told apart from a missing one against one
+        // snapshot; filtering them out in SQL would make a retired row
+        // look missing, and refuse it.
+        expect(selectedTables(database.statements())).toEqual(["posts", "users", "users"]);
+        expect(database.statements()[1]?.text).not.toContain('"users"."deleted_at" is');
+    });
+
+    test("withTrashed() loads the retired row instead, tracked, and its type drops the null", async () => {
+        const database = bindStoredPostsWithRetiredRows();
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const post = await repository.with(repository.relations.author.withTrashed()).findOrFail(3);
+
+            // No optional chaining: withTrashed() typed the row as present.
+            expect(post.author.name).toBe("cat");
+            expect(database.engine.isTracked(post.author)).toBe(true);
+        });
+    });
+
+    test("withTrashed() lets retired rows into its own relation alone: the relations nested under it still leave theirs out, and a pivot's retired rows still link nothing", async () => {
+        const database = bindStoredPostsWithRetiredRows();
+        const repository = new PostRepository();
+        const allComments = repository.relations.comments.withTrashed();
+
+        const post = await runInTestRequestScope(async () =>
+            await repository.with(allComments, allComments.author, repository.relations.tags.withTrashed()).findOrFail(1));
+
+        expect(selectOf(database, "comments").text).not.toContain('"comments"."deleted_at" is null');
+        expect(selectOf(database, "tags").text).not.toContain('"tags"."deleted_at" is null');
+        expect(selectOf(database, "post_tags").text).toContain('"post_tags"."deleted_at" is null');
+        // Comment 13's author is retired: the nested belongsTo() hides it.
+        expect(post.comments.map((comment) => [comment.id, comment.author?.name ?? null])).toEqual([
+            [12, "ann"],
+            [11, "bob"],
+            [13, null],
+            [14, "ann"],
+        ]);
+    });
+
+    test("a narrowed belongsTo() hides a retired row too, unless asked with withTrashed(), in either order", async () => {
+        bindStoredPostsWithRetiredRows();
+        const repository = new PostRepository();
+        const namedCat = repository.relations.author.where(users.name.eq("cat"));
+
+        await runInTestRequestScope(async () =>
+        {
+            // The fake evaluates no narrowing, so each select hands back
+            // cat, and what each relation holds is the loader's choice.
+            // Every load fills the one tracked post afresh, so each is
+            // read before the next.
+            const hidden = (await repository.with(namedCat).findOrFail(3)).author;
+            const narrowedThenTrashed = (await repository.with(namedCat.withTrashed()).findOrFail(3)).author;
+            const trashedThenNarrowed = (await repository.with(repository.relations.author.withTrashed().where(users.name.eq("cat"))).findOrFail(3)).author;
+
+            expect(hidden).toBeNull();
+            expect([narrowedThenTrashed?.name, trashedThenNarrowed?.name]).toEqual(["cat", "cat"]);
+        });
+    });
+
+    test("one relation asked for both with and without its retired rows is refused before any SQL, naming its path", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+        const { author, comments: commentsRelation } = repository.relations;
+
+        const plainThenTrashed = await failureOf(Promise.resolve().then(() => repository.with(author, author.withTrashed())));
+        const nestedUnderTrashed = await failureOf(Promise.resolve().then(() => repository.with(commentsRelation.withTrashed().author, commentsRelation)));
+
+        expect(plainThenTrashed).toBeInstanceOf(QueryBuildError);
+        expect((plainThenTrashed as Error).message).toContain("with() asks for the relation 'author' both with and without its retired rows");
+        expect((nestedUnderTrashed as Error).message).toContain("the relation 'comments' both with and without its retired rows");
+        expect(database.statements()).toEqual([]);
+    });
+
+    test("handles that agree on withTrashed() merge, the nested one loading under its rows", async () => {
+        const database = bindStoredPostsWithRetiredRows();
+        const repository = new PostRepository();
+        const author = repository.relations.author.withTrashed();
+
+        const post = await runInTestRequestScope(async () => await repository.with(author, author.profile).findOrFail(3));
+
+        expect([post.author.name, post.author.profile]).toEqual(["cat", null]);
+        expect(selectedTables(database.statements())).toEqual(["posts", "users", "profiles"]);
+    });
+
+    test("asking for a defaultWith relation with its retired rows is refused, naming defaultWith", async () => {
+        bindStoredPosts();
+        const repository = new DefaultedPostRepository();
+
+        const failure = await failureOf(Promise.resolve().then(() => repository.with(repository.relations.author.withTrashed())));
+
+        expect(failure).toBeInstanceOf(QueryBuildError);
+        expect((failure as Error).message).toContain("with or without its retired rows differently from the repository's defaultWith");
+    });
+});
+
 describe("a belongsTo() whose key points at no row", () => {
     test("is refused with RelationIntegrityError, naming the relation's path and both tables", async () => {
+        // users has the softDeletes option, so this also proves a key no
+        // row holds, live or retired, is told apart from a retired one.
         bindStoredPosts().hold("comments", [{ id: 13, post_id: 1, author_id: 999, body: "orphaned", approved: true, deleted_at: null }]);
         const repository = new PostRepository();
 
@@ -508,7 +652,7 @@ describe("defaultWith", () => {
         const post = await runInTestRequestScope(async () =>
             await repository.with(repository.relations.comments, repository.relations.author).findOrFail(1));
 
-        expect([post.author.name, post.comments.length]).toEqual(["ann", 2]);
+        expect([post.author?.name, post.comments.length]).toEqual(["ann", 2]);
         expect(selectedTables(database.statements())).toEqual(["posts", "users", "comments"]);
     });
 
@@ -564,7 +708,7 @@ describe("load() and query().with()", () => {
             expect(loaded as object).toBe(rows as object);
             expect(loaded.map((post) => post.comments.length)).toEqual([2, 0]);
             expect(single as object).toBe(firstRow as object);
-            expect(single.author.name).toBe("ann");
+            expect(single.author?.name).toBe("ann");
         });
     });
 
@@ -590,7 +734,7 @@ describe("load() and query().with()", () => {
         const [first] = await runInTestRequestScope(async () =>
             await repository.query().with(repository.relations.author).where(posts.id.eq(1)).with(repository.relations.tags).get());
 
-        expect([first?.author.name, first?.tags.map((tag) => tag.name)]).toEqual(["ann", ["red", "blue"]]);
+        expect([first?.author?.name, first?.tags.map((tag) => tag.name)]).toEqual(["ann", ["red", "blue"]]);
         expect(selectedTables(database.statements())).toEqual(["posts", "users", "post_tags", "tags"]);
     });
 
@@ -627,7 +771,7 @@ describe("relation-loaded rows and the unit of work", () => {
 
         const post = await repository.with(repository.relations.author).findOrFail(1);
 
-        expect(database.engine.isTracked(post.author)).toBe(false);
+        expect(database.engine.isTracked(post.author as object)).toBe(false);
     });
 
     test("a relation-loaded row stages and commits through its own table's repository", async () => {
@@ -657,7 +801,7 @@ describe("relation-loaded rows and the unit of work", () => {
         await runInTestRequestScope(async () =>
         {
             const post = await repository.with(repository.relations.author).findOrFail(1);
-            post.author.name = "changed, never staged";
+            (post.author as NonNullable<typeof post.author>).name = "changed, never staged";
         }, { store: store });
         store.dispose({ outcome: "completed" });
         await log().flush();
@@ -680,7 +824,7 @@ describe("relation-loaded rows and the unit of work", () => {
 
             expect(writeSides).toEqual([ConnectionSide.Write, ConnectionSide.Write]);
             expect(readSides).toEqual([ConnectionSide.Read, ConnectionSide.Read]);
-            expect(pinnedAfter.author.name).toBe("bob");
+            expect(pinnedAfter.author?.name).toBe("bob");
         });
     });
 
@@ -702,7 +846,7 @@ describe("relation-loaded rows and the unit of work", () => {
             expect(repository.read).toBe(ownReadView);
             expect(plainSelects).toEqual(["posts"]);
             expect(Object.hasOwn(plainRow, "author")).toBe(false);
-            expect(loadedRow.author.name).toBe("bob");
+            expect(loadedRow.author?.name).toBe("bob");
         });
 
         const freshRepository = new PostRepository();

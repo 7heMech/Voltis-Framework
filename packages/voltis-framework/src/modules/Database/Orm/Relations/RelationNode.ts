@@ -20,7 +20,7 @@ export class RelationNode
     public static readonly displayName: string = "RelationNode";
 
     /** The names a handle keeps for its own methods. */
-    private static readonly HANDLE_METHOD_NAMES: ReadonlySet<string> = new Set(["where", "exists", "count"]);
+    private static readonly HANDLE_METHOD_NAMES: ReadonlySet<string> = new Set(["where", "withTrashed", "onlyTrashed", "exists", "count"]);
 
     public readonly name: string;
 
@@ -151,8 +151,9 @@ export class RelationNode
 
         if (RelationNode.HANDLE_METHOD_NAMES.has(name) || name.startsWith("$") || name === "__proto__")
         {
-            return `the relation '${path}' takes a name relation handles keep for themselves: where, exists and ` +
-                `count are a handle's methods, and $-prefixed names and __proto__ are reserved. Name it differently.`;
+            return `the relation '${path}' takes a name relation handles keep for themselves: where, withTrashed, ` +
+                `exists and count are a handle's methods, onlyTrashed is kept for one, and $-prefixed names and ` +
+                `__proto__ are reserved. Name it differently.`;
         }
 
         if (ownerTable.$definition.hasColumn(name))

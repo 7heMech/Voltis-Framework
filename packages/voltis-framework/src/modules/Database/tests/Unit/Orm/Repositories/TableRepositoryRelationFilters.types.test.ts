@@ -101,6 +101,7 @@ async function filterShapes(): Promise<void>
     const popular = await postRepository.query().where(commentsRelation.count().gte(10)).get();
     const either = await postRepository.query().where(commentsRelation.exists().or(posts.title.eq("pinned")).not()).get();
     const thenLoaded = await postRepository.query().whereHas(commentsRelation).with(postRepository.relations.author).get();
+    const withRetired = await postRepository.query().whereHas(commentsRelation.withTrashed()).get();
 
     type _Shapes = [
         // A handle's filters read like a column of the repository's table.
@@ -113,9 +114,12 @@ async function filterShapes(): Promise<void>
         Expect<Equal<(typeof either)[number], MutableRow<typeof posts>>>,
         // A filtered query still loads relations.
         Expect<Equal<(typeof thenLoaded)[number]["author"]["name"], string>>,
+        // withTrashed() handles filter too, and still load nothing.
+        Expect<Equal<ReturnType<ReturnType<typeof commentsRelation.withTrashed>["exists"]>, BooleanExpression<"posts", true>>>,
+        Expect<Equal<(typeof withRetired)[number], MutableRow<typeof posts>>>,
     ];
 
-    const shapesHold: _Shapes = [true, true, true, true, true, true, true];
+    const shapesHold: _Shapes = [true, true, true, true, true, true, true, true, true];
 
     void shapesHold;
 }

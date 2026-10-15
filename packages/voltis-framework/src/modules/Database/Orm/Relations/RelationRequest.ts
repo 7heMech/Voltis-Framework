@@ -18,6 +18,7 @@ type MentionSource = "call" | "defaults";
 type MergedRelation = {
     readonly node: RelationNode;
     readonly narrowing: RelationNarrowing | null;
+    readonly includesRetiredRows: boolean;
     readonly firstSource: MentionSource;
     readonly nested: Map<string, MergedRelation>;
     isLoaded: boolean;
@@ -31,7 +32,8 @@ type MergedRelation = {
  * A loaded relation fills one property on each row, so a load cannot
  * ask for two different sets of one relation's rows: every mention of
  * a relation must agree on its narrowing — none narrowed, or all
- * through the one handle `where()` returned. A disagreement is refused
+ * through the one handle `where()` returned — and on whether
+ * `withTrashed()` asked for its retired rows. A disagreement is refused
  * with `QueryBuildError`, naming the relation's path, before any SQL.
  * The repository's `defaultWith` counts as part of every load: a read
  * loads it, and `load()` must agree with it too, since the rows it
@@ -132,11 +134,13 @@ export class RelationRequest
      * relation: `comments.author` is the `comments` step, then `author`
      * under it. The tree holds one entry per relation name at each
      * level. A step whose relation is not in the tree yet is added; one
-     * already there is reused, once both mentions are found to narrow
-     * it the same way — neither narrowed, or both through the one handle
-     * `where()` returned. A loaded relation fills one property on each
-     * row, so it cannot hold two differently narrowed sets: a second,
-     * different narrowing is refused with `QueryBuildError`.
+     * already there is reused, once both mentions are found to ask for
+     * the same rows — narrowed the same way (neither narrowed, or both
+     * through the one handle `where()` returned) and both with, or both
+     * without, the retired rows `withTrashed()` asks for. A loaded
+     * relation fills one property on each row, so it cannot hold two
+     * different sets: a mention that asks for other rows is refused with
+     * `QueryBuildError`.
      *
      * `source` says where the handles came from — the call itself, or
      * the repository's `defaultWith` — for that refusal's message.
@@ -170,12 +174,23 @@ export class RelationRequest
 
                 if (merged === undefined)
                 {
-                    merged = { node: step.node, narrowing: step.narrowing, firstSource: source, nested: new Map(), isLoaded: false };
+                    merged = {
+                        node: step.node,
+                        narrowing: step.narrowing,
+                        includesRetiredRows: step.includesRetiredRows,
+                        firstSource: source,
+                        nested: new Map(),
+                        isLoaded: false,
+                    };
                     level.set(step.node.name, merged);
                 }
                 else if (merged.narrowing !== step.narrowing)
                 {
-                    throw RelationRequest.narrowingConflict(step.node, merged.firstSource, source, operationName);
+                    throw RelationRequest.mentionConflict(step.node, "narrowing", merged.firstSource, source, operationName);
+                }
+                else if (merged.includesRetiredRows !== step.includesRetiredRows)
+                {
+                    throw RelationRequest.mentionConflict(step.node, "retired rows", merged.firstSource, source, operationName);
                 }
 
                 merged.isLoaded = merged.isLoaded || isLoaded;
@@ -196,12 +211,23 @@ export class RelationRequest
             {
                 merged.node.resolve(repositoryName);
 
-                return { node: merged.node, narrowing: merged.narrowing, nested: RelationRequest.loadedOf(merged.nested, repositoryName) };
+                return {
+                    node: merged.node,
+                    narrowing: merged.narrowing,
+                    includesRetiredRows: merged.includesRetiredRows,
+                    nested: RelationRequest.loadedOf(merged.nested, repositoryName),
+                };
             });
     }
 
-    private static narrowingConflict(
+    /**
+     * The refusal for two mentions of one relation that ask for different
+     * rows: narrowed differently, or one with its retired rows and one
+     * without.
+     */
+    private static mentionConflict(
         node: RelationNode,
+        difference: "narrowing" | "retired rows",
         firstSource: MentionSource,
         laterSource: MentionSource,
         operationName: RelationCall
@@ -209,17 +235,27 @@ export class RelationRequest
     {
         if (firstSource === "defaults" || laterSource === "defaults")
         {
+            const asked = difference === "narrowing" ? "narrowed differently" : "with or without its retired rows differently";
+
             return new QueryBuildError(
-                `${operationName} asks for the relation '${node.path}' narrowed differently from the repository's ` +
-                `defaultWith, which every load includes, and its property holds one set of rows. Load it as ` +
-                `defaultWith does, or take it out of defaultWith.`
+                `${operationName} asks for the relation '${node.path}' ${asked} from the repository's defaultWith, which ` +
+                `every load includes, and its property holds one set of rows. Load it as defaultWith does, or take it ` +
+                `out of defaultWith.`
+            );
+        }
+
+        if (difference === "narrowing")
+        {
+            return new QueryBuildError(
+                `${operationName} asks for the relation '${node.path}' with two different narrowings, and its property ` +
+                `holds one set of rows. Narrow it once and pass that handle, and the handles nested under it, ` +
+                `wherever the relation is named.`
             );
         }
 
         return new QueryBuildError(
-            `${operationName} asks for the relation '${node.path}' with two different narrowings, and its property ` +
-            `holds one set of rows. Narrow it once and pass that handle, and the handles nested under it, ` +
-            `wherever the relation is named.`
+            `${operationName} asks for the relation '${node.path}' both with and without its retired rows, and its ` +
+            `property holds one set of rows. Ask for it with withTrashed() wherever it is named, or nowhere.`
         );
     }
 

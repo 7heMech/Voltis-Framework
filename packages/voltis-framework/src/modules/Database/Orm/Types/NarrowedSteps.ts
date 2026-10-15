@@ -12,7 +12,7 @@ export type NarrowedSteps<Steps extends readonly AnyLoadStep[]> =
             {
                 readonly name: LastStep["name"];
                 readonly row: LastStep["row"];
-                readonly cardinality: LastStep["cardinality"] extends "one" ? "one-or-null" : LastStep["cardinality"];
+                readonly cardinality: LastStep["cardinality"] extends "one" | "one-unless-retired" ? "one-or-null" : LastStep["cardinality"];
             },
         ]
         : Steps;

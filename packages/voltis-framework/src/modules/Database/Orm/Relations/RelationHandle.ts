@@ -6,6 +6,7 @@ import type { RelationSet } from "@voltis/modules/Database/Orm/Relations/Relatio
 import type { HandleStep } from "@voltis/modules/Database/Orm/Types/HandleStep";
 import type { AnyLoadStep } from "@voltis/modules/Database/Orm/Types/LoadStep";
 import type { NarrowedSteps } from "@voltis/modules/Database/Orm/Types/NarrowedSteps";
+import type { WithTrashedSteps } from "@voltis/modules/Database/Orm/Types/WithTrashedSteps";
 import type { AnyRelation } from "@voltis/modules/Database/Orm/Types/RelationDeclarations";
 import type { RelationHandleType } from "@voltis/modules/Database/Orm/Types/RelationHandleType";
 import type { RelationTargetOf } from "@voltis/modules/Database/Orm/Types/RelationParts";
@@ -18,8 +19,9 @@ import type { NumericExpression } from "@voltis/modules/Database/Query/Expressio
  * `load()` take: its path from the repository's table — `comments`, or
  * `comments.author` for one nested under another — with the relations
  * nested under it as properties of their own. `where()` gives the same
- * relation, narrowed to the rows that match; `exists()` and `count()`
- * turn it into a condition on the repository's rows.
+ * relation, narrowed to the rows that match, and `withTrashed()` the
+ * same relation with the related table's retired rows too; `exists()`
+ * and `count()` turn it into a condition on the repository's rows.
  */
 export class RelationHandle<RootAlias extends string, Steps extends readonly AnyLoadStep[], Declaration extends AnyRelation>
 {
@@ -49,7 +51,7 @@ export class RelationHandle<RootAlias extends string, Steps extends readonly Any
         for (const childNode of step.node.children)
         {
             Object.defineProperty(this, childNode.name, {
-                value: new RelationHandle(set, [...parentSteps, step], { node: childNode, narrowing: null }),
+                value: new RelationHandle(set, [...parentSteps, step], { node: childNode, narrowing: null, includesRetiredRows: false }),
                 enumerable: true,
                 writable: false,
                 configurable: false,
@@ -60,7 +62,7 @@ export class RelationHandle<RootAlias extends string, Steps extends readonly Any
     /** The handle for one of a set's own relations. */
     public static forRelation(set: RelationSet, node: RelationNode): RelationHandle<string, readonly AnyLoadStep[], AnyRelation>
     {
-        return new RelationHandle(set, [], { node: node, narrowing: null });
+        return new RelationHandle(set, [], { node: node, narrowing: null, includesRetiredRows: false });
     }
 
     /**
@@ -100,11 +102,43 @@ export class RelationHandle<RootAlias extends string, Steps extends readonly Any
         // The same relation with one more condition: the type adds the
         // narrowing, and the nested handles the constructor builds are
         // the ones the type names.
-        return new RelationHandle(this.$set, this.$parentSteps, { node: node, narrowing: narrowing }) as unknown as RelationHandleType<
+        return new RelationHandle(this.$set, this.$parentSteps, {
+            node: node,
+            narrowing: narrowing,
+            includesRetiredRows: this.$step.includesRetiredRows,
+        }) as unknown as RelationHandleType<
             RootAlias,
             NarrowedSteps<Steps>,
             Declaration
         >;
+    }
+
+    /**
+     * The same relation, with the related table's retired rows too, on a
+     * table with the `softDeletes` option. Every relation leaves them out
+     * unless asked, in a load and in a filter alike, so a row retired
+     * for a reason never reaches a response by default. A `belongsTo()`
+     * whose key holds a retired row then loads that row instead of
+     * `null`, so its type drops the `| null` that retirement adds. The
+     * relations nested under it still leave their own retired rows out,
+     * and a pivot's retired rows still link nothing. On a table without
+     * the option, nothing changes.
+     *
+     * ```ts
+     * const { author } = this.posts.relations;
+     * const post = await this.posts.with(author.withTrashed()).findOrFail(id);
+     * ```
+     */
+    public withTrashed(): RelationHandleType<RootAlias, WithTrashedSteps<Steps>, Declaration>
+    {
+        // The same relation, with retired rows asked for: the type drops
+        // the `| null` retirement added, and the nested handles the
+        // constructor builds are the ones the type names.
+        return new RelationHandle(this.$set, this.$parentSteps, {
+            node: this.$step.node,
+            narrowing: this.$step.narrowing,
+            includesRetiredRows: true,
+        }) as unknown as RelationHandleType<RootAlias, WithTrashedSteps<Steps>, Declaration>;
     }
 
     /**

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
     AggregateRepository,
+    alias,
     belongsTo,
     belongsToMany,
     foreignId,
@@ -9,6 +10,7 @@ import {
     hasOne,
     idPrimaryKey,
     relations,
+    softDeletes,
     table,
     TableRepository,
     text,
@@ -19,19 +21,23 @@ import type { HandleLoads, MutableRow, RelationHandleFrom, WithRelations } from 
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { SoftDeleteTable } from "@voltis/modules/Database/Schema/Types/SoftDeleteTable";
 
 /**
  * How a table repository's relations are typed. `with()`, `load()` and
  * `query().with()` return the row with exactly the relations named: a
  * NOT NULL `belongsTo()` loads non-null, a nullable one or a narrowed
  * one `| null`, a `hasOne()` one row or `null`, and the many-relations
- * arrays; nested relations type their own rows, and two named under
- * one parent merge. `defaultWith` is typed onto `with()` results for
- * callers. A misspelt relation, another repository's handle, a string,
- * a `belongsTo()` column of the wrong table, a narrowing over another
- * table and the reserved names are all compile errors, and a tier-2
- * query has no `with()`. The helpers and types are imported from the
- * barrel, so each is nameable as userland names it.
+ * arrays. A NOT NULL `belongsTo()` of a table with the `softDeletes`
+ * option is `| null` too, since a retired row loads `null`, until
+ * `withTrashed()` asks for it. Nested relations type their own rows,
+ * and two named under one parent merge. `defaultWith` is typed onto
+ * `with()` results for callers. A misspelt relation, another
+ * repository's handle, a string, a `belongsTo()` column of the wrong
+ * table, a narrowing over another table and the reserved names are all
+ * compile errors, and a tier-2 query has no `with()`. The helpers and
+ * types are imported from the barrel, so each is nameable as userland
+ * names it.
  *
  * The teeth are in `bun run typecheck`: the runtime test at the bottom
  * only proves the file loaded.
@@ -61,9 +67,23 @@ const postTags = table("post_tags", {
     tagId: foreignId((): ReferencedColumn => tags.id),
 });
 const orders = table("orders", { id: idPrimaryKey(), reference: text() });
+const members = table("members", {
+    id: idPrimaryKey(),
+    name: text(),
+    mentorId: foreignId((): ReferencedColumn => members.id),
+    ...softDeletes(),
+}, { softDeletes: "deletedAt" });
+const reviewers = alias(members, "reviewers");
+const notes = table("notes", {
+    id: idPrimaryKey(),
+    memberId: foreignId((): ReferencedColumn => members.id),
+    reviewerId: foreignId((): ReferencedColumn => members.id).nullable(),
+    body: text(),
+});
 
 type PostRow = MutableRow<typeof posts>;
 type UserRow = MutableRow<typeof users>;
+type MemberRow = MutableRow<typeof members>;
 
 class PostRepository extends TableRepository<typeof posts>
 {
@@ -140,7 +160,20 @@ class OrderRepository extends AggregateRepository<typeof orders, Order>
     }
 }
 
+class NoteRepository extends TableRepository<typeof notes>
+{
+    protected readonly table = notes;
+
+    public readonly relations = relations(notes, {
+        member: belongsTo(members, notes.memberId, {
+            mentor: belongsTo(members, members.mentorId),
+        }),
+        reviewer: belongsTo(members, notes.reviewerId),
+    });
+}
+
 declare const postRepository: PostRepository;
+declare const noteRepository: NoteRepository;
 declare const plainPosts: PlainPostRepository;
 declare const userRepository: UserRepository;
 declare const orderRepository: OrderRepository;
@@ -190,6 +223,43 @@ async function loadedShapes(): Promise<void>
 
     void mappedNames;
     void shapesHold;
+}
+
+async function retiredRowShapes(): Promise<void>
+{
+    const { member, reviewer } = noteRepository.relations;
+    const hidden = await noteRepository.with(member, reviewer).findOrFail(1);
+    const trashed = await noteRepository.with(member.withTrashed(), reviewer.withTrashed()).findOrFail(1);
+    const narrowedThenTrashed = await noteRepository.with(member.where(members.name.eq("ada")).withTrashed()).findOrFail(1);
+    const trashedThenNarrowed = await noteRepository.with(member.withTrashed().where(members.name.eq("ada"))).findOrFail(1);
+    const nestedUnderTrashed = await noteRepository.with(member.withTrashed().mentor).findOrFail(1);
+
+    type _RetiredShapes = [
+        // The softDeletes option marks the table, and an alias keeps the mark.
+        Expect<Equal<typeof members extends SoftDeleteTable ? true : false, true>>,
+        Expect<Equal<typeof reviewers extends SoftDeleteTable ? true : false, true>>,
+        Expect<Equal<typeof users extends SoftDeleteTable ? true : false, false>>,
+        // A NOT NULL key whose row may be retired loads `| null` …
+        Expect<Equal<typeof hidden.member, WithRelations<MemberRow, {}> | null>>,
+        // … until withTrashed() asks for the retired row too.
+        Expect<Equal<typeof trashed.member, WithRelations<MemberRow, {}>>>,
+        // A nullable key stays `| null` either way.
+        Expect<Equal<typeof hidden.reviewer, WithRelations<MemberRow, {}> | null>>,
+        Expect<Equal<typeof trashed.reviewer, WithRelations<MemberRow, {}> | null>>,
+        // A narrowing may leave the row out, in either order.
+        Expect<Equal<typeof narrowedThenTrashed.member, WithRelations<MemberRow, {}> | null>>,
+        Expect<Equal<typeof trashedThenNarrowed.member, WithRelations<MemberRow, {}> | null>>,
+        // withTrashed() is its own relation's: the one nested under it
+        // still hides its retired rows.
+        Expect<Equal<typeof nestedUnderTrashed.member.mentor, WithRelations<MemberRow, {}> | null>>,
+    ];
+
+    const retiredShapesHold: _RetiredShapes = [true, true, true, true, true, true, true, true, true, true];
+
+    // @ts-expect-error — a retired member loads as null, so its name needs a check
+    void hidden.member.name;
+
+    void retiredShapesHold;
 }
 
 /**
@@ -268,6 +338,16 @@ function refusedDeclarations(): void
         count: belongsTo(users, posts.authorId),
     });
 
+    relations(posts, {
+        // @ts-expect-error — a handle's method name
+        withTrashed: belongsTo(users, posts.authorId),
+    });
+
+    relations(posts, {
+        // @ts-expect-error — a name kept for a handle's method
+        onlyTrashed: belongsTo(users, posts.authorId),
+    });
+
     // @ts-expect-error — a $-prefixed name
     relations(posts, { $author: belongsTo(users, posts.authorId) });
 
@@ -284,7 +364,7 @@ describe("the table repository's relation typing", () => {
     test("every compile-time pin above is enforced by the type checker, not by this runtime pass", () => {
         // Bun erases types, so this case only proves the module loaded.
         // `bun run typecheck` is what enforces the pins.
-        expect([typeof loadedShapes, typeof namedLoadShapes, typeof refusedShapes, typeof refusedDeclarations])
-            .toEqual(["function", "function", "function", "function"]);
+        expect([typeof loadedShapes, typeof retiredRowShapes, typeof namedLoadShapes, typeof refusedShapes, typeof refusedDeclarations])
+            .toEqual(["function", "function", "function", "function", "function"]);
     });
 });

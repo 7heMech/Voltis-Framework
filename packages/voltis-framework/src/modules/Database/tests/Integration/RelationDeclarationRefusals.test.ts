@@ -326,6 +326,8 @@ describe("working out a relation's foreign keys", () => {
 describe("names a relation may not take", () => {
     test.each([
         ["where", "a handle's method"],
+        ["withTrashed", "a handle's method"],
+        ["onlyTrashed", "kept for a handle's method"],
         ["exists", "a handle's method"],
         ["count", "a handle's method"],
         ["$author", "a $-prefixed name"],

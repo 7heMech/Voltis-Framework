@@ -2,12 +2,13 @@ import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 
 /**
  * Loading a `belongsTo()` relation found a row whose foreign key points
- * at no row of the related table: a key no related row holds, or a
- * NOT NULL key holding null. The relation loads the row its key holds,
- * retired or not, so only a row that is gone trips it, and a narrowed
- * relation, whose row need not match, is never checked. A dangling key
- * is reported instead of handing back a `null` that either the type
- * rules out or the row's own key contradicts.
+ * at no row of the related table: a key no related row holds, live or
+ * retired, or a NOT NULL key holding null. A key whose row is retired
+ * is no failure: the relation loads `null` for it, or the retired row
+ * when the handle asks with `withTrashed()`. A narrowed relation, whose
+ * row need not match, is never checked. A dangling key is reported
+ * instead of handing back a `null` that either the type rules out or
+ * the row's own key contradicts.
  */
 export class RelationIntegrityError extends DatabaseError
 {
@@ -27,8 +28,8 @@ export class RelationIntegrityError extends DatabaseError
     {
         super(
             `Loading the relation '${relationName}' found a row of table '${tableName}' whose foreign key points at ` +
-            `no row of '${relatedTableName}'. A key the row holds must match a row: restore the missing row, or ` +
-            `check the relation's declared key.`,
+            `no row of '${relatedTableName}', live or retired. A key the row holds must match a row: put the missing ` +
+            `row back or correct the key, or check the relation's declared key.`,
             options
         );
         this.name = "RelationIntegrityError";

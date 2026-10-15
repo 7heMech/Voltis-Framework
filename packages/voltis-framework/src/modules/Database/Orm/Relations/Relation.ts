@@ -1,4 +1,5 @@
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
+import type { BelongsToCardinality } from "@voltis/modules/Database/Orm/Types/BelongsToCardinality";
 import type { DeclaredRelationKeys } from "@voltis/modules/Database/Orm/Types/DeclaredRelationKeys";
 import type { RelationCardinality } from "@voltis/modules/Database/Orm/Types/RelationCardinality";
 import type { RelationColumn } from "@voltis/modules/Database/Orm/Types/RelationColumn";
@@ -46,7 +47,9 @@ export class Relation<
 
     /**
      * A relation through a foreign key on the owner's own table: one
-     * related row, or `null` when the key column is nullable.
+     * related row, or `null` when the key column is nullable — or, on a
+     * related table with the `softDeletes` option, when the row is
+     * retired, unless the handle asks for it with `withTrashed()`.
      */
     public static belongsTo<
         TargetTable extends AnyTable,
@@ -56,7 +59,12 @@ export class Relation<
         target: TargetTable,
         via: Via,
         nestedRelations: RelationDeclarations
-    ): Relation<TargetTable, Via["$state"]["nullable"] extends true ? "one-or-null" : "one", Nested, Via["$table"]>
+    ): Relation<
+        TargetTable,
+        BelongsToCardinality<TargetTable, Via>,
+        Nested,
+        Via["$table"]
+    >
     {
         return new Relation(target, { kind: "belongs-to", via: via }, nestedRelations);
     }

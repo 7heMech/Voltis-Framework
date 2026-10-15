@@ -51,12 +51,13 @@ type RelatedRowsSelection = {
  *   request's own object for a row it already holds is the one
  *   attached. Outside any scope they are attached untracked.
  * - A related table with the `softDeletes` option has its retired rows
- *   left out, except through a `belongsTo()`, which loads the row its
- *   key holds, retired or not.
- * - A `belongsTo()` whose key points at no row is refused with
- *   `RelationIntegrityError`, unless the relation is narrowed; a
- *   `hasOne()` that finds several rows for one row is refused with
- *   `RepositoryDefinitionError`.
+ *   left out, through every kind of relation, unless the handle asked
+ *   for them with `withTrashed()`: a `belongsTo()` whose key holds a
+ *   retired row loads `null`. A pivot's retired rows link nothing.
+ * - A `belongsTo()` whose key points at no row at all — not even a
+ *   retired one — is refused with `RelationIntegrityError`, unless the
+ *   relation is narrowed; a `hasOne()` that finds several rows for one
+ *   row is refused with `RepositoryDefinitionError`.
  *
  * It runs only between reads, never while a cursor is open: the
  * repository loads relations once a read's rows are back.
@@ -114,9 +115,17 @@ export class RelationLoader
 
     /**
      * Each owner's key cell selects the related row whose referenced
-     * column holds it, retired or not. A key cell that is null leaves
-     * the relation `null` — and points at no row when the column is NOT
-     * NULL.
+     * column holds it. A null key cell leaves the relation `null`, and
+     * points at no row when the column is NOT NULL. A key whose row is
+     * retired leaves it `null` too, unless the handle asked for retired
+     * rows. Any other key that finds no row points at no row, an
+     * integrity failure unless the relation is narrowed, since a
+     * narrowed relation's row need not match.
+     *
+     * Retired rows are read in the same statement as live ones and set
+     * aside here, untracked, rather than left out in SQL, so a retired
+     * row is told apart from a missing one against one snapshot, with no
+     * second query.
      */
     private async loadBelongsTo(
         owners: readonly object[],
@@ -125,25 +134,37 @@ export class RelationLoader
         keys: BelongsToKeys
     ): Promise<readonly object[]>
     {
-        const keyCells = RelationLoader.distinctCells(owners, keys.ownerColumn);
-        const relatedRows = await this.selectRelatedRows(requested, resolution, keys.targetColumn, keyCells, {
-            includesRetiredRows: true,
-            isOrderedByKey: false,
-        });
+        const target = requested.node.relation.target;
+        const readRows = await this.selectRelatedRows(
+            requested,
+            resolution,
+            keys.targetColumn,
+            RelationLoader.distinctCells(owners, keys.ownerColumn),
+            { includesRetiredRows: true, isOrderedByKey: false }
+        );
+        const hiddenRetiredRows = new Set(
+            requested.includesRetiredRows ? [] : readRows.filter((readRow) => RelationLoader.isRetired(target, readRow))
+        );
+        const relatedRows = this.trackRelatedRows(resolution, readRows.filter((readRow) => hiddenRetiredRows.has(readRow) === false));
         const relatedRowsByKey = RelationLoader.indexByCell(relatedRows, (relatedRow) => relatedRow, keys.targetColumn);
+        const hiddenRowsByKey = RelationLoader.indexByCell([...hiddenRetiredRows], (hiddenRow) => hiddenRow, keys.targetColumn);
         const attachedRows = new Set<object>();
 
         for (const owner of owners)
         {
             const keyCell = RelationLoader.cellOf(owner, keys.ownerColumn);
-            const relatedRow = keyCell === null ? null : relatedRowsByKey.get(PrimaryKeyMatcher.normaliseCell(keyCell)) ?? null;
+            const normalisedKey = keyCell === null ? null : PrimaryKeyMatcher.normaliseCell(keyCell);
+            const relatedRow = normalisedKey === null ? null : relatedRowsByKey.get(normalisedKey) ?? null;
+            const pointsAtNoRow = normalisedKey === null
+                ? keys.isNullable === false
+                : relatedRow === null && hiddenRowsByKey.has(normalisedKey) === false;
 
-            if (relatedRow === null && requested.narrowing === null && (keyCell !== null || keys.isNullable === false))
+            if (pointsAtNoRow && requested.narrowing === null)
             {
                 throw new RelationIntegrityError(
                     requested.node.path,
                     RelationLoader.tableName(requested.node.ownerTable),
-                    RelationLoader.tableName(requested.node.relation.target)
+                    RelationLoader.tableName(target)
                 );
             }
 
@@ -171,10 +192,10 @@ export class RelationLoader
     ): Promise<readonly object[]>
     {
         const keyCells = RelationLoader.distinctCells(owners, keys.ownerColumn);
-        const relatedRows = await this.selectRelatedRows(requested, resolution, keys.targetColumn, keyCells, {
-            includesRetiredRows: false,
+        const relatedRows = this.trackRelatedRows(resolution, await this.selectRelatedRows(requested, resolution, keys.targetColumn, keyCells, {
+            includesRetiredRows: requested.includesRetiredRows,
             isOrderedByKey: true,
-        });
+        }));
         const relatedRowsByKey = RelationLoader.groupByCell(relatedRows, keys.targetColumn);
 
         for (const owner of owners)
@@ -223,13 +244,13 @@ export class RelationLoader
         const pivotRows = ownerKeyCells.length === 0
             ? []
             : await this.selectFrom(keys.pivot).where(RelationLoader.columnOf(keys.pivot, keys.pivotOwnerColumn).in(ownerKeyCells)).get();
-        const relatedRows = await this.selectRelatedRows(
+        const relatedRows = this.trackRelatedRows(resolution, await this.selectRelatedRows(
             requested,
             resolution,
             keys.targetColumn,
             RelationLoader.distinctCells(pivotRows, keys.pivotTargetColumn),
-            { includesRetiredRows: false, isOrderedByKey: true }
-        );
+            { includesRetiredRows: requested.includesRetiredRows, isOrderedByKey: true }
+        ));
 
         // Each related row keeps its place in the related table's key
         // order, which every owner's list follows.
@@ -278,8 +299,7 @@ export class RelationLoader
 
     /**
      * The related rows whose `matchColumn` holds one of `keyCells`, with
-     * the relation's narrowing, tracked as their table's rows inside a
-     * request scope. No query runs for no keys.
+     * the relation's narrowing, untracked. No query runs for no keys.
      */
     private async selectRelatedRows(
         requested: RequestedRelation,
@@ -312,8 +332,16 @@ export class RelationLoader
             statement = statement.orderBy(...resolution.targetKeyMatcher.orderByKey());
         }
 
-        const rows = await statement.get();
+        return await statement.get();
+    }
 
+    /**
+     * `rows`, read from the related table, tracked as that table's rows
+     * inside a request scope — each the request's own object for its row
+     * — and handed back as they are outside one.
+     */
+    private trackRelatedRows(resolution: RelationResolution, rows: readonly object[]): readonly object[]
+    {
         // Resolved once the rows are back, so a load that outlives its
         // request is refused rather than tracked into an ended scope.
         const state = getGlobalUnitOfWorkEngine().stateForReading(this.context.operation);
@@ -436,6 +464,17 @@ export class RelationLoader
         }
 
         return rowsByKey;
+    }
+
+    /**
+     * Whether `row`, read from `table`, is retired: the table has the
+     * `softDeletes` option and the row's soft-delete column holds a value.
+     */
+    private static isRetired(table: AnyTable, row: object): boolean
+    {
+        const softDeleteColumn = table.$definition.softDeleteColumn;
+
+        return softDeleteColumn !== null && RelationLoader.cellOf(row, softDeleteColumn) !== null;
     }
 
     /** A row's cell, with an absent one read as `null`. */

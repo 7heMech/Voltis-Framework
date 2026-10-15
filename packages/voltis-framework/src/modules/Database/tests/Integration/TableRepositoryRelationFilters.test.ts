@@ -28,8 +28,8 @@ import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/Ref
  * expressions. Each is a correlated subquery over the relation's
  * tables, read from the handle's last relation back to the row being
  * filtered, so `count()` counts the last relation's rows; a narrowing
- * runs inside its own level; a `belongsTo()` reaches its row retired
- * or not, while the other kinds leave retired rows out; and a table
+ * runs inside its own level; every kind leaves retired rows out, as
+ * its load does, unless the handle asks with `withTrashed()`; and a table
  * whose own name would hide a table the subquery must reach is read
  * under an alias. Filtering loads nothing.
  *
@@ -207,16 +207,42 @@ describe("whereHas() and whereDoesntHave()", () => {
         expect(database.statements()[0]?.parameters).toEqual([true]);
     });
 
-    test("a belongsTo() reaches its row retired or not, as its load does", async () => {
+    test("a belongsTo() leaves its related table's retired rows out like every kind, as its load does, unless asked with withTrashed()", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+        const { author } = repository.relations;
+
+        await runInTestRequestScope(async () =>
+        {
+            await repository.query().whereHas(author).get();
+            await repository.query().whereHas(author.withTrashed()).get();
+        });
+
+        const [liveOnly, withRetired] = database.statements().map((statement) => statement.text);
+
+        expect(liveOnly).toContain('from "users" where "users"."id" = "posts"."author_id" and "users"."deleted_at" is null)');
+        expect(withRetired).toContain('from "users" where "users"."id" = "posts"."author_id")');
+    });
+
+    test("withTrashed() lets retired rows into its own level alone, and a pivot's retired rows still link nothing", async () => {
         const database = bindStoredPosts();
         const repository = new PostRepository();
 
-        await runInTestRequestScope(async () => await repository.query().whereHas(repository.relations.author).get());
+        await runInTestRequestScope(async () =>
+        {
+            await repository.query().where(repository.relations.comments.withTrashed().author.count().gte(2)).get();
+            await repository.query().whereHas(repository.relations.tags.withTrashed()).get();
+        });
 
-        const statementText = onlyStatementText(database);
+        const [nestedCount, pivotFilter] = database.statements().map((statement) => statement.text);
 
-        expect(statementText).toContain('from "users" where "users"."id" = "posts"."author_id")');
-        expect(statementText).not.toContain('"users"."deleted_at" is null');
+        // The comments level takes retired comments; the users level
+        // after it still counts live authors only.
+        expect(nestedCount).toContain(
+            'from "comments" where "comments"."post_id" = "posts"."id" and "users"."id" = "comments"."author_id") and ' +
+            '"users"."deleted_at" is null) >= $1'
+        );
+        expect(pivotFilter).toContain('"post_tags"."post_id" = "posts"."id" and "post_tags"."deleted_at" is null)');
     });
 
     test("a belongsToMany() row counts when a live pivot row links it", async () => {
@@ -276,7 +302,7 @@ describe("a handle's exists() and count()", () => {
         expect(statementText).toContain('from "posts" where (select count(*) as "count" from "users" where exists (select ');
         expect(statementText).toContain(
             'from "comments" where "comments"."post_id" = "posts"."id" and "users"."id" = "comments"."author_id" and ' +
-            '"comments"."deleted_at" is null)) >= $1'
+            '"comments"."deleted_at" is null) and "users"."deleted_at" is null) >= $1'
         );
     });
 
@@ -355,6 +381,23 @@ describe("a table read under an alias", () => {
         );
         // The read filter follows the table under its alias.
         expect(statementText).toContain('"voltis_relation_1"."deleted_at" is null');
+    });
+
+    test("a level read under an alias and asked with withTrashed() keeps its retired rows, and judges its narrowing over every row it kept", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+        const approvedWithRetired = repository.relations.comments.where(comments.approved.eq(true)).withTrashed();
+
+        await runInTestRequestScope(async () => await repository.query().whereHas(approvedWithRetired.replies).get());
+
+        const statementText = onlyStatementText(database);
+
+        // The subquery checking the narrowing by primary key must not
+        // drop the retired rows the level kept.
+        expect(statementText).toContain('from "comments" where "comments"."id" = "voltis_relation_1"."id" and "comments"."approved" = $1)');
+        expect(statementText).not.toContain('"voltis_relation_1"."deleted_at" is null');
+        // The replies level, asked without withTrashed(), keeps its filter.
+        expect(statementText).toMatch(/"comments"\."parent_id" = "voltis_relation_1"\."id"\) and "comments"\."deleted_at" is null/);
     });
 
     test("a pivot whose own name is a side's reads under an alias", async () => {

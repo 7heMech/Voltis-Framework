@@ -51,10 +51,10 @@ type FilterLevel = {
  * — and `exists()` holds exactly when that count is above zero.
  *
  * Retired rows of a table with the `softDeletes` option are left out,
- * as the query builder's read filter leaves them out inside each
- * subquery, except through a `belongsTo()`, which reaches the row its
- * key holds, retired or not, as its load does. A pivot's retired rows
- * link nothing.
+ * through every kind of relation, as the query builder's read filter
+ * leaves them out inside each subquery, unless the handle asked for
+ * them with `withTrashed()` — so a filter and a load of the same handle
+ * agree on which rows exist. A pivot's retired rows link nothing.
  *
  * Every table the path reads must be on the connection of the table
  * being filtered, since the subqueries run inside its query: a
@@ -154,7 +154,7 @@ export class RelationFilter
     {
         let levelQuery = RelationFilter.selectFrom(owner, level.source);
 
-        if (level.step.node.relation.declaredKeys.kind === "belongs-to")
+        if (level.step.includesRetiredRows)
         {
             levelQuery = levelQuery.withTrashed();
         }
@@ -229,16 +229,14 @@ export class RelationFilter
         }
 
         const target = level.step.node.relation.target;
-        let sameRow = RelationFilter.selectFrom(owner, target).where(and(
+
+        // The level's own query already left out the retired rows it
+        // should, so this one only judges the narrowing of a row it kept.
+        const sameRow = RelationFilter.selectFrom(owner, target).withTrashed().where(and(
             ...target.$definition.primaryKey.map((keyPropertyName) =>
                 RelationFilter.columnOf(target, keyPropertyName).eq(RelationFilter.columnOf(level.source, keyPropertyName))
             )
         ));
-
-        if (level.step.node.relation.declaredKeys.kind === "belongs-to")
-        {
-            sameRow = sameRow.withTrashed();
-        }
 
         return levelQuery.where(exists(conditions.reduce((query, condition) => query.where<string>(condition), sameRow)));
     }
