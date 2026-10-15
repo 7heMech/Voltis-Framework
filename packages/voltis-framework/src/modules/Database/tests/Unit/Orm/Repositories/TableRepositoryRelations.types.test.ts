@@ -17,11 +17,11 @@ import {
 } from "@voltis/modules/Database/main";
 import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
 import { Identity } from "@voltis/modules/Domain/Identity";
-import type { HandleLoads, MutableRow, RelationHandleFrom, WithRelations } from "@voltis/modules/Database/main";
+import type { HandleLoads, MutableRow, RelationHandleFrom, TableReference, WithRelations } from "@voltis/modules/Database/main";
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
-import type { SoftDeleteTable } from "@voltis/modules/Database/Schema/Types/SoftDeleteTable";
+import type { HardDeleteTable } from "@voltis/modules/Database/Schema/Types/HardDeleteTable";
 
 /**
  * How a table repository's relations are typed. `with()`, `load()` and
@@ -30,7 +30,9 @@ import type { SoftDeleteTable } from "@voltis/modules/Database/Schema/Types/Soft
  * one `| null`, a `hasOne()` one row or `null`, and the many-relations
  * arrays. A NOT NULL `belongsTo()` of a table with the `softDeletes`
  * option is `| null` too, since a retired row loads `null`, until
- * `withTrashed()` asks for it. Nested relations type their own rows,
+ * `withTrashed()` asks for it; so is one whose table type lost its
+ * hard-delete mark to a hand-written annotation, the safe reading.
+ * Nested relations type their own rows,
  * and two named under one parent merge. `defaultWith` is typed onto
  * `with()` results for callers. A misspelt relation, another
  * repository's handle, a string, a `belongsTo()` column of the wrong
@@ -74,6 +76,10 @@ const members = table("members", {
     ...softDeletes(),
 }, { softDeletes: "deletedAt" });
 const reviewers = alias(members, "reviewers");
+const authors = alias(users, "authors");
+// Hand-written annotations, which drop the hard-delete mark `table()` gives.
+const annotatedUsers: TableReference<"users", (typeof users)["$definitions"]> = users;
+const annotatedMembers: TableReference<"members", (typeof members)["$definitions"]> = members;
 const notes = table("notes", {
     id: idPrimaryKey(),
     memberId: foreignId((): ReferencedColumn => members.id),
@@ -172,8 +178,28 @@ class NoteRepository extends TableRepository<typeof notes>
     });
 }
 
+class AnnotatedTablesRepository extends TableRepository<typeof notes>
+{
+    protected readonly table = notes;
+
+    public readonly relations = relations(notes, {
+        member: belongsTo(annotatedMembers, notes.memberId),
+    });
+}
+
+class AnnotatedAuthorRepository extends TableRepository<typeof posts>
+{
+    protected readonly table = posts;
+
+    public readonly relations = relations(posts, {
+        author: belongsTo(annotatedUsers, posts.authorId),
+    });
+}
+
 declare const postRepository: PostRepository;
 declare const noteRepository: NoteRepository;
+declare const annotatedNotes: AnnotatedTablesRepository;
+declare const annotatedPosts: AnnotatedAuthorRepository;
 declare const plainPosts: PlainPostRepository;
 declare const userRepository: UserRepository;
 declare const orderRepository: OrderRepository;
@@ -233,12 +259,20 @@ async function retiredRowShapes(): Promise<void>
     const narrowedThenTrashed = await noteRepository.with(member.where(members.name.eq("ada")).withTrashed()).findOrFail(1);
     const trashedThenNarrowed = await noteRepository.with(member.withTrashed().where(members.name.eq("ada"))).findOrFail(1);
     const nestedUnderTrashed = await noteRepository.with(member.withTrashed().mentor).findOrFail(1);
+    const annotatedNote = await annotatedNotes.with(annotatedNotes.relations.member).findOrFail(1);
+    const annotatedPost = await annotatedPosts.with(annotatedPosts.relations.author).findOrFail(1);
 
     type _RetiredShapes = [
-        // The softDeletes option marks the table, and an alias keeps the mark.
-        Expect<Equal<typeof members extends SoftDeleteTable ? true : false, true>>,
-        Expect<Equal<typeof reviewers extends SoftDeleteTable ? true : false, true>>,
-        Expect<Equal<typeof users extends SoftDeleteTable ? true : false, false>>,
+        // A table without the softDeletes option carries the hard-delete
+        // mark, and an alias keeps it; a soft-delete table carries none.
+        Expect<Equal<typeof users extends HardDeleteTable ? true : false, true>>,
+        Expect<Equal<typeof authors extends HardDeleteTable ? true : false, true>>,
+        Expect<Equal<typeof members extends HardDeleteTable ? true : false, false>>,
+        Expect<Equal<typeof reviewers extends HardDeleteTable ? true : false, false>>,
+        // A hand-written annotation drops the mark, so the relation is
+        // read the safe way, as one whose row may be retired.
+        Expect<Equal<null extends typeof annotatedPost.author ? true : false, true>>,
+        Expect<Equal<null extends typeof annotatedNote.member ? true : false, true>>,
         // A NOT NULL key whose row may be retired loads `| null` …
         Expect<Equal<typeof hidden.member, WithRelations<MemberRow, {}> | null>>,
         // … until withTrashed() asks for the retired row too.
@@ -254,10 +288,12 @@ async function retiredRowShapes(): Promise<void>
         Expect<Equal<typeof nestedUnderTrashed.member.mentor, WithRelations<MemberRow, {}> | null>>,
     ];
 
-    const retiredShapesHold: _RetiredShapes = [true, true, true, true, true, true, true, true, true, true];
+    const retiredShapesHold: _RetiredShapes = [true, true, true, true, true, true, true, true, true, true, true, true, true];
 
     // @ts-expect-error — a retired member loads as null, so its name needs a check
     void hidden.member.name;
+    // @ts-expect-error — and so does one reached through an annotated table
+    void annotatedNote.member.name;
 
     void retiredShapesHold;
 }

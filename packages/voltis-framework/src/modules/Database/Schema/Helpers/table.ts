@@ -2,7 +2,7 @@ import { TableConstraintResolver } from "@voltis/modules/Database/Schema/Constra
 import { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
 import { TableReference } from "@voltis/modules/Database/Schema/TableReference";
 import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { SoftDeleteTable } from "@voltis/modules/Database/Schema/Types/SoftDeleteTable";
+import type { HardDeleteTable } from "@voltis/modules/Database/Schema/Types/HardDeleteTable";
 import type { Table } from "@voltis/modules/Database/Schema/Types/Table";
 import type { TableOptions } from "@voltis/modules/Database/Schema/Types/TableOptions";
 
@@ -11,8 +11,9 @@ import type { TableOptions } from "@voltis/modules/Database/Schema/Types/TableOp
  * `$`-prefixed metadata. Every declaration check runs here, at
  * module load — a mistake surfaces at boot, never at first query.
  *
- * A table declared with the `softDeletes` option is also typed as a
- * `SoftDeleteTable`, a mark only the types read.
+ * A table declared without the `softDeletes` option is also typed as
+ * a `HardDeleteTable`, a mark only the types read: its rows are never
+ * retired, so a NOT NULL `belongsTo()` to it always loads its row.
  *
  * Two phases when the options carry a constraint callback: the table
  * is built from its columns first, the callbacks run against that
@@ -30,7 +31,7 @@ export function table<
     name: Name,
     definitions: Definitions,
     options: TableOptions<Name, Definitions> & { readonly softDeletes?: SoftDeleteColumn } = {}
-): SoftDeleteColumn extends string ? Table<Name, Definitions> & SoftDeleteTable : Table<Name, Definitions>
+): SoftDeleteColumn extends string ? Table<Name, Definitions> : Table<Name, Definitions> & HardDeleteTable
 {
     const { indexes, uniques, checks, foreignKeys, ...declarationOptions } = options;
     const provisional = new TableDefinition(name, definitions, declarationOptions);
@@ -42,14 +43,14 @@ export function table<
     if (indexes === undefined && uniques === undefined && checks === undefined && foreignKeys === undefined)
     {
         return new TableReference(provisional, name) as unknown as SoftDeleteColumn extends string
-            ? Table<Name, Definitions> & SoftDeleteTable
-            : Table<Name, Definitions>;
+            ? Table<Name, Definitions>
+            : Table<Name, Definitions> & HardDeleteTable;
     }
 
     const provisionalReference = new TableReference(provisional, name) as unknown as Table<Name, Definitions>;
     const tableLevelConstraints = new TableConstraintResolver(provisionalReference).resolve(options);
 
     return new TableReference(provisional.withConstraints(tableLevelConstraints), name) as unknown as SoftDeleteColumn extends string
-        ? Table<Name, Definitions> & SoftDeleteTable
-        : Table<Name, Definitions>;
+        ? Table<Name, Definitions>
+        : Table<Name, Definitions> & HardDeleteTable;
 }
