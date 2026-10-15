@@ -1,6 +1,6 @@
 import { TableReference } from "@voltis/modules/Database/Schema/TableReference";
 import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { HardDeleteTable } from "@voltis/modules/Database/Schema/Types/HardDeleteTable";
+import type { NoSoftDeletesTable } from "@voltis/modules/Database/Schema/Types/NoSoftDeletesTable";
 import type { Table } from "@voltis/modules/Database/Schema/Types/Table";
 
 /**
@@ -11,12 +11,12 @@ import type { Table } from "@voltis/modules/Database/Schema/Types/Table";
 export function alias<Source extends TableReference<string, ColumnDefinitions>, Alias extends string>(
     source: Source,
     tableAlias: Alias
-): Source extends HardDeleteTable ? Table<Alias, Source["$definitions"]> & HardDeleteTable : Table<Alias, Source["$definitions"]>
+): Source extends NoSoftDeletesTable ? Table<Alias, Source["$definitions"]> & NoSoftDeletesTable : Table<Alias, Source["$definitions"]>
 {
     // The same lens cast as `table()`: the new reference builds its
     // column objects from the same definition under the new alias, and
-    // keeps the source's hard-delete mark.
-    return new TableReference(source.$definition, tableAlias) as unknown as Source extends HardDeleteTable
-        ? Table<Alias, Source["$definitions"]> & HardDeleteTable
+    // keeps the source's no-soft-deletes mark.
+    return new TableReference(source.$definition, tableAlias) as unknown as Source extends NoSoftDeletesTable
+        ? Table<Alias, Source["$definitions"]> & NoSoftDeletesTable
         : Table<Alias, Source["$definitions"]>;
 }

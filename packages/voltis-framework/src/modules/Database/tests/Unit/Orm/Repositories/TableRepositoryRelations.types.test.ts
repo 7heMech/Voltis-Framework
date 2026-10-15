@@ -21,7 +21,7 @@ import type { HandleLoads, MutableRow, RelationHandleFrom, TableReference, WithR
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
-import type { HardDeleteTable } from "@voltis/modules/Database/Schema/Types/HardDeleteTable";
+import type { NoSoftDeletesTable } from "@voltis/modules/Database/Schema/Types/NoSoftDeletesTable";
 
 /**
  * How a table repository's relations are typed. `with()`, `load()` and
@@ -31,15 +31,14 @@ import type { HardDeleteTable } from "@voltis/modules/Database/Schema/Types/Hard
  * arrays. A NOT NULL `belongsTo()` of a table with the `softDeletes`
  * option is `| null` too, since a retired row loads `null`, until
  * `withTrashed()` asks for it; so is one whose table type lost its
- * hard-delete mark to a hand-written annotation, the safe reading.
- * Nested relations type their own rows,
- * and two named under one parent merge. `defaultWith` is typed onto
- * `with()` results for callers. A misspelt relation, another
- * repository's handle, a string, a `belongsTo()` column of the wrong
- * table, a narrowing over another table and the reserved names are all
- * compile errors, and a tier-2 query has no `with()`. The helpers and
- * types are imported from the barrel, so each is nameable as userland
- * names it.
+ * no-soft-deletes mark to a hand-written annotation, the safe reading.
+ * Nested relations type their own rows, and two named under one parent
+ * merge. `defaultWith` is typed onto `with()` results for callers. A
+ * misspelt relation, another repository's handle, a string, a
+ * `belongsTo()` column of the wrong table, a narrowing over another
+ * table and the reserved names are all compile errors, and a tier-2
+ * query has no `with()`. The helpers and types are imported from the
+ * barrel, so each is nameable as userland names it.
  *
  * The teeth are in `bun run typecheck`: the runtime test at the bottom
  * only proves the file loaded.
@@ -77,7 +76,7 @@ const members = table("members", {
 }, { softDeletes: "deletedAt" });
 const reviewers = alias(members, "reviewers");
 const authors = alias(users, "authors");
-// Hand-written annotations, which drop the hard-delete mark `table()` gives.
+// Hand-written annotations, which drop the no-soft-deletes mark `table()` gives.
 const annotatedUsers: TableReference<"users", (typeof users)["$definitions"]> = users;
 const annotatedMembers: TableReference<"members", (typeof members)["$definitions"]> = members;
 const notes = table("notes", {
@@ -263,12 +262,13 @@ async function retiredRowShapes(): Promise<void>
     const annotatedPost = await annotatedPosts.with(annotatedPosts.relations.author).findOrFail(1);
 
     type _RetiredShapes = [
-        // A table without the softDeletes option carries the hard-delete
-        // mark, and an alias keeps it; a soft-delete table carries none.
-        Expect<Equal<typeof users extends HardDeleteTable ? true : false, true>>,
-        Expect<Equal<typeof authors extends HardDeleteTable ? true : false, true>>,
-        Expect<Equal<typeof members extends HardDeleteTable ? true : false, false>>,
-        Expect<Equal<typeof reviewers extends HardDeleteTable ? true : false, false>>,
+        // A table without the softDeletes option carries the
+        // no-soft-deletes mark, and an alias keeps it; a soft-delete
+        // table carries none.
+        Expect<Equal<typeof users extends NoSoftDeletesTable ? true : false, true>>,
+        Expect<Equal<typeof authors extends NoSoftDeletesTable ? true : false, true>>,
+        Expect<Equal<typeof members extends NoSoftDeletesTable ? true : false, false>>,
+        Expect<Equal<typeof reviewers extends NoSoftDeletesTable ? true : false, false>>,
         // A hand-written annotation drops the mark, so the relation is
         // read the safe way, as one whose row may be retired.
         Expect<Equal<null extends typeof annotatedPost.author ? true : false, true>>,
