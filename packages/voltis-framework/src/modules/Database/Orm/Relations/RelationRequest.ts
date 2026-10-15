@@ -4,6 +4,7 @@ import { RelationHandle } from "@voltis/modules/Database/Orm/Relations/RelationH
 import type { RelationNode } from "@voltis/modules/Database/Orm/Relations/RelationNode";
 import type { AnyRelationHandle } from "@voltis/modules/Database/Orm/Types/AnyRelationHandle";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
+import type { RelationCall } from "@voltis/modules/Database/Orm/Types/RelationCall";
 import type { RelationNarrowing } from "@voltis/modules/Database/Orm/Types/RelationNarrowing";
 import type { RequestedRelation } from "@voltis/modules/Database/Orm/Types/RequestedRelation";
 
@@ -52,21 +53,24 @@ export class RelationRequest
     public static requireHandles(
         values: readonly unknown[],
         ownerTable: AnyTable,
-        operationName: "with()" | "load()"
+        operationName: RelationCall
     ): readonly AnyRelationHandle[]
     {
-        return values.map((value) =>
-        {
-            if (value instanceof RelationHandle)
-            {
-                return RelationRequest.requireStartsFrom(value, ownerTable, operationName);
-            }
+        return values.map((value) => RelationRequest.requireHandle(value, ownerTable, operationName));
+    }
 
-            throw new QueryBuildError(
-                `${operationName} takes relation handles from a repository's relations, such as ` +
-                `relations.author, and was handed ${RelationRequest.describeKind(value)}`
-            );
-        });
+    /** One handle a call was given, checked as `requireHandles()` checks each. */
+    public static requireHandle(value: unknown, ownerTable: AnyTable, operationName: RelationCall): AnyRelationHandle
+    {
+        if (value instanceof RelationHandle)
+        {
+            return RelationRequest.requireStartsFrom(value, ownerTable, operationName);
+        }
+
+        throw new QueryBuildError(
+            `${operationName} takes relation handles from a repository's relations, such as ` +
+            `relations.author, and was handed ${RelationRequest.describeKind(value)}`
+        );
     }
 
     /**
@@ -79,7 +83,7 @@ export class RelationRequest
     public static build(
         handles: readonly AnyRelationHandle[],
         defaults: readonly AnyRelationHandle[],
-        options: { readonly loadsDefaults: boolean; readonly operationName: "with()" | "load()"; readonly repositoryName: string }
+        options: { readonly loadsDefaults: boolean; readonly operationName: RelationCall; readonly repositoryName: string }
     ): readonly RequestedRelation[]
     {
         const roots = new Map<string, MergedRelation>();
@@ -101,7 +105,7 @@ export class RelationRequest
     private static requireStartsFrom(
         handle: AnyRelationHandle,
         ownerTable: AnyTable,
-        operationName: "with()" | "load()"
+        operationName: RelationCall
     ): AnyRelationHandle
     {
         if (handle.$set.$owner.$definition !== ownerTable.$definition)
@@ -153,7 +157,7 @@ export class RelationRequest
         handles: readonly AnyRelationHandle[],
         source: MentionSource,
         isLoaded: boolean,
-        operationName: "with()" | "load()"
+        operationName: RelationCall
     ): void
     {
         for (const handle of handles)
@@ -200,7 +204,7 @@ export class RelationRequest
         node: RelationNode,
         firstSource: MentionSource,
         laterSource: MentionSource,
-        operationName: "with()" | "load()"
+        operationName: RelationCall
     ): QueryBuildError
     {
         if (firstSource === "defaults" || laterSource === "defaults")

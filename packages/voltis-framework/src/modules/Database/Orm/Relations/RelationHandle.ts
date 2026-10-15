@@ -1,5 +1,6 @@
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { RelationFilter } from "@voltis/modules/Database/Orm/Relations/RelationFilter";
 import type { RelationNode } from "@voltis/modules/Database/Orm/Relations/RelationNode";
 import type { RelationSet } from "@voltis/modules/Database/Orm/Relations/RelationSet";
 import type { HandleStep } from "@voltis/modules/Database/Orm/Types/HandleStep";
@@ -9,13 +10,16 @@ import type { AnyRelation } from "@voltis/modules/Database/Orm/Types/RelationDec
 import type { RelationHandleType } from "@voltis/modules/Database/Orm/Types/RelationHandleType";
 import type { RelationTargetOf } from "@voltis/modules/Database/Orm/Types/RelationParts";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
 
 /**
  * One relation of a repository's `relations`, as the value `with()` and
  * `load()` take: its path from the repository's table — `comments`, or
  * `comments.author` for one nested under another — with the relations
  * nested under it as properties of their own. `where()` gives the same
- * relation, narrowed to the rows that match.
+ * relation, narrowed to the rows that match; `exists()` and `count()`
+ * turn it into a condition on the repository's rows.
  */
 export class RelationHandle<RootAlias extends string, Steps extends readonly AnyLoadStep[], Declaration extends AnyRelation>
 {
@@ -101,5 +105,40 @@ export class RelationHandle<RootAlias extends string, Steps extends readonly Any
             NarrowedSteps<Steps>,
             Declaration
         >;
+    }
+
+    /**
+     * A condition on the repository's rows: true for a row with at least
+     * one row this handle reaches, narrowings included, as the query's
+     * own `whereHas()` filters. It is an expression, so it takes `and()`,
+     * `or()` and `not()`:
+     *
+     * ```ts
+     * this.users.query().where(recentPosts.exists().or(users.role.eq("admin")));
+     * ```
+     */
+    public exists(): BooleanExpression<RootAlias, true>
+    {
+        // The subquery's only reference outside itself is the root table,
+        // which the type names.
+        return RelationFilter.exists(this, "exists()", false) as unknown as BooleanExpression<RootAlias, true>;
+    }
+
+    /**
+     * How many rows this handle reaches from a repository row, narrowings
+     * included, each row once: for a nested handle, the rows of its last
+     * relation (`relations.comments.likes.count()` counts the likes on a
+     * post's comments). It is a numeric expression, so it takes `gte()`,
+     * `eq()` and the other comparisons:
+     *
+     * ```ts
+     * this.users.query().where(relations.posts.count().gte(3));
+     * ```
+     */
+    public count(): NumericExpression<number, RootAlias, true>
+    {
+        // The subquery's only reference outside itself is the root table,
+        // which the type names.
+        return RelationFilter.count(this, "count()") as unknown as NumericExpression<number, RootAlias, true>;
     }
 }

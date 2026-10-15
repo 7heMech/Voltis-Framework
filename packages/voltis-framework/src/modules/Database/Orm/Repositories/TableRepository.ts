@@ -352,7 +352,8 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
 
     /**
      * `relations`, refused when declared over another table, or when a
-     * relation in it cannot stand.
+     * relation in it cannot stand. Otherwise it records this repository
+     * as its own, so a refusal its handles make names the repository.
      */
     private static requireStandingRelations(relations: RelationSet, table: AnyTable, repositoryName: string): RelationSet
     {
@@ -364,6 +365,8 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
                 `relations(${table.$alias}, { ... }).`
             );
         }
+
+        relations.$claim(repositoryName);
 
         if (relations.$definitionProblems.length > 0)
         {

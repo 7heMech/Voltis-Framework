@@ -1,5 +1,8 @@
 import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { RelationFilter } from "@voltis/modules/Database/Orm/Relations/RelationFilter";
+import { RelationRequest } from "@voltis/modules/Database/Orm/Relations/RelationRequest";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 import type { FindOrFailOptions } from "@voltis/modules/Database/Orm/Types/FindOrFailOptions";
 import type { HandleLoads } from "@voltis/modules/Database/Orm/Types/HandleLoads";
@@ -31,7 +34,8 @@ import type { OffsetPageRequestOptions } from "@voltis/modules/Pagination/Reques
  * repository hands out — tracked by the request's unit of work when one
  * is live. Joins, partial selects and set operations are absent by
  * design: they change what a row is, so they stay on the query builder.
- * A table repository's query also loads relations with `with()`:
+ * A table repository's query also loads relations with `with()` and
+ * filters by them with `whereHas()` / `whereDoesntHave()`:
  * `LoadsRelations` is `true` for a query that can, and stays `boolean`
  * where that is not known, so a query of either tier fits the two-
  * argument type.
@@ -50,13 +54,13 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
 
     private readonly builder: SelectQueryBuilder<RepositoryQueryState>;
     private readonly reader: RepositoryReader<EntityType>;
-    private readonly tableName: string;
+    private readonly table: TableType;
 
-    public constructor(builder: SelectQueryBuilder<RepositoryQueryState>, reader: RepositoryReader<EntityType>, tableName: string)
+    public constructor(builder: SelectQueryBuilder<RepositoryQueryState>, reader: RepositoryReader<EntityType>, table: TableType)
     {
         this.builder = builder;
         this.reader = reader;
-        this.tableName = tableName;
+        this.table = table;
     }
 
     /**
@@ -84,8 +88,38 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
         return new RepositoryQuery(
             this.builder,
             this.reader.withRelations(handles) as unknown as RepositoryReader<WithRelations<EntityType, HandleLoads<Handles>>>,
-            this.tableName
+            this.table
         );
+    }
+
+    /**
+     * Keeps the rows with at least one row the relation reaches,
+     * narrowings included: a correlated `exists (...)` over the
+     * relation's tables, which loads nothing.
+     *
+     * ```ts
+     * this.users.query().whereHas(relations.posts.where(posts.createdAt.gte(since)));
+     * ```
+     */
+    public whereHas(
+        this: RepositoryQuery<TableType, EntityType, true>,
+        relation: RelationHandleFrom<TableType["$alias"]>
+    ): RepositoryQuery<TableType, EntityType, true>
+    {
+        return this.filterByRelation(relation, "whereHas()", false);
+    }
+
+    /**
+     * Keeps the rows with no row the relation reaches, narrowings
+     * included: the mirror of `whereHas()`, a correlated
+     * `not exists (...)`.
+     */
+    public whereDoesntHave(
+        this: RepositoryQuery<TableType, EntityType, true>,
+        relation: RelationHandleFrom<TableType["$alias"]>
+    ): RepositoryQuery<TableType, EntityType, true>
+    {
+        return this.filterByRelation(relation, "whereDoesntHave()", true);
     }
 
     public where(condition: Expression<boolean | null, TableType["$alias"], boolean>): RepositoryQuery<TableType, EntityType, LoadsRelations>
@@ -242,7 +276,7 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
 
         if (row === null)
         {
-            throw options.notFound?.() ?? new EntityNotFoundError(this.tableName, this.builder.limit(1).toSql().text);
+            throw options.notFound?.() ?? new EntityNotFoundError(PersistedSubject.tableNameOf(this.table.$definition), this.builder.limit(1).toSql().text);
         }
 
         return await this.hydrateOne(row, "firstOrFail()");
@@ -368,12 +402,38 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
     }
 
     /**
+     * Filters by a relation the query's table declares: refused, before
+     * any SQL, on an aggregate repository's query, which loads no
+     * relations, and for anything but a handle whose relations start
+     * from the query's table.
+     */
+    private filterByRelation(
+        this: RepositoryQuery<TableType, EntityType, true>,
+        relation: unknown,
+        call: "whereHas()" | "whereDoesntHave()",
+        negated: boolean
+    ): RepositoryQuery<TableType, EntityType, true>
+    {
+        if (this.reader.withRelations === null)
+        {
+            throw new QueryBuildError(
+                `${call} filters by a relation, which only a table repository declares; an aggregate is reached by ` +
+                `its own repository`
+            );
+        }
+
+        const handle = RelationRequest.requireHandle(relation, this.table, call);
+
+        return this.derive(this.builder.where(RelationFilter.exists(handle, call, negated)));
+    }
+
+    /**
      * A derived builder as a new query. Every clause here references only
      * this query's own table, so the builder's unresolved-reference set
      * stays empty.
      */
     private derive(builder: SelectQueryBuilder<RepositoryQueryState>): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
-        return new RepositoryQuery(builder, this.reader, this.tableName);
+        return new RepositoryQuery(builder, this.reader, this.table);
     }
 }

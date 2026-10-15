@@ -1,10 +1,7 @@
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import type { RelationNode } from "@voltis/modules/Database/Orm/Relations/RelationNode";
-import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
-import { RowPersistence } from "@voltis/modules/Database/Orm/Repositories/Internal/RowPersistence";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { RelationResolution } from "@voltis/modules/Database/Orm/Types/RelationResolution";
 import type { ResolvedRelationKeys } from "@voltis/modules/Database/Orm/Types/ResolvedRelationKeys";
 import { ColumnOwnership } from "@voltis/modules/Database/Schema/ColumnOwnership";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
@@ -30,9 +27,9 @@ type ForeignKeyCountProblems = {
 
 /**
  * Works out which foreign keys a relation follows, from the tables'
- * declared foreign keys, the first time a read asks for the relation:
- * by then every schema file has loaded, so each key's target can be
- * read.
+ * declared foreign keys, the first time a read or a filter asks for
+ * the relation: by then every schema file has loaded, so each key's
+ * target can be read.
  * A declaration the schema does not support is refused with
  * `RepositoryDefinitionError`, naming the relation and the fix:
  *
@@ -51,9 +48,14 @@ export class ForeignKeyResolver
 {
     public static readonly displayName: string = "ForeignKeyResolver";
 
-    public static resolve(node: RelationNode, repositoryName: string): RelationResolution
+    /**
+     * The columns the relation matches rows by. Refused, as the class
+     * says, when the schema does not support the declaration, and when
+     * its related table has no primary key.
+     */
+    public static resolveKeys(node: RelationNode, repositoryName: string): ResolvedRelationKeys
     {
-        const keys = ForeignKeyResolver.resolveKeys(node, repositoryName);
+        const keys = ForeignKeyResolver.resolveDeclaredKeys(node, repositoryName);
         const target = node.relation.target;
 
         if (target.$definition.primaryKey.length === 0)
@@ -67,16 +69,10 @@ export class ForeignKeyResolver
             );
         }
 
-        const targetKeyMatcher = new PrimaryKeyMatcher(target, repositoryName);
-
-        return {
-            keys: keys,
-            targetKeyMatcher: targetKeyMatcher,
-            targetBinding: RowPersistence.bindingFor(target, targetKeyMatcher),
-        };
+        return keys;
     }
 
-    private static resolveKeys(node: RelationNode, repositoryName: string): ResolvedRelationKeys
+    private static resolveDeclaredKeys(node: RelationNode, repositoryName: string): ResolvedRelationKeys
     {
         const declaredKeys = node.relation.declaredKeys;
 

@@ -1,9 +1,12 @@
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { ForeignKeyResolver } from "@voltis/modules/Database/Orm/Relations/ForeignKeyResolver";
 import { Relation } from "@voltis/modules/Database/Orm/Relations/Relation";
+import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
+import { RowPersistence } from "@voltis/modules/Database/Orm/Repositories/Internal/RowPersistence";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 import type { AnyRelation, RelationDeclarations } from "@voltis/modules/Database/Orm/Types/RelationDeclarations";
 import type { RelationResolution } from "@voltis/modules/Database/Orm/Types/RelationResolution";
+import type { ResolvedRelationKeys } from "@voltis/modules/Database/Orm/Types/ResolvedRelationKeys";
 
 /**
  * One declared relation in its place: its name, its path from the
@@ -35,8 +38,13 @@ export class RelationNode
     /** The relations nested under this one, in declaration order. */
     public readonly children: readonly RelationNode[];
 
-    // Worked out the first time a read asks for the relation, once every
-    // table's foreign keys can be read; `null` until then.
+    // Worked out the first time a read or a filter asks for the
+    // relation, once every table's foreign keys can be read; `null`
+    // until then.
+    private keysMemo: ResolvedRelationKeys | null = null;
+
+    // Worked out the first time a read loads the relation; `null` until
+    // then. A filter needs only the keys.
     private resolutionMemo: RelationResolution | null = null;
 
     private constructor(name: string, path: string, relation: AnyRelation, ownerTable: AnyTable, children: readonly RelationNode[])
@@ -91,17 +99,44 @@ export class RelationNode
     }
 
     /**
-     * Which foreign keys the relation follows, and how its related rows
-     * are keyed and tracked: worked out the first time a read asks for
+     * Which columns the relation matches rows by: worked out from the
+     * schema's foreign keys the first time a read or a filter asks for
      * it, and kept. A declaration that cannot work is refused with
-     * `RepositoryDefinitionError`, naming `repositoryName`, each time a
-     * read asks for it.
+     * `RepositoryDefinitionError`, naming `repositoryName`, each time it
+     * is asked for.
+     */
+    public keys(repositoryName: string): ResolvedRelationKeys
+    {
+        if (this.keysMemo === null)
+        {
+            this.keysMemo = ForeignKeyResolver.resolveKeys(this, repositoryName);
+        }
+
+        return this.keysMemo;
+    }
+
+    /**
+     * What loading the relation needs: its keys, and how its related
+     * rows are keyed and tracked — as their table's rows. Worked out the
+     * first time a read loads it, and kept; `repositoryName` is the
+     * repository its refusals name.
      */
     public resolve(repositoryName: string): RelationResolution
     {
         if (this.resolutionMemo === null)
         {
-            this.resolutionMemo = ForeignKeyResolver.resolve(this, repositoryName);
+            const target = this.relation.target;
+
+            // The keys first: they refuse a related table without a primary
+            // key, naming the relation, before the key matcher would.
+            const keys = this.keys(repositoryName);
+            const targetKeyMatcher = new PrimaryKeyMatcher(target, repositoryName);
+
+            this.resolutionMemo = {
+                keys: keys,
+                targetKeyMatcher: targetKeyMatcher,
+                targetBinding: RowPersistence.bindingFor(target, targetKeyMatcher),
+            };
         }
 
         return this.resolutionMemo;

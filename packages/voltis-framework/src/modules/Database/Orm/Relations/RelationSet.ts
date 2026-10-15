@@ -26,6 +26,12 @@ export class RelationSet
      */
     public readonly $definitionProblems: readonly string[];
 
+    // The class name of the repository whose `relations` field holds the
+    // set, recorded the first time that repository uses it; `null`
+    // before then. `$`-prefixed like every member, since a relation's
+    // handle is an own property under the relation's name.
+    private $claimedRepositoryName: string | null = null;
+
     private constructor(owner: AnyTable, declarations: RelationDeclarations)
     {
         const problems: string[] = [];
@@ -49,5 +55,27 @@ export class RelationSet
     public static declare(owner: AnyTable, declarations: RelationDeclarations): RelationSet
     {
         return new RelationSet(owner, declarations);
+    }
+
+    /**
+     * How a refusal names the repository the relations belong to: its
+     * class name, once that repository has been used, or else the
+     * declaration itself, `relations(posts, …)`. `relations()` runs in
+     * a field initialiser, where nothing passes it the repository, so
+     * the repository records its name on first use.
+     */
+    public get $repositoryName(): string
+    {
+        return this.$claimedRepositoryName ?? `relations(${this.$owner.$alias}, …)`;
+    }
+
+    /**
+     * Records the repository whose `relations` field holds the set. Only
+     * that repository records it — its pinned and `with()` views share
+     * its name — so each record writes the same name.
+     */
+    public $claim(repositoryName: string): void
+    {
+        this.$claimedRepositoryName = repositoryName;
     }
 }

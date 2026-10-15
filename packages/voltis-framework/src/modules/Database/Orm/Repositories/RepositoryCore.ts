@@ -170,7 +170,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     /** A query over the table that hands back what the finders do. */
     public query(): RepositoryQuery<TableType, EntityType>
     {
-        return new RepositoryQuery(this.selectRows(), this.reader(), this.tableName);
+        return new RepositoryQuery(this.selectRows(), this.reader(), this.table);
     }
 
     /**
