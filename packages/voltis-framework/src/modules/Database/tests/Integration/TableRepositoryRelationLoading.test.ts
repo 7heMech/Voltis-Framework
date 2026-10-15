@@ -1,0 +1,721 @@
+import { afterEach, describe, expect, test } from "bun:test";
+
+import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { RelationIntegrityError } from "@voltis/modules/Database/Errors/RelationIntegrityError";
+import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { belongsTo } from "@voltis/modules/Database/Orm/Helpers/belongsTo";
+import { belongsToMany } from "@voltis/modules/Database/Orm/Helpers/belongsToMany";
+import { hasMany } from "@voltis/modules/Database/Orm/Helpers/hasMany";
+import { hasOne } from "@voltis/modules/Database/Orm/Helpers/hasOne";
+import { relations } from "@voltis/modules/Database/Orm/Helpers/relations";
+import { AggregateRepository } from "@voltis/modules/Database/Orm/Repositories/AggregateRepository";
+import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
+import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
+import { boolean } from "@voltis/modules/Database/Schema/Helpers/boolean";
+import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
+import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
+import { table } from "@voltis/modules/Database/Schema/Helpers/table";
+import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
+import { Identity } from "@voltis/modules/Domain/Identity";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
+import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
+import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { FakeOrmStatement } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+
+/**
+ * How a table repository loads the relations it declares: one query per
+ * relation per level for every row read, with the related rows matched
+ * by key and tracked as their own table's rows; a `belongsTo()` loads
+ * its row retired or not, while the other kinds leave retired rows out;
+ * a dangling key is refused rather than handed back as `null`; a
+ * narrowing runs inside the batched query, and a load never asks for
+ * two sets of one relation; `defaultWith` loads on every read; and a
+ * relation-loaded row stages through its own table's repository.
+ *
+ * The fake answers a select by its first key comparison and evaluates
+ * nothing else, so the soft-delete filter, ordering and narrowing are
+ * pinned by the statement text.
+ */
+
+const users = table("users", { id: idPrimaryKey(), name: text(), ...softDeletes() }, { softDeletes: "deletedAt" });
+const posts = table("posts", {
+    id: idPrimaryKey(),
+    title: text(),
+    authorId: foreignId((): ReferencedColumn => users.id),
+    editorId: foreignId((): ReferencedColumn => users.id).nullable(),
+});
+const comments = table("comments", {
+    id: idPrimaryKey(),
+    postId: foreignId((): ReferencedColumn => posts.id),
+    authorId: foreignId((): ReferencedColumn => users.id),
+    body: text(),
+    approved: boolean(),
+    ...softDeletes(),
+}, { softDeletes: "deletedAt" });
+const tags = table("tags", { id: idPrimaryKey(), name: text(), ...softDeletes() }, { softDeletes: "deletedAt" });
+const postTags = table("post_tags", {
+    id: idPrimaryKey(),
+    postId: foreignId((): ReferencedColumn => posts.id),
+    tagId: foreignId((): ReferencedColumn => tags.id),
+});
+const profiles = table("profiles", { id: idPrimaryKey(), userId: foreignId((): ReferencedColumn => users.id), bio: text() });
+// A plain bigint() column reads as a string, while the posts key reads as a number.
+const audits = table("audits", { id: idPrimaryKey(), postId: bigint().references((): ReferencedColumn => posts.id), note: text() });
+const orders = table("orders", { id: idPrimaryKey(), reference: text() });
+
+class PostRepository extends TableRepository<typeof posts>
+{
+    protected readonly table = posts;
+
+    public readonly relations = relations(posts, {
+        author: belongsTo(users, posts.authorId, {
+            profile: hasOne(profiles),
+        }),
+        editor: belongsTo(users, posts.editorId),
+        comments: hasMany(comments, {
+            author: belongsTo(users, comments.authorId),
+        }),
+        tags: belongsToMany(tags, postTags),
+        audits: hasMany(audits),
+    });
+}
+
+class DefaultedPostRepository extends TableRepository<typeof posts>
+{
+    protected readonly table = posts;
+
+    public readonly relations = relations(posts, {
+        author: belongsTo(users, posts.authorId),
+        comments: hasMany(comments),
+    });
+
+    public readonly defaultWith = [this.relations.author];
+}
+
+class UserRepository extends TableRepository<typeof users>
+{
+    protected readonly table = users;
+
+    public readonly relations = relations(users, {
+        profile: hasOne(profiles),
+    });
+}
+
+class CommentRepository extends TableRepository<typeof comments>
+{
+    protected readonly table = comments;
+}
+
+class Order extends AggregateRoot<number>
+{
+    public static reconstitute(id: number): Order
+    {
+        return new Order(Identity.of(id));
+    }
+}
+
+class OrderRepository extends AggregateRepository<typeof orders, Order>
+{
+    protected readonly table = orders;
+
+    protected toDomain(row: InferRow<typeof orders>): Order
+    {
+        return Order.reconstitute(row.id);
+    }
+
+    protected toRow(_order: Order): InferInsert<typeof orders>
+    {
+        return { reference: "R" };
+    }
+}
+
+const boundDatabases: FakeOrmDatabase[] = [];
+const loggerRestorers: (() => void)[] = [];
+
+/**
+ * The fake for one case: posts 1 (by ann, edited by bob) and 2 (by bob,
+ * no editor); post 1's comments stored out of key order, 12 then 11;
+ * post 1 tagged blue then red, post 2 tagged red twice; ann's profile;
+ * and an audit of post 1 whose key is stored as a string.
+ */
+function bindStoredPosts(options: { readonly withReadReplica?: boolean } = {}): FakeOrmDatabase
+{
+    const database = FakeOrmDatabase.bind(options)
+        .hold("users", [{ id: 1, name: "ann", deleted_at: null }, { id: 2, name: "bob", deleted_at: null }])
+        .hold("posts", [{ id: 1, title: "first", author_id: 1, editor_id: 2 }, { id: 2, title: "second", author_id: 2, editor_id: null }])
+        .hold("comments", [
+            { id: 12, post_id: 1, author_id: 1, body: "second comment", approved: false, deleted_at: null },
+            { id: 11, post_id: 1, author_id: 2, body: "first comment", approved: true, deleted_at: null },
+        ])
+        .hold("tags", [{ id: 1, name: "red", deleted_at: null }, { id: 2, name: "blue", deleted_at: null }])
+        .hold("post_tags", [
+            { id: 1, post_id: 1, tag_id: 2 },
+            { id: 2, post_id: 1, tag_id: 1 },
+            { id: 3, post_id: 2, tag_id: 1 },
+            { id: 4, post_id: 2, tag_id: 1 },
+        ])
+        .hold("profiles", [{ id: 1, user_id: 1, bio: "ann's profile" }])
+        .hold("audits", [{ id: 1, post_id: "1", note: "reviewed" }]);
+
+    boundDatabases.push(database);
+
+    return database;
+}
+
+/** The table each select read, in the order they were sent. */
+function selectedTables(statements: readonly FakeOrmStatement[]): readonly (string | undefined)[]
+{
+    return statements
+        .filter((statement) => statement.text.startsWith("select "))
+        .map((statement) => /^select "([^"]+)"\./.exec(statement.text)?.[1]);
+}
+
+/** The one select that read `tableName`. */
+function selectOf(database: FakeOrmDatabase, tableName: string): FakeOrmStatement
+{
+    const [statement, ...laterStatements] = database.statements().filter((candidate) => candidate.text.startsWith(`select "${tableName}".`));
+
+    if (statement === undefined || laterStatements.length > 0)
+    {
+        throw new Error(`expected exactly one select of '${tableName}'`);
+    }
+
+    return statement;
+}
+
+async function failureOf(work: Promise<unknown>): Promise<unknown>
+{
+    return await work.then(() => null, (failure: unknown) => failure);
+}
+
+/**
+ * A capturing logger for a case that reads the request-end report,
+ * installed before the fake binds.
+ */
+function captureLogs(): CapturingTransport
+{
+    const { transport, restore } = installCapturingLogger();
+
+    loggerRestorers.push(restore);
+
+    return transport;
+}
+
+afterEach(async () =>
+{
+    for (const database of boundDatabases.splice(0))
+    {
+        await database.release();
+    }
+
+    for (const restoreLogger of loggerRestorers.splice(0))
+    {
+        restoreLogger();
+    }
+});
+
+describe("loading relations with with()", () => {
+    test("each relation level loads in one query for every row read, the nested one onto the rows just loaded", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+        const { author, comments: commentsRelation, tags: tagsRelation } = repository.relations;
+
+        await runInTestRequestScope(async () =>
+        {
+            const [first, second] = await repository.with(author, commentsRelation.author, tagsRelation).findMany([1, 2]);
+
+            expect([first?.author.name, second?.author.name]).toEqual(["ann", "bob"]);
+            expect(first?.comments.map((comment) => [comment.body, comment.author.name])).toEqual([
+                ["second comment", "ann"],
+                ["first comment", "bob"],
+            ]);
+            expect(second?.comments).toEqual([]);
+            // Loaded relations are the row's own enumerable properties,
+            // so a response serialises them with the row.
+            expect(Object.keys(first ?? {}).filter((propertyName) => ["author", "comments", "tags"].includes(propertyName))).toEqual(["author", "comments", "tags"]);
+        });
+
+        expect(selectedTables(database.statements())).toEqual(["posts", "users", "comments", "users", "post_tags", "tags"]);
+        // Every owner's key in one bind, each key once.
+        expect(selectOf(database, "comments").parameters).toEqual([[1, 2]]);
+    });
+
+    test("a related row reached by two paths is one object, tracked as its own table's row, so its repository's find() answers without a query", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const [first, second] = await repository.with(repository.relations.comments.author, repository.relations.author).findMany([1, 2]);
+            const statementsBefore = database.statements().length;
+            const bob = await new UserRepository().find(2);
+
+            expect(first?.comments[1]?.author as object).toBe(second?.author as object);
+            expect(bob as object).toBe(second?.author as object);
+            expect(database.statements().length).toBe(statementsBefore);
+        });
+    });
+
+    test("a belongsTo() reads its related row retired or not, while a hasMany() and a belongsToMany() leave retired rows out", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            await repository.with(repository.relations.author, repository.relations.comments, repository.relations.tags).findOrFail(1);
+        });
+
+        expect(selectOf(database, "users").text).not.toContain('"users"."deleted_at" is null');
+        expect(selectOf(database, "comments").text).toContain('"comments"."deleted_at" is null');
+        expect(selectOf(database, "tags").text).toContain('"tags"."deleted_at" is null');
+    });
+
+    test("a hasMany() asks for its rows in the related table's key order and keeps that order per row", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+
+        const post = await runInTestRequestScope(async () => await repository.with(repository.relations.comments).findOrFail(1));
+
+        // The fake hands rows back as held, 12 then 11, so the order the
+        // loader keeps is the query's, which the text asks to be by key.
+        expect(post.comments.map((comment) => comment.id)).toEqual([12, 11]);
+        expect(selectOf(database, "comments").text).toContain('order by "comments"."id" asc');
+    });
+
+    test("a belongsToMany() lists each related row once, in the related query's order, however the pivot links them", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+
+        const [first, second] = await runInTestRequestScope(async () => await repository.with(repository.relations.tags).findMany([1, 2]));
+
+        // Post 1's pivot rows link blue, then red; the related query
+        // returned red, then blue, and that order wins.
+        expect(first?.tags.map((tag) => tag.name)).toEqual(["red", "blue"]);
+        // Post 2's two pivot rows both link red.
+        expect(second?.tags.map((tag) => tag.name)).toEqual(["red"]);
+        expect(selectOf(database, "post_tags").parameters).toEqual([[1, 2]]);
+        // Three pivot rows link red, and each key is bound once.
+        expect(selectOf(database, "tags").parameters).toEqual([[2, 1]]);
+        expect(selectOf(database, "tags").text).toContain('order by "tags"."id" asc');
+    });
+
+    test("a nullable belongsTo() is null for a null key, and a null key is never bound", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+
+        const [first, second] = await runInTestRequestScope(async () => await repository.with(repository.relations.editor).findMany([1, 2]));
+
+        expect(first?.editor?.name).toBe("bob");
+        expect(second?.editor).toBeNull();
+        expect(selectOf(database, "users").parameters).toEqual([[2]]);
+    });
+
+    test("a key read as a string meets the same key read as a number", async () => {
+        bindStoredPosts();
+        const repository = new PostRepository();
+
+        const post = await runInTestRequestScope(async () => await repository.with(repository.relations.audits).findOrFail(1));
+
+        expect(post.audits.map((audit) => [audit.note, typeof audit.postId])).toEqual([["reviewed", "string"]]);
+    });
+
+    test("a nested hasOne() loads one row or null under each parent", async () => {
+        bindStoredPosts();
+        const repository = new PostRepository();
+
+        const [first, second] = await runInTestRequestScope(async () => await repository.with(repository.relations.author.profile).findMany([1, 2]));
+
+        expect(first?.author.profile?.bio).toBe("ann's profile");
+        expect(second?.author.profile).toBeNull();
+    });
+
+    test("a hasOne() that finds several rows for one row is refused, naming the fix", async () => {
+        bindStoredPosts().hold("profiles", [{ id: 2, user_id: 1, bio: "a second profile" }]);
+        const repository = new UserRepository();
+
+        const failure = await runInTestRequestScope(async () => await failureOf(repository.with(repository.relations.profile).findOrFail(1)));
+
+        expect(failure).toBeInstanceOf(RepositoryDefinitionError);
+        expect((failure as Error).message).toContain("the relation 'profile' is declared with hasOne(), but a row of 'users' has several rows in 'profiles'");
+    });
+});
+
+describe("a belongsTo() whose key points at no row", () => {
+    test("is refused with RelationIntegrityError, naming the relation's path and both tables", async () => {
+        bindStoredPosts().hold("comments", [{ id: 13, post_id: 1, author_id: 999, body: "orphaned", approved: true, deleted_at: null }]);
+        const repository = new PostRepository();
+
+        const failure = await runInTestRequestScope(async () => await failureOf(repository.with(repository.relations.comments.author).findOrFail(1)));
+
+        expect(failure).toBeInstanceOf(RelationIntegrityError);
+        expect([(failure as RelationIntegrityError).relationName, (failure as RelationIntegrityError).tableName, (failure as RelationIntegrityError).relatedTableName])
+            .toEqual(["comments.author", "comments", "users"]);
+    });
+
+    test("is refused through a nullable key too, since the key the row holds names a row", async () => {
+        const database = bindStoredPosts();
+        database.hold("posts", [{ id: 3, title: "third", author_id: 1, editor_id: 999 }]);
+        const repository = new PostRepository();
+
+        const failure = await runInTestRequestScope(async () => await failureOf(repository.with(repository.relations.editor).findOrFail(3)));
+
+        expect(failure).toBeInstanceOf(RelationIntegrityError);
+    });
+
+    test("is refused when a NOT NULL key holds null", async () => {
+        bindStoredPosts().hold("comments", [{ id: 13, post_id: 2, author_id: null, body: "keyless", approved: true, deleted_at: null }]);
+        const repository = new PostRepository();
+
+        const failure = await runInTestRequestScope(async () => await failureOf(repository.with(repository.relations.comments.author).findOrFail(2)));
+
+        expect(failure).toBeInstanceOf(RelationIntegrityError);
+    });
+
+    test("is null when the relation is narrowed, since its row need not match", async () => {
+        const database = bindStoredPosts();
+        database.hold("posts", [{ id: 3, title: "third", author_id: 999, editor_id: null }]);
+        const repository = new PostRepository();
+
+        const post = await runInTestRequestScope(async () =>
+            await repository.with(repository.relations.author.where(users.name.eq("ann"))).findOrFail(3));
+
+        expect(post.author).toBeNull();
+    });
+});
+
+describe("narrowing a relation", () => {
+    test("runs the narrowing's condition inside the batched query, beside the keys", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            await repository.with(repository.relations.comments.where(comments.approved.eq(true))).findOrFail(1);
+        });
+
+        const commentsSelect = selectOf(database, "comments");
+
+        expect(commentsSelect.text).toContain('"comments"."post_id" = any($1) and "comments"."approved" = $2');
+        expect(commentsSelect.parameters).toEqual([[1], true]);
+    });
+
+    test("chained where() calls combine with AND", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            await repository.with(repository.relations.comments.where(comments.approved.eq(true)).where(comments.body.eq("first comment"))).findOrFail(1);
+        });
+
+        expect(selectOf(database, "comments").text).toContain('and "comments"."approved" = $2 and "comments"."body" = $3');
+    });
+
+    test("relations nested under a narrowed handle agree with it, and load under its rows", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+        const approved = repository.relations.comments.where(comments.approved.eq(true));
+
+        await runInTestRequestScope(async () =>
+        {
+            await repository.with(approved, approved.author).findOrFail(1);
+        });
+
+        expect(selectedTables(database.statements())).toEqual(["posts", "comments", "users"]);
+    });
+
+    test("one relation narrowed two different ways is refused before any SQL, naming its path", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+        const approved = repository.relations.comments.where(comments.approved.eq(true));
+
+        const failure = await runInTestRequestScope(async () => await failureOf(Promise.resolve().then(() => repository.with(approved, repository.relations.comments.author))));
+
+        expect(failure).toBeInstanceOf(QueryBuildError);
+        expect((failure as Error).message).toContain("with() asks for the relation 'comments' with two different narrowings");
+        expect(database.statements()).toEqual([]);
+    });
+
+    test("two where() calls are two narrowings, even with the same condition", async () => {
+        bindStoredPosts();
+        const repository = new PostRepository();
+
+        const failure = await failureOf(Promise.resolve().then(() => repository.with(
+            repository.relations.comments.where(comments.approved.eq(true)),
+            repository.relations.comments.where(comments.approved.eq(true))
+        )));
+
+        expect(failure).toBeInstanceOf(QueryBuildError);
+    });
+
+    test("narrowing a defaultWith relation differently is refused, naming defaultWith", async () => {
+        bindStoredPosts();
+        const repository = new DefaultedPostRepository();
+
+        const failure = await failureOf(Promise.resolve().then(() => repository.with(repository.relations.author.where(users.name.eq("ann")))));
+
+        expect(failure).toBeInstanceOf(QueryBuildError);
+        expect((failure as Error).message).toContain("narrowed differently from the repository's defaultWith");
+    });
+
+    test("where() takes a condition over the related table alone, and refuses anything else", () => {
+        bindStoredPosts();
+        const repository = new PostRepository();
+
+        // @ts-expect-error — a condition over another table is refused by the types too
+        expect(() => repository.relations.comments.where(posts.title.eq("first"))).toThrow("also references 'posts'");
+        // @ts-expect-error — not a condition at all
+        expect(() => repository.relations.comments.where(true)).toThrow(QueryBuildError);
+    });
+});
+
+describe("defaultWith", () => {
+    test("loads on every read — a finder, a query, and a row the request already holds", async () => {
+        const database = bindStoredPosts();
+        const repository = new DefaultedPostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const found = await repository.find(1);
+            const afterFind = database.statements();
+            const [queried] = await repository.query().get();
+            const afterQuery = database.statements().slice(afterFind.length);
+            await repository.find(1);
+            const afterHeldFind = database.statements().slice(afterFind.length + afterQuery.length);
+
+            expect(selectedTables(afterFind)).toEqual(["posts", "users"]);
+            expect(selectedTables(afterQuery)).toEqual(["posts", "users"]);
+            expect(selectedTables(afterHeldFind)).toEqual(["users"]);
+            expect(Reflect.get(found as object, "author")).toEqual(expect.objectContaining({ name: "ann" }));
+            expect(Reflect.get(queried as object, "author")).toEqual(expect.objectContaining({ name: "ann" }));
+        });
+    });
+
+    test("with() adds to the defaults, and a default named again loads once", async () => {
+        const database = bindStoredPosts();
+        const repository = new DefaultedPostRepository();
+
+        const post = await runInTestRequestScope(async () =>
+            await repository.with(repository.relations.comments, repository.relations.author).findOrFail(1));
+
+        expect([post.author.name, post.comments.length]).toEqual(["ann", 2]);
+        expect(selectedTables(database.statements())).toEqual(["posts", "users", "comments"]);
+    });
+
+    test("an entry that is not a handle of the repository's own relations is refused, naming its position", async () => {
+        bindStoredPosts();
+
+        class ForeignDefaultsRepository extends TableRepository<typeof posts>
+        {
+            protected readonly table = posts;
+
+            public readonly relations = relations(posts, { author: belongsTo(users, posts.authorId) });
+
+            public readonly defaultWith = [this.relations.author, new PostRepository().relations.author];
+        }
+
+        const failure = await failureOf(new ForeignDefaultsRepository().find(1));
+
+        expect(failure).toBeInstanceOf(RepositoryDefinitionError);
+        expect((failure as Error).message).toContain("entry 1 of its defaultWith is not a handle of its own relations");
+    });
+
+    test("a defaultWith that is not a list is refused", async () => {
+        bindStoredPosts();
+
+        class UnlistedDefaultsRepository extends TableRepository<typeof posts>
+        {
+            protected readonly table = posts;
+
+            public readonly relations = relations(posts, { author: belongsTo(users, posts.authorId) });
+
+            public readonly defaultWith = this.relations.author;
+        }
+
+        const failure = await failureOf(new UnlistedDefaultsRepository().find(1));
+
+        expect(failure).toBeInstanceOf(RepositoryDefinitionError);
+        expect((failure as Error).message).toContain("its defaultWith is not a list");
+    });
+});
+
+describe("load() and query().with()", () => {
+    test("load() attaches in place and hands back the same rows, or the same one row", async () => {
+        bindStoredPosts();
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const rows = await repository.query().get();
+            const loaded = await repository.load(rows, repository.relations.comments);
+            const [firstRow] = rows;
+            const single = await repository.load(firstRow as NonNullable<typeof firstRow>, repository.relations.author);
+
+            expect(loaded as object).toBe(rows as object);
+            expect(loaded.map((post) => post.comments.length)).toEqual([2, 0]);
+            expect(single as object).toBe(firstRow as object);
+            expect(single.author.name).toBe("ann");
+        });
+    });
+
+    test("load() loads only the relations it names, never the defaults", async () => {
+        const database = bindStoredPosts();
+        const repository = new DefaultedPostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const rows = await repository.query().get();
+            const statementsBefore = database.statements().length;
+
+            await repository.load(rows, repository.relations.comments);
+
+            expect(selectedTables(database.statements().slice(statementsBefore))).toEqual(["comments"]);
+        });
+    });
+
+    test("query().with() loads onto the query's rows, and chained with() calls merge", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+
+        const [first] = await runInTestRequestScope(async () =>
+            await repository.query().with(repository.relations.author).where(posts.id.eq(1)).with(repository.relations.tags).get());
+
+        expect([first?.author.name, first?.tags.map((tag) => tag.name)]).toEqual(["ann", ["red", "blue"]]);
+        expect(selectedTables(database.statements())).toEqual(["posts", "users", "post_tags", "tags"]);
+    });
+
+    test("a row the request already holds still loads its relations afresh, replacing what the property held", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const held = await repository.find(1);
+            Reflect.set(held as object, "comments", []);
+            const statementsBefore = database.statements().length;
+            const loaded = await repository.with(repository.relations.comments).find(1);
+
+            expect(loaded as object).toBe(held as object);
+            expect(loaded?.comments.length).toBe(2);
+            expect(selectedTables(database.statements().slice(statementsBefore))).toEqual(["comments"]);
+        });
+    });
+
+    test("an aggregate repository's query refuses with() at runtime too", () => {
+        bindStoredPosts();
+        const query = new OrderRepository().query();
+
+        // @ts-expect-error — a tier-2 query has no with()
+        expect(() => query.with()).toThrow("with() loads relations, which only a table repository declares");
+    });
+});
+
+describe("relation-loaded rows and the unit of work", () => {
+    test("outside any request scope relations load untracked", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+
+        const post = await repository.with(repository.relations.author).findOrFail(1);
+
+        expect(database.engine.isTracked(post.author)).toBe(false);
+    });
+
+    test("a relation-loaded row stages and commits through its own table's repository", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const post = await repository.with(repository.relations.comments).findOrFail(1);
+            const [firstComment] = post.comments;
+
+            (firstComment as NonNullable<typeof firstComment>).body = "edited";
+            new CommentRepository().stage(firstComment as NonNullable<typeof firstComment>);
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toEqual(['update "comments" set "body" = $1 where "comments"."id" = $2']);
+    });
+
+    test("a relation-loaded row changed and never staged is reported at request end", async () => {
+        const transport = captureLogs();
+        log().setLevel(LogLevel.DEBUG);
+        bindStoredPosts();
+        const repository = new PostRepository();
+        const store = new RequestScopedInstanceStore();
+
+        await runInTestRequestScope(async () =>
+        {
+            const post = await repository.with(repository.relations.author).findOrFail(1);
+            post.author.name = "changed, never staged";
+        }, { store: store });
+        store.dispose({ outcome: "completed" });
+        await log().flush();
+
+        const warnings = transport.records().filter((record) => record.level === LogLevel.WARN);
+
+        expect(warnings.map((record) => Reflect.get(record.context ?? {}, "changedObjectsByTable"))).toEqual([{ users: 1 }]);
+    });
+
+    test("related rows are read on the side the repository reads from, and a with() view keeps its relations when pinned", async () => {
+        const database = bindStoredPosts({ withReadReplica: true });
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            await repository.write.with(repository.relations.author).findOrFail(1);
+            const writeSides = database.statements().map((statement) => statement.side);
+            const pinnedAfter = await repository.with(repository.relations.author).read.findOrFail(2);
+            const readSides = database.statements().slice(writeSides.length).map((statement) => statement.side);
+
+            expect(writeSides).toEqual([ConnectionSide.Write, ConnectionSide.Write]);
+            expect(readSides).toEqual([ConnectionSide.Read, ConnectionSide.Read]);
+            expect(pinnedAfter.author.name).toBe("bob");
+        });
+    });
+
+    test("pinning a with() view never changes the repository's own pinned view, in either order", async () => {
+        const database = bindStoredPosts({ withReadReplica: true });
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            // The repository's own read view is built first here, then a
+            // with() view is pinned, then the own view is read again.
+            const ownReadView = repository.read;
+            const pinnedWithView = repository.with(repository.relations.author).read;
+            const statementsBefore = database.statements().length;
+            const plainRow = await repository.read.findOrFail(1);
+            const plainSelects = selectedTables(database.statements().slice(statementsBefore));
+            const loadedRow = await pinnedWithView.findOrFail(2);
+
+            expect(repository.read).toBe(ownReadView);
+            expect(plainSelects).toEqual(["posts"]);
+            expect(Object.hasOwn(plainRow, "author")).toBe(false);
+            expect(loadedRow.author.name).toBe("bob");
+        });
+
+        const freshRepository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            // A with() view pinned before the repository's own read view
+            // exists must not become that view.
+            await freshRepository.with(freshRepository.relations.author).read.findOrFail(1);
+            const statementsBefore = database.statements().length;
+            await freshRepository.read.findOrFail(2);
+
+            expect(selectedTables(database.statements().slice(statementsBefore))).toEqual(["posts"]);
+        });
+    });
+});

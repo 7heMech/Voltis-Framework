@@ -4,6 +4,7 @@ import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/Glob
 import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { DuplicateTranslator } from "@voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
+import { PersistenceBindingAssembler } from "@voltis/modules/Database/Orm/Repositories/Internal/PersistenceBindingAssembler";
 import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
 import { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/RepositoryQuery";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
@@ -16,6 +17,7 @@ import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/Pers
 import type { RepositoryKey } from "@voltis/modules/Database/Orm/Types/RepositoryKey";
 import type { ObjectBinding } from "@voltis/modules/Database/Orm/Types/ObjectBinding";
 import type { RepositoryQueryState } from "@voltis/modules/Database/Orm/Types/RepositoryQueryState";
+import type { RepositoryReader } from "@voltis/modules/Database/Orm/Types/RepositoryReader";
 import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 import type { RepositoryTimestamps } from "@voltis/modules/Database/Orm/Types/RepositoryTimestamps";
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
@@ -112,7 +114,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      */
     public async find(key: RepositoryKey<TableType>): Promise<EntityType | null>
     {
-        const lookup = await this.lookUp(key, "find()");
+        const lookup = await this.lookUp(key, "find()", this.reader());
 
         return lookup.outcome === "found" ? lookup.entity : null;
     }
@@ -124,7 +126,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      */
     public async findOrFail(key: RepositoryKey<TableType>, options: FindOrFailOptions = {}): Promise<EntityType>
     {
-        const lookup = await this.lookUp(key, "findOrFail()");
+        const lookup = await this.lookUp(key, "findOrFail()", this.reader());
 
         if (lookup.outcome === "found")
         {
@@ -140,6 +142,8 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      */
     public async findMany(keys: readonly RepositoryKey<TableType>[]): Promise<readonly EntityType[]>
     {
+        const reader = this.reader();
+
         if (keys.length === 0)
         {
             return [];
@@ -151,25 +155,22 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
             .orderBy(...this.keyMatcher.orderByKey())
             .get();
 
-        return await this.hydrateRows(rows, "findMany()");
+        return await reader.hydrate(rows, "findMany()");
     }
 
     /** Every row of the table, ordered by key. */
     public async all(): Promise<readonly EntityType[]>
     {
+        const reader = this.reader();
         const rows = await this.selectRows().orderBy(...this.keyMatcher.orderByKey()).get();
 
-        return await this.hydrateRows(rows, "all()");
+        return await reader.hydrate(rows, "all()");
     }
 
     /** A query over the table that hands back what the finders do. */
     public query(): RepositoryQuery<TableType, EntityType>
     {
-        return new RepositoryQuery(
-            this.selectRows(),
-            async (rows, operation) => await this.hydrateRows(rows, operation),
-            this.tableName
-        );
+        return new RepositoryQuery(this.selectRows(), this.reader(), this.tableName);
     }
 
     /**
@@ -237,6 +238,21 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      */
     protected abstract hydrateRows(rows: readonly DatabaseRow[], operation: RepositoryReadOperation): Promise<readonly EntityType[]>;
 
+    /**
+     * How one read hands out what it finds, prepared before it sends any
+     * SQL: the repository's objects, hydrated by `hydrateRows()`, and no
+     * relations, which a table repository adds. Each finder and query
+     * takes its reader when it is called.
+     */
+    protected reader(): RepositoryReader<EntityType>
+    {
+        return {
+            hydrate: async (rows, operation) => await this.hydrateRows(rows, operation),
+            complete: (objects) => Promise.resolve(objects),
+            withRelations: null,
+        };
+    }
+
     /** The table's name as messages print it. */
     protected get tableName(): string
     {
@@ -250,17 +266,11 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
 
         if (root.bindingMemo === null)
         {
-            const keyMatcher = root.keyMatcher;
-
-            root.bindingMemo = {
-                mapping: root.persistenceMapping,
-                table: root.table.$definition,
-                tableReference: root.table,
-                keyIsDatabaseGenerated: keyMatcher.isDatabaseGenerated,
-                readStoredKey: (storedRow) => keyMatcher.readKey(storedRow),
-                whereKey: (key) => keyMatcher.whereKey(key),
-                whereAnyKey: (keys) => keyMatcher.whereAnyKey(keys),
-                duplicates: DuplicateTranslator.forRepository(
+            root.bindingMemo = PersistenceBindingAssembler.assemble(
+                root.table,
+                root.persistenceMapping,
+                root.keyMatcher,
+                DuplicateTranslator.forRepository(
                     root.repositoryName,
                     root.table,
                     root.persistenceMapping,
@@ -268,8 +278,8 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
                     // which are the only objects the unit of work hands them.
                     root.duplicates as unknown as readonly DuplicateTranslation<object>[]
                 ),
-                ...root.buildObjectBinding(),
-            };
+                root.buildObjectBinding()
+            );
         }
 
         return root.bindingMemo;
@@ -296,7 +306,11 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
         return state.trackLoaded(this.binding, key, build) as EntityType;
     }
 
-    private async lookUp(key: RepositoryKey<TableType>, operation: KeyFinderOperation): Promise<KeyLookup<EntityType>>
+    private async lookUp(
+        key: RepositoryKey<TableType>,
+        operation: KeyFinderOperation,
+        reader: RepositoryReader<EntityType>
+    ): Promise<KeyLookup<EntityType>>
     {
         const recordedKey = this.keyMatcher.keyFromArgument(key, operation);
         const state = getGlobalUnitOfWorkEngine().stateForReading(operation);
@@ -304,8 +318,12 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
 
         if (heldObject !== null)
         {
-            // Held under this repository's own binding, as hydrateRow() explains.
-            return { outcome: "found", entity: heldObject as EntityType };
+            // Held under this repository's own binding, as hydrateRow()
+            // explains. The reader still loads its relations onto it, so
+            // they are as fresh as on a row read now.
+            const [completedObject] = await reader.complete([heldObject as EntityType], operation);
+
+            return { outcome: "found", entity: completedObject as EntityType };
         }
 
         const statement = this.selectRows().where(this.keyMatcher.whereKey(recordedKey));
@@ -316,7 +334,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
             return { outcome: "missing", statementText: statement.limit(1).toSql().text };
         }
 
-        const [entity] = await this.hydrateRows([row], operation);
+        const [entity] = await reader.hydrate([row], operation);
 
         return { outcome: "found", entity: entity as EntityType };
     }
@@ -334,7 +352,16 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     /** The table's connection, or the default one, on the pinned or default side. */
     protected get connection(): DatabaseConnection
     {
-        const connection = getGlobalDatabaseManager().connection(this.table.$definition.connection ?? undefined);
+        return this.connectionFor(this.table);
+    }
+
+    /**
+     * The connection `table` is declared on, or the default one, on the
+     * side this repository reads from: its pin, or its default side.
+     */
+    protected connectionFor(table: AnyTable): DatabaseConnection
+    {
+        const connection = getGlobalDatabaseManager().connection(table.$definition.connection ?? undefined);
 
         switch (this.pinnedSide ?? this.defaultReadSide)
         {
@@ -365,9 +392,36 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
         return root.keyMatcherMemo;
     }
 
+    /**
+     * A view of this repository: an object whose prototype is this one,
+     * sharing every field and method, for the caller to change what the
+     * view reads — its pin, or the relations it loads.
+     */
+    protected deriveView(): this
+    {
+        const view = Object.create(this) as this;
+        view.rootRepository = this.root();
+
+        return view;
+    }
+
+    /**
+     * The repository pinned to `side`. The repository's own pinned views
+     * are built once; a view's pinned view is built from that view each
+     * time, so it keeps what the view reads, such as its relations.
+     */
     private pinnedView(side: ConnectionSide): this
     {
         const root = this.root();
+
+        if (this !== root)
+        {
+            const view = this.deriveView();
+            view.pinnedSide = side;
+
+            return view;
+        }
+
         const heldView = side === ConnectionSide.Read ? root.readView : root.writeView;
 
         if (heldView !== null)
@@ -376,8 +430,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
             return heldView as this;
         }
 
-        const view = Object.create(root) as this;
-        view.rootRepository = root;
+        const view = this.deriveView();
         view.pinnedSide = side;
 
         if (side === ConnectionSide.Read)

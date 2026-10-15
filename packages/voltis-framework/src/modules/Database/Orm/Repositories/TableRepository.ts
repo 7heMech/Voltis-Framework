@@ -1,17 +1,27 @@
+import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 import { RowNotPersistedError } from "@voltis/modules/Database/Errors/RowNotPersistedError";
 import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
-import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
+import { RelationHandle } from "@voltis/modules/Database/Orm/Relations/RelationHandle";
+import { RelationLoader } from "@voltis/modules/Database/Orm/Relations/RelationLoader";
+import { RelationRequest } from "@voltis/modules/Database/Orm/Relations/RelationRequest";
+import { RelationSet } from "@voltis/modules/Database/Orm/Relations/RelationSet";
 import { RepositoryCore } from "@voltis/modules/Database/Orm/Repositories/RepositoryCore";
-import { RowWriteShape } from "@voltis/modules/Database/Orm/Repositories/Internal/RowWriteShape";
+import { RowPersistence } from "@voltis/modules/Database/Orm/Repositories/Internal/RowPersistence";
+import type { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/RepositoryQuery";
+import type { AnyRelationHandle } from "@voltis/modules/Database/Orm/Types/AnyRelationHandle";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { AppliedInsertedRow } from "@voltis/modules/Database/Orm/Types/AppliedInsertedRow";
+import type { DefaultLoadsOf } from "@voltis/modules/Database/Orm/Types/DefaultLoadsOf";
+import type { HandleLoads } from "@voltis/modules/Database/Orm/Types/HandleLoads";
 import type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
 import type { NewRow } from "@voltis/modules/Database/Orm/Types/NewRow";
-import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
 import type { ObjectBinding } from "@voltis/modules/Database/Orm/Types/ObjectBinding";
+import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
+import type { RelationHandleFrom } from "@voltis/modules/Database/Orm/Types/RelationHandleFrom";
+import type { RepositoryReader } from "@voltis/modules/Database/Orm/Types/RepositoryReader";
 import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
+import type { RequestedRelation } from "@voltis/modules/Database/Orm/Types/RequestedRelation";
 import type { StageableRow } from "@voltis/modules/Database/Orm/Types/StageableRow";
-import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
+import type { WithRelations } from "@voltis/modules/Database/Orm/Types/WithRelations";
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 
@@ -23,17 +33,33 @@ import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
  * table's rows as one mapping, so a row reaches the same object however
  * it was read.
  *
+ * It declares its relations in a `relations` field, made with
+ * `relations()`, and loads them with `with()` and `load()`. A
+ * `defaultWith` field lists relations every read loads.
+ *
  * ```ts
- * export class TagRepository extends TableRepository<typeof tags>
+ * export class PostRepository extends TableRepository<typeof posts>
  * {
- *     protected readonly table = tags;
+ *     protected readonly table = posts;
+ *
+ *     public readonly relations = relations(posts, {
+ *         author: belongsTo(users, posts.authorId),
+ *     });
  * }
  * ```
+ *
+ * `RowType` is the row the repository hands out: the table's row, with
+ * the relations a view made by `with()` loads.
  */
-export abstract class TableRepository<TableType extends AnyTable>
-    extends RepositoryCore<TableType, MutableRow<TableType>, StageableRow<TableType>>
+export abstract class TableRepository<TableType extends AnyTable, RowType extends MutableRow<TableType> = MutableRow<TableType>>
+    extends RepositoryCore<TableType, RowType, StageableRow<TableType>>
 {
     public static override readonly displayName: string = "TableRepository";
+
+    // The relations a view made by with() loads on every read, beside
+    // the repository's defaults; none on the repository itself. A plain
+    // field, which a view sets on itself.
+    private requestedRelations: readonly AnyRelationHandle[] = [];
 
     // Worked out on first use rather than in the constructor, since a
     // subclass sets `table` after this constructor has run; `null`
@@ -85,6 +111,85 @@ export abstract class TableRepository<TableType extends AnyTable>
         return row as MutableRow<TableType>;
     }
 
+    /**
+     * This repository, loading these relations on every read: each
+     * relation once, one query per relation per level for all the rows
+     * read, beside the repository's `defaultWith`. The rows' type gains
+     * exactly the relations named and, where the repository's type is
+     * known — to its callers, not inside its own methods — the defaults.
+     *
+     * Refused here, before any SQL: a relation narrowed two different
+     * ways, here or against `defaultWith`, with `QueryBuildError`; and a
+     * relation the schema does not support, with
+     * `RepositoryDefinitionError`.
+     *
+     * ```ts
+     * const post = await this.posts.with(comments.author, tags).findOrFail(id);
+     * ```
+     */
+    public with<This extends TableRepository<TableType, RowType>, Handles extends readonly RelationHandleFrom<TableType["$alias"]>[]>(
+        this: This,
+        ...handles: Handles
+    ): TableRepository<TableType, WithRelations<WithRelations<RowType, HandleLoads<Handles>>, DefaultLoadsOf<This>>>
+    {
+        const requestedRelations = [...this.requestedRelations, ...RelationRequest.requireHandles(handles, this.table, "with()")];
+
+        // Merged now, so a load that cannot run is refused before any SQL.
+        this.relationRequestFor(requestedRelations);
+
+        const view = this.deriveView();
+        view.requestedRelations = requestedRelations;
+
+        // The view loads the named relations onto every row it reads,
+        // which is what its type adds.
+        return view as unknown as TableRepository<TableType, WithRelations<WithRelations<RowType, HandleLoads<Handles>>, DefaultLoadsOf<This>>>;
+    }
+
+    /**
+     * Loads these relations onto rows already read, in place, and hands
+     * the same rows back typed with them: one query per relation per
+     * level for all the rows, replacing what each property held. Loads
+     * only the relations named, and refuses what `with()` refuses,
+     * including a relation narrowed differently from `defaultWith`.
+     *
+     * ```ts
+     * const latest = await this.posts.query().latest().limit(20).get();
+     * const withComments = await this.posts.load(latest, comments.author);
+     * ```
+     */
+    public load<Handles extends readonly RelationHandleFrom<TableType["$alias"]>[]>(
+        row: RowType,
+        ...handles: Handles
+    ): Promise<WithRelations<RowType, HandleLoads<Handles>>>;
+    public load<Handles extends readonly RelationHandleFrom<TableType["$alias"]>[]>(
+        rows: readonly RowType[],
+        ...handles: Handles
+    ): Promise<readonly WithRelations<RowType, HandleLoads<Handles>>[]>;
+    public async load(rowOrRows: RowType | readonly RowType[], ...handles: readonly unknown[]): Promise<object>
+    {
+        const requested = RelationRequest.build(
+            RelationRequest.requireHandles(handles, this.table, "load()"),
+            this.defaultRelations(),
+            { loadsDefaults: false, operationName: "load()", repositoryName: this.repositoryName }
+        );
+        const rows: readonly object[] = Array.isArray(rowOrRows) ? rowOrRows : [rowOrRows];
+
+        await this.loadRelations(rows, requested, "load()");
+
+        return rowOrRows;
+    }
+
+    /**
+     * A query over the table that hands back what the finders do, and
+     * loads relations with `with()`.
+     */
+    public override query(): RepositoryQuery<TableType, RowType, true>
+    {
+        // The reader this repository builds loads relations, so the query
+        // can: `with()` asks the reader for one that loads more.
+        return super.query() as unknown as RepositoryQuery<TableType, RowType, true>;
+    }
+
     protected override get persistenceMapping(): PersistenceMapping
     {
         return "row";
@@ -93,108 +198,179 @@ export abstract class TableRepository<TableType extends AnyTable>
     protected override async hydrateRows(
         rows: readonly DatabaseRow[],
         operation: RepositoryReadOperation
-    ): Promise<readonly MutableRow<TableType>[]>
+    ): Promise<readonly RowType[]>
     {
         const state = getGlobalUnitOfWorkEngine().stateForReading(operation);
 
         // The builder builds each row afresh and keeps no reference to it,
-        // so the repository adopts it as the row it hands out.
-        return rows.map((row) => this.hydrateRow(row, state, () => row as MutableRow<TableType>));
+        // so the repository adopts it as the row it hands out. The
+        // relations its type names are loaded onto it by the reader,
+        // before the read hands it back.
+        return rows.map((row) => this.hydrateRow(row, state, () => row as RowType));
     }
 
     /**
-     * How the unit of work reads and updates this repository's rows: a
-     * row's write shape is its declared columns, its key is read off the
-     * row itself, no new row is refused here, an inserted row takes the
-     * columns the database filled, and a row owns no parts.
+     * A reader that loads the relations this repository's reads load —
+     * its `defaultWith`, and those a view made by `with()` asks for — and
+     * gives a reader that loads more for a query's `with()`.
      */
+    protected override reader(): RepositoryReader<RowType>
+    {
+        return this.relationReader(this.requestedRelations);
+    }
+
     protected override buildObjectBinding(): ObjectBinding
     {
-        const keyMatcher = this.keyMatcher;
-
-        return {
-            readWriteShape: (persistedObject) => this.readWriteShape(persistedObject),
-            readKey: (persistedObject) => keyMatcher.readKey(persistedObject),
-            changedKeyColumns: (persistedObject, loadedKey) => keyMatcher.changedKeyColumns(persistedObject, loadedKey),
-            requireInsertable: () => undefined,
-            applyInsertedRow: (persistedObject, storedRow, plannedWriteShape) =>
-                this.applyInsertedRow(persistedObject, storedRow, plannedWriteShape),
-            ownedParts: [],
-        };
+        return new RowPersistence(this.table, this.keyMatcher).objectBinding();
     }
 
-    private readWriteShape(persistedObject: object): WriteShape
+    private relationReader<ReaderRowType extends object>(requestedRelations: readonly AnyRelationHandle[]): RepositoryReader<ReaderRowType>
     {
-        return RowWriteShape.read(this.table.$definition, persistedObject);
-    }
-
-    /**
-     * A new row takes the columns its INSERT returned — the key and
-     * defaults the database filled, and generated columns — apart from a
-     * column changed on the row since its INSERT was planned, which keeps
-     * the change. The snapshot is the row as stored, so the next commit
-     * sees that change: it writes it, or refuses it as for any loaded
-     * row when it is a key.
-     *
-     * Putting it back restores exactly the properties it took: one the
-     * row did not have goes again, one it had takes its old value back,
-     * so a rolled-back INSERT leaves no database-assigned key behind.
-     */
-    private applyInsertedRow(persistedObject: object, storedRow: DatabaseRow, plannedWriteShape: WriteShape): AppliedInsertedRow
-    {
-        const takenPropertyNames = Object.keys(storedRow).filter((columnPropertyName) =>
-            TableRepository.isUnchangedSincePlanned(persistedObject, plannedWriteShape, columnPropertyName)
-        );
-        const previousProperties = takenPropertyNames.map((columnPropertyName) => ({
-            columnPropertyName: columnPropertyName,
-            wasHeld: Object.hasOwn(persistedObject, columnPropertyName),
-            previousValue: Reflect.get(persistedObject, columnPropertyName) as unknown,
-        }));
-
-        for (const columnPropertyName of takenPropertyNames)
-        {
-            Reflect.set(persistedObject, columnPropertyName, storedRow[columnPropertyName]);
-        }
+        const requested = this.relationRequestFor(requestedRelations);
 
         return {
-            undo: () =>
+            hydrate: async (rows, operation) =>
             {
-                for (const { columnPropertyName, wasHeld, previousValue } of previousProperties)
-                {
-                    if (wasHeld)
-                    {
-                        Reflect.set(persistedObject, columnPropertyName, previousValue);
-                    }
-                    else
-                    {
-                        Reflect.deleteProperty(persistedObject, columnPropertyName);
-                    }
-                }
+                const hydratedRows = await this.hydrateRows(rows, operation);
+
+                await this.loadRelations(hydratedRows, requested, operation);
+
+                // The rows now carry the relations the reader's type names.
+                return hydratedRows as unknown as readonly ReaderRowType[];
             },
-            storedWriteShape: this.readWriteShape(storedRow),
+            complete: async (objects, operation) =>
+            {
+                await this.loadRelations(objects, requested, operation);
+
+                return objects;
+            },
+            withRelations: (handles) => this.relationReader([
+                ...requestedRelations,
+                ...RelationRequest.requireHandles(handles, this.table, "with()"),
+            ]),
         };
     }
 
     /**
-     * Whether a row still holds a column as it did when its INSERT was
-     * planned: the value its write shape held then — what the INSERT
-     * sent — or, for a column it did not hold, still nothing.
+     * The relations a read loads: the defaults first, then
+     * `requestedRelations`, merged, with their foreign keys worked out.
      */
-    private static isUnchangedSincePlanned(
-        persistedObject: object,
-        plannedWriteShape: WriteShape,
-        columnPropertyName: string
-    ): boolean
+    private relationRequestFor(requestedRelations: readonly AnyRelationHandle[]): readonly RequestedRelation[]
     {
-        const isHeldNow = Object.hasOwn(persistedObject, columnPropertyName);
+        return RelationRequest.build(requestedRelations, this.defaultRelations(), {
+            loadsDefaults: true,
+            operationName: "with()",
+            repositoryName: this.repositoryName,
+        });
+    }
 
-        if (Object.hasOwn(plannedWriteShape, columnPropertyName) === false)
+    private async loadRelations(
+        rows: readonly object[],
+        requested: readonly RequestedRelation[],
+        operation: RepositoryReadOperation
+    ): Promise<void>
+    {
+        if (requested.length === 0 || rows.length === 0)
         {
-            return isHeldNow === false;
+            return;
         }
 
-        return isHeldNow
-            && DomainBridge.valuesEqual(Reflect.get(persistedObject, columnPropertyName), plannedWriteShape[columnPropertyName]);
+        await new RelationLoader({
+            repositoryName: this.repositoryName,
+            operation: operation,
+            connectionFor: (table) => this.connectionFor(table),
+        }).load(rows, requested);
+    }
+
+    /**
+     * The handles `defaultWith` lists, checked: each must be a handle of
+     * this repository's own `relations`. Both fields are read from the
+     * repository itself, never declared on this class, so a repository
+     * without them has no relations and loads none by default. A
+     * declaration that cannot stand is refused with
+     * `RepositoryDefinitionError`, naming the field and the fix.
+     */
+    private defaultRelations(): readonly AnyRelationHandle[]
+    {
+        const declaredRelations = this.declaredRelations();
+        const defaultWith: unknown = Reflect.get(this, "defaultWith");
+
+        if (defaultWith === undefined)
+        {
+            return [];
+        }
+
+        if (Array.isArray(defaultWith) === false)
+        {
+            throw new RepositoryDefinitionError(
+                this.repositoryName,
+                `its defaultWith is not a list. List handles of its own relations, such as ` +
+                `defaultWith = [this.relations.author].`
+            );
+        }
+
+        return (defaultWith as readonly unknown[]).map((entry, position) =>
+        {
+            if (entry instanceof RelationHandle && declaredRelations !== null && entry.$set === declaredRelations)
+            {
+                return entry;
+            }
+
+            throw new RepositoryDefinitionError(
+                this.repositoryName,
+                `entry ${position} of its defaultWith is not a handle of its own relations. List handles of ` +
+                `this.relations, such as this.relations.author, declared above defaultWith.`
+            );
+        });
+    }
+
+    /**
+     * The repository's `relations`, checked, or `null` when it declares
+     * none: made with `relations()` over the repository's own table, and
+     * every relation in it declared so it can stand.
+     */
+    private declaredRelations(): RelationSet | null
+    {
+        const declaredRelations: unknown = Reflect.get(this, "relations");
+
+        if (declaredRelations === undefined)
+        {
+            return null;
+        }
+
+        if (declaredRelations instanceof RelationSet)
+        {
+            return TableRepository.requireStandingRelations(declaredRelations, this.table, this.repositoryName);
+        }
+
+        throw new RepositoryDefinitionError(
+            this.repositoryName,
+            `its relations field does not hold relations made with relations(). Declare them with ` +
+            `relations(${this.table.$alias}, { ... }).`
+        );
+    }
+
+    /**
+     * `relations`, refused when declared over another table, or when a
+     * relation in it cannot stand.
+     */
+    private static requireStandingRelations(relations: RelationSet, table: AnyTable, repositoryName: string): RelationSet
+    {
+        if (relations.$owner.$definition !== table.$definition)
+        {
+            throw new RepositoryDefinitionError(
+                repositoryName,
+                `its relations are declared for another table than its own. Declare them with ` +
+                `relations(${table.$alias}, { ... }).`
+            );
+        }
+
+        if (relations.$definitionProblems.length > 0)
+        {
+            throw new RepositoryDefinitionError(repositoryName, relations.$definitionProblems.join(" "));
+        }
+
+        return relations;
     }
 
     /**

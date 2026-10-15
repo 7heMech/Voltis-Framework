@@ -1,0 +1,458 @@
+import { RelationIntegrityError } from "@voltis/modules/Database/Errors/RelationIntegrityError";
+import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
+import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
+import type { RelationLoadContext } from "@voltis/modules/Database/Orm/Types/RelationLoadContext";
+import type { RelationResolution } from "@voltis/modules/Database/Orm/Types/RelationResolution";
+import type { RepositoryQueryState } from "@voltis/modules/Database/Orm/Types/RepositoryQueryState";
+import type { RequestedRelation } from "@voltis/modules/Database/Orm/Types/RequestedRelation";
+import type { ResolvedRelationKeys } from "@voltis/modules/Database/Orm/Types/ResolvedRelationKeys";
+import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+
+type BelongsToKeys = Extract<ResolvedRelationKeys, { readonly kind: "belongs-to" }>;
+type HasKeys = Extract<ResolvedRelationKeys, { readonly kind: "has-one" | "has-many" }>;
+type BelongsToManyKeys = Extract<ResolvedRelationKeys, { readonly kind: "belongs-to-many" }>;
+
+/** A related row a pivot links, with its place in the related table's key order. */
+type LinkedRow = {
+    readonly row: object;
+    readonly position: number;
+};
+
+/** How a select of related rows is narrowed and ordered. */
+type RelatedRowsSelection = {
+    /**
+     * Whether retired rows load too, on a related table with the
+     * `softDeletes` option.
+     */
+    readonly includesRetiredRows: boolean;
+
+    /** Whether the rows come back ordered by the related table's primary key. */
+    readonly isOrderedByKey: boolean;
+};
+
+/**
+ * Loads requested relations onto the rows a repository read, one query
+ * per relation per level for every row at once — the related rows
+ * selected by key with `= any(...)`, never a JOIN or a query per row —
+ * then the relations nested under each, onto the rows just loaded.
+ * Each loaded relation fills its property on every row, replacing what
+ * it held: a list for a `hasMany()` / `belongsToMany()`, ordered by the
+ * related table's primary key, and one row or `null` otherwise.
+ *
+ * - Keys are matched by their string form, so a key read as a string
+ *   meets the same key read as a number.
+ * - Inside a request scope the related rows are tracked as their
+ *   table's rows: a row reached by two paths is one object, and the
+ *   request's own object for a row it already holds is the one
+ *   attached. Outside any scope they are attached untracked.
+ * - A related table with the `softDeletes` option has its retired rows
+ *   left out, except through a `belongsTo()`, which loads the row its
+ *   key holds, retired or not.
+ * - A `belongsTo()` whose key points at no row is refused with
+ *   `RelationIntegrityError`, unless the relation is narrowed; a
+ *   `hasOne()` that finds several rows for one row is refused with
+ *   `RepositoryDefinitionError`.
+ *
+ * It runs only between reads, never while a cursor is open: the
+ * repository loads relations once a read's rows are back.
+ */
+export class RelationLoader
+{
+    public static readonly displayName: string = "RelationLoader";
+
+    private readonly context: RelationLoadContext;
+
+    public constructor(context: RelationLoadContext)
+    {
+        this.context = context;
+    }
+
+    /**
+     * Loads `requested` onto every row in `owners`, each relation and then
+     * the relations under it.
+     */
+    public async load(owners: readonly object[], requested: readonly RequestedRelation[]): Promise<void>
+    {
+        const distinctOwners = [...new Set(owners)];
+
+        for (const requestedRelation of requested)
+        {
+            const loadedRows = await this.loadRelation(distinctOwners, requestedRelation);
+
+            if (requestedRelation.nested.length > 0 && loadedRows.length > 0)
+            {
+                await this.load(loadedRows, requestedRelation.nested);
+            }
+        }
+    }
+
+    /**
+     * Loads one relation onto every owner, handing back the distinct
+     * related rows attached.
+     */
+    private async loadRelation(owners: readonly object[], requested: RequestedRelation): Promise<readonly object[]>
+    {
+        const resolution = requested.node.resolve(this.context.repositoryName);
+        const keys = resolution.keys;
+
+        switch (keys.kind)
+        {
+            case "belongs-to":
+                return await this.loadBelongsTo(owners, requested, resolution, keys);
+            case "has-one":
+            case "has-many":
+                return await this.loadHas(owners, requested, resolution, keys);
+            case "belongs-to-many":
+                return await this.loadBelongsToMany(owners, requested, resolution, keys);
+        }
+    }
+
+    /**
+     * Each owner's key cell selects the related row whose referenced
+     * column holds it, retired or not. A key cell that is null leaves
+     * the relation `null` — and points at no row when the column is NOT
+     * NULL.
+     */
+    private async loadBelongsTo(
+        owners: readonly object[],
+        requested: RequestedRelation,
+        resolution: RelationResolution,
+        keys: BelongsToKeys
+    ): Promise<readonly object[]>
+    {
+        const keyCells = RelationLoader.distinctCells(owners, keys.ownerColumn);
+        const relatedRows = await this.selectRelatedRows(requested, resolution, keys.targetColumn, keyCells, {
+            includesRetiredRows: true,
+            isOrderedByKey: false,
+        });
+        const relatedRowsByKey = RelationLoader.indexByCell(relatedRows, (relatedRow) => relatedRow, keys.targetColumn);
+        const attachedRows = new Set<object>();
+
+        for (const owner of owners)
+        {
+            const keyCell = RelationLoader.cellOf(owner, keys.ownerColumn);
+            const relatedRow = keyCell === null ? null : relatedRowsByKey.get(PrimaryKeyMatcher.normaliseCell(keyCell)) ?? null;
+
+            if (relatedRow === null && requested.narrowing === null && (keyCell !== null || keys.isNullable === false))
+            {
+                throw new RelationIntegrityError(
+                    requested.node.path,
+                    RelationLoader.tableName(requested.node.ownerTable),
+                    RelationLoader.tableName(requested.node.relation.target)
+                );
+            }
+
+            if (relatedRow !== null)
+            {
+                attachedRows.add(relatedRow);
+            }
+
+            RelationLoader.attach(owner, requested, relatedRow);
+        }
+
+        return [...attachedRows];
+    }
+
+    /**
+     * Each owner's referenced cell selects the related rows whose foreign
+     * key holds it: all of them for a `hasMany()`, and one or none for a
+     * `hasOne()`.
+     */
+    private async loadHas(
+        owners: readonly object[],
+        requested: RequestedRelation,
+        resolution: RelationResolution,
+        keys: HasKeys
+    ): Promise<readonly object[]>
+    {
+        const keyCells = RelationLoader.distinctCells(owners, keys.ownerColumn);
+        const relatedRows = await this.selectRelatedRows(requested, resolution, keys.targetColumn, keyCells, {
+            includesRetiredRows: false,
+            isOrderedByKey: true,
+        });
+        const relatedRowsByKey = RelationLoader.groupByCell(relatedRows, keys.targetColumn);
+
+        for (const owner of owners)
+        {
+            const keyCell = RelationLoader.cellOf(owner, keys.ownerColumn);
+            const ownerRelatedRows = keyCell === null ? [] : relatedRowsByKey.get(PrimaryKeyMatcher.normaliseCell(keyCell)) ?? [];
+
+            if (keys.kind === "has-many")
+            {
+                RelationLoader.attach(owner, requested, [...ownerRelatedRows]);
+                continue;
+            }
+
+            const [onlyRelatedRow, ...laterRelatedRows] = ownerRelatedRows;
+
+            if (laterRelatedRows.length > 0)
+            {
+                throw new RepositoryDefinitionError(
+                    this.context.repositoryName,
+                    `the relation '${requested.node.path}' is declared with hasOne(), but a row of ` +
+                    `'${RelationLoader.tableName(requested.node.ownerTable)}' has several rows in ` +
+                    `'${RelationLoader.tableName(requested.node.relation.target)}'. Declare it with hasMany(), or give ` +
+                    `the foreign key a unique constraint, so each row has at most one.`
+                );
+            }
+
+            RelationLoader.attach(owner, requested, onlyRelatedRow ?? null);
+        }
+
+        return relatedRows;
+    }
+
+    /**
+     * Each owner's referenced cell selects its pivot rows, and their
+     * other key the related rows. A pivot row whose related row did not
+     * load — retired, outside the narrowing, or gone — links nothing.
+     */
+    private async loadBelongsToMany(
+        owners: readonly object[],
+        requested: RequestedRelation,
+        resolution: RelationResolution,
+        keys: BelongsToManyKeys
+    ): Promise<readonly object[]>
+    {
+        const ownerKeyCells = RelationLoader.distinctCells(owners, keys.ownerColumn);
+        const pivotRows = ownerKeyCells.length === 0
+            ? []
+            : await this.selectFrom(keys.pivot).where(RelationLoader.columnOf(keys.pivot, keys.pivotOwnerColumn).in(ownerKeyCells)).get();
+        const relatedRows = await this.selectRelatedRows(
+            requested,
+            resolution,
+            keys.targetColumn,
+            RelationLoader.distinctCells(pivotRows, keys.pivotTargetColumn),
+            { includesRetiredRows: false, isOrderedByKey: true }
+        );
+
+        // Each related row keeps its place in the related table's key
+        // order, which every owner's list follows.
+        const relatedEntriesByKey = RelationLoader.indexByCell(
+            relatedRows.map((relatedRow, position) => ({ row: relatedRow, position: position })),
+            (entry) => entry.row,
+            keys.targetColumn
+        );
+        const linkedEntriesByOwnerKey = new Map<string, Map<object, LinkedRow>>();
+
+        for (const pivotRow of pivotRows)
+        {
+            const ownerKeyCell = RelationLoader.cellOf(pivotRow, keys.pivotOwnerColumn);
+            const relatedKeyCell = RelationLoader.cellOf(pivotRow, keys.pivotTargetColumn);
+            const linkedEntry = relatedKeyCell === null
+                ? undefined
+                : relatedEntriesByKey.get(PrimaryKeyMatcher.normaliseCell(relatedKeyCell));
+
+            if (ownerKeyCell === null || linkedEntry === undefined)
+            {
+                continue;
+            }
+
+            const normalisedOwnerKey = PrimaryKeyMatcher.normaliseCell(ownerKeyCell);
+            const linkedEntries = linkedEntriesByOwnerKey.get(normalisedOwnerKey) ?? new Map<object, LinkedRow>();
+
+            // Keyed by the row, so a related row two pivot rows link is
+            // listed once.
+            linkedEntries.set(linkedEntry.row, linkedEntry);
+            linkedEntriesByOwnerKey.set(normalisedOwnerKey, linkedEntries);
+        }
+
+        for (const owner of owners)
+        {
+            const ownerKeyCell = RelationLoader.cellOf(owner, keys.ownerColumn);
+            const linkedEntries = ownerKeyCell === null
+                ? undefined
+                : linkedEntriesByOwnerKey.get(PrimaryKeyMatcher.normaliseCell(ownerKeyCell));
+            const orderedEntries = [...(linkedEntries?.values() ?? [])].toSorted((first, second) => first.position - second.position);
+
+            RelationLoader.attach(owner, requested, orderedEntries.map((entry) => entry.row));
+        }
+
+        return relatedRows;
+    }
+
+    /**
+     * The related rows whose `matchColumn` holds one of `keyCells`, with
+     * the relation's narrowing, tracked as their table's rows inside a
+     * request scope. No query runs for no keys.
+     */
+    private async selectRelatedRows(
+        requested: RequestedRelation,
+        resolution: RelationResolution,
+        matchColumn: string,
+        keyCells: readonly DatabaseValue[],
+        selection: RelatedRowsSelection
+    ): Promise<readonly object[]>
+    {
+        if (keyCells.length === 0)
+        {
+            return [];
+        }
+
+        const target = requested.node.relation.target;
+        let statement = this.selectFrom(target).where(RelationLoader.columnOf(target, matchColumn).in(keyCells));
+
+        for (const condition of requested.narrowing?.conditions ?? [])
+        {
+            statement = statement.where(condition);
+        }
+
+        if (selection.includesRetiredRows)
+        {
+            statement = statement.withTrashed();
+        }
+
+        if (selection.isOrderedByKey)
+        {
+            statement = statement.orderBy(...resolution.targetKeyMatcher.orderByKey());
+        }
+
+        const rows = await statement.get();
+
+        // Resolved once the rows are back, so a load that outlives its
+        // request is refused rather than tracked into an ended scope.
+        const state = getGlobalUnitOfWorkEngine().stateForReading(this.context.operation);
+
+        if (state === null)
+        {
+            return rows;
+        }
+
+        return rows.map((row) => state.trackLoaded(resolution.targetBinding, resolution.targetKeyMatcher.requireStoredRowKey(row), () => row));
+    }
+
+    /**
+     * A select over a related or pivot table, on that table's own
+     * connection, on the side the repository reads from. Typed over plain
+     * rows, as the repository's own selects are.
+     */
+    private selectFrom(table: AnyTable): SelectQueryBuilder<RepositoryQueryState>
+    {
+        return this.context.connectionFor(table).from(table) as unknown as SelectQueryBuilder<RepositoryQueryState>;
+    }
+
+    /**
+     * Fills a loaded relation's property on a row, replacing what it
+     * held. Defined rather than assigned, so the property is always the
+     * row's own.
+     */
+    private static attach(owner: object, requested: RequestedRelation, value: object | readonly object[] | null): void
+    {
+        Object.defineProperty(owner, requested.node.name, 
+        { 
+            value: value, 
+            writable: true, 
+            enumerable: true, 
+            configurable: true 
+        });
+    }
+
+    /**
+     * The distinct non-null cells `columnPropertyName` holds across
+     * `rows`, compared by their string form.
+     */
+    private static distinctCells(rows: readonly object[], columnPropertyName: string): readonly DatabaseValue[]
+    {
+        const cellsByKey = new Map<string, DatabaseValue>();
+
+        for (const row of rows)
+        {
+            const cell = RelationLoader.cellOf(row, columnPropertyName);
+            const normalisedKey = cell === null ? null : PrimaryKeyMatcher.normaliseCell(cell);
+
+            if (normalisedKey !== null && cellsByKey.has(normalisedKey) === false)
+            {
+                cellsByKey.set(normalisedKey, cell);
+            }
+        }
+
+        return [...cellsByKey.values()];
+    }
+
+    /**
+     * Builds a lookup table from a key value to the row that holds it,
+     * so the loader can find a related row by key instead of searching
+     * the whole list. A `belongsTo()` uses it to find each owner's
+     * related row; a `belongsToMany()` to find the row each pivot row
+     * links to.
+     *
+     * Each entry is stored under the value its row holds in
+     * `columnPropertyName`, turned into a string, so the key 5 read as a
+     * number and "5" read as a string find the same row. A row with no
+     * value there is left out, and when two rows hold the same value,
+     * the first is kept. An entry is a row, or something that carries
+     * one; `rowOf` says which row an entry holds.
+     *
+     * ```ts
+     * // rows: [{ id: 1, name: "ann" }, { id: 2, name: "bob" }]
+     * RelationLoader.indexByCell(rows, (row) => row, "id");
+     * // → Map { "1" => { id: 1, name: "ann" }, "2" => { id: 2, name: "bob" } }
+     * ```
+     */
+    private static indexByCell<EntryType>(
+        entries: readonly EntryType[],
+        rowOf: (entry: EntryType) => object,
+        columnPropertyName: string
+    ): ReadonlyMap<string, EntryType>
+    {
+        const entriesByKey = new Map<string, EntryType>();
+
+        for (const entry of entries)
+        {
+            const cell = RelationLoader.cellOf(rowOf(entry), columnPropertyName);
+            const normalisedKey = cell === null ? null : PrimaryKeyMatcher.normaliseCell(cell);
+
+            if (normalisedKey !== null && entriesByKey.has(normalisedKey) === false)
+            {
+                entriesByKey.set(normalisedKey, entry);
+            }
+        }
+
+        return entriesByKey;
+    }
+
+    /**
+     * Every row holding each cell of `columnPropertyName`, in order, by
+     * the cell's string form.
+     */
+    private static groupByCell(rows: readonly object[], columnPropertyName: string): ReadonlyMap<string, readonly object[]>
+    {
+        const rowsByKey = new Map<string, object[]>();
+
+        for (const row of rows)
+        {
+            const cell = RelationLoader.cellOf(row, columnPropertyName);
+
+            if (cell !== null)
+            {
+                const normalisedKey = PrimaryKeyMatcher.normaliseCell(cell);
+                rowsByKey.set(normalisedKey, [...(rowsByKey.get(normalisedKey) ?? []), row]);
+            }
+        }
+
+        return rowsByKey;
+    }
+
+    /** A row's cell, with an absent one read as `null`. */
+    private static cellOf(row: object, columnPropertyName: string): DatabaseValue
+    {
+        return (Reflect.get(row, columnPropertyName) as DatabaseValue | undefined) ?? null;
+    }
+
+    private static columnOf(table: AnyTable, columnPropertyName: string): Expression<DatabaseValue, string, boolean>
+    {
+        // A table reference carries one column object per declared
+        // property, and the resolved keys name declared properties.
+        return Reflect.get(table, columnPropertyName) as Expression<DatabaseValue, string, boolean>;
+    }
+
+    private static tableName(table: AnyTable): string
+    {
+        return PersistedSubject.tableNameOf(table.$definition);
+    }
+}

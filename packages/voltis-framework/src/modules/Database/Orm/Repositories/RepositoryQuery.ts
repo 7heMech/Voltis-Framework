@@ -1,9 +1,13 @@
 import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 import type { FindOrFailOptions } from "@voltis/modules/Database/Orm/Types/FindOrFailOptions";
-import type { RepositoryHydrator } from "@voltis/modules/Database/Orm/Types/RepositoryHydrator";
+import type { HandleLoads } from "@voltis/modules/Database/Orm/Types/HandleLoads";
+import type { RelationHandleFrom } from "@voltis/modules/Database/Orm/Types/RelationHandleFrom";
 import type { RepositoryQueryState } from "@voltis/modules/Database/Orm/Types/RepositoryQueryState";
+import type { RepositoryReader } from "@voltis/modules/Database/Orm/Types/RepositoryReader";
 import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
+import type { WithRelations } from "@voltis/modules/Database/Orm/Types/WithRelations";
 import { QueryOptionValidator } from "@voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
 import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
 import type { ChunkOptions } from "@voltis/modules/Database/Query/Builders/Types/ChunkOptions";
@@ -27,25 +31,64 @@ import type { OffsetPageRequestOptions } from "@voltis/modules/Pagination/Reques
  * repository hands out — tracked by the request's unit of work when one
  * is live. Joins, partial selects and set operations are absent by
  * design: they change what a row is, so they stay on the query builder.
+ * A table repository's query also loads relations with `with()`:
+ * `LoadsRelations` is `true` for a query that can, and stays `boolean`
+ * where that is not known, so a query of either tier fits the two-
+ * argument type.
  *
  * Immutable like the builder under it: every call returns a new query.
  */
-export class RepositoryQuery<TableType extends AnyTable, EntityType extends object>
+export class RepositoryQuery<TableType extends AnyTable, EntityType extends object, LoadsRelations extends boolean = boolean>
 {
     public static readonly displayName: string = "RepositoryQuery";
 
+    // Type-only: no value at runtime, read by the compiler alone. It
+    // makes the compiler check `LoadsRelations`, so `with()` compiles
+    // only on a query that can load relations, while such a query still
+    // fits where any query of its table is expected.
+    declare private readonly loadsRelationsVariance: () => LoadsRelations;
+
     private readonly builder: SelectQueryBuilder<RepositoryQueryState>;
-    private readonly hydrator: RepositoryHydrator<EntityType>;
+    private readonly reader: RepositoryReader<EntityType>;
     private readonly tableName: string;
 
-    public constructor(builder: SelectQueryBuilder<RepositoryQueryState>, hydrator: RepositoryHydrator<EntityType>, tableName: string)
+    public constructor(builder: SelectQueryBuilder<RepositoryQueryState>, reader: RepositoryReader<EntityType>, tableName: string)
     {
         this.builder = builder;
-        this.hydrator = hydrator;
+        this.reader = reader;
         this.tableName = tableName;
     }
 
-    public where(condition: Expression<boolean | null, TableType["$alias"], boolean>): RepositoryQuery<TableType, EntityType>
+    /**
+     * Loads these relations onto every row the query hands back, beside
+     * any already asked for — each relation once, one query per relation
+     * per level. The rows' type gains exactly the relations named. A
+     * relation narrowed two different ways is refused with
+     * `QueryBuildError` here, before any SQL.
+     */
+    public with<Handles extends readonly RelationHandleFrom<TableType["$alias"]>[]>(
+        this: RepositoryQuery<TableType, EntityType, true>,
+        ...handles: Handles
+    ): RepositoryQuery<TableType, WithRelations<EntityType, HandleLoads<Handles>>, true>
+    {
+        if (this.reader.withRelations === null)
+        {
+            throw new QueryBuildError(
+                `with() loads relations, which only a table repository declares; an aggregate loads whole, through ` +
+                `its parts`
+            );
+        }
+
+        // The reader loads the named relations onto the rows it hands
+        // out, which is what the type adds.
+        return new RepositoryQuery(
+            this.builder,
+            this.reader.withRelations(handles) as unknown as RepositoryReader<WithRelations<EntityType, HandleLoads<Handles>>>,
+            this.tableName
+        );
+    }
+
+    public where(condition: Expression<boolean | null, TableType["$alias"], boolean>): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return this.derive(this.builder.where<string>(condition));
     }
@@ -54,7 +97,7 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      * Applies a plain function to the query — how a repository keeps a
      * reusable scope.
      */
-    public pipe(transform: (query: RepositoryQuery<TableType, EntityType>) => RepositoryQuery<TableType, EntityType>): RepositoryQuery<TableType, EntityType>
+    public pipe(transform: (query: RepositoryQuery<TableType, EntityType, LoadsRelations>) => RepositoryQuery<TableType, EntityType, LoadsRelations>): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return transform(this);
     }
@@ -65,8 +108,8 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      */
     public when(
         condition: boolean,
-        callback: (query: RepositoryQuery<TableType, EntityType>) => RepositoryQuery<TableType, EntityType>
-    ): RepositoryQuery<TableType, EntityType>
+        callback: (query: RepositoryQuery<TableType, EntityType, LoadsRelations>) => RepositoryQuery<TableType, EntityType, LoadsRelations>
+    ): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return QueryOptionValidator.requireBoolean(condition, "when()") ? callback(this) : this;
     }
@@ -77,8 +120,8 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      */
     public unless(
         condition: boolean,
-        callback: (query: RepositoryQuery<TableType, EntityType>) => RepositoryQuery<TableType, EntityType>
-    ): RepositoryQuery<TableType, EntityType>
+        callback: (query: RepositoryQuery<TableType, EntityType, LoadsRelations>) => RepositoryQuery<TableType, EntityType, LoadsRelations>
+    ): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return QueryOptionValidator.requireBoolean(condition, "unless()") ? this : callback(this);
     }
@@ -89,8 +132,8 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      */
     public whenPresent<Value>(
         value: Value | null | undefined,
-        callback: (query: RepositoryQuery<TableType, EntityType>, value: NonNullable<Value>) => RepositoryQuery<TableType, EntityType>
-    ): RepositoryQuery<TableType, EntityType>
+        callback: (query: RepositoryQuery<TableType, EntityType, LoadsRelations>, value: NonNullable<Value>) => RepositoryQuery<TableType, EntityType, LoadsRelations>
+    ): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return value === null || value === undefined ? this : callback(this, value);
     }
@@ -101,19 +144,19 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      */
     public whenAbsent(
         value: unknown,
-        callback: (query: RepositoryQuery<TableType, EntityType>) => RepositoryQuery<TableType, EntityType>
-    ): RepositoryQuery<TableType, EntityType>
+        callback: (query: RepositoryQuery<TableType, EntityType, LoadsRelations>) => RepositoryQuery<TableType, EntityType, LoadsRelations>
+    ): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return value === null || value === undefined ? callback(this) : this;
     }
 
-    public orderBy(...orders: readonly OrderExpression<TableType["$alias"]>[]): RepositoryQuery<TableType, EntityType>
+    public orderBy(...orders: readonly OrderExpression<TableType["$alias"]>[]): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return this.derive(this.builder.orderBy<string>(...orders));
     }
 
     /** Replaces any ordering so far. */
-    public reorder(...orders: readonly OrderExpression<TableType["$alias"]>[]): RepositoryQuery<TableType, EntityType>
+    public reorder(...orders: readonly OrderExpression<TableType["$alias"]>[]): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return this.derive(this.builder.reorder<string>(...orders));
     }
@@ -122,62 +165,62 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      * Newest first by the given column, or by the table's declared
      * `createdAt` property.
      */
-    public latest(column?: Expression<unknown, TableType["$alias"], boolean>): RepositoryQuery<TableType, EntityType>
+    public latest(column?: Expression<unknown, TableType["$alias"], boolean>): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return this.derive(this.builder.latest<string>(column));
     }
 
     /** Oldest first: the mirror of `latest()`. */
-    public oldest(column?: Expression<unknown, TableType["$alias"], boolean>): RepositoryQuery<TableType, EntityType>
+    public oldest(column?: Expression<unknown, TableType["$alias"], boolean>): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return this.derive(this.builder.oldest<string>(column));
     }
 
-    public limit(count: number): RepositoryQuery<TableType, EntityType>
+    public limit(count: number): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return this.derive(this.builder.limit(count));
     }
 
-    public offset(count: number): RepositoryQuery<TableType, EntityType>
+    public offset(count: number): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return this.derive(this.builder.offset(count));
     }
 
-    public lockForUpdate(options: LockOptions = {}): RepositoryQuery<TableType, EntityType>
+    public lockForUpdate(options: LockOptions = {}): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return this.derive(this.builder.lockForUpdate(options));
     }
 
-    public lockForNoKeyUpdate(options: LockOptions = {}): RepositoryQuery<TableType, EntityType>
+    public lockForNoKeyUpdate(options: LockOptions = {}): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return this.derive(this.builder.lockForNoKeyUpdate(options));
     }
 
-    public lockForShare(options: LockOptions = {}): RepositoryQuery<TableType, EntityType>
+    public lockForShare(options: LockOptions = {}): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return this.derive(this.builder.lockForShare(options));
     }
 
-    public lockForKeyShare(options: LockOptions = {}): RepositoryQuery<TableType, EntityType>
+    public lockForKeyShare(options: LockOptions = {}): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return this.derive(this.builder.lockForKeyShare(options));
     }
 
     /** Includes retired rows, on a table declaring the `softDeletes` option. */
-    public withTrashed(): RepositoryQuery<TableType, EntityType>
+    public withTrashed(): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return this.derive(this.builder.withTrashed());
     }
 
     /** Only retired rows, on a table declaring the `softDeletes` option. */
-    public onlyTrashed(): RepositoryQuery<TableType, EntityType>
+    public onlyTrashed(): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return this.derive(this.builder.onlyTrashed());
     }
 
     public async get(): Promise<readonly EntityType[]>
     {
-        return await this.hydrator(await this.builder.get(), "get()");
+        return await this.reader.hydrate(await this.builder.get(), "get()");
     }
 
     /** The first row, or `null` when none matches. */
@@ -278,7 +321,7 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
         {
             return this.builder.chunk(
                 size,
-                async (batch) => await callbackOrOptions(await this.hydrator(batch, "chunk()")),
+                async (batch) => await callbackOrOptions(await this.reader.hydrate(batch, "chunk()")),
                 trailingOptions
             );
         }
@@ -292,13 +335,13 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
     {
         for await (const batch of batches)
         {
-            yield await this.hydrator(batch, "chunk()");
+            yield await this.reader.hydrate(batch, "chunk()");
         }
     }
 
     private async hydrateOne(row: DatabaseRow, operation: RepositoryReadOperation): Promise<EntityType>
     {
-        const [hydrated] = await this.hydrator([row], operation);
+        const [hydrated] = await this.reader.hydrate([row], operation);
 
         return hydrated as EntityType;
     }
@@ -311,7 +354,7 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      */
     private async mapKeysetPage(page: Page<DatabaseRow>, operation: RepositoryReadOperation): Promise<Page<EntityType>>
     {
-        const hydrated = await this.hydrator(page.items, operation);
+        const hydrated = await this.reader.hydrate(page.items, operation);
 
         return page.through((_row, index) => hydrated[index] as EntityType);
     }
@@ -319,7 +362,7 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
     /** The offset twin of `mapKeysetPage()`. */
     private async mapOffsetPage(page: OffsetPage<DatabaseRow>, operation: RepositoryReadOperation): Promise<OffsetPage<EntityType>>
     {
-        const hydrated = await this.hydrator(page.items, operation);
+        const hydrated = await this.reader.hydrate(page.items, operation);
 
         return page.through((_row, index) => hydrated[index] as EntityType);
     }
@@ -329,8 +372,8 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      * this query's own table, so the builder's unresolved-reference set
      * stays empty.
      */
-    private derive(builder: SelectQueryBuilder<RepositoryQueryState>): RepositoryQuery<TableType, EntityType>
+    private derive(builder: SelectQueryBuilder<RepositoryQueryState>): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
-        return new RepositoryQuery(builder, this.hydrator, this.tableName);
+        return new RepositoryQuery(builder, this.reader, this.tableName);
     }
 }

@@ -1,16 +1,20 @@
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 
 /**
- * Loading a relation found a row whose NOT NULL foreign key points at
- * no row of the related table. A required relation must resolve, so a
- * dangling key is reported instead of handing back a missing value the
- * type promised was there.
+ * Loading a `belongsTo()` relation found a row whose foreign key points
+ * at no row of the related table: a key no related row holds, or a
+ * NOT NULL key holding null. The relation loads the row its key holds,
+ * retired or not, so only a row that is gone trips it, and a narrowed
+ * relation, whose row need not match, is never checked. A dangling key
+ * is reported instead of handing back a `null` that either the type
+ * rules out or the row's own key contradicts.
  */
 export class RelationIntegrityError extends DatabaseError
 {
     public static override readonly displayName: string = "RelationIntegrityError";
 
     public override readonly code = "database-relation-integrity" as const;
+    /** The relation's path from the repository's table: `comments.author`. */
     public readonly relationName: string;
 
     /** The table holding the foreign key. */
@@ -22,9 +26,9 @@ export class RelationIntegrityError extends DatabaseError
     public constructor(relationName: string, tableName: string, relatedTableName: string, options?: { cause?: unknown })
     {
         super(
-            `Loading the relation '${relationName}' found a row of table '${tableName}' whose required foreign key ` +
-            `points at no row of '${relatedTableName}'. The key is NOT NULL, so a matching row must exist: restore ` +
-            `the missing row, or check the relation's declared key.`,
+            `Loading the relation '${relationName}' found a row of table '${tableName}' whose foreign key points at ` +
+            `no row of '${relatedTableName}'. A key the row holds must match a row: restore the missing row, or ` +
+            `check the relation's declared key.`,
             options
         );
         this.name = "RelationIntegrityError";

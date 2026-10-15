@@ -2,8 +2,8 @@ import type { KeyFinderOperation } from "@voltis/modules/Database/Orm/Types/KeyF
 
 /**
  * A repository read that tracks what it loads, named as the caller
- * wrote it: a key finder, `all()`, or a repository query's finishing
- * call.
+ * wrote it: a key finder, `all()`, a repository query's finishing
+ * call, or `load()`, which reads relations onto rows already read.
  */
 export type RepositoryReadOperation =
     | KeyFinderOperation
@@ -13,4 +13,5 @@ export type RepositoryReadOperation =
     | "firstOrFail()"
     | "paginate()"
     | "paginateByOffset()"
-    | "chunk()";
+    | "chunk()"
+    | "load()";

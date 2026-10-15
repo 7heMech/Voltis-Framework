@@ -29,11 +29,19 @@ export { parts } from "@voltis/modules/Database/Orm/Helpers/parts";
 export { ownsMany } from "@voltis/modules/Database/Orm/Helpers/ownsMany";
 export { ownsOne } from "@voltis/modules/Database/Orm/Helpers/ownsOne";
 export { duplicateOf } from "@voltis/modules/Database/Orm/Helpers/duplicateOf";
+export { relations } from "@voltis/modules/Database/Orm/Helpers/relations";
+export { belongsTo } from "@voltis/modules/Database/Orm/Helpers/belongsTo";
+export { hasOne } from "@voltis/modules/Database/Orm/Helpers/hasOne";
+export { hasMany } from "@voltis/modules/Database/Orm/Helpers/hasMany";
+export { belongsToMany } from "@voltis/modules/Database/Orm/Helpers/belongsToMany";
 export type { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/RepositoryQuery";
 export type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 export type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
 export type { NewRow } from "@voltis/modules/Database/Orm/Types/NewRow";
 export type { FindOrFailOptions } from "@voltis/modules/Database/Orm/Types/FindOrFailOptions";
+export type { HandleLoads } from "@voltis/modules/Database/Orm/Types/HandleLoads";
+export type { RelationHandleFrom } from "@voltis/modules/Database/Orm/Types/RelationHandleFrom";
+export type { WithRelations } from "@voltis/modules/Database/Orm/Types/WithRelations";
 
 // Errors — `DatabaseError` is the family base; catching it via a
 // single `{ exceptions: [DatabaseError], handler: ... }` mapping on

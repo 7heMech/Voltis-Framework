@@ -219,7 +219,12 @@ export class PrimaryKeyMatcher
         return normalisedCells.length === 1 ? normalisedCells[0] as string : JSON.stringify(normalisedCells);
     }
 
-    private static normaliseCell(cell: DatabaseValue): string
+    /**
+     * A key cell's string form, which keys are matched by: a `Date` as
+     * its ISO text, bytes as hex, anything else as `String()` gives it,
+     * so the key `5` read as a number and `"5"` read as a string meet.
+     */
+    public static normaliseCell(cell: DatabaseValue): string
     {
         if (cell instanceof Date)
         {
