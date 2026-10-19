@@ -1,9 +1,11 @@
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { DuplicateTranslator } from "@voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
+import { ManagedColumnResolver } from "@voltis/modules/Database/Orm/Repositories/Internal/ManagedColumnResolver";
 import { PersistenceBindingAssembler } from "@voltis/modules/Database/Orm/Repositories/Internal/PersistenceBindingAssembler";
 import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
 import { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/RepositoryQuery";
@@ -20,8 +22,10 @@ import type { RepositoryQueryState } from "@voltis/modules/Database/Orm/Types/Re
 import type { RepositoryReader } from "@voltis/modules/Database/Orm/Types/RepositoryReader";
 import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 import type { RepositoryTimestamps } from "@voltis/modules/Database/Orm/Types/RepositoryTimestamps";
+import type { RetiredRowSelection } from "@voltis/modules/Database/Orm/Types/RetiredRowSelection";
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
+import type { NoSoftDeletesTable } from "@voltis/modules/Database/Schema/Types/NoSoftDeletesTable";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
@@ -45,6 +49,12 @@ type KeyLookup<EntityType extends object> =
  * Reads inside a request scope come back tracked: a row read twice in
  * one request is the same object. Outside any scope they come back
  * untracked, and cannot be staged.
+ *
+ * On a table with the `softDeletes` option, reads leave retired rows
+ * out — `find()` included, which skips a retired object the request
+ * holds — and `withTrashed()` / `onlyTrashed()` give a view that
+ * includes them, or reads only them; `remove()` retires an object,
+ * `restore()` brings it back, and `hardDelete()` deletes it.
  */
 export abstract class RepositoryCore<TableType extends AnyTable, EntityType extends object, StageableType extends object>
 {
@@ -58,12 +68,11 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     protected abstract readonly table: TableType;
 
     /**
-     * Whether a commit stamps the creation and update times: `true` for
-     * the conventional `createdAt` / `updatedAt` columns, or an object
-     * naming the two columns.
-     *
-     * TODO: read by the commit's timestamp stamping, which lands with
-     * the repository features.
+     * Whether a commit stamps the creation and update times, from the
+     * framework clock: `true` for the conventional `createdAt` /
+     * `updatedAt` columns, or an object naming the two columns. An INSERT
+     * stamps both, and an UPDATE that changes something the update
+     * time; a column the object already sets itself keeps its value.
      */
     protected readonly timestamps: RepositoryTimestamps<TableType> = false;
 
@@ -78,10 +87,11 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
 
     /**
      * The column that versions each row for optimistic locking, or
-     * `null` for none.
-     *
-     * TODO: read by the commit's version check, which lands with the
-     * repository features.
+     * `null` for none: a NOT NULL integer with a default. Every UPDATE a
+     * commit writes moves it on, and a save or a restore requires the
+     * version the object was loaded with, so one saved by someone else
+     * since fails with `StaleEntityError` rather than overwriting their
+     * change. Only commits move it: a hand-changed version is refused.
      */
     protected readonly versionColumn: ColumnOf<TableType> | null = null;
 
@@ -89,6 +99,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     // shares every field and method but the pin. These are plain fields,
     // never #private ones, which a view would not carry.
     private pinnedSide: ConnectionSide | null = null;
+    private retiredRows: RetiredRowSelection = "left-out";
     private rootRepository: RepositoryCore<TableType, EntityType, StageableType> | null = null;
     private readView: RepositoryCore<TableType, EntityType, StageableType> | null = null;
     private writeView: RepositoryCore<TableType, EntityType, StageableType> | null = null;
@@ -108,13 +119,46 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     }
 
     /**
+     * This repository, reading retired rows too, on a table with the
+     * `softDeletes` option: its finders, `all()` and `query()` return
+     * them, and `find()` answers a retired object the request holds. On
+     * a table without the option, nothing changes.
+     *
+     * ```ts
+     * const archived = await this.posts.withTrashed().findOrFail(id);
+     * ```
+     */
+    public withTrashed(): this
+    {
+        return this.viewReading("included");
+    }
+
+    /**
+     * This repository, reading only retired rows, on a table with the
+     * `softDeletes` option. A compile error on a table declared without
+     * it, and refused with `QueryBuildError` should one reach it, since
+     * every row of such a table is live.
+     */
+    public onlyTrashed(this: TableType extends NoSoftDeletesTable ? never : this): this
+    {
+        // The `this` type refuses a table without the option; a table
+        // whose type lost the mark is refused here instead.
+        const repository = this as unknown as RepositoryCore<TableType, EntityType, StageableType>;
+
+        repository.requireSoftDeletes("onlyTrashed()");
+
+        return repository.viewReading("only") as this;
+    }
+
+    /**
      * The object for this key, or `null` when no row has it. Answers from
      * the request's identity map first, when the request already holds
-     * the row.
+     * the row — on a table with the `softDeletes` option, unless the
+     * object it holds is retired and this view leaves retired rows out.
      */
     public async find(key: RepositoryKey<TableType>): Promise<EntityType | null>
     {
-        const lookup = await this.lookUp(key, "find()", this.reader());
+        const lookup = await this.lookUp(key, "find()", this.prepareRead());
 
         return lookup.outcome === "found" ? lookup.entity : null;
     }
@@ -126,7 +170,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      */
     public async findOrFail(key: RepositoryKey<TableType>, options: FindOrFailOptions = {}): Promise<EntityType>
     {
-        const lookup = await this.lookUp(key, "findOrFail()", this.reader());
+        const lookup = await this.lookUp(key, "findOrFail()", this.prepareRead());
 
         if (lookup.outcome === "found")
         {
@@ -142,7 +186,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      */
     public async findMany(keys: readonly RepositoryKey<TableType>[]): Promise<readonly EntityType[]>
     {
-        const reader = this.reader();
+        const reader = this.prepareRead();
 
         if (keys.length === 0)
         {
@@ -161,7 +205,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     /** Every row of the table, ordered by key. */
     public async all(): Promise<readonly EntityType[]>
     {
-        const reader = this.reader();
+        const reader = this.prepareRead();
         const rows = await this.selectRows().orderBy(...this.keyMatcher.orderByKey()).get();
 
         return await reader.hydrate(rows, "all()");
@@ -170,7 +214,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     /** A query over the table that hands back what the finders do. */
     public query(): RepositoryQuery<TableType, EntityType>
     {
-        return new RepositoryQuery(this.selectRows(), this.reader(), this.table);
+        return new RepositoryQuery(this.selectRows(), this.prepareRead(), this.table);
     }
 
     /**
@@ -184,12 +228,45 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     }
 
     /**
-     * Stages an object's removal; removing an object that was never
+     * Stages an object's removal: its retirement on a table with the
+     * `softDeletes` option — its soft-delete column set at commit, its
+     * parts left as they are, so `restore()` brings it back whole — or
+     * its DELETE on any other. Removing an object that was never
      * inserted only takes back its staged insert.
      */
     public remove(persistedObject: StageableType): void
     {
         getGlobalUnitOfWorkEngine().remove(persistedObject, this.binding);
+    }
+
+    /**
+     * Stages an object's hard DELETE, on any table — on one with the
+     * `softDeletes` option too, where `remove()` retires instead — with
+     * an aggregate's parts deleted first. Like every staging call it
+     * runs nothing now: the next commit sends the DELETE. Deleting an
+     * object that was never inserted only takes back its staged insert.
+     */
+    public hardDelete(persistedObject: StageableType): void
+    {
+        getGlobalUnitOfWorkEngine().hardDelete(persistedObject, this.binding);
+    }
+
+    /**
+     * Stages a retired object's restore, on a table with the
+     * `softDeletes` option: the next commit saves it with its soft-delete
+     * column cleared, its other changes included. A compile error on a
+     * table declared without the option, and refused with
+     * `QueryBuildError` should one reach it. Restoring a live object
+     * saves it.
+     */
+    public restore(this: TableType extends NoSoftDeletesTable ? never : this, persistedObject: StageableType): void
+    {
+        // As in onlyTrashed(): the `this` type refuses a table without the
+        // option, and a table whose type lost the mark is refused here.
+        const repository = this as unknown as RepositoryCore<TableType, EntityType, StageableType>;
+
+        repository.requireSoftDeletes("restore()");
+        getGlobalUnitOfWorkEngine().restore(persistedObject, repository.binding);
     }
 
     /** Takes an object out of the next commit; it stays loaded. */
@@ -262,6 +339,30 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     /** Where this repository's objects are written, built once per repository. */
     protected get binding(): PersistenceBinding
     {
+        return this.buildBindingOnce();
+    }
+
+    /**
+     * Prepares one read before it sends any SQL: the repository's binding
+     * is built first, so a declaration it refuses — its versionColumn, its
+     * timestamps, a duplicate translation, an aggregate's parts — is
+     * refused before the read, whether or not the read finds rows or runs
+     * in a request scope. Then the read's reader.
+     */
+    private prepareRead(): RepositoryReader<EntityType>
+    {
+        this.buildBindingOnce();
+
+        return this.reader();
+    }
+
+    /**
+     * The repository's binding, built the first time it is asked for —
+     * which checks the repository's declarations against its table — and
+     * the same one after that, on every view.
+     */
+    private buildBindingOnce(): PersistenceBinding
+    {
         const root = this.root();
 
         if (root.bindingMemo === null)
@@ -277,6 +378,14 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
                     // The translations take this repository's own objects,
                     // which are the only objects the unit of work hands them.
                     root.duplicates as unknown as readonly DuplicateTranslation<object>[]
+                ),
+                ManagedColumnResolver.forRepository(
+                    root.repositoryName,
+                    root.table,
+                    root.timestamps,
+                    // A column reference of the repository's table, which
+                    // the resolver checks it is.
+                    root.versionColumn as { readonly $column: string } | null
                 ),
                 root.buildObjectBinding()
             );
@@ -303,7 +412,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
         // The identity map holds one object per mapping, table and key,
         // and this repository's binding names its own, so what it holds
         // here is one of this repository's objects.
-        return state.trackLoaded(this.binding, key, build) as EntityType;
+        return state.trackLoaded(this.binding, key, row, build) as EntityType;
     }
 
     private async lookUp(
@@ -314,14 +423,14 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     {
         const recordedKey = this.keyMatcher.keyFromArgument(key, operation);
         const state = getGlobalUnitOfWorkEngine().stateForReading(operation);
-        const heldObject = state?.identityMap.find(this.binding, recordedKey.normalised) ?? null;
+        const heldEntry = state?.identityMap.findEntry(this.binding, recordedKey.normalised) ?? null;
 
-        if (heldObject !== null)
+        if (heldEntry !== null && this.readsRowRetired(heldEntry.record.isRetired))
         {
             // Held under this repository's own binding, as hydrateRow()
             // explains. The reader still loads its relations onto it, so
             // they are as fresh as on a row read now.
-            const [completedObject] = await reader.complete([heldObject as EntityType], operation);
+            const [completedObject] = await reader.complete([heldEntry.trackedObject as EntityType], operation);
 
             return { outcome: "found", entity: completedObject as EntityType };
         }
@@ -340,19 +449,83 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     }
 
     /**
-     * A select over the table on the repository's connection side. The
-     * builder is typed over plain rows: the repository types its own
-     * conditions and results, and hydrates every row it reads.
+     * A select over the table on the repository's connection side, with
+     * the retired rows this view reads. The builder is typed over plain
+     * rows: the repository types its own conditions and results, and
+     * hydrates every row it reads.
      */
     private selectRows(): SelectQueryBuilder<RepositoryQueryState>
     {
-        return this.connection.from(this.table) as unknown as SelectQueryBuilder<RepositoryQueryState>;
+        const select = this.connection.from(this.table) as unknown as SelectQueryBuilder<RepositoryQueryState>;
+
+        switch (this.retiredRows)
+        {
+            case "left-out":
+                return select;
+            case "included":
+                return select.withTrashed();
+            case "only":
+                return select.onlyTrashed();
+        }
+    }
+
+    /** Whether this view reads a row that is retired, or live, as `isRetired` says. */
+    private readsRowRetired(isRetired: boolean): boolean
+    {
+        switch (this.retiredRows)
+        {
+            case "left-out":
+                return isRetired === false;
+            case "included":
+                return true;
+            case "only":
+                return isRetired;
+        }
+    }
+
+    /** A view of this repository reading `retiredRows`. */
+    private viewReading(retiredRows: RetiredRowSelection): this
+    {
+        const view = this.deriveView();
+        view.retiredRows = retiredRows;
+
+        return view;
+    }
+
+    /**
+     * Refuses a call that only a table with the `softDeletes` option
+     * honours, on a table without it.
+     */
+    private requireSoftDeletes(call: "onlyTrashed()" | "restore()"): void
+    {
+        if (this.table.$definition.softDeleteColumn === null)
+        {
+            throw new QueryBuildError(
+                `${call} works on retired rows, and table '${this.tableName}' declares no softDeletes option, so ` +
+                `none of its rows is ever retired`
+            );
+        }
     }
 
     /** The table's connection, or the default one, on the pinned or default side. */
     protected get connection(): DatabaseConnection
     {
         return this.connectionFor(this.table);
+    }
+
+    /** The name of the connection the table is declared on, or of the default one. */
+    protected get connectionName(): string
+    {
+        return this.table.$definition.connection ?? getGlobalDatabaseManager().defaultConnectionName();
+    }
+
+    /**
+     * The write side of the table's connection, whatever this view's pin:
+     * where a write the repository runs at once goes.
+     */
+    protected get writeConnection(): DatabaseConnection
+    {
+        return getGlobalDatabaseManager().connection(this.connectionName).write;
     }
 
     /**

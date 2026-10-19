@@ -3,7 +3,7 @@ import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import type { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { AppliedInsertedRow } from "@voltis/modules/Database/Orm/Types/AppliedInsertedRow";
+import type { AppliedStoredValues } from "@voltis/modules/Database/Orm/Types/AppliedStoredValues";
 import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
@@ -179,7 +179,7 @@ export class EntityPersistence
             );
         }
 
-        if (EntityPersistence.isFilledByDatabase(idColumn.definition) === false)
+        if (idColumn.definition.isFilledByDatabase === false)
         {
             throw new RepositoryDefinitionError(
                 this.repositoryName,
@@ -197,7 +197,7 @@ export class EntityPersistence
      * source of their own values, so a value a trigger changed is kept
      * until the entity changes it.
      */
-    public applyInsertedRow(entity: object, storedRow: DatabaseRow, plannedWriteShape: WriteShape): AppliedInsertedRow
+    public applyInsertedRow(entity: object, storedRow: DatabaseRow, plannedWriteShape: WriteShape): AppliedStoredValues
     {
         const storedWriteShape: Record<string, DatabaseValue> = { ...plannedWriteShape };
 
@@ -235,6 +235,21 @@ export class EntityPersistence
         };
     }
 
+    /**
+     * After the entity's UPDATE: an entity is the source of its own
+     * values, so it takes none of the values the commit wrote itself — a
+     * stamped time, the soft-delete column — and its snapshot is what its
+     * mapping returned when the UPDATE was planned. Nothing changes on the
+     * object, so the undo does nothing.
+     */
+    public applyUpdatedRow(_entity: object, _writtenManagedValues: WriteShape, plannedWriteShape: WriteShape): AppliedStoredValues
+    {
+        return {
+            undo: () => undefined,
+            storedWriteShape: plannedWriteShape,
+        };
+    }
+
     private identityOf(entity: object): ObjectIdentity
     {
         if (DomainBridge.carriesIdentityProtocol(entity) === false)
@@ -249,15 +264,6 @@ export class EntityPersistence
     private static holdsEntityKeys(column: ResolvedColumn["definition"]): boolean
     {
         return EntityPersistence.ENTITY_KEY_SQL_TYPES.has(column.sqlType) && column.declaredDecode !== DeclaredDecode.BigInt;
-    }
-
-    /**
-     * Whether the database gives the column a value when an INSERT leaves
-     * it out: an identity, a generation expression, or a default.
-     */
-    private static isFilledByDatabase(column: ResolvedColumn["definition"]): boolean
-    {
-        return column.identityGeneration !== null || column.generation !== null || column.defaultValue !== null;
     }
 
     /**

@@ -7,6 +7,7 @@ import { RelationRequest } from "@voltis/modules/Database/Orm/Relations/Relation
 import { RelationSet } from "@voltis/modules/Database/Orm/Relations/RelationSet";
 import { RepositoryCore } from "@voltis/modules/Database/Orm/Repositories/RepositoryCore";
 import { RowPersistence } from "@voltis/modules/Database/Orm/Repositories/Internal/RowPersistence";
+import { RowUpserter } from "@voltis/modules/Database/Orm/Repositories/Internal/RowUpserter";
 import type { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/RepositoryQuery";
 import type { AnyRelationHandle } from "@voltis/modules/Database/Orm/Types/AnyRelationHandle";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
@@ -21,7 +22,9 @@ import type { RepositoryReader } from "@voltis/modules/Database/Orm/Types/Reposi
 import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 import type { RequestedRelation } from "@voltis/modules/Database/Orm/Types/RequestedRelation";
 import type { StageableRow } from "@voltis/modules/Database/Orm/Types/StageableRow";
+import type { UpsertValuesArgument } from "@voltis/modules/Database/Orm/Types/UpsertValuesArgument";
 import type { WithRelations } from "@voltis/modules/Database/Orm/Types/WithRelations";
+import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 
@@ -109,6 +112,64 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
         // and a committed insert is recorded only once refreshed from what
         // the INSERT returned.
         return row as MutableRow<TableType>;
+    }
+
+    /**
+     * The row `match` finds, or one inserted from `match` and `values`
+     * when none does — written at once, not at the next commit, and
+     * joining the transaction around the call. `match` names exactly the
+     * columns of one unique key the table declares, and the row it finds
+     * may be retired: the key covers retired rows too. Nothing is written
+     * to a row that exists. A concurrent transaction that removes the
+     * matching row between the INSERT and the read is retried once, then
+     * refused with `UpsertRaceError`.
+     *
+     * The row comes back tracked: the object the request holds for its
+     * key is brought up to date with it, or the row is tracked from now
+     * on.
+     *
+     * ```ts
+     * const tag = await this.tags.firstOrCreate({ name: "news" }, { colour: "blue" });
+     * ```
+     */
+    public async firstOrCreate<Match extends Partial<InferInsert<TableType>>>(
+        match: Match & { readonly [ColumnPropertyName in Exclude<keyof Match, keyof InferInsert<TableType>>]: never },
+        ...values: UpsertValuesArgument<Omit<InferInsert<TableType>, keyof Match>>
+    ): Promise<MutableRow<TableType>>
+    {
+        const [givenValues = {}] = values;
+
+        // A row of this repository's table, read in full.
+        return await this.upserter().firstOrCreate(match as WriteShape, givenValues as WriteShape) as MutableRow<TableType>;
+    }
+
+    /**
+     * The row inserted from `match` and `values`, or the one `match`
+     * finds, updated with `values` — a retired one included — written at
+     * once, not at the next commit, and joining the transaction around
+     * the call. `match` names exactly the columns of one unique key the
+     * table declares.
+     *
+     * The update happens only when one of the values differs from what
+     * the row holds — always, when a value is an encrypted column's or
+     * one declaring a collation, which cannot be compared exactly. A row
+     * already holding them all is left alone and read back, and with no
+     * values at all this is `firstOrCreate()`. A repository declaring
+     * timestamps stamps the update time on the update, and a versioned
+     * one moves the version on, unchecked; a row left alone keeps both.
+     * The row comes back tracked, as `firstOrCreate()`'s does.
+     *
+     * ```ts
+     * const subscriber = await this.subscribers.updateOrCreate({ email }, { name, plan: "free" });
+     * ```
+     */
+    public async updateOrCreate<Match extends Partial<InferInsert<TableType>>>(
+        match: Match & { readonly [ColumnPropertyName in Exclude<keyof Match, keyof InferInsert<TableType>>]: never },
+        values: Omit<InferInsert<TableType>, keyof Match>
+    ): Promise<MutableRow<TableType>>
+    {
+        // A row of this repository's table, read in full.
+        return await this.upserter().updateOrCreate(match as WriteShape, values as WriteShape) as MutableRow<TableType>;
     }
 
     /**
@@ -222,6 +283,11 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
     protected override buildObjectBinding(): ObjectBinding
     {
         return new RowPersistence(this.table, this.keyMatcher).objectBinding();
+    }
+
+    private upserter(): RowUpserter
+    {
+        return new RowUpserter(this.table, this.binding, this.keyMatcher, this.writeConnection, this.connectionName);
     }
 
     private relationReader<ReaderRowType extends object>(requestedRelations: readonly AnyRelationHandle[]): RepositoryReader<ReaderRowType>

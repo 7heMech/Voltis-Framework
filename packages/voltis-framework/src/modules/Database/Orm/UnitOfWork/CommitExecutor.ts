@@ -22,7 +22,9 @@ import { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/Rollbac
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { ReturningQuery } from "@voltis/modules/Database/Query/Builders/ReturningQuery";
 import type { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
 import type { SingleColumnQuery } from "@voltis/modules/Database/Query/Expressions/Types/SingleColumnQuery";
+import { and } from "@voltis/modules/Database/Query/Helpers/and";
 import { AfterCommitHookRunner } from "@voltis/modules/Database/Transactions/AfterCommitHookRunner";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
@@ -654,11 +656,35 @@ export class CommitExecutor
         return viaColumn.in(ownerKeys as unknown as SingleColumnQuery<DatabaseValue | null, never>);
     }
 
+    /**
+     * One object's UPDATE, found by the key recorded at load: its changed
+     * columns and the values the commit writes itself, and on a versioned
+     * repository the version moved on — `version + 1`, so it never moves
+     * back — with the loaded version required when the write is checked.
+     */
     private static prepareUpdate(write: PlannedUpdate, connection: DatabaseConnection): CommitStatement
     {
+        const versioning = write.versioning;
+        const assignments: Record<string, unknown> = { ...write.changedValues, ...write.managedValues };
+        let condition = write.binding.whereKey(write.entry.record.key);
+
+        if (versioning !== null)
+        {
+            // A table reference carries one column object per declared
+            // property, and the version is one of its integer columns.
+            const versionColumn = Reflect.get(write.binding.tableReference, versioning.columnPropertyName) as NumericExpression<number, string>;
+
+            assignments[versioning.columnPropertyName] = versionColumn.plus(1);
+
+            if (versioning.isChecked)
+            {
+                condition = and(condition, versionColumn.eq(versioning.loadedVersion as number));
+            }
+        }
+
         const query = connection.update(write.binding.tableReference)
-            .set(write.changedValues as never)
-            .where(write.binding.whereKey(write.entry.record.key));
+            .set(assignments as never)
+            .where(condition);
 
         return { kind: "update", write: write, execute: async () => await query.execute() };
     }
@@ -817,7 +843,7 @@ export class CommitExecutor
             throw new StaleEntityError(
                 PersistedSubject.tableNameOf(write.binding.table),
                 PersistedSubject.entityNameOf(write.stagedObject, write.binding.mapping),
-                false
+                write.versioning?.isChecked === true
             );
         }
 

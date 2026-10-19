@@ -1,10 +1,11 @@
 import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
 import { DuplicateTranslator } from "@voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
+import { ManagedColumnResolver } from "@voltis/modules/Database/Orm/Repositories/Internal/ManagedColumnResolver";
 import { PersistenceBindingAssembler } from "@voltis/modules/Database/Orm/Repositories/Internal/PersistenceBindingAssembler";
 import type { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
 import { RowWriteShape } from "@voltis/modules/Database/Orm/Repositories/Internal/RowWriteShape";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { AppliedInsertedRow } from "@voltis/modules/Database/Orm/Types/AppliedInsertedRow";
+import type { AppliedStoredValues } from "@voltis/modules/Database/Orm/Types/AppliedStoredValues";
 import type { ObjectBinding } from "@voltis/modules/Database/Orm/Types/ObjectBinding";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
@@ -19,7 +20,8 @@ import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
  * - A row's write shape is its declared columns, and its key is read
  *   off the row itself.
  * - No new row is refused before its INSERT.
- * - An inserted row takes the columns the database filled.
+ * - An inserted row takes the columns the database filled, and an
+ *   updated one the values its commit wrote itself.
  * - A row owns no parts.
  */
 export class RowPersistence
@@ -51,6 +53,7 @@ export class RowPersistence
             "row",
             keyMatcher,
             DuplicateTranslator.forPrimaryKeyOnly(table, "row"),
+            ManagedColumnResolver.forTable(table),
             new RowPersistence(table, keyMatcher).objectBinding()
         );
     }
@@ -66,6 +69,8 @@ export class RowPersistence
             changedKeyColumns: (row, loadedKey) => keyMatcher.changedKeyColumns(row, loadedKey),
             requireInsertable: () => undefined,
             applyInsertedRow: (row, storedRow, plannedWriteShape) => this.applyInsertedRow(row, storedRow, plannedWriteShape),
+            applyUpdatedRow: (row, writtenManagedValues, plannedWriteShape) =>
+                RowPersistence.takeStoredValues(row, writtenManagedValues, plannedWriteShape),
             ownedParts: [],
         };
     }
@@ -87,9 +92,38 @@ export class RowPersistence
      * row did not have goes again, one it had takes its old value back,
      * so a rolled-back INSERT leaves no database-assigned key behind.
      */
-    private applyInsertedRow(row: object, storedRow: DatabaseRow, plannedWriteShape: WriteShape): AppliedInsertedRow
+    private applyInsertedRow(row: object, storedRow: DatabaseRow, plannedWriteShape: WriteShape): AppliedStoredValues
     {
-        const takenPropertyNames = Object.keys(storedRow).filter((columnPropertyName) =>
+        return {
+            undo: RowPersistence.takeCells(row, storedRow, plannedWriteShape),
+            storedWriteShape: this.readWriteShape(storedRow),
+        };
+    }
+
+    /**
+     * An updated row takes the values its UPDATE wrote beside its own
+     * changes — the stamped update time, the soft-delete column, the next
+     * version — apart from one changed on the row since the UPDATE was
+     * planned, and its snapshot becomes the planned write shape with
+     * those values. Putting it back restores what it took.
+     */
+    private static takeStoredValues(row: object, writtenManagedValues: WriteShape, plannedWriteShape: WriteShape): AppliedStoredValues
+    {
+        return {
+            undo: RowPersistence.takeCells(row, writtenManagedValues, plannedWriteShape),
+            storedWriteShape: { ...plannedWriteShape, ...writtenManagedValues },
+        };
+    }
+
+    /**
+     * Sets each of `storedCells` on the row, apart from a column changed
+     * on the row since its write was planned, and returns the undo, which
+     * restores exactly the properties it set: one the row did not have
+     * goes again, one it had takes its old value back.
+     */
+    private static takeCells(row: object, storedCells: WriteShape, plannedWriteShape: WriteShape): () => void
+    {
+        const takenPropertyNames = Object.keys(storedCells).filter((columnPropertyName) =>
             RowPersistence.isUnchangedSincePlanned(row, plannedWriteShape, columnPropertyName)
         );
         const previousProperties = takenPropertyNames.map((columnPropertyName) => ({
@@ -100,25 +134,22 @@ export class RowPersistence
 
         for (const columnPropertyName of takenPropertyNames)
         {
-            Reflect.set(row, columnPropertyName, storedRow[columnPropertyName]);
+            Reflect.set(row, columnPropertyName, storedCells[columnPropertyName]);
         }
 
-        return {
-            undo: () =>
+        return () =>
+        {
+            for (const { columnPropertyName, wasHeld, previousValue } of previousProperties)
             {
-                for (const { columnPropertyName, wasHeld, previousValue } of previousProperties)
+                if (wasHeld)
                 {
-                    if (wasHeld)
-                    {
-                        Reflect.set(row, columnPropertyName, previousValue);
-                    }
-                    else
-                    {
-                        Reflect.deleteProperty(row, columnPropertyName);
-                    }
+                    Reflect.set(row, columnPropertyName, previousValue);
                 }
-            },
-            storedWriteShape: this.readWriteShape(storedRow),
+                else
+                {
+                    Reflect.deleteProperty(row, columnPropertyName);
+                }
+            }
         };
     }
 

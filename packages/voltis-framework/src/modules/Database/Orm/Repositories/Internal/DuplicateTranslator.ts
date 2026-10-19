@@ -2,16 +2,11 @@ import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/Repos
 import type { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { DeclaredUniqueKeys } from "@voltis/modules/Database/Orm/Repositories/Internal/DeclaredUniqueKeys";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 import type { DuplicateTranslation } from "@voltis/modules/Database/Orm/Types/DuplicateTranslation";
 import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
 import { ColumnOwnership } from "@voltis/modules/Database/Schema/ColumnOwnership";
-
-/** A unique key the table declares: its constraint or index name, and its columns by property name. */
-type DeclaredUniqueKey = {
-    readonly name: string;
-    readonly columnPropertyNames: readonly string[];
-};
 
 /**
  * Decides which error a commit throws when writing one of a
@@ -70,16 +65,13 @@ export class DuplicateTranslator
         translations: readonly DuplicateTranslation<object>[]
     ): DuplicateTranslator
     {
-        const declaredKeys = DuplicateTranslator.declaredUniqueKeysOf(table);
+        const declaredKeys = DeclaredUniqueKeys.of(table);
         const translationsByKeyName = new Map<string, DuplicateTranslation<object>>();
 
         for (const translation of translations)
         {
             const columnPropertyNames = DuplicateTranslator.ownColumnPropertyNames(repositoryName, table, translation);
-            const matchingKey = declaredKeys.find((declaredKey) =>
-                declaredKey.columnPropertyNames.length === columnPropertyNames.length
-                && columnPropertyNames.every((columnPropertyName) => declaredKey.columnPropertyNames.includes(columnPropertyName))
-            );
+            const matchingKey = declaredKeys.find((declaredKey) => DeclaredUniqueKeys.coversExactly(declaredKey, columnPropertyNames));
             const columnList = columnPropertyNames.map((columnPropertyName) => `'${columnPropertyName}'`).join(", ");
 
             if (matchingKey === undefined)
@@ -188,37 +180,5 @@ export class DuplicateTranslator
 
             return column.$column;
         });
-    }
-
-    /**
-     * The unique keys the table declares: its unique constraints, its
-     * unique indexes over plain columns, and its primary key.
-     */
-    private static declaredUniqueKeysOf(table: AnyTable): readonly DeclaredUniqueKey[]
-    {
-        const definition = table.$definition;
-        const declaredKeys: DeclaredUniqueKey[] = definition.uniqueConstraints.map((constraint) => ({
-            name: constraint.name,
-            columnPropertyNames: constraint.columns.map((column) => column.propertyName),
-        }));
-
-        for (const index of definition.indexes)
-        {
-            const indexColumnPropertyNames = index.items.flatMap((item) =>
-                item.expression.kind === "column" ? [item.expression.property] : []
-            );
-
-            if (index.isUnique && indexColumnPropertyNames.length === index.items.length)
-            {
-                declaredKeys.push({ name: index.name, columnPropertyNames: indexColumnPropertyNames });
-            }
-        }
-
-        if (definition.primaryKeyName !== null)
-        {
-            declaredKeys.push({ name: definition.primaryKeyName, columnPropertyNames: definition.primaryKey });
-        }
-
-        return declaredKeys;
     }
 }

@@ -69,6 +69,13 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
 
     /** `true` when the database generates the value — an identity generated always, or a generation expression — so no write may name the column. */
     public readonly isGenerated: boolean;
+
+    /**
+     * `true` when the database gives the column a value an INSERT
+     * leaves out: a default, an identity, a generation expression, or
+     * the sequence behind `serial()` and `bigserial()`.
+     */
+    public readonly isFilledByDatabase: boolean;
     public readonly declaredDecode: DeclaredDecode;
 
     protected constructor(family: Family, sqlType: SqlType, patch: ColumnDefinitionPatch)
@@ -86,6 +93,11 @@ export abstract class ColumnDefinition<State extends ColumnState, Family extends
         this.identityGeneration = patch.identityGeneration ?? null;
         this.generation = patch.generation ?? null;
         this.isGenerated = this.identityGeneration === IdentityGeneration.Always || this.generation !== null;
+        this.isFilledByDatabase = this.defaultValue !== null
+            || this.identityGeneration !== null
+            || this.generation !== null
+            || sqlType === "serial"
+            || sqlType === "bigserial";
         this.declaredDecode = patch.declaredDecode ?? DeclaredDecode.None;
     }
 

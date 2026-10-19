@@ -1,9 +1,8 @@
 import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
-import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { PartMembership } from "@voltis/modules/Database/Orm/Parts/PartMembership";
 import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
-import type { PersistenceRecord } from "@voltis/modules/Database/Orm/Types/PersistenceRecord";
+import { SnapshotDiff } from "@voltis/modules/Database/Orm/UnitOfWork/SnapshotDiff";
 import type { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import { log } from "@voltis/modules/Logging/Helpers/log";
@@ -89,7 +88,13 @@ export class ScopeEndReporter
 
             const ownsOtherParts = PartMembership.isSame(record.ownedChildren, PartMembership.childrenOf(record.binding, trackedObject)) === false;
 
-            if (ScopeEndReporter.hasChangedSinceSnapshot(trackedObject, record) === false && ownsOtherParts === false)
+            const hasChangedSinceSnapshot = SnapshotDiff.changedColumns(
+                record.binding.readWriteShape(trackedObject),
+                record.snapshot,
+                record.binding.managedColumns
+            ).length > 0;
+
+            if (hasChangedSinceSnapshot === false && ownsOtherParts === false)
             {
                 continue;
             }
@@ -152,26 +157,6 @@ export class ScopeEndReporter
         }
 
         return writtenParts;
-    }
-
-    /**
-     * Whether an object's current write shape differs from its snapshot
-     * in any column either one holds, compared by value.
-     */
-    private static hasChangedSinceSnapshot(trackedObject: object, record: PersistenceRecord): boolean
-    {
-        const currentWriteShape = record.binding.readWriteShape(trackedObject);
-        const columnPropertyNames = new Set([...Object.keys(record.snapshot), ...Object.keys(currentWriteShape)]);
-
-        for (const columnPropertyName of columnPropertyNames)
-        {
-            if (DomainBridge.valuesEqual(currentWriteShape[columnPropertyName], record.snapshot[columnPropertyName]) === false)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static countOf(count: number, singularNoun: string): string

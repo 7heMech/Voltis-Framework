@@ -292,6 +292,7 @@ export type { DatabaseQueryBuildCode } from "@voltis/modules/Database/Types/Data
 export type { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
 export type { DatabaseRecordNotFoundCode } from "@voltis/modules/Database/Types/DatabaseRecordNotFoundCode";
 export type { UnitOfWorkOperation } from "@voltis/modules/Database/Types/UnitOfWorkOperation";
+export type { UpsertOperation } from "@voltis/modules/Database/Types/UpsertOperation";
 export type { UnitOfWorkUnavailableReason } from "@voltis/modules/Database/Types/UnitOfWorkUnavailableReason";
 export type { UntrackedRowReason } from "@voltis/modules/Database/Types/UntrackedRowReason";
 export type { ImmutableColumnKind } from "@voltis/modules/Database/Types/ImmutableColumnKind";

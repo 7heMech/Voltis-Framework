@@ -13,6 +13,7 @@ import { AggregateRepository } from "@voltis/modules/Database/Orm/Repositories/A
 import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
+import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
 import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
@@ -72,6 +73,7 @@ const invoiceLineNotes = table("invoice_line_notes", {
 });
 const products = table("products", { id: uuid().primaryKey(), sku: text().unique() });
 const tags = table("tags", { id: uuid().primaryKey(), label: text() });
+const tickets = table("tickets", { id: serial().primaryKey(), subject: text() });
 
 class Adjustment extends Entity<number>
 {
@@ -364,6 +366,32 @@ class Tag extends AggregateRoot<string>
     }
 }
 
+class Ticket extends AggregateRoot<number>
+{
+    private readonly subject: string;
+
+    private constructor(identity: Identity<number>, subject: string)
+    {
+        super(identity);
+        this.subject = subject;
+    }
+
+    public static create(subject: string): Ticket
+    {
+        return new Ticket(Identity.pending(), subject);
+    }
+
+    public static reconstitute(id: number, subject: string): Ticket
+    {
+        return new Ticket(Identity.of(id), subject);
+    }
+
+    public getSubject(): string
+    {
+        return this.subject;
+    }
+}
+
 class DuplicateReferenceError extends Error
 {
     public static readonly displayName: string = "DuplicateReferenceError";
@@ -491,6 +519,21 @@ class TagRepository extends AggregateRepository<typeof tags, Tag>
     protected toRow(tag: Tag): InferInsert<typeof tags>
     {
         return { id: tag.getId(), label: tag.getLabel() };
+    }
+}
+
+class TicketRepository extends AggregateRepository<typeof tickets, Ticket>
+{
+    protected readonly table = tickets;
+
+    protected toDomain(row: InferRow<typeof tickets>): Ticket
+    {
+        return Ticket.reconstitute(row.id, row.subject);
+    }
+
+    protected toRow(ticket: Ticket): InferInsert<typeof tickets>
+    {
+        return { subject: ticket.getSubject() };
     }
 }
 
@@ -634,6 +677,30 @@ describe("writing a new aggregate", () => {
         // would point at nothing and their next commit would skip them.
         expect((failure as Error).message).toBe("the use case failed after its commit");
         expect([order.hasId(), line.hasId()]).toEqual([false, false]);
+    });
+});
+
+describe("a new aggregate over a serial() key", () => {
+    // Regression: a serial() column carries no declared default, its
+    // sequence is the default, and the pending-id check once read the
+    // declared default alone, refusing the commit before any SQL.
+    test("takes the key its sequence fills, since the database fills it", async () => {
+        const database = FakeOrmDatabase.bind();
+        const repository = new TicketRepository();
+        const ticket = Ticket.create("printer jam");
+
+        boundDatabases.push(database);
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(ticket);
+            await database.engine.commit();
+        });
+
+        const [ticketRow] = database.insertedRowsSoFar();
+
+        expect(database.writeStatements()).toEqual(['insert into "tickets" ("subject") values ($1) returning "tickets"."id" as "c0", "tickets"."subject" as "c1"']);
+        expect(ticket.getId()).toBe(ticketRow?.key as number);
     });
 });
 

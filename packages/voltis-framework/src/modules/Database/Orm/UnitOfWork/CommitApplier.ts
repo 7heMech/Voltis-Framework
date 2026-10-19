@@ -3,6 +3,8 @@ import type { CommitPlan } from "@voltis/modules/Database/Orm/Types/CommitPlan";
 import type { ExecutedWrite } from "@voltis/modules/Database/Orm/Types/ExecutedWrite";
 import type { OwnedChildren } from "@voltis/modules/Database/Orm/Types/OwnedChildren";
 import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
+import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
+import { ManagedCellReader } from "@voltis/modules/Database/Orm/UnitOfWork/ManagedCellReader";
 import type { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import type { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
@@ -19,13 +21,16 @@ type ExecutedPartsDelete = Extract<ExecutedWrite, { readonly operation: "delete-
 /**
  * Applies a commit whose writes stand to the objects in memory. A new
  * object takes what its INSERT returned and is tracked under its key,
- * with the row as stored as its snapshot; an updated object's snapshot
- * becomes the write shape that was written; a removed object, and the
+ * with the row as stored as its snapshot; an updated object takes the
+ * values the commit wrote itself — a row takes them all, an entity
+ * none — and its snapshot becomes what was written, with its next
+ * version, and whether it is retired now; a deleted object, and the
  * tracked parts its removal deleted, stop being tracked, so they are new
- * again; an owner whose parts changed records the parts it owns now; and
- * the entries the commit took leave the staged set. A change made to an
- * object while its commit ran is never undone: the snapshot is what the
- * database holds, so the next commit writes it.
+ * again, while a retired one stays tracked, marked retired; an owner
+ * whose parts changed records the parts it owns now; and the entries
+ * the commit took leave the staged set. A change made to an object while
+ * its commit ran is never undone: the snapshot is what the database
+ * holds, so the next commit writes it.
  *
  * Every change to the objects and their tracking is undone through the
  * journal if a rollback later undoes the writes. The staged set is never
@@ -70,7 +75,7 @@ export class CommitApplier
                     this.trackInserted(executedWrite, state, undoSteps);
                     break;
                 case "update":
-                    CommitApplier.refreshSnapshot(executedWrite, undoSteps);
+                    CommitApplier.applyUpdate(executedWrite, undoSteps);
                     break;
                 case "delete":
                     this.evictEntry(executedWrite.write.entry, state, undoSteps);
@@ -155,13 +160,15 @@ export class CommitApplier
                 owner: state,
                 binding: binding,
                 key: key,
-                snapshot: WriteShapeSnapshot.capture(appliedRow.storedWriteShape),
+                snapshot: WriteShapeSnapshot.capture(ManagedCellReader.snapshotShape(binding, appliedRow.storedWriteShape, inserted.storedRow)),
                 ownedChildren: inserted.write.ownedChildren,
+                isRetired: ManagedCellReader.isRetired(binding, inserted.storedRow),
             },
         };
         const replacedEntry = state.identityMap.track(binding, key.normalised, insertedEntry);
 
         this.registry.register(insertedEntry);
+        state.warnIfTrackingTooManyObjects();
 
         if (replacedEntry !== null)
         {
@@ -188,20 +195,58 @@ export class CommitApplier
     }
 
     /**
-     * An updated object's snapshot becomes what was written, assigned on
+     * An updated object takes the values the commit wrote itself — the
+     * stamped update time, the soft-delete column, the next version —
+     * as its binding decides, and its snapshot becomes what was written,
+     * with the next version, and whether it is retired now, assigned on
      * its one entry, which the identity map and the registry share.
      */
-    private static refreshSnapshot(updated: ExecutedUpdate, undoSteps: (() => void)[]): void
+    private static applyUpdate(updated: ExecutedUpdate, undoSteps: (() => void)[]): void
     {
-        const entry = updated.write.entry;
+        const write = updated.write;
+        const entry = write.entry;
         const recordBefore = entry.record;
+        const versioning = write.versioning;
+        const writtenManagedValues: WriteShape = versioning === null
+            ? write.managedValues
+            : { ...write.managedValues, [versioning.columnPropertyName]: versioning.nextVersion };
+        const appliedValues = write.binding.applyUpdatedRow(write.stagedObject, writtenManagedValues, write.writeShape);
+        const storedWriteShape: WriteShape = versioning === null
+            ? appliedValues.storedWriteShape
+            : { ...appliedValues.storedWriteShape, [versioning.columnPropertyName]: versioning.nextVersion };
 
-        entry.record = { ...recordBefore, snapshot: updated.write.writeShape };
+        undoSteps.push(appliedValues.undo);
+
+        entry.record = {
+            ...recordBefore,
+            snapshot: WriteShapeSnapshot.capture(storedWriteShape),
+            isRetired: CommitApplier.isRetiredAfter(write, recordBefore.isRetired),
+        };
 
         undoSteps.push(() =>
         {
             entry.record = recordBefore;
         });
+    }
+
+    /**
+     * Whether an updated object's row is retired once its UPDATE stands:
+     * as its write set the soft-delete column — a retirement, a restore,
+     * or the object's own change to it — or as it was, when the write left
+     * the column alone.
+     */
+    private static isRetiredAfter(write: ExecutedUpdate["write"], wasRetired: boolean): boolean
+    {
+        const softDeletePropertyName = write.binding.managedColumns.softDelete;
+
+        if (softDeletePropertyName === null)
+        {
+            return false;
+        }
+
+        const writtenValues: WriteShape = { ...write.changedValues, ...write.managedValues };
+
+        return Object.hasOwn(writtenValues, softDeletePropertyName) ? writtenValues[softDeletePropertyName] !== null : wasRetired;
     }
 
     /** A removed owner's tracked parts, deleted with its part rows, stop being tracked. */
@@ -213,15 +258,16 @@ export class CommitApplier
         }
     }
 
-    /** A removed object stops being tracked, so it is new again. */
+    /**
+     * A deleted object stops being tracked, so it is new again. A retired
+     * one never comes here: its retirement is an UPDATE, which leaves it
+     * tracked, marked retired.
+     */
     private evictEntry(entry: TrackedObjectEntry, state: UnitOfWorkState, undoSteps: (() => void)[]): void
     {
         const binding = entry.record.binding;
         const normalisedKey = entry.record.key.normalised;
 
-        // TODO: a removal from a soft-delete table keeps the object
-        // tracked and marks it retired — lands with the repository
-        // features.
         state.identityMap.forgetEntry(binding, normalisedKey, entry);
         this.registry.forget(entry.trackedObject);
 

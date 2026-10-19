@@ -345,9 +345,10 @@ export type DatabaseStreamingConfig = {
  */
 export type DatabaseOrmConfig = {
     /**
-     * How many objects one request scope may track before a warning,
-     * outside production, points at `chunk()` and `clear()`. Counted per
-     * request scope — one HTTP request or one console command run.
+     * How many objects one request scope may track before a warning
+     * points at `chunk()` and `clear()`, in every environment, production
+     * included. Counted per request scope — one HTTP request or one
+     * console command run.
      * Positive safe integer, or `null` to turn the warning off.
      * Omitted ≡ `10_000`.
      */

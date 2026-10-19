@@ -95,8 +95,6 @@ export class RollbackJournal
             {
                 undo();
             }
-
-            return undefined;
         });
     }
 }

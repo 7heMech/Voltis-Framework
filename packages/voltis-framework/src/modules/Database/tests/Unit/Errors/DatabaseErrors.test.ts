@@ -458,7 +458,7 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         className: "UpsertRaceError",
         errorClass: UpsertRaceError,
         expectedCode: "database-upsert-race",
-        construct: (options) => new UpsertRaceError("tags", options),
+        construct: (options) => new UpsertRaceError("firstOrCreate()", "tags", options),
     },
     {
         className: "WriteOrderCycleError",

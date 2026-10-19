@@ -4,6 +4,7 @@ import type { PartRowSelection } from "@voltis/modules/Database/Orm/Types/PartRo
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
+import type { UpdateVersioning } from "@voltis/modules/Database/Orm/Types/UpdateVersioning";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 
 /**
@@ -61,8 +62,20 @@ export type PlannedWrite =
         readonly changedValues: WriteShape;
 
         /**
-         * The object's whole write shape: the snapshot to record once the
-         * UPDATE stands.
+         * The values the commit writes itself beside the changed columns:
+         * the stamped update time, and the soft-delete column of a row it
+         * retires or restores. Empty when it writes none.
+         */
+        readonly managedValues: WriteShape;
+
+        /** How the UPDATE moves the version column, or `null` when it has none. */
+        readonly versioning: UpdateVersioning | null;
+
+        /**
+         * The write shape the object's snapshot is built from once the
+         * UPDATE stands: its write shape when planned — or, for a
+         * retirement, which writes none of the object's own changes, its
+         * snapshot as loaded.
          */
         readonly writeShape: WriteShape;
     }

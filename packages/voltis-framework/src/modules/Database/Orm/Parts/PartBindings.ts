@@ -3,6 +3,7 @@ import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/Glob
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { DuplicateTranslator } from "@voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
 import { EntityPersistence } from "@voltis/modules/Database/Orm/Repositories/Internal/EntityPersistence";
+import { ManagedColumnResolver } from "@voltis/modules/Database/Orm/Repositories/Internal/ManagedColumnResolver";
 import { PersistenceBindingAssembler } from "@voltis/modules/Database/Orm/Repositories/Internal/PersistenceBindingAssembler";
 import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
@@ -87,6 +88,7 @@ export class PartBindings
                 repository.mapping,
                 keyMatcher,
                 DuplicateTranslator.forPrimaryKeyOnly(part.table, repository.mapping),
+                ManagedColumnResolver.forTable(part.table),
                 {
                     readWriteShape: (partObject) => entityPersistence.readWriteShape(partObject),
                     readKey: (partObject) => entityPersistence.readKey(partObject),
@@ -94,6 +96,8 @@ export class PartBindings
                     requireInsertable: (partObject) => entityPersistence.requireInsertable(partObject),
                     applyInsertedRow: (partObject, storedRow, plannedWriteShape) =>
                         entityPersistence.applyInsertedRow(partObject, storedRow, plannedWriteShape),
+                    applyUpdatedRow: (partObject, writtenManagedValues, plannedWriteShape) =>
+                        entityPersistence.applyUpdatedRow(partObject, writtenManagedValues, plannedWriteShape),
                     ownedParts: PartBindings.bind(part.nestedParts, part.table, repository),
                 }
             ),

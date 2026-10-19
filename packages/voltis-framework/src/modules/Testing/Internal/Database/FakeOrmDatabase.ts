@@ -10,11 +10,12 @@ import {
 } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
 import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
+import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseConfigShape, DatabaseOrmConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
@@ -24,6 +25,19 @@ import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Data
 export type FakeOrmDatabaseOptions = {
     /** Gives the `primary` connection a replica, so a test can see which side a read takes. */
     readonly withReadReplica?: boolean;
+
+    /** The `database.orm` settings the unit of work runs under; the defaults when absent. */
+    readonly orm?: DatabaseOrmConfig;
+
+    /** Whether the unit of work runs as in production; `false` when absent. */
+    readonly isProductionEnvironment?: boolean;
+
+    /**
+     * The encryption manager an encrypted column's cells are encrypted
+     * and decrypted with; without one, a statement over such a column
+     * fails at the execution boundary, as in an app without encryption.
+     */
+    readonly encryptionManager?: EncryptionManager;
 };
 
 /** One statement a fake connection ran, with the side of the connection it ran on. */
@@ -54,6 +68,14 @@ type ScriptedFailure = {
     readonly rejectsOnce: boolean;
 };
 
+/** Statements a test made answer no rows, as a stale UPDATE or a row gone before its select does. */
+type ScriptedEmptyAnswer = {
+    readonly textFragment: string;
+
+    /** Whether the empty answer is spent by the first statement it answers. */
+    readonly answersOnce: boolean;
+};
+
 type FakeAnswer = {
     readonly rows: readonly DatabaseRow[];
     readonly affectedCount: number;
@@ -73,20 +95,27 @@ type ProjectedColumn = {
  * holds, keyed by column name as the database stores them.
  *
  * - A select from a held table returns the rows found by its first
- *   comparison of a column with one bound value (`= $n`) or a bound list
- *   (`= any($n)`), or every row the table holds when it has none, in
- *   the order they were held, under the aliases the statement projects.
- *   It evaluates nothing else — further conditions, the soft-delete
- *   filter, ordering, limits — so a suite pins those by the statement
- *   text, and the live tier by what Postgres makes of them.
+ *   comparison of a column with one bound value (`= $n`), a bound list
+ *   (`= any($n)`), or — a keyset walk's next page — one bound value it
+ *   must exceed (`> $n`), or every row the table holds when it has none,
+ *   in the order they were held, up to its `limit`, under the aliases
+ *   the statement projects. It evaluates nothing else — further
+ *   conditions, the soft-delete filter, ordering — so a suite holds its
+ *   rows in key order, pins the rest by the statement text, and leaves
+ *   to the live tier what Postgres makes of them.
  * - An INSERT … RETURNING gives each row the `id` it sent, or else the
  *   next number of the fake's one key sequence, holds the row so a
  *   later select finds it, and returns it the same way; a returned
- *   column the INSERT neither sent nor generated is `null`.
+ *   column the INSERT neither sent nor generated is `null`. With an
+ *   `on conflict ("…") do …` clause, a row whose conflict columns hold
+ *   what a held row's do is not inserted: `do nothing` returns nothing
+ *   for it, and `do update` the held row as it was.
  * - An UPDATE answers one affected row and a DELETE none; neither
  *   changes what the tables hold.
  * - A statement whose text contains a fragment the test failed rejects
- *   with that error instead — every such statement, or only the next.
+ *   with that error instead, and one containing a fragment the test
+ *   emptied answers no rows and no affected row — every such statement,
+ *   or only the next.
  *
  * Tables are the unqualified ones the test schemas declare.
  */
@@ -98,6 +127,7 @@ export class FakeOrmDatabase
     private readonly heldRows: Map<string, DatabaseRow[]> = new Map();
     private readonly insertedRows: FakeOrmInsertedRow[] = [];
     private readonly failures: ScriptedFailure[] = [];
+    private readonly emptyAnswers: ScriptedEmptyAnswer[] = [];
     private readonly openedConnections: OpenedConnection[] = [];
     private lastKey: number;
 
@@ -122,6 +152,11 @@ export class FakeOrmDatabase
             "DatabaseRequestState"
         );
 
+        if (options.encryptionManager !== undefined)
+        {
+            container.registerFrameworkSingleton(EncryptionManager as never, options.encryptionManager as never, "EncryptionManager");
+        }
+
         this.manager = new DatabaseManager(
             FakeOrmDatabase.buildConfig(options),
             container,
@@ -129,7 +164,10 @@ export class FakeOrmDatabase
             driver,
             makePaginationSettings()
         );
-        this.engine = new UnitOfWorkEngine(UnitOfWorkSettings.fromConfig(undefined, undefined, false), container);
+        this.engine = new UnitOfWorkEngine(
+            UnitOfWorkSettings.fromConfig(options.orm, undefined, options.isProductionEnvironment ?? false),
+            container
+        );
     }
 
     /**
@@ -182,6 +220,26 @@ export class FakeOrmDatabase
         return this;
     }
 
+    /**
+     * Makes every later statement whose text contains `textFragment`
+     * answer no rows and no affected row: an UPDATE whose row moved on,
+     * or a select whose row went.
+     */
+    public answerNoRowsToStatementsContaining(textFragment: string): this
+    {
+        this.emptyAnswers.push({ textFragment: textFragment, answersOnce: false });
+
+        return this;
+    }
+
+    /** Makes the next statement whose text contains `textFragment` answer no rows and no affected row; later ones answer as before. */
+    public answerNoRowsToNextStatementContaining(textFragment: string): this
+    {
+        this.emptyAnswers.push({ textFragment: textFragment, answersOnce: true });
+
+        return this;
+    }
+
     /** Every row the INSERTs sent, in the order the fake answered them. */
     public insertedRowsSoFar(): readonly FakeOrmInsertedRow[]
     {
@@ -220,6 +278,18 @@ export class FakeOrmDatabase
             throw failure.error;
         }
 
+        const emptyAnswer = this.emptyAnswers.find((scripted) => statement.text.includes(scripted.textFragment));
+
+        if (emptyAnswer !== undefined)
+        {
+            if (emptyAnswer.answersOnce)
+            {
+                this.emptyAnswers.splice(this.emptyAnswers.indexOf(emptyAnswer), 1);
+            }
+
+            return { rows: [], affectedCount: 0, columnNames: [] };
+        }
+
         if (statement.text.startsWith("insert into "))
         {
             return this.answerInsert(statement);
@@ -241,13 +311,37 @@ export class FakeOrmDatabase
         const [, tableName = "", columnList = ""] = /^insert into "([^"]+)" \(([^)]*)\)/.exec(statement.text) ?? [];
         const sentColumns = columnList.split(", ").map((quotedColumn) => quotedColumn.replaceAll("\"", ""));
         const returnedColumns = FakeOrmDatabase.projectedColumns(statement.text.split(" returning ")[1] ?? "");
+        const [, conflictColumnList = null, conflictAction = null] = / on conflict \(([^)]*)\) do (nothing|update)/.exec(statement.text) ?? [];
+        const conflictColumns = conflictColumnList === null
+            ? []
+            : conflictColumnList.split(", ").map((quotedColumn) => quotedColumn.replaceAll("\"", ""));
         const answeredRows: DatabaseRow[] = [];
 
-        for (let firstParameter = 0; firstParameter < statement.parameters.length; firstParameter += sentColumns.length)
+        for (const rowPlaceholders of FakeOrmDatabase.valuesTuplesOf(statement.text))
         {
-            const cells = new Map(sentColumns.map((column, offset): [string, DatabaseValue] =>
-                [column, statement.parameters[firstParameter + offset] as DatabaseValue]
-            ));
+            // A `default` in a row sends nothing for its column.
+            const cells = new Map(sentColumns.flatMap((column, offset): [string, DatabaseValue][] =>
+            {
+                const placeholderNumber = /^\$(\d+)$/.exec(rowPlaceholders[offset] ?? "")?.[1];
+
+                return placeholderNumber === undefined ? [] : [[column, statement.parameters[Number(placeholderNumber) - 1] as DatabaseValue]];
+            }));
+            const conflictingRow = conflictColumns.length === 0
+                ? undefined
+                : (this.heldRows.get(tableName) ?? []).find((heldRow) =>
+                    conflictColumns.every((column) => String(heldRow[column]) === String(cells.get(column)))
+                );
+
+            if (conflictingRow !== undefined)
+            {
+                if (conflictAction === "update")
+                {
+                    answeredRows.push(FakeOrmDatabase.project(conflictingRow, returnedColumns));
+                }
+
+                continue;
+            }
+
             const key = cells.get("id") ?? (this.lastKey += 1);
             const storedRow: DatabaseRow = { ...Object.fromEntries(cells), id: key };
 
@@ -263,11 +357,22 @@ export class FakeOrmDatabase
         };
     }
 
+    /**
+     * The placeholders of each row an INSERT's `values` clause lists, in
+     * order: `$n`, or `default` for a column the row leaves out.
+     */
+    private static valuesTuplesOf(statementText: string): readonly (readonly string[])[]
+    {
+        const valuesClause = statementText.split(" values ")[1]?.split(/ on conflict | returning /)[0] ?? "";
+
+        return [...valuesClause.matchAll(/\(([^)]*)\)/g)].map((tuple) => (tuple[1] ?? "").split(", "));
+    }
+
     private static answerSelect(tableName: string, tableRows: readonly DatabaseRow[], statement: CompiledStatement): FakeAnswer
     {
         const [projection = ""] = statement.text.split(" from ");
         const projectedColumns = FakeOrmDatabase.projectedColumns(projection);
-        const foundRows = FakeOrmDatabase.rowsFoundByFirstCondition(tableName, tableRows, statement);
+        const foundRows = FakeOrmDatabase.withinLimit(FakeOrmDatabase.rowsFoundByFirstCondition(tableName, tableRows, statement), statement);
 
         return {
             rows: foundRows.map((row) => FakeOrmDatabase.project(row, projectedColumns)),
@@ -289,18 +394,41 @@ export class FakeOrmDatabase
     ): readonly DatabaseRow[]
     {
         const quotedTable = tableName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const condition = new RegExp(` where .*?"${quotedTable}"\\."([^"]+)" = (?:any\\()?\\$(\\d+)`).exec(statement.text);
+        const condition = new RegExp(` where .*?"${quotedTable}"\\."([^"]+)" (=|>) (?:any\\()?\\$(\\d+)`).exec(statement.text);
 
         if (condition === null)
         {
             return tableRows;
         }
 
-        const [, column = "", placeholderNumber = "0"] = condition;
+        const [, column = "", comparison = "=", placeholderNumber = "0"] = condition;
         const boundValue = statement.parameters[Number(placeholderNumber) - 1];
+
+        if (comparison === ">")
+        {
+            return tableRows.filter((row) => FakeOrmDatabase.exceeds(row[column] as DatabaseValue, boundValue as DatabaseValue));
+        }
+
         const soughtValues = (Array.isArray(boundValue) ? boundValue : [boundValue]).map((value) => String(value));
 
         return tableRows.filter((row) => soughtValues.includes(String(row[column])));
+    }
+
+    /** Whether a cell exceeds a bound value: as numbers when both read as numbers, as text otherwise. */
+    private static exceeds(cell: DatabaseValue, boundValue: DatabaseValue): boolean
+    {
+        const cellNumber = Number(cell);
+        const boundNumber = Number(boundValue);
+
+        return Number.isNaN(cellNumber) || Number.isNaN(boundNumber) ? String(cell) > String(boundValue) : cellNumber > boundNumber;
+    }
+
+    /** The rows a statement's trailing `limit $n` keeps, or every row without one. */
+    private static withinLimit(rows: readonly DatabaseRow[], statement: CompiledStatement): readonly DatabaseRow[]
+    {
+        const placeholderNumber = / limit \$(\d+)$/.exec(statement.text)?.[1];
+
+        return placeholderNumber === undefined ? rows : rows.slice(0, Number(statement.parameters[Number(placeholderNumber) - 1]));
     }
 
     private static projectedColumns(projectionText: string): readonly ProjectedColumn[]

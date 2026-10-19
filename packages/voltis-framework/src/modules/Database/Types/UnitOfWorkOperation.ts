@@ -9,6 +9,8 @@ import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types
 export type UnitOfWorkOperation =
     | "stage()"
     | "remove()"
+    | "hardDelete()"
+    | "restore()"
     | "unstage()"
     | "afterCommit()"
     | "commit()"

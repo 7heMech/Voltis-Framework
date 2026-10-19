@@ -16,10 +16,8 @@ export class UnitOfWorkSettings
 
     /**
      * How many objects one request scope may track before the tracking
-     * warning fires outside production; `null` turns the warning off.
-     *
-     * TODO: read by the tracking warning, which lands with the
-     * repositories' chunk() release.
+     * warning fires, once per scope, in every environment, production
+     * included; `null` turns the warning off.
      */
     public readonly trackedObjectWarningThreshold: number | null;
 

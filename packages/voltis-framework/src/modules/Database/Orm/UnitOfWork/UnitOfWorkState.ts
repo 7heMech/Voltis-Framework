@@ -8,14 +8,20 @@ import { PartMembership } from "@voltis/modules/Database/Orm/Parts/PartMembershi
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { StagingClassification } from "@voltis/modules/Database/Orm/Types/StagingClassification";
+import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
 import { IdentityMap } from "@voltis/modules/Database/Orm/UnitOfWork/IdentityMap";
+import { ManagedCellReader } from "@voltis/modules/Database/Orm/UnitOfWork/ManagedCellReader";
 import type { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
 import type { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
 import { StagedSet } from "@voltis/modules/Database/Orm/UnitOfWork/StagedSet";
+import { TrackingCapture } from "@voltis/modules/Database/Orm/UnitOfWork/TrackingCapture";
+import type { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { WriteShapeSnapshot } from "@voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
 import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 
 /**
  * One callback queued with `afterCommit()`, as its own entry: one
@@ -50,17 +56,20 @@ export class UnitOfWorkState
 
     private readonly registry: PersistenceRegistry;
     private readonly scopeEndReporter: ScopeEndReporter;
+    private readonly settings: UnitOfWorkSettings;
     private readonly pendingAfterCommitCallbacks: QueuedAfterCommitCallback[] = [];
     private ended: boolean = false;
+    private hasLoggedTrackingWarning: boolean = false;
 
     // The commit this scope started last, which the next one waits for;
     // `null` until the first.
     private latestCommit: Promise<void> | null = null;
 
-    private constructor(registry: PersistenceRegistry, scopeEndReporter: ScopeEndReporter)
+    private constructor(registry: PersistenceRegistry, scopeEndReporter: ScopeEndReporter, settings: UnitOfWorkSettings)
     {
         this.registry = registry;
         this.scopeEndReporter = scopeEndReporter;
+        this.settings = settings;
     }
 
     /**
@@ -71,7 +80,8 @@ export class UnitOfWorkState
     public static forStore(
         store: RequestScopedInstanceStore,
         registry: PersistenceRegistry,
-        scopeEndReporter: ScopeEndReporter
+        scopeEndReporter: ScopeEndReporter,
+        settings: UnitOfWorkSettings
     ): UnitOfWorkState
     {
         const existingState = store.get(UnitOfWorkState.STORE_KEY);
@@ -82,7 +92,7 @@ export class UnitOfWorkState
             return existingState as UnitOfWorkState;
         }
 
-        const state = new UnitOfWorkState(registry, scopeEndReporter);
+        const state = new UnitOfWorkState(registry, scopeEndReporter, settings);
         store.set(UnitOfWorkState.STORE_KEY, state);
 
         // Closes over the state rather than reading it back: the store
@@ -104,14 +114,16 @@ export class UnitOfWorkState
      * The object this scope tracks for a loaded row: the one it already
      * holds for the row's key, so a row read twice comes back as the same
      * object with any changes made to it, or — the first time — the
-     * object `materialise` builds, recorded with the key it was loaded
-     * under, a snapshot of its write shape and the parts it owns.
-     * Synchronous from the lookup to the recording, so two reads of one
-     * row resolving together still share one object.
+     * object `materialise` builds from `storedRow`, recorded with the key
+     * it was loaded under, a snapshot of its write shape (with the
+     * version the row holds, on a versioned binding), the parts it owns,
+     * and whether the row is retired. Synchronous from the lookup to the
+     * recording, so two reads of one row resolving together still share
+     * one object.
      */
-    public trackLoaded(binding: PersistenceBinding, key: RecordedKey, materialise: () => object): object
+    public trackLoaded(binding: PersistenceBinding, key: RecordedKey, storedRow: DatabaseRow, materialise: () => object): object
     {
-        return this.identityMap.objectFor(binding, key.normalised, () =>
+        const trackedObject = this.identityMap.objectFor(binding, key.normalised, () =>
         {
             const loadedObject = materialise();
             const entry = {
@@ -120,15 +132,135 @@ export class UnitOfWorkState
                     owner: this,
                     binding: binding,
                     key: key,
-                    snapshot: WriteShapeSnapshot.capture(binding.readWriteShape(loadedObject)),
+                    snapshot: WriteShapeSnapshot.capture(ManagedCellReader.snapshotShape(binding, binding.readWriteShape(loadedObject), storedRow)),
                     ownedChildren: PartMembership.childrenOf(binding, loadedObject),
+                    isRetired: ManagedCellReader.isRetired(binding, storedRow),
                 },
             };
 
             this.registry.register(entry);
+            TrackingCapture.noteTracked(this.identityMap, binding, key.normalised, entry);
 
             return entry;
         });
+
+        this.warnIfTrackingTooManyObjects();
+
+        return trackedObject;
+    }
+
+    /**
+     * The object this scope tracks for a row an upsert just stored: the
+     * object it already holds for the row's key, brought up to date with
+     * every cell of the row — the upsert's answer is what the database
+     * holds now, the held object's unsaved changes included — or the row
+     * itself, tracked from now on. `journal` undoes the change if a
+     * rollback undoes the upsert: the held object takes its cells and its
+     * record back, or the row stops being tracked. Each undo is
+     * registered before its change, as the journal requires.
+     */
+    public trackStored(binding: PersistenceBinding, key: RecordedKey, storedRow: DatabaseRow, journal: RollbackJournal): object
+    {
+        const heldEntry = this.identityMap.findEntry(binding, key.normalised);
+
+        if (heldEntry === null)
+        {
+            // The undo is registered before the row is tracked, as the
+            // journal requires, so the entry it undoes does not exist yet:
+            // tracking creates it below and fills this in. It stays null only
+            // when tracking threw, and then there is nothing to undo.
+            let trackedEntry: TrackedObjectEntry | null = null;
+
+            journal.record(() =>
+            {
+                // Forgets this upsert's own entry and no other: an entry
+                // another read tracked under the key after this one left the
+                // identity map stays tracked.
+                if (trackedEntry !== null)
+                {
+                    this.identityMap.forgetEntry(binding, key.normalised, trackedEntry);
+                    this.registry.forget(trackedEntry.trackedObject);
+                }
+            });
+
+            const trackedObject = this.trackLoaded(binding, key, storedRow, () => storedRow);
+
+            trackedEntry = this.identityMap.findEntry(binding, key.normalised);
+
+            return trackedObject;
+        }
+
+        const heldObject = heldEntry.trackedObject;
+        const recordBefore = heldEntry.record;
+        const previousCells = Object.keys(storedRow).map((columnPropertyName) => ({
+            columnPropertyName: columnPropertyName,
+            wasHeld: Object.hasOwn(heldObject, columnPropertyName),
+            previousValue: Reflect.get(heldObject, columnPropertyName) as unknown,
+        }));
+
+        // Registered before the held object changes, as the journal
+        // requires: the undo puts back each cell the upsert overwrote — a
+        // cell the object did not hold is removed again — and the record.
+        journal.record(() =>
+        {
+            for (const { columnPropertyName, wasHeld, previousValue } of previousCells)
+            {
+                if (wasHeld)
+                {
+                    Reflect.set(heldObject, columnPropertyName, previousValue);
+                }
+                else
+                {
+                    Reflect.deleteProperty(heldObject, columnPropertyName);
+                }
+            }
+
+            heldEntry.record = recordBefore;
+        });
+
+        for (const [columnPropertyName, storedValue] of Object.entries(storedRow))
+        {
+            Reflect.set(heldObject, columnPropertyName, storedValue);
+        }
+
+        heldEntry.record = {
+            ...recordBefore,
+            snapshot: WriteShapeSnapshot.capture(ManagedCellReader.snapshotShape(binding, binding.readWriteShape(heldObject), storedRow)),
+            isRetired: ManagedCellReader.isRetired(binding, storedRow),
+        };
+
+        return heldObject;
+    }
+
+    /**
+     * Warns once per scope when the identity map holds more objects than
+     * `database.orm.trackedObjectWarningThreshold` allows — a read that
+     * loads more than a request should hold at once — pointing at the
+     * ways to hold fewer. It warns in every environment, production
+     * included, since a request's data is largest there; a `null`
+     * threshold turns it off. Names the count, never a value.
+     */
+    public warnIfTrackingTooManyObjects(): void
+    {
+        const threshold = this.settings.trackedObjectWarningThreshold;
+
+        if (
+            this.hasLoggedTrackingWarning
+            || threshold === null
+            || this.identityMap.size <= threshold
+        )
+        {
+            return;
+        }
+
+        this.hasLoggedTrackingWarning = true;
+
+        log().channel("Database").warn(
+            `The unit of work in this request scope tracks ${this.identityMap.size} objects, more than its warning ` +
+            `threshold of ${threshold}, and holds every one until the scope ends. Walk a large read with chunk(), ` +
+            `which releases each batch before the next, or call clear() between the batches of a loop that commits.`,
+            { trackedObjectCount: this.identityMap.size, threshold: threshold }
+        );
     }
 
     /**
@@ -141,10 +273,26 @@ export class UnitOfWorkState
         this.stagedSet.stage(stagedObject, binding);
     }
 
-    /** Stages an object's removal, or drops a new object's staged insert. */
+    /**
+     * Stages an object's removal — a retirement on a table with the
+     * `softDeletes` option, a DELETE on any other — or drops a new
+     * object's staged insert.
+     */
     public remove(stagedObject: object, binding: PersistenceBinding): void
     {
         this.stagedSet.remove(stagedObject, binding, this.classify(stagedObject, binding).persistence);
+    }
+
+    /** Stages an object's hard DELETE on any table, or drops a new object's staged insert. */
+    public hardDelete(stagedObject: object, binding: PersistenceBinding): void
+    {
+        this.stagedSet.hardDelete(stagedObject, binding, this.classify(stagedObject, binding).persistence);
+    }
+
+    /** Stages a tracked object's restore: a save with its retirement cleared. */
+    public restore(stagedObject: object, binding: PersistenceBinding): void
+    {
+        this.stagedSet.restore(stagedObject, binding, this.classify(stagedObject, binding).persistence);
     }
 
     /** Takes an object out of the next commit; it stays tracked. */

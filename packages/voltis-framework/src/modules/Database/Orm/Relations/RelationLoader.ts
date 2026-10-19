@@ -11,6 +11,7 @@ import type { RequestedRelation } from "@voltis/modules/Database/Orm/Types/Reque
 import type { ResolvedRelationKeys } from "@voltis/modules/Database/Orm/Types/ResolvedRelationKeys";
 import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
 import type { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 
 type BelongsToKeys = Extract<ResolvedRelationKeys, { readonly kind: "belongs-to" }>;
@@ -307,7 +308,7 @@ export class RelationLoader
         matchColumn: string,
         keyCells: readonly DatabaseValue[],
         selection: RelatedRowsSelection
-    ): Promise<readonly object[]>
+    ): Promise<readonly DatabaseRow[]>
     {
         if (keyCells.length === 0)
         {
@@ -340,7 +341,7 @@ export class RelationLoader
      * inside a request scope — each the request's own object for its row
      * — and handed back as they are outside one.
      */
-    private trackRelatedRows(resolution: RelationResolution, rows: readonly object[]): readonly object[]
+    private trackRelatedRows(resolution: RelationResolution, rows: readonly DatabaseRow[]): readonly object[]
     {
         // Resolved once the rows are back, so a load that outlives its
         // request is refused rather than tracked into an ended scope.
@@ -351,7 +352,7 @@ export class RelationLoader
             return rows;
         }
 
-        return rows.map((row) => state.trackLoaded(resolution.targetBinding, resolution.targetKeyMatcher.requireStoredRowKey(row), () => row));
+        return rows.map((row) => state.trackLoaded(resolution.targetBinding, resolution.targetKeyMatcher.requireStoredRowKey(row), row, () => row));
     }
 
     /**

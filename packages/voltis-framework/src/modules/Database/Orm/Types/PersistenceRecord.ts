@@ -32,4 +32,12 @@ export type PersistenceRecord = {
      * parts it holds now with. Empty for an object that owns no parts.
      */
     readonly ownedChildren: OwnedChildren;
+
+    /**
+     * Whether the object's row is retired: read from its soft-delete
+     * column when it was loaded or inserted, and moved by the commits
+     * that retire or restore it. Always `false` on a table without the
+     * `softDeletes` option.
+     */
+    readonly isRetired: boolean;
 };

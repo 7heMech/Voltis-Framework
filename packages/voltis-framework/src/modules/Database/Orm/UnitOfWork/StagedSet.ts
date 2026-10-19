@@ -7,13 +7,20 @@ import type { StagingPersistence } from "@voltis/modules/Database/Orm/Types/Stag
  * One request scope's staged writes: each object with what the next
  * commit does to it, in staging order. Every call is synchronous and
  * does no IO; the caller says whether the object is new or tracked,
- * which decides what a removal means:
+ * which decides what a removal or a restore means:
  *
  * - `stage` saves an object, and cancels a staged removal; staging a
- *   saved object again keeps it staged as it was.
- * - `remove` turns a tracked object's staged save into a removal, and
- *   drops a new object's staged save outright, since nothing of it is
- *   stored yet; removing a new, unstaged object does nothing.
+ *   saved object again keeps it staged as it was, and staging one whose
+ *   restore is staged keeps the restore, which saves it too.
+ * - `remove` and `hardDelete` turn a tracked object's staged write
+ *   into a removal — on a table with the `softDeletes` option, a
+ *   retirement and a hard DELETE respectively; a DELETE either way on
+ *   any other — and drop a new object's staged save outright, since
+ *   nothing of it is stored yet; removing a new, unstaged object does
+ *   nothing.
+ * - `restore` turns a tracked object's staged write into a restore,
+ *   which saves it with its retirement cleared; a new object has
+ *   nothing stored to restore, so its staged write stays as it was.
  * - `unstage` takes an object out of the next commit, whatever was
  *   staged for it.
  *
@@ -56,27 +63,29 @@ export class StagedSet
         // a commit already running with the earlier entry leaves this one
         // staged, and the next commit writes what changed since. The map
         // keeps the object's first position.
-        this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: "save" });
+        const operation = this.entriesByObject.get(stagedObject)?.operation === "restore" ? "restore" : "save";
+
+        this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: operation });
     }
 
     public remove(stagedObject: object, binding: PersistenceBinding, persistence: StagingPersistence): void
     {
-        const entry = this.entriesByObject.get(stagedObject);
+        this.stageRemoval(stagedObject, binding, persistence, "remove");
+    }
 
-        if (persistence === "new")
+    public hardDelete(stagedObject: object, binding: PersistenceBinding, persistence: StagingPersistence): void
+    {
+        this.stageRemoval(stagedObject, binding, persistence, "hard-delete");
+    }
+
+    public restore(stagedObject: object, binding: PersistenceBinding, persistence: StagingPersistence): void
+    {
+        // Nothing of a new object is stored, so there is nothing to
+        // restore: whatever is staged for it stays.
+        if (persistence === "tracked")
         {
-            // Nothing of a new object is stored, so removing it only
-            // takes back a staged insert.
-            this.entriesByObject.delete(stagedObject);
-            return;
+            this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: "restore" });
         }
-
-        if (entry?.operation === "remove")
-        {
-            return;
-        }
-
-        this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: "remove" });
     }
 
     /**
@@ -104,5 +113,28 @@ export class StagedSet
     public clear(): void
     {
         this.entriesByObject.clear();
+    }
+
+    private stageRemoval(
+        stagedObject: object,
+        binding: PersistenceBinding,
+        persistence: StagingPersistence,
+        operation: "remove" | "hard-delete"
+    ): void
+    {
+        if (persistence === "new")
+        {
+            // Nothing of a new object is stored, so removing it only
+            // takes back a staged insert.
+            this.entriesByObject.delete(stagedObject);
+            return;
+        }
+
+        if (this.entriesByObject.get(stagedObject)?.operation === operation)
+        {
+            return;
+        }
+
+        this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: operation });
     }
 }

@@ -94,8 +94,8 @@ export const databaseConfig: DatabaseConfigShape = {
      * about tracked objects that changed but were never staged.
      */
     orm: {
-        // Warn (outside production) when one request or command tracks more
-        // objects than this — counted per request scope, not process-wide.
+        // Warn when one request or command tracks more objects than this —
+        // counted per request scope, not process-wide, production included.
         // chunk() and clear() keep long loops lean. null → off.
         trackedObjectWarningThreshold: 10_000,
 

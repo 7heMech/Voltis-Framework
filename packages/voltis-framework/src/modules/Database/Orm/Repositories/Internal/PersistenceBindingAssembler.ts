@@ -1,6 +1,7 @@
 import type { DuplicateTranslator } from "@voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
 import type { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
+import type { ManagedColumns } from "@voltis/modules/Database/Orm/Types/ManagedColumns";
 import type { ObjectBinding } from "@voltis/modules/Database/Orm/Types/ObjectBinding";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
@@ -9,9 +10,10 @@ import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/Pers
  * Puts together the binding the unit of work tracks and writes one kind
  * of object under: the half every binding shares, read off the table
  * and its primary key — where the object is written, what it is tracked
- * as, how rows are selected by key, and how a broken unique key is
- * reported — with the half that differs between rows, aggregate roots
- * and parts, which the caller supplies.
+ * as, how rows are selected by key, how a broken unique key is
+ * reported, and which columns a commit writes itself — with the half
+ * that differs between rows, aggregate roots and parts, which the
+ * caller supplies.
  */
 export class PersistenceBindingAssembler
 {
@@ -22,6 +24,7 @@ export class PersistenceBindingAssembler
         mapping: PersistenceMapping,
         keyMatcher: PrimaryKeyMatcher,
         duplicates: DuplicateTranslator,
+        managedColumns: ManagedColumns,
         objectBinding: ObjectBinding
     ): PersistenceBinding
     {
@@ -34,6 +37,7 @@ export class PersistenceBindingAssembler
             whereKey: (key) => keyMatcher.whereKey(key),
             whereAnyKey: (keys) => keyMatcher.whereAnyKey(keys),
             duplicates: duplicates,
+            managedColumns: managedColumns,
             ...objectBinding,
         };
     }

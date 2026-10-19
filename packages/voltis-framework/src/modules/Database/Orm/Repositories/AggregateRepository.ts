@@ -160,6 +160,8 @@ export abstract class AggregateRepository<
             requireInsertable: (root) => entityPersistence.requireInsertable(root),
             applyInsertedRow: (root, storedRow, plannedWriteShape) =>
                 entityPersistence.applyInsertedRow(root, storedRow, plannedWriteShape),
+            applyUpdatedRow: (root, writtenManagedValues, plannedWriteShape) =>
+                entityPersistence.applyUpdatedRow(root, writtenManagedValues, plannedWriteShape),
             ownedParts: this.bindParts(),
         };
     }

@@ -330,8 +330,8 @@ The timestamp helpers declare the conventional timestamp columns, spread into th
 
 | Helper | Declares |
 |---|---|
-| `timestamps()` | `{ createdAt, updatedAt }`, each `timestamptz(3).default(now())` — nothing updates `updatedAt` on an update; set it in the `set()` that changes the row |
-| `softDeletes()` | `{ deletedAt }`, a `timestamptz(3).nullable()` — the helper only declares the column; the table's `softDeletes: true` option, which means this column, is what makes every query-builder read hide retired rows (`withTrashed()` / `onlyTrashed()` opt out). A column declared another way is named instead: `softDeletes: 'archivedAt'` |
+| `timestamps()` | `{ createdAt, updatedAt }`, each `timestamptz(3).default(now())`. A repository declaring `timestamps = true` stamps both on an insert and `updatedAt` on every update that changes the row; a builder `update()` stamps nothing, so set `updatedAt` in its `set()` |
+| `softDeletes()` | `{ deletedAt }`, a `timestamptz(3).nullable()` — the helper only declares the column; the table's `softDeletes: true` option, which means this column, is what makes every query-builder and repository read hide retired rows (`withTrashed()` / `onlyTrashed()` opt out) and a repository's `remove()` retire a row rather than delete it (`hardDelete()` deletes). A column declared another way is named instead: `softDeletes: 'archivedAt'` |
 
 ```typescript
 // modules/Billing/Infrastructure/Persistence/Schema/CreditNotesTable.ts

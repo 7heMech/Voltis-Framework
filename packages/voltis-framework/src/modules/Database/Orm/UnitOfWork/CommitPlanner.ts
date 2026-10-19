@@ -1,11 +1,12 @@
 import { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";
 import { ImmutableColumnChangedError } from "@voltis/modules/Database/Errors/ImmutableColumnChangedError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
-import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { PartMembership } from "@voltis/modules/Database/Orm/Parts/PartMembership";
 import type { CommitPlan } from "@voltis/modules/Database/Orm/Types/CommitPlan";
+import type { ManagedColumns } from "@voltis/modules/Database/Orm/Types/ManagedColumns";
 import type { OwnedPartBinding } from "@voltis/modules/Database/Orm/Types/OwnedPartBinding";
 import type { OwnedPartsRefresh } from "@voltis/modules/Database/Orm/Types/OwnedPartsRefresh";
 import type { ParentLink } from "@voltis/modules/Database/Orm/Types/ParentLink";
@@ -13,14 +14,18 @@ import type { PartRowSelection } from "@voltis/modules/Database/Orm/Types/PartRo
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { PlannedWrite } from "@voltis/modules/Database/Orm/Types/PlannedWrite";
 import type { StagedEntry } from "@voltis/modules/Database/Orm/Types/StagedEntry";
+import type { PersistenceRecord } from "@voltis/modules/Database/Orm/Types/PersistenceRecord";
 import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
+import type { UpdateVersioning } from "@voltis/modules/Database/Orm/Types/UpdateVersioning";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
+import { SnapshotDiff } from "@voltis/modules/Database/Orm/UnitOfWork/SnapshotDiff";
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { WriteOrder } from "@voltis/modules/Database/Orm/UnitOfWork/WriteOrder";
 import { WriteShapeSnapshot } from "@voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
 import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { ImmutableColumnKind } from "@voltis/modules/Database/Types/ImmutableColumnKind";
+import type { Instant } from "@voltis/modules/DateTime/Instant";
 
 /** What planning one commit gathers as it goes. */
 type PlanningWork = {
@@ -29,6 +34,18 @@ type PlanningWork = {
 
     /** Every part this plan writes, so a part held twice is refused. */
     readonly plannedParts: Set<object>;
+
+    /** The one time this commit stamps, read from the framework clock. */
+    readonly now: Instant;
+};
+
+/** What a tracked object's UPDATE writes beside its changed columns. */
+type UpdateIntent = {
+    /** Whether the object is restored: its retirement cleared. */
+    readonly restores: boolean;
+
+    /** Whether its parts changed, which an aggregate's root records. */
+    readonly partsChanged: boolean;
 };
 
 /**
@@ -55,6 +72,16 @@ type OwnerKeySource =
  * snapshot; one the owner held when loaded but holds no longer is
  * deleted; and removing an owner deletes its parts first, by their via
  * column. The same runs at every level of nested parts.
+ *
+ * The columns a commit writes itself are planned here too, from one
+ * reading of the framework clock: an INSERT stamps a repository's
+ * creation and update times, and an UPDATE that changes something its
+ * update time — a column the object sets itself keeps its value; a
+ * versioned repository's UPDATE moves the version on, requiring the
+ * version loaded for a save or a restore; removing an object of a table
+ * with the `softDeletes` option retires it, leaving its parts, and
+ * restoring it clears its retirement. An aggregate whose parts changed
+ * records it on its root, when the root has a version or timestamps.
  *
  * Each write shape is read once, here, and copied — for an aggregate,
  * its repository's `toRow()` runs now, so an entity holding another's
@@ -92,15 +119,16 @@ export class CommitPlanner
     /**
      * The plan for the entries one commit takes, in staging order, from
      * `owner`'s staged set. `connectionNameOf` names the connection a
-     * table's writes go through.
+     * table's writes go through, and `now` is the time the commit stamps.
      */
     public plan(
         committedEntries: readonly StagedEntry[],
         owner: UnitOfWorkState,
-        connectionNameOf: (table: TableDefinition) => string
+        connectionNameOf: (table: TableDefinition) => string,
+        now: Instant
     ): CommitPlan
     {
-        const work: PlanningWork = { writes: [], ownedPartsRefreshes: [], plannedParts: new Set() };
+        const work: PlanningWork = { writes: [], ownedPartsRefreshes: [], plannedParts: new Set(), now: now };
 
         for (const entry of committedEntries)
         {
@@ -125,8 +153,8 @@ export class CommitPlanner
 
     /**
      * An entry's writes: a new object's INSERT, a tracked object's UPDATE
-     * of its changed columns — none when nothing changed — or a tracked
-     * object's DELETE, each with its parts' writes.
+     * of its changed columns — none when nothing changed — or its
+     * restore, its retirement, or its DELETE, each with its parts' writes.
      */
     private planEntry(entry: StagedEntry, owner: UnitOfWorkState, work: PlanningWork): void
     {
@@ -134,9 +162,10 @@ export class CommitPlanner
 
         if (classification.persistence === "new")
         {
-            // Removing a new object only takes back its staged insert, so
-            // a new object is staged to be saved; one whose record went
-            // after its removal was staged has nothing stored to delete.
+            // Removing or restoring a new object leaves its staged insert
+            // as it was, or takes it back, so a new object is staged to be
+            // saved; one whose record went after it was staged to be
+            // removed or restored has nothing stored to remove or restore.
             if (entry.operation === "save")
             {
                 this.planNewObject(entry.stagedObject, entry.binding, { kind: "no-owner" }, owner, work);
@@ -145,14 +174,21 @@ export class CommitPlanner
             return;
         }
 
-        if (entry.operation === "save")
+        switch (entry.operation)
         {
-            this.planTrackedObject(entry.stagedObject, entry.binding, classification.entry, owner, work);
-
-            return;
+            case "save":
+                this.planTrackedObject(entry.stagedObject, entry.binding, classification.entry, owner, work, false);
+                return;
+            case "restore":
+                this.planTrackedObject(entry.stagedObject, entry.binding, classification.entry, owner, work, true);
+                return;
+            case "remove":
+                this.planRemoval(entry.stagedObject, entry.binding, classification.entry, owner, work);
+                return;
+            case "hard-delete":
+                this.planDeletion(entry.stagedObject, entry.binding, classification.entry, owner, work);
+                return;
         }
-
-        this.planRemoval(entry.stagedObject, entry.binding, classification.entry, owner, work);
     }
 
     /**
@@ -168,12 +204,14 @@ export class CommitPlanner
         work: PlanningWork
     ): void
     {
-        // TODO: stamp the creation and update times when the repository
-        // declares timestamps — lands with the repository features.
         binding.requireInsertable(persistedObject);
 
         const writeShape = WriteShapeSnapshot.capture(binding.readWriteShape(persistedObject));
-        const values = ownerKey.kind === "known" ? { ...writeShape, [ownerKey.viaPropertyName]: ownerKey.value } : writeShape;
+        const values = {
+            ...writeShape,
+            ...CommitPlanner.insertStampsFor(binding.managedColumns, writeShape, work.now),
+            ...(ownerKey.kind === "known" ? { [ownerKey.viaPropertyName]: ownerKey.value } : {}),
+        };
         const heldKey = binding.readKey(persistedObject);
         const ownedChildren = PartMembership.childrenOf(binding, persistedObject);
 
@@ -205,13 +243,37 @@ export class CommitPlanner
     }
 
     /**
-     * A tracked object's UPDATE, then its parts' writes by membership: a
-     * part it holds now that the unit of work does not track is inserted,
-     * a tracked one is planned the same way, and one it held when loaded
-     * but holds no longer is removed. A tracked part it did not hold when
-     * loaded belongs to another owner, or to another of its parts.
+     * A tracked object's parts' writes by membership, then its own UPDATE:
+     * a part it holds now that the unit of work does not track is
+     * inserted, a tracked one is planned the same way, and one it held
+     * when loaded but holds no longer is removed. A tracked part it did
+     * not hold when loaded belongs to another owner, or to another of its
+     * parts. `restores` clears the object's retirement as it is saved.
      */
     private planTrackedObject(
+        persistedObject: object,
+        binding: PersistenceBinding,
+        trackedEntry: TrackedObjectEntry,
+        owner: UnitOfWorkState,
+        work: PlanningWork,
+        restores: boolean
+    ): void
+    {
+        const writesBeforeParts = work.writes.length;
+
+        if (binding.ownedParts.length > 0)
+        {
+            this.planOwnedParts(persistedObject, binding, trackedEntry, owner, work);
+        }
+
+        work.writes.push(...this.planUpdate(persistedObject, binding, trackedEntry, work.now, {
+            restores: restores,
+            partsChanged: work.writes.length > writesBeforeParts,
+        }));
+    }
+
+    /** The writes of the parts a tracked owner holds now, against those it owned. */
+    private planOwnedParts(
         persistedObject: object,
         binding: PersistenceBinding,
         trackedEntry: TrackedObjectEntry,
@@ -219,13 +281,6 @@ export class CommitPlanner
         work: PlanningWork
     ): void
     {
-        work.writes.push(...this.planUpdate(persistedObject, binding, trackedEntry));
-
-        if (binding.ownedParts.length === 0)
-        {
-            return;
-        }
-
         const record = trackedEntry.record;
         const ownedNow = PartMembership.childrenOf(binding, persistedObject);
 
@@ -246,7 +301,7 @@ export class CommitPlanner
                 }
                 else if (loadedChildren.includes(child))
                 {
-                    this.planTrackedObject(child, ownedPart.binding, childClassification.entry, owner, work);
+                    this.planTrackedObject(child, ownedPart.binding, childClassification.entry, owner, work, false);
                 }
                 else
                 {
@@ -275,15 +330,26 @@ export class CommitPlanner
 
     /**
      * A tracked object's UPDATE: the columns whose value differs from the
-     * snapshot, or no write when none does. Refuses a key column that no
-     * longer holds the key the object was loaded with, and a changed
-     * generated column, since neither change could ever be written: the
-     * UPDATE finds its row by the key recorded at load, and the database
-     * computes a generated column.
+     * snapshot, with what the commit writes itself — a restore's cleared
+     * retirement, the stamped update time, the moved version — or no
+     * write when nothing changed. An owner whose parts changed is written
+     * too, when the commit has its version or update time to record.
+     * Refuses a key column that no longer holds the key the object was
+     * loaded with, and a changed generated or version column, since none
+     * of those changes could ever be written: the UPDATE finds its row by
+     * the key recorded at load, the database computes a generated column,
+     * and only commits move the version.
      */
-    private planUpdate(persistedObject: object, binding: PersistenceBinding, trackedEntry: TrackedObjectEntry): readonly PlannedWrite[]
+    private planUpdate(
+        persistedObject: object,
+        binding: PersistenceBinding,
+        trackedEntry: TrackedObjectEntry,
+        now: Instant,
+        intent: UpdateIntent
+    ): readonly PlannedWrite[]
     {
         const record = trackedEntry.record;
+        const managedColumns = binding.managedColumns;
         const [changedKeyColumn] = binding.changedKeyColumns(persistedObject, record.key);
 
         if (changedKeyColumn !== undefined)
@@ -292,21 +358,13 @@ export class CommitPlanner
         }
 
         const writeShape = WriteShapeSnapshot.capture(binding.readWriteShape(persistedObject));
-        const keyPropertyNames = binding.table.primaryKey;
         const generatedPropertyNames = this.generatedColumnsOf(binding.table);
         const changedValues: Record<string, DatabaseValue | undefined> = {};
 
-        for (const columnPropertyName of new Set([...Object.keys(writeShape), ...Object.keys(record.snapshot)]))
+        for (const columnPropertyName of SnapshotDiff.changedColumns(writeShape, record.snapshot, managedColumns))
         {
             // The key was compared above, cell by cell against the record.
-            if (keyPropertyNames.includes(columnPropertyName))
-            {
-                continue;
-            }
-
-            const currentValue = writeShape[columnPropertyName];
-
-            if (DomainBridge.valuesEqual(currentValue, record.snapshot[columnPropertyName]))
+            if (binding.table.primaryKey.includes(columnPropertyName))
             {
                 continue;
             }
@@ -316,14 +374,38 @@ export class CommitPlanner
                 throw CommitPlanner.immutableColumnChanged(persistedObject, binding, columnPropertyName, "generated");
             }
 
-            changedValues[columnPropertyName] = currentValue;
+            if (columnPropertyName === managedColumns.version?.columnPropertyName)
+            {
+                throw CommitPlanner.immutableColumnChanged(persistedObject, binding, columnPropertyName, "version");
+            }
+
+            changedValues[columnPropertyName] = writeShape[columnPropertyName];
         }
 
-        // TODO: check and move the version on a versioned repository, and
-        // stamp the update time when it declares timestamps — including for
-        // an aggregate whose parts alone changed — land with the
-        // repository features.
-        if (Object.keys(changedValues).length === 0)
+        const managedValues: Record<string, DatabaseValue> = {};
+
+        if (intent.restores && record.isRetired && managedColumns.softDelete !== null)
+        {
+            managedValues[managedColumns.softDelete] = null;
+        }
+
+        const changesAnything = Object.keys(changedValues).length > 0 || Object.keys(managedValues).length > 0;
+
+        if (changesAnything === false && intent.partsChanged === false)
+        {
+            return [];
+        }
+
+        if (managedColumns.updatedAt !== null && Object.hasOwn(changedValues, managedColumns.updatedAt) === false)
+        {
+            managedValues[managedColumns.updatedAt] = now;
+        }
+
+        const versioning = CommitPlanner.versioningOf(persistedObject, binding, record, true);
+
+        // Parts alone changed, and the owner records neither a version
+        // nor an update time: its own row has nothing to write.
+        if (changesAnything === false && versioning === null && Object.keys(managedValues).length === 0)
         {
             return [];
         }
@@ -334,14 +416,17 @@ export class CommitPlanner
             binding: binding,
             entry: trackedEntry,
             changedValues: CommitPlanner.requireDefinedValues(persistedObject, binding, changedValues, "update"),
+            managedValues: managedValues,
+            versioning: versioning,
             writeShape: writeShape,
         }];
     }
 
     /**
-     * A tracked object's DELETE, after its parts': every row of each part
-     * table whose via column holds the object's key — rows added since
-     * it was loaded included — the deepest parts first.
+     * A tracked object's removal: its retirement on a table with the
+     * `softDeletes` option, which leaves its parts as they are, so a
+     * restore brings it back whole; its DELETE, after its parts', on any
+     * other.
      */
     private planRemoval(
         persistedObject: object,
@@ -351,15 +436,74 @@ export class CommitPlanner
         work: PlanningWork
     ): void
     {
-        if (binding.table.softDeleteColumn !== null)
+        const softDeletePropertyName = binding.managedColumns.softDelete;
+
+        if (softDeletePropertyName !== null)
         {
-            // TODO: a soft-delete table's removal becomes the UPDATE that
-            // retires the row, and leaves its parts — lands with the
-            // repository features. Until then it is refused rather than
-            // planned as a DELETE.
-            throw new Error("Removing an object of a table that declares softDeletes is not implemented yet.");
+            this.planRetirement(persistedObject, binding, trackedEntry, softDeletePropertyName, work);
+
+            return;
         }
 
+        this.planDeletion(persistedObject, binding, trackedEntry, owner, work);
+    }
+
+    /**
+     * The UPDATE that retires a tracked object's row: its soft-delete
+     * column set to the commit's time, with the update time stamped and
+     * the version moved on, unchecked — a removal takes whatever is
+     * there. None of the object's own changes is written, so its snapshot
+     * stays the one it was loaded with, apart from what the UPDATE sets.
+     * A row already retired is left as it is.
+     */
+    private planRetirement(
+        persistedObject: object,
+        binding: PersistenceBinding,
+        trackedEntry: TrackedObjectEntry,
+        softDeletePropertyName: string,
+        work: PlanningWork
+    ): void
+    {
+        const record = trackedEntry.record;
+
+        if (record.isRetired)
+        {
+            return;
+        }
+
+        const updatedAtPropertyName = binding.managedColumns.updatedAt;
+        const managedValues: Record<string, DatabaseValue> = { [softDeletePropertyName]: work.now };
+
+        if (updatedAtPropertyName !== null)
+        {
+            managedValues[updatedAtPropertyName] = work.now;
+        }
+
+        work.writes.push({
+            operation: "update",
+            stagedObject: persistedObject,
+            binding: binding,
+            entry: trackedEntry,
+            changedValues: {},
+            managedValues: managedValues,
+            versioning: CommitPlanner.versioningOf(persistedObject, binding, record, false),
+            writeShape: record.snapshot,
+        });
+    }
+
+    /**
+     * A tracked object's DELETE, after its parts': every row of each part
+     * table whose via column holds the object's key — rows added since
+     * it was loaded included — the deepest parts first.
+     */
+    private planDeletion(
+        persistedObject: object,
+        binding: PersistenceBinding,
+        trackedEntry: TrackedObjectEntry,
+        owner: UnitOfWorkState,
+        work: PlanningWork
+    ): void
+    {
         for (const ownedPart of binding.ownedParts)
         {
             this.planPartRowsRemoval(
@@ -425,6 +569,93 @@ export class CommitPlanner
             selection: selection,
             removedEntries: removedEntries,
         });
+    }
+
+    /**
+     * The times an INSERT stamps: the creation and update times of a
+     * repository that declares timestamps, apart from one the object sets
+     * itself — a row imported with its own creation time keeps it.
+     */
+    private static insertStampsFor(managedColumns: ManagedColumns, writeShape: WriteShape, now: Instant): WriteShape
+    {
+        const stamps: Record<string, DatabaseValue> = {};
+
+        for (const stampedPropertyName of [managedColumns.createdAt, managedColumns.updatedAt])
+        {
+            if (stampedPropertyName !== null && Object.hasOwn(writeShape, stampedPropertyName) === false)
+            {
+                stamps[stampedPropertyName] = now;
+            }
+        }
+
+        return stamps;
+    }
+
+    /**
+     * How an UPDATE moves a versioned repository's version column, or
+     * `null` when it has none: from the version the object's snapshot
+     * holds, required in the `WHERE` when `isChecked`.
+     */
+    private static versioningOf(
+        persistedObject: object,
+        binding: PersistenceBinding,
+        record: PersistenceRecord,
+        isChecked: boolean
+    ): UpdateVersioning | null
+    {
+        const version = binding.managedColumns.version;
+
+        if (version === null)
+        {
+            return null;
+        }
+
+        const loadedVersion = record.snapshot[version.columnPropertyName] ?? null;
+
+        return {
+            columnPropertyName: version.columnPropertyName,
+            loadedVersion: loadedVersion,
+            nextVersion: CommitPlanner.nextVersionAfter(loadedVersion, persistedObject, binding, version),
+            isChecked: isChecked,
+        };
+    }
+
+    /**
+     * One more than `loadedVersion`, in the form the driver read it: a
+     * number, a bigint, or the digits an `int8` arrives as. A version
+     * that holds no integer — the database's column does not match its
+     * declaration, a NOT NULL integer — is refused with
+     * `RepositoryDefinitionError`, before any SQL.
+     */
+    private static nextVersionAfter(
+        loadedVersion: DatabaseValue,
+        persistedObject: object,
+        binding: PersistenceBinding,
+        version: NonNullable<ManagedColumns["version"]>
+    ): DatabaseValue
+    {
+        if (typeof loadedVersion === "number" && Number.isSafeInteger(loadedVersion + 1))
+        {
+            return loadedVersion + 1;
+        }
+
+        if (typeof loadedVersion === "bigint")
+        {
+            return loadedVersion + 1n;
+        }
+
+        if (typeof loadedVersion === "string" && /^-?\d+$/.test(loadedVersion))
+        {
+            return String(BigInt(loadedVersion) + 1n);
+        }
+
+        throw new RepositoryDefinitionError(
+            version.repositoryName,
+            `its versionColumn '${version.columnPropertyName}' held no integer for ` +
+            `${PersistedSubject.describe(PersistedSubject.tableNameOf(binding.table), PersistedSubject.entityNameOf(persistedObject, binding.mapping))}, ` +
+            `so a commit cannot count its next version: the table in the database does not match its declaration. ` +
+            `Make the column a NOT NULL integer.`
+        );
     }
 
     /**

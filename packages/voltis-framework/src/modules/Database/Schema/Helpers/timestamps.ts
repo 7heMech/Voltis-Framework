@@ -7,8 +7,9 @@ import type { TimestampColumns } from "@voltis/modules/Database/Schema/Types/Tim
  * `...timestamps()`: `createdAt` and `updatedAt` as `timestamptz(3)`
  * defaulted to `now()`, so both are optional in an insert. Fresh
  * declarations per call: two tables never share one column object.
- * Nothing updates `updatedAt` on an update — that is the caller's, or
- * a trigger's, to do.
+ * A repository declaring `timestamps = true` stamps both on an insert
+ * and `updatedAt` on every update that changes the row; a builder
+ * `update()` stamps nothing, so its `set()` writes `updatedAt` itself.
  */
 export function timestamps(): TimestampColumns
 {

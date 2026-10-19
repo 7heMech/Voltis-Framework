@@ -24,10 +24,10 @@ export class IdentityMap
         return this.trackedObjectCount;
     }
 
-    /** The object tracked for this key, or `null` when this request holds none. */
-    public find(binding: PersistenceBinding, normalisedKey: string): object | null
+    /** The entry tracked for this key, or `null` when this request holds none. */
+    public findEntry(binding: PersistenceBinding, normalisedKey: string): TrackedObjectEntry | null
     {
-        return this.entriesByMapping.get(binding.mapping)?.get(binding.table)?.get(normalisedKey)?.trackedObject ?? null;
+        return this.entriesByMapping.get(binding.mapping)?.get(binding.table)?.get(normalisedKey) ?? null;
     }
 
     /**

@@ -17,6 +17,7 @@ import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefin
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 import type { UnitOfWorkOperation } from "@voltis/modules/Database/Types/UnitOfWorkOperation";
+import { Clock } from "@voltis/modules/DateTime/Clock";
 
 /**
  * Where a unit-of-work call runs: inside a live request scope, with its
@@ -54,6 +55,7 @@ export class UnitOfWorkEngine
     public static readonly displayName: string = "UnitOfWorkEngine";
 
     private readonly registry: PersistenceRegistry = new PersistenceRegistry();
+    private readonly settings: UnitOfWorkSettings;
     private readonly scopeEndReporter: ScopeEndReporter;
     private readonly commitPlanner: CommitPlanner;
     private readonly commitExecutor: CommitExecutor;
@@ -64,6 +66,7 @@ export class UnitOfWorkEngine
      */
     public constructor(settings: UnitOfWorkSettings, container: ServiceContainer)
     {
+        this.settings = settings;
         this.scopeEndReporter = new ScopeEndReporter(settings);
         this.commitPlanner = new CommitPlanner(new WriteOrder());
         this.commitExecutor = new CommitExecutor(
@@ -112,6 +115,16 @@ export class UnitOfWorkEngine
         this.requireLiveState("remove()").remove(stagedObject, binding);
     }
 
+    public hardDelete(stagedObject: object, binding: PersistenceBinding): void
+    {
+        this.requireLiveState("hardDelete()").hardDelete(stagedObject, binding);
+    }
+
+    public restore(stagedObject: object, binding: PersistenceBinding): void
+    {
+        this.requireLiveState("restore()").restore(stagedObject, binding);
+    }
+
     public unstage(stagedObject: object): void
     {
         this.requireLiveState("unstage()").unstage(stagedObject);
@@ -154,8 +167,9 @@ export class UnitOfWorkEngine
         await state.commitInTurn(async () =>
         {
             // Planned when its turn comes, so it takes what is staged by
-            // then; anything staged later waits for the next commit.
-            const plan = this.commitPlanner.plan(state.stagedSet.entries(), state, UnitOfWorkEngine.connectionNameOf);
+            // then; anything staged later waits for the next commit. Every
+            // time it stamps is this one reading of the framework clock.
+            const plan = this.commitPlanner.plan(state.stagedSet.entries(), state, UnitOfWorkEngine.connectionNameOf, Clock.now());
 
             await this.commitExecutor.run(plan, state);
         });
@@ -280,6 +294,6 @@ export class UnitOfWorkEngine
             return { status: "ended" };
         }
 
-        return { status: "live", state: UnitOfWorkState.forStore(store, this.registry, this.scopeEndReporter) };
+        return { status: "live", state: UnitOfWorkState.forStore(store, this.registry, this.scopeEndReporter, this.settings) };
     }
 }

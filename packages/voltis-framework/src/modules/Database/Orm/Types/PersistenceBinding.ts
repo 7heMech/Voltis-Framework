@@ -2,7 +2,8 @@ import type { BooleanExpression } from "@voltis/modules/Database/Query/Expressio
 import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 import type { DuplicateTranslator } from "@voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
-import type { AppliedInsertedRow } from "@voltis/modules/Database/Orm/Types/AppliedInsertedRow";
+import type { AppliedStoredValues } from "@voltis/modules/Database/Orm/Types/AppliedStoredValues";
+import type { ManagedColumns } from "@voltis/modules/Database/Orm/Types/ManagedColumns";
 import type { OwnedPartBinding } from "@voltis/modules/Database/Orm/Types/OwnedPartBinding";
 import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
@@ -71,7 +72,26 @@ export type PersistenceBinding = {
         persistedObject: object,
         storedRow: DatabaseRow,
         plannedWriteShape: WriteShape
-    ) => AppliedInsertedRow;
+    ) => AppliedStoredValues;
+
+    /**
+     * Brings an updated object up to date with the values its UPDATE
+     * wrote beside the object's own changes — the stamped update time,
+     * the soft-delete column, the next version — as `applyInsertedRow()`
+     * does for an INSERT: a row takes them, apart from a column changed
+     * since the UPDATE was planned, and an entity, the source of its own
+     * values, takes none. `plannedWriteShape` is the write shape its
+     * snapshot is built from. Returns the undo, and the write shape as
+     * stored.
+     */
+    readonly applyUpdatedRow: (
+        persistedObject: object,
+        writtenManagedValues: WriteShape,
+        plannedWriteShape: WriteShape
+    ) => AppliedStoredValues;
+
+    /** The columns a commit writes itself for this binding's objects. */
+    readonly managedColumns: ManagedColumns;
 
     /**
      * Refuses, before any SQL, a new object that cannot be inserted as

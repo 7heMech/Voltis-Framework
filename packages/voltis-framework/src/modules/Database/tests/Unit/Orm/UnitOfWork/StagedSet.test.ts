@@ -105,3 +105,89 @@ describe("StagedSet.stage()", () => {
         expect(stagedSet.entries().map((entry) => entry.stagedObject)).toEqual([firstNote, secondNote]);
     });
 });
+
+describe("what the next commit does once a later call changes a staged write", () => {
+    /** Applies each call to one object in turn: `stage` saves, the rest name their own verb. */
+    function operationAfter(persistence: "new" | "tracked", calls: readonly ("stage" | "remove" | "hardDelete" | "restore")[]): string | null
+    {
+        const stagedSet = new StagedSet();
+        const note = persistence === "tracked" ? { id: 1, body: "loaded" } : { body: "new" };
+
+        for (const call of calls)
+        {
+            if (call === "stage")
+            {
+                stagedSet.stage(note, binding);
+            }
+            else
+            {
+                stagedSet[call](note, binding, persistence);
+            }
+        }
+
+        return stagedSet.operationFor(note);
+    }
+
+    test.each([
+        // A restore saves the object too, so staging it afterwards keeps the restore.
+        [["stage", "restore"], "restore"],
+        [["restore", "stage"], "restore"],
+        [["restore", "remove"], "remove"],
+        [["remove", "restore"], "restore"],
+        [["restore", "hardDelete"], "hard-delete"],
+        [["hardDelete", "restore"], "restore"],
+        // Staging cancels a staged removal of either kind.
+        [["remove", "stage"], "save"],
+        [["hardDelete", "stage"], "save"],
+        // The later removal wins, whichever kind it is.
+        [["remove", "hardDelete"], "hard-delete"],
+        [["hardDelete", "remove"], "remove"],
+    ] as const)("a tracked object after %j is staged to %s", (calls, expectedOperation) => {
+        expect(operationAfter("tracked", calls)).toBe(expectedOperation);
+    });
+
+    test.each([
+        // Nothing of a new object is stored: removing it of either kind takes back its save.
+        [["stage", "remove"], null],
+        [["stage", "hardDelete"], null],
+        [["hardDelete"], null],
+        // Nor is there anything to restore, so a restore leaves what was staged.
+        [["stage", "restore"], "save"],
+        [["restore"], null],
+    ] as const)("a new object after %j is staged to %s", (calls, expectedOperation) => {
+        expect(operationAfter("new", calls)).toBe(expectedOperation);
+    });
+
+    test("an entry keeps its first position when a restore or a hard delete changes its operation", () => {
+        const stagedSet = new StagedSet();
+        const firstNote = { id: 1, body: "first" };
+        const secondNote = { id: 2, body: "second" };
+        const thirdNote = { id: 3, body: "third" };
+
+        stagedSet.stage(firstNote, binding);
+        stagedSet.stage(secondNote, binding);
+        stagedSet.stage(thirdNote, binding);
+        stagedSet.restore(firstNote, binding, "tracked");
+        stagedSet.hardDelete(secondNote, binding, "tracked");
+
+        expect(stagedSet.entries().map((entry) => [entry.stagedObject, entry.operation])).toEqual([
+            [firstNote, "restore"],
+            [secondNote, "hard-delete"],
+            [thirdNote, "save"],
+        ]);
+    });
+
+    test("a restore staged again while its commit ran stays staged for the next commit", () => {
+        const stagedSet = new StagedSet();
+        const note = { id: 1, body: "retired" };
+
+        stagedSet.restore(note, binding, "tracked");
+
+        const committedEntries = stagedSet.entries();
+
+        stagedSet.restore(note, binding, "tracked");
+        stagedSet.clearCommitted(committedEntries);
+
+        expect(stagedSet.operationFor(note)).toBe("restore");
+    });
+});

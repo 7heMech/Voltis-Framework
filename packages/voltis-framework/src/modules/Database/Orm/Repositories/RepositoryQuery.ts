@@ -11,6 +11,7 @@ import type { RepositoryQueryState } from "@voltis/modules/Database/Orm/Types/Re
 import type { RepositoryReader } from "@voltis/modules/Database/Orm/Types/RepositoryReader";
 import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 import type { WithRelations } from "@voltis/modules/Database/Orm/Types/WithRelations";
+import { TrackingCapture } from "@voltis/modules/Database/Orm/UnitOfWork/TrackingCapture";
 import { QueryOptionValidator } from "@voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
 import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
 import type { ChunkOptions } from "@voltis/modules/Database/Query/Builders/Types/ChunkOptions";
@@ -335,6 +336,13 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      * handed out as the repository hands rows out — the query builder's
      * `chunk()` in both forms: an async generator, or a callback whose
      * `false` stops the walk.
+     *
+     * A walk holds one batch at a time: before it reads the next, the
+     * request's unit of work stops tracking the objects the batch made —
+     * its rows, with the rows their relations and parts loaded — so a
+     * later read of one of those rows builds a new object. One the
+     * request held before the batch stays tracked, and one already staged
+     * still commits. A walk stopped early keeps its last batch tracked.
      */
     public chunk(size: number, options?: ChunkOptions<RepositoryQueryState>): AsyncGenerator<readonly EntityType[], void, undefined>;
     public chunk(
@@ -348,14 +356,21 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
         trailingOptions?: ChunkOptions<RepositoryQueryState>
     ): AsyncGenerator<readonly EntityType[], void, undefined> | Promise<void>
     {
-        // TODO: release each batch from the identity map before the next
-        // is fetched, so a long walk holds one batch at a time — lands
-        // with the tracking warning.
         if (typeof callbackOrOptions === "function")
         {
             return this.builder.chunk(
                 size,
-                async (batch) => await callbackOrOptions(await this.reader.hydrate(batch, "chunk()")),
+                async (batch) =>
+                {
+                    const { result: hydratedBatch, capture } = await this.hydrateBatch(batch);
+                    const callbackOutcome = await callbackOrOptions(hydratedBatch);
+
+                    // The callback is done with the batch, and the walk reads
+                    // the next one only once it returns.
+                    capture.release();
+
+                    return callbackOutcome;
+                },
                 trailingOptions
             );
         }
@@ -369,8 +384,20 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
     {
         for await (const batch of batches)
         {
-            yield await this.reader.hydrate(batch, "chunk()");
+            const { result: hydratedBatch, capture } = await this.hydrateBatch(batch);
+
+            yield hydratedBatch;
+
+            // Resumed for the next batch, so the walk's consumer is done
+            // with this one.
+            capture.release();
         }
+    }
+
+    /** A batch's rows handed out, with every object their hydration started tracking captured. */
+    private async hydrateBatch(batch: readonly DatabaseRow[]): Promise<{ readonly result: readonly EntityType[]; readonly capture: TrackingCapture }>
+    {
+        return await TrackingCapture.around(async () => await this.reader.hydrate(batch, "chunk()"));
     }
 
     private async hydrateOne(row: DatabaseRow, operation: RepositoryReadOperation): Promise<EntityType>

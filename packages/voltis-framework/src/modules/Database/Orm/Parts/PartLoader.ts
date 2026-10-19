@@ -152,7 +152,7 @@ export class PartLoader
             return buildPart();
         }
 
-        return state.trackLoaded(partBinding.binding, partBinding.keyMatcher.requireStoredRowKey(partRow), buildPart);
+        return state.trackLoaded(partBinding.binding, partBinding.keyMatcher.requireStoredRowKey(partRow), partRow, buildPart);
     }
 
     /**

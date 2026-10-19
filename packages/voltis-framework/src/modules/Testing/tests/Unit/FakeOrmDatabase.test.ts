@@ -7,10 +7,12 @@ import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 
 /**
  * The fake the ORM suites run against: it answers a select from a held
- * table with the rows the statement's first key comparison finds, an
+ * table with the rows the statement's first key comparison finds, up
+ * to its limit — a keyset page's included — an
  * INSERT … RETURNING with the row it sent and the key it gave it, and a
  * failed fragment with the error the test chose — so a suite's
  * assertions rest on answers shaped like the database's.
@@ -18,6 +20,7 @@ import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeO
 
 const orders = table("orders", { id: idPrimaryKey(), reference: text() });
 const tags = table("tags", { id: uuid().primaryKey(), label: text() });
+const notes = table("notes", { id: idPrimaryKey(), body: text().encrypted() });
 
 const boundDatabases: FakeOrmDatabase[] = [];
 
@@ -88,6 +91,71 @@ describe("FakeOrmDatabase", () => {
 
         expect(failure).toBe(refusal);
         expect(await db().from(orders).get()).toHaveLength(2);
+    });
+
+    test("a select keeps the rows its limit allows, and a keyset page the rows past its bound value", async () => {
+        const database = bindDatabase();
+
+        database.hold("orders", [{ id: 3, reference: "R-3" }]);
+
+        const firstPage = await db().from(orders).orderBy(orders.id.asc()).limit(2).get();
+        const nextPage = await db().from(orders).where(orders.id.gt(2)).limit(2).get();
+
+        expect(firstPage.map((row) => row.id)).toEqual([1, 2]);
+        expect(nextPage.map((row) => row.id)).toEqual([3]);
+    });
+
+    test("an emptied fragment answers no rows and no affected row, every time or only the next time", async () => {
+        const database = bindDatabase();
+
+        database.answerNoRowsToNextStatementContaining('update "orders"');
+        database.answerNoRowsToStatementsContaining('from "orders" where "orders"."id" = $1');
+
+        const staleUpdate = await db().update(orders).set({ reference: "R-9" }).where(orders.id.eq(1)).execute();
+        const laterUpdate = await db().update(orders).set({ reference: "R-9" }).where(orders.id.eq(1)).execute();
+        const goneRows = [
+            await db().from(orders).where(orders.id.eq(1)).get(),
+            await db().from(orders).where(orders.id.eq(2)).get(),
+        ];
+
+        expect([staleUpdate, laterUpdate]).toEqual([0, 1]);
+        expect(goneRows).toEqual([[], []]);
+        expect(await db().from(orders).get()).toHaveLength(2);
+    });
+
+    test("an INSERT … ON CONFLICT skips a row whose conflict columns a held row matches: do nothing returns nothing, do update the held row", async () => {
+        const database = bindDatabase();
+
+        const skipped = await db().insert(orders).values({ reference: "R-1" }).onConflict(orders.reference).doNothing().returning().get();
+        const updated = await db().insert(orders).values({ reference: "R-2" }).onConflict(orders.reference).doUpdate({ set: { reference: "R-2b" } }).returning().get();
+        const inserted = await db().insert(orders).values({ reference: "R-5" }).onConflict(orders.reference).doNothing().returning().get();
+
+        expect(skipped).toEqual([]);
+        // The fake evaluates no SET: the held row comes back as it was.
+        expect(updated).toEqual([{ id: 2, reference: "R-2" }]);
+        expect(inserted).toEqual([{ id: 101, reference: "R-5" }]);
+        expect(database.insertedRowsSoFar().map((insertedRow) => insertedRow.key)).toEqual([101]);
+    });
+
+    test("a row a multi-row INSERT leaves a column out of sends nothing for it", async () => {
+        const database = bindDatabase();
+
+        await db().insert(tags).values([{ id: "tag-1", label: "blue" }, { id: "tag-2" } as never]).returning().get();
+
+        expect(database.insertedRowsSoFar().map((insertedRow) => [...insertedRow.cells.keys()])).toEqual([["id", "label"], ["id"]]);
+    });
+
+    test("with an encryption manager, an encrypted column's cell is sent as ciphertext and read back as its plaintext", async () => {
+        const database = FakeOrmDatabase.bind({ encryptionManager: makeEncryptionManager() });
+
+        boundDatabases.push(database);
+
+        const [stored] = await db().insert(notes).values({ body: "the plaintext" }).returning().get();
+        const [sentBody] = database.statements()[0]?.parameters ?? [];
+
+        expect(typeof sentBody).toBe("string");
+        expect(sentBody).not.toBe("the plaintext");
+        expect(stored?.body).toBe("the plaintext");
     });
 
     test("every statement is recorded with the side of the connection it ran on", async () => {
