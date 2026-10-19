@@ -14,17 +14,15 @@ import type { TransactionHook } from "@voltis/modules/Database/Types/Transaction
  * path: the container reads only a class's own constructor, so a
  * base's dependencies would never reach its subclasses.
  *
- * Http and Console are its importers, and the Database module already
- * reaches both at runtime, so its own runtime imports stop at the slot
- * accessor, the request scope and one error class: anything heavier
- * would close an import cycle.
+ * Http, Console and Application are its importers, and the Database
+ * module already reaches Http and Console at runtime, so its own
+ * runtime imports stop at the slot accessor, the request scope and one
+ * error class: anything heavier would close an import cycle.
  *
  * Code outside any request scope never touches the slot: there,
  * `commit()`, `discard()` and `clear()` do nothing and `afterCommit()`
- * is refused, even in a unit test that booted nothing.
- *
- * TODO: the base classes gain the methods that delegate here with the
- * application layer.
+ * is refused, even in a unit test that booted nothing. `transactional()`
+ * reaches the engine wherever it runs, since it opens a transaction.
  */
 export class UnitOfWorkGateway
 {

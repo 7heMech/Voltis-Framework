@@ -29,6 +29,7 @@
   },
   "exports": {
     ".": "./src/main.ts",
+    "./application": "./src/modules/Application/main.ts",
     "./config": "./src/modules/Config/main.ts",
     "./console": "./src/modules/Console/main.ts",
     "./container": "./src/modules/Container/main.ts",
