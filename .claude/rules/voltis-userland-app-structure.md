@@ -85,7 +85,7 @@ modules/Calendar/
     Persistence/
       Contracts/                 ← repository interfaces (co-located with implementations)
       Schema/                    ← table() declarations, one <Name>Table.ts per table (create:table) — THE place tables are declared
-      <Name>Repository.ts        ← a table or aggregate repository over a Schema/ declaration (create:repository scaffolds a table one)
+      <Name>Repository.ts        ← a table or aggregate repository over a Schema/ declaration (create:repository scaffolds either, --aggregate for the second)
       InMemory<Name>Repository.ts
     Services/
       Contracts/                 ← service interfaces (co-located with implementations)
@@ -198,7 +198,7 @@ CalendarEventRepository   ← an AggregateRepository over calendarEvents, implem
 ```
 
 - **Tier 1, `TableRepository<typeof table>`** hands back the table's rows as tracked objects in the declared shape. `bun voltis create:repository <Name> --table=<table>` scaffolds one.
-- **Tier 2, `AggregateRepository<typeof table, Root, Parts>`** maps each row to an aggregate root and back through `toDomain` / `toRow`, with the parts the root owns.
+- **Tier 2, `AggregateRepository<typeof table, Root, Parts>`** maps each row to an aggregate root and back through `toDomain` / `toRow`, with the parts the root owns. `create:repository --aggregate` scaffolds one, mapping the root named after it from the module's `Domain/Entities/`.
 
 Concrete repos always extend the shared base of their tier (`@shared/Infrastructure/Persistence/TableRepository` or `AggregateRepository`), never a `voltis/database` class directly. From `voltis/database` they import the declaration's types (`InferRow`, `InferInsert`) and the helpers a repository declares with (`relations()` and its kinds, `parts()` and its kinds) — never a base class.
 

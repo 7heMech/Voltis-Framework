@@ -79,13 +79,13 @@ export abstract class Generator extends Command
 
     /**
      * Refuses an option value the stub cannot be written from, by
-     * throwing. Runs right after the name argument is turned into a
-     * class name and before a module is resolved, so a generator whose
-     * options feed its stub (`create:repository --table`) refuses a bad
-     * value before prompting for the module. The default accepts every
-     * value.
+     * throwing — alone, or beside the class name the name argument
+     * became. Runs right after that name is derived and before a module
+     * is resolved, so a generator whose options feed its stub
+     * (`create:repository --table`) refuses a bad value before prompting
+     * for the module. The default accepts every value.
      */
-    protected assertUsableOptions(_rawInputValues: ParsedArgumentValues): void
+    protected assertUsableOptions(_className: string, _rawInputValues: ParsedArgumentValues): void
     {
         // Generators whose options feed no stub token have nothing to refuse.
     }
@@ -135,7 +135,7 @@ export abstract class Generator extends Command
 
         const className = this.deriveClassName(rawName);
 
-        this.assertUsableOptions(rawValues);
+        this.assertUsableOptions(className, rawValues);
 
         const targetModuleName = useSharedTarget
             ? null

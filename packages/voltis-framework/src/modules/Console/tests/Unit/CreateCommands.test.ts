@@ -1013,7 +1013,7 @@ describe("create:* generator commands", () => {
         describe("command metadata and signature", () => {
             test("carries an explicit displayName and the one-line description the command list renders", () => {
                 expect(RepositoryCreateCommand.displayName).toBe("RepositoryCreateCommand");
-                expect(RepositoryCreateCommand.description).toBe("Generate a table repository under Infrastructure/Persistence/.");
+                expect(RepositoryCreateCommand.description).toBe("Generate a table or aggregate repository under Infrastructure/Persistence/.");
             });
 
             test("the signature is create:repository with one required name argument", () => {
@@ -1029,7 +1029,7 @@ describe("create:* generator commands", () => {
                 ]);
             });
 
-            test("the signature declares the valued --module and --table options with the -m and -t shortcuts and the shared and force flags — in that order, nothing else", () => {
+            test("the signature declares the valued --module and --table options with the -m and -t shortcuts and the shared, aggregate and force flags — in that order, nothing else", () => {
                 expect(RepositoryCreateCommand.signature.optionDefinitions).toEqual([
                     {
                         name: "module",
@@ -1057,6 +1057,15 @@ describe("create:* generator commands", () => {
                         required: false,
                         defaultValue: null,
                         description: "Target shared/Infrastructure/Persistence/ instead of a module",
+                    },
+                    {
+                        name: "aggregate",
+                        shortcut: null,
+                        takesValue: false,
+                        array: false,
+                        required: false,
+                        defaultValue: null,
+                        description: "Generate an aggregate repository, mapping rows to the root named after it",
                     },
                     {
                         name: "force",
@@ -1458,6 +1467,187 @@ describe("create:* generator commands", () => {
                 expect(directoryExists("modules/Billing/Infrastructure")).toBe(false);
             }
         );
+
+        describe("--aggregate", () => {
+            const rootsDirectory = "modules/Billing/Domain/Entities";
+
+            test("writes an AggregateRepository over the table, mapping rows to the root named after the repository, imported from the module's Domain/Entities/", async () => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                expect(await runGenerator(
+                    RepositoryCreateCommand,
+                    { name: "calendar-event", module: "Billing", table: "calendar-events", aggregate: true }
+                )).toBe(0);
+
+                const generated = await readGeneratedFile(`${persistenceDirectory}/CalendarEventRepository.ts`);
+
+                expect(generated).toContain(
+                    "import { AggregateRepository } from '@shared/Infrastructure/Persistence/AggregateRepository';"
+                );
+                expect(generated).toContain(
+                    "import { calendarEvents } from '@modules/Billing/Infrastructure/Persistence/Schema/CalendarEventsTable';"
+                );
+                expect(generated).toContain("import type { CalendarEvent } from '@modules/Billing/Domain/Entities/CalendarEvent';");
+                expect(generated).toContain("import type { InferInsert, InferRow } from 'voltis/database';");
+                expect(generated).toContain(" * The calendar_events table's aggregate repository: it finds the table's");
+                expect(generated).toContain(" * rows as CalendarEvent roots, mapped by toDomain() and back by toRow(),");
+                expect(generated).toContain(
+                    "export class CalendarEventRepository extends AggregateRepository<typeof calendarEvents, CalendarEvent>"
+                );
+                expect(generated).toContain("    protected readonly table = calendarEvents;");
+                expect(generated).toContain("    protected toDomain(_row: InferRow<typeof calendarEvents>): CalendarEvent");
+                expect(generated).toContain("    protected toRow(_root: CalendarEvent): InferInsert<typeof calendarEvents>");
+                expect(generated).toContain("        // TODO: rebuild the root from its row, through its reconstitute() factory.");
+                expect(generated).toContain("        // TODO: return the root's fields under the row's property names.");
+                // A table repository's base is not imported beside it.
+                expect(generated).not.toContain("TableRepository");
+                expect(generated).not.toContain("{{");
+                expectParsesAsTypeScript(generated);
+            });
+
+            test("without --table, the aggregate stub names the placeholder table under the same TODO, and still imports its root", async () => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                expect(await runGenerator(RepositoryCreateCommand, { name: "order", module: "Billing", aggregate: true })).toBe(0);
+
+                const generated = await readGeneratedFile(`${persistenceDirectory}/OrderRepository.ts`);
+
+                expect(generated).toContain("import type { Order } from '@modules/Billing/Domain/Entities/Order';");
+                expect(generated).toContain("// TODO: import the table this repository persists from its declaration");
+                expect(generated).toContain(" * An aggregate repository: it finds the table's rows as Order");
+                expect(generated).toContain("export class OrderRepository extends AggregateRepository<typeof table, Order>");
+                expect(generated).toContain("    protected readonly table = table;");
+                expect(generated.match(/^import /gm)).toHaveLength(3);
+                expect(generated).not.toContain("{{");
+                expectParsesAsTypeScript(generated);
+            });
+
+            test("the --aggregate check is a strict boolean — the string 'true' writes a table repository", async () => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                expect(await runGenerator(RepositoryCreateCommand, { name: "tag", module: "Billing", table: "tags", aggregate: "true" })).toBe(0);
+
+                const generated = await readGeneratedFile(`${persistenceDirectory}/TagRepository.ts`);
+
+                expect(generated).toContain("export class TagRepository extends TableRepository<typeof tags>");
+                expect(generated).not.toContain("import { AggregateRepository }");
+            });
+
+            test("with the declaration and the root both present, the next steps are the mapping, injecting the repository where its roots are used, and committing", async () => {
+                await shapeAsVoltisApp(["Billing"]);
+                expect(await runGenerator(TableCreateCommand, { name: "orders", module: "Billing" })).toBe(0);
+                await writeFixtureFile(joinPath(tempBasePath, `${rootsDirectory}/Order.ts`), "export class Order {}\n");
+                const io = new FakeConsoleIo();
+
+                await runGenerator(RepositoryCreateCommand, { name: "order", module: "Billing", table: "orders", aggregate: true }, io);
+
+                expect(io.commandHintLeads).toEqual(["Next steps:"]);
+                expect(io.commandHints).toEqual([
+                    "Map each row to its root and back in toDomain() and toRow(), where the generated file's TODOs say",
+                    "Inject it where its roots are read or written: constructor(private readonly repository: OrderRepository)",
+                    "Stage what changes with stage() or remove(), then write it with this.commit()",
+                ]);
+            });
+
+            test("with neither present, the next steps lead with creating the declaration, then the root, before the mapping", async () => {
+                await shapeAsVoltisApp(["Billing"]);
+                const io = new FakeConsoleIo();
+
+                await runGenerator(RepositoryCreateCommand, { name: "order", module: "Billing", table: "orders", aggregate: true }, io);
+
+                expect(io.commandHints).toEqual([
+                    "Create the declaration it imports, which does not exist yet: bun voltis create:table Orders -m Billing",
+                    "Create the root it maps rows to, which does not exist yet: modules/Billing/Domain/Entities/Order.ts, " +
+                        "where Order extends AggregateRoot from '@shared/Domain/AggregateRoot'",
+                    "Map each row to its root and back in toDomain() and toRow(), where the generated file's TODOs say",
+                    "Inject it where its roots are read or written: constructor(private readonly repository: OrderRepository)",
+                    "Stage what changes with stage() or remove(), then write it with this.commit()",
+                ]);
+            });
+
+            test("without --table, the next steps lead with importing the table, then creating the missing root", async () => {
+                await shapeAsVoltisApp(["Billing"]);
+                const io = new FakeConsoleIo();
+
+                await runGenerator(RepositoryCreateCommand, { name: "order", module: "Billing", aggregate: true }, io);
+
+                expect(io.commandHints.slice(0, 3)).toEqual([
+                    "Import the table it persists, where the generated file's TODO says",
+                    "Create the root it maps rows to, which does not exist yet: modules/Billing/Domain/Entities/Order.ts, " +
+                        "where Order extends AggregateRoot from '@shared/Domain/AggregateRoot'",
+                    "Map each row to its root and back in toDomain() and toRow(), where the generated file's TODOs say",
+                ]);
+            });
+
+            test("--aggregate with --shared is refused before anything is written — the shared tree holds no roots for the stub to import", async () => {
+                await shapeAsVoltisApp([]);
+                const io = new FakeConsoleIo();
+
+                const error = await runGeneratorExpectingError(
+                    RepositoryCreateCommand,
+                    { name: "audit-entry", shared: true, table: "audit-log", aggregate: true },
+                    CommandFailedError,
+                    io
+                );
+
+                expect(error.exitCode).toBe(1);
+                expect(error.message).toBe(
+                    "--aggregate cannot be combined with --shared: an aggregate root lives in a module's Domain/Entities/, " +
+                    "and the shared tree holds none. Generate the repository in the module that owns its root, with --module=<Name>."
+                );
+                expect(io.startedTaskTitles).toEqual([]);
+                expect(directoryExists("shared/Infrastructure")).toBe(false);
+            });
+
+            test.each([
+                ["infer-row", "InferRow"],
+                ["InferInsert", "InferInsert"],
+                ["AggregateRepositoryRepository", "AggregateRepository"],
+            ])(
+                "a name whose root would collide with the stub's own imports (%j maps %s) is refused before the module prompt",
+                async (rawName, refusedRootName) => {
+                    await shapeAsVoltisApp(["Billing", "Crm"]);
+                    const io = new FakeConsoleIo();
+                    io.interactive = true;
+                    io.suggestAnswer = "Billing";
+
+                    const error = await runGeneratorExpectingError(
+                        RepositoryCreateCommand,
+                        { name: rawName, aggregate: true },
+                        InvalidGeneratorNameError,
+                        io
+                    );
+
+                    expect(error.message).toBe(
+                        `Cannot derive a class name from '${rawName}'. ` +
+                        `With --aggregate it would map the root ${refusedRootName}, a name the generated file already imports. ` +
+                        "Name the repository after the root it maps (e.g. 'Order' becomes OrderRepository over Order)."
+                    );
+                    expect(io.suggestCalls).toEqual([]);
+                    expect(io.startedTaskTitles).toEqual([]);
+                }
+            );
+
+            test("the root refusal is --aggregate's alone — a table repository imports none of those names, so infer-row is accepted without it", async () => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                expect(await runGenerator(RepositoryCreateCommand, { name: "infer-row", module: "Billing", table: "tags" })).toBe(0);
+                expect(await readGeneratedFile(`${persistenceDirectory}/InferRowRepository.ts`)).toContain(
+                    "export class InferRowRepository extends TableRepository<typeof tags>"
+                );
+            });
+
+            test("a module directory containing a single quote is escaped in the root's import specifier too", async () => {
+                await shapeAsVoltisApp(["O'Brien"]);
+
+                expect(await runGenerator(RepositoryCreateCommand, { name: "tag", module: "O'Brien", table: "tags", aggregate: true })).toBe(0);
+
+                const generated = await readGeneratedFile("modules/O'Brien/Infrastructure/Persistence/TagRepository.ts");
+
+                expect(generated).toContain("import type { Tag } from '@modules/O\\'Brien/Domain/Entities/Tag';");
+                expectParsesAsTypeScript(generated);
+            });
+        });
 
         test("an existing <Name>Repository.ts without --force throws GeneratorTargetExistsError naming the path and leaves the file untouched", async () => {
             await shapeAsVoltisApp(["Billing"]);
@@ -1864,8 +2054,9 @@ describe("create:* generator commands", () => {
         // spreading into `table()`'s column map, every import actually
         // existing on `voltis/database`; for the repository stubs, the
         // import of a generated declaration through `@modules/*` or
-        // `@shared/*` and the class satisfying the template's real shared
-        // `TableRepository` base. One real `tsc` run over a rendered stub
+        // `@shared/*`, and each class satisfying the template's real shared
+        // `TableRepository` or `AggregateRepository` base over a root that
+        // extends its real `AggregateRoot`. One real `tsc` run over a rendered stub
         // per family pins all of it: break any of those contracts and this
         // case shows the compiler's own diagnostics. Slow-gated for its
         // real-compiler wall clock; CI's `:slow` suites always run it.
@@ -1901,8 +2092,36 @@ describe("create:* generator commands", () => {
                 },
             ] as const;
 
+            const aggregateRepositoryVariants = [
+                {
+                    values: { name: "member", module: "Billing", table: "members", aggregate: true },
+                    path: "modules/Billing/Infrastructure/Persistence/MemberRepository.ts",
+                },
+            ] as const;
+
             const placeholderRepositoryPath = "modules/Billing/Infrastructure/Persistence/TagRepository.ts";
-            const sharedTableRepositoryPath = "shared/Infrastructure/Persistence/TableRepository.ts";
+            const placeholderAggregateRepositoryPath = "modules/Billing/Infrastructure/Persistence/AccountRepository.ts";
+
+            // The bases the repository stubs extend, as the template ships them.
+            const templateSharedPaths = [
+                "shared/Domain/AggregateRoot.ts",
+                "shared/Infrastructure/Persistence/AggregateRepository.ts",
+                "shared/Infrastructure/Persistence/TableRepository.ts",
+            ] as const;
+
+            // Files an app writes by hand: the roots the aggregate stubs
+            // import, and a table whose insert shape has a required column,
+            // so the stub's toRow() is checked against a shape a number
+            // cannot fill.
+            const handWrittenSourcesByPath: Record<string, string> = {
+                "modules/Billing/Infrastructure/Persistence/Schema/MembersTable.ts":
+                    "import { idPrimaryKey, table, varchar } from 'voltis/database';\n\n" +
+                    "export const members = table('members', {\n    id: idPrimaryKey(),\n    email: varchar(255),\n});\n",
+                "modules/Billing/Domain/Entities/Member.ts":
+                    "import { AggregateRoot } from '@shared/Domain/AggregateRoot';\n\nexport class Member extends AggregateRoot<number>\n{\n}\n",
+                "modules/Billing/Domain/Entities/Account.ts":
+                    "import { AggregateRoot } from '@shared/Domain/AggregateRoot';\n\nexport class Account extends AggregateRoot<number>\n{\n}\n",
+            };
 
             const stubFilesByRelativePath: Record<string, string> = {};
 
@@ -1928,20 +2147,36 @@ describe("create:* generator commands", () => {
                 stubFilesByRelativePath[repositoryVariant.path] = await readGeneratedFile(repositoryVariant.path);
             }
 
-            // The stub without --table, its TODO done the shortest way —
+            for (const aggregateRepositoryVariant of aggregateRepositoryVariants)
+            {
+                expect(await runGenerator(RepositoryCreateCommand, aggregateRepositoryVariant.values)).toBe(0);
+
+                stubFilesByRelativePath[aggregateRepositoryVariant.path] = await readGeneratedFile(aggregateRepositoryVariant.path);
+            }
+
+            // The stubs without --table, their TODO done the shortest way —
             // the import bound to the placeholder's own name — so the
-            // import is pinned as the only thing it lacks.
+            // import is pinned as the only thing each lacks.
+            const placeholderTableImport =
+                "import { users as table } from '@modules/Billing/Infrastructure/Persistence/Schema/UsersTable';\n";
+
             expect(await runGenerator(RepositoryCreateCommand, { name: "tag", module: "Billing" })).toBe(0);
+            expect(await runGenerator(RepositoryCreateCommand, { name: "account", module: "Billing", aggregate: true })).toBe(0);
 
-            stubFilesByRelativePath[placeholderRepositoryPath] =
-                "import { users as table } from '@modules/Billing/Infrastructure/Persistence/Schema/UsersTable';\n" +
-                await readGeneratedFile(placeholderRepositoryPath);
+            for (const placeholderPath of [placeholderRepositoryPath, placeholderAggregateRepositoryPath])
+            {
+                stubFilesByRelativePath[placeholderPath] = placeholderTableImport + await readGeneratedFile(placeholderPath);
+            }
 
-            // The base every repository stub extends, as the template ships it.
-            stubFilesByRelativePath[sharedTableRepositoryPath] = await readFile(
-                new URL(`../../../../../../create-voltis/template/${sharedTableRepositoryPath}`, import.meta.url),
-                "utf-8"
-            );
+            for (const templateSharedPath of templateSharedPaths)
+            {
+                stubFilesByRelativePath[templateSharedPath] = await readFile(
+                    new URL(`../../../../../../create-voltis/template/${templateSharedPath}`, import.meta.url),
+                    "utf-8"
+                );
+            }
+
+            Object.assign(stubFilesByRelativePath, handWrittenSourcesByPath);
 
             // Every family rides one compiler run: the map carries every
             // rendered stub, so a regression in any surface fails here.
@@ -1949,7 +2184,10 @@ describe("create:* generator commands", () => {
                 facadeVariants.length +
                 tableVariants.length +
                 repositoryVariants.length +
-                [placeholderRepositoryPath, sharedTableRepositoryPath].length
+                aggregateRepositoryVariants.length +
+                [placeholderRepositoryPath, placeholderAggregateRepositoryPath].length +
+                templateSharedPaths.length +
+                Object.keys(handWrittenSourcesByPath).length
             );
 
             const checkResult = await new GeneratedStubTypeChecker().check(stubFilesByRelativePath);

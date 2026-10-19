@@ -111,7 +111,7 @@ const members = await db().from(users)
 ## How declarations fit the framework
 
 - **The query builder** types every query from the declarations: each column carries the operators of its family, and each row arrives in the declared shape. See [Query builder](../query-builder/index.md).
-- **Repositories** read and write a table's rows through the ORM. A concrete repository extends one of the app's two shared bases in `shared/Infrastructure/Persistence/`, each over the framework's own from `voltis/database`, and names the declaration it persists in its `table` field. A `TableRepository` hands back the table's rows as tracked objects in the declared shape — `bun voltis create:repository` scaffolds one — and an `AggregateRepository` maps each row to a domain aggregate root and back, through `toDomain()` and `toRow()`.
+- **Repositories** read and write a table's rows through the ORM. A concrete repository extends one of the app's two shared bases in `shared/Infrastructure/Persistence/`, each over the framework's own from `voltis/database`, and names the declaration it persists in its `table` field. A `TableRepository` hands back the table's rows as tracked objects in the declared shape, and an `AggregateRepository` maps each row to a domain aggregate root and back, through `toDomain()` and `toRow()`; `bun voltis create:repository` scaffolds either, with `--aggregate` for the second.
 
   ```typescript
   // Illustrative — assumes a User aggregate root with a reconstitute() factory, and the tables above
