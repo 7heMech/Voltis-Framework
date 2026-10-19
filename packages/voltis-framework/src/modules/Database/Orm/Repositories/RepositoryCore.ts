@@ -1,9 +1,11 @@
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
 import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { VersionCounter } from "@voltis/modules/Database/Orm/Internal/VersionCounter";
 import { DuplicateTranslator } from "@voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
 import { ManagedColumnResolver } from "@voltis/modules/Database/Orm/Repositories/Internal/ManagedColumnResolver";
 import { PersistenceBindingAssembler } from "@voltis/modules/Database/Orm/Repositories/Internal/PersistenceBindingAssembler";
@@ -11,6 +13,7 @@ import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Int
 import { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/RepositoryQuery";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 import type { ColumnOf } from "@voltis/modules/Database/Orm/Types/ColumnOf";
+import type { CountableVersion } from "@voltis/modules/Database/Orm/Types/CountableVersion";
 import type { DuplicateTranslation } from "@voltis/modules/Database/Orm/Types/DuplicateTranslation";
 import type { FindOrFailOptions } from "@voltis/modules/Database/Orm/Types/FindOrFailOptions";
 import type { KeyFinderOperation } from "@voltis/modules/Database/Orm/Types/KeyFinderOperation";
@@ -55,6 +58,10 @@ type KeyLookup<EntityType extends object> =
  * holds — and `withTrashed()` / `onlyTrashed()` give a view that
  * includes them, or reads only them; `remove()` retires an object,
  * `restore()` brings it back, and `hardDelete()` deletes it.
+ *
+ * On a repository with a `versionColumn`, `versionOf()` hands a caller
+ * an object's version, and `expectVersion()` checks the one they bring
+ * back when they save.
  */
 export abstract class RepositoryCore<TableType extends AnyTable, EntityType extends object, StageableType extends object>
 {
@@ -92,6 +99,9 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      * version the object was loaded with, so one saved by someone else
      * since fails with `StaleEntityError` rather than overwriting their
      * change. Only commits move it: a hand-changed version is refused.
+     * For a change a caller asked for after seeing the object earlier —
+     * in a form, say — `versionOf()` and `expectVersion()` carry the
+     * version they saw there and back.
      */
     protected readonly versionColumn: ColumnOf<TableType> | null = null;
 
@@ -273,6 +283,86 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     public unstage(persistedObject: StageableType): void
     {
         getGlobalUnitOfWorkEngine().unstage(persistedObject);
+    }
+
+    /**
+     * The version this request's unit of work recorded for one of the
+     * repository's objects — the one it was loaded with, or the one its
+     * last commit moved it to — as its decimal digits. Hand it to the
+     * caller with the object, in a response or a form, and take it back
+     * with `expectVersion()` when they save: a commit checks only the
+     * version its own request loaded, so a change asked for after the
+     * caller's view went stale needs the version they saw. An aggregate's
+     * entities never see their version, so this is how one reaches a
+     * caller.
+     *
+     * Refused with `QueryBuildError` on a repository without a
+     * `versionColumn`; with `UnitOfWorkUnavailableError` outside a live
+     * request scope; with `UntrackedRowError` for an object the request
+     * holds no record of — a new one before the commit that inserts it,
+     * or one a commit deleted — or holds through another repository; with
+     * `CrossRequestEntityError` for another request's object; and with
+     * `RepositoryDefinitionError` when the database holds no integer in
+     * the version column.
+     *
+     * ```ts
+     * const order = await this.orders.findOrFail(id);
+     *
+     * return context.response.json({ order: OrderResource.make(order), version: this.orders.versionOf(order) });
+     * ```
+     */
+    public versionOf(persistedObject: StageableType): string
+    {
+        return VersionCounter.digitsOf(this.recordedVersionOf(persistedObject, "versionOf()"));
+    }
+
+    /**
+     * Refuses to go on with an object its caller saw at another version
+     * than the one this request holds: someone saved it in between, so
+     * the change asked for was made against a state that no longer
+     * stands. Throws `StaleEntityError`, with the reason
+     * `expected-version-mismatch`, at once, before any SQL. When the
+     * versions match it returns, and the commit that saves the object
+     * checks the version again, against anyone saving in the meantime.
+     *
+     * `expectedVersion` comes from outside the process — a form field, a
+     * request body — so it is checked to be an integer a version column
+     * can hold: a number, a bigint, or its decimal digits, inside the
+     * range of an `int8`. The two are compared as integers, so `"5"` and
+     * `"05"` both meet `5`. Anything else is refused with
+     * `QueryBuildError`, which says what kind of value it was and never
+     * echoes it. Refused, too, wherever `versionOf()` is.
+     *
+     * ```ts
+     * const order = await this.orders.findOrFail(id);
+     *
+     * this.orders.expectVersion(order, input.version);
+     * order.rename(input.name);
+     * this.orders.stage(order);
+     * ```
+     */
+    public expectVersion(persistedObject: StageableType, expectedVersion: number | bigint | string): void
+    {
+        const recordedVersion = this.recordedVersionOf(persistedObject, "expectVersion()");
+
+        if (VersionCounter.isVersion(expectedVersion) === false)
+        {
+            throw new QueryBuildError(
+                `expectVersion() takes the version the caller saw as an integer — a number, a bigint, or its ` +
+                `decimal digits — in the range of an int8, and was given ${VersionCounter.describeKind(expectedVersion)}. ` +
+                `Validate the caller's version before passing it in.`
+            );
+        }
+
+        if (VersionCounter.digitsOf(recordedVersion) !== VersionCounter.digitsOf(expectedVersion))
+        {
+            throw new StaleEntityError(
+                "expected-version-mismatch",
+                this.tableName,
+                PersistedSubject.entityNameOf(persistedObject, this.binding.mapping),
+                true
+            );
+        }
     }
 
     /**
@@ -490,6 +580,33 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
         view.retiredRows = retiredRows;
 
         return view;
+    }
+
+    /**
+     * The version this request's unit of work recorded for an object, for
+     * `versionOf()` and `expectVersion()`: the repository must declare a
+     * `versionColumn`, the request must hold the object, and the version
+     * it recorded must be an integer.
+     */
+    private recordedVersionOf(persistedObject: StageableType, call: "versionOf()" | "expectVersion()"): CountableVersion
+    {
+        const version = this.binding.managedColumns.version;
+
+        if (version === null)
+        {
+            throw new QueryBuildError(
+                `${call} reads the version a versioned repository records for its objects, and ` +
+                `${this.repositoryName} declares no versionColumn`
+            );
+        }
+
+        const trackedEntry = getGlobalUnitOfWorkEngine().trackedEntryFor(persistedObject, this.binding, call);
+
+        return VersionCounter.requireVersion(
+            trackedEntry.record.snapshot[version.columnPropertyName] ?? null,
+            version,
+            PersistedSubject.describe(this.tableName, PersistedSubject.entityNameOf(persistedObject, this.binding.mapping))
+        );
     }
 
     /**

@@ -841,6 +841,7 @@ export class CommitExecutor
         if (affectedRowCount === 0)
         {
             throw new StaleEntityError(
+                "update-affected-no-row",
                 PersistedSubject.tableNameOf(write.binding.table),
                 PersistedSubject.entityNameOf(write.stagedObject, write.binding.mapping),
                 write.versioning?.isChecked === true

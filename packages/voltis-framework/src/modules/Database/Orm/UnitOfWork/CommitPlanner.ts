@@ -1,9 +1,9 @@
 import { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";
 import { ImmutableColumnChangedError } from "@voltis/modules/Database/Errors/ImmutableColumnChangedError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { VersionCounter } from "@voltis/modules/Database/Orm/Internal/VersionCounter";
 import { PartMembership } from "@voltis/modules/Database/Orm/Parts/PartMembership";
 import type { CommitPlan } from "@voltis/modules/Database/Orm/Types/CommitPlan";
 import type { ManagedColumns } from "@voltis/modules/Database/Orm/Types/ManagedColumns";
@@ -594,7 +594,9 @@ export class CommitPlanner
     /**
      * How an UPDATE moves a versioned repository's version column, or
      * `null` when it has none: from the version the object's snapshot
-     * holds, required in the `WHERE` when `isChecked`.
+     * holds, required in the `WHERE` when `isChecked`, to the next one.
+     * A snapshot whose version holds no integer is refused with
+     * `RepositoryDefinitionError`, before any SQL.
      */
     private static versioningOf(
         persistedObject: object,
@@ -615,47 +617,16 @@ export class CommitPlanner
         return {
             columnPropertyName: version.columnPropertyName,
             loadedVersion: loadedVersion,
-            nextVersion: CommitPlanner.nextVersionAfter(loadedVersion, persistedObject, binding, version),
+            nextVersion: VersionCounter.nextAfter(VersionCounter.requireVersion(
+                loadedVersion,
+                version,
+                PersistedSubject.describe(
+                    PersistedSubject.tableNameOf(binding.table),
+                    PersistedSubject.entityNameOf(persistedObject, binding.mapping)
+                )
+            )),
             isChecked: isChecked,
         };
-    }
-
-    /**
-     * One more than `loadedVersion`, in the form the driver read it: a
-     * number, a bigint, or the digits an `int8` arrives as. A version
-     * that holds no integer — the database's column does not match its
-     * declaration, a NOT NULL integer — is refused with
-     * `RepositoryDefinitionError`, before any SQL.
-     */
-    private static nextVersionAfter(
-        loadedVersion: DatabaseValue,
-        persistedObject: object,
-        binding: PersistenceBinding,
-        version: NonNullable<ManagedColumns["version"]>
-    ): DatabaseValue
-    {
-        if (typeof loadedVersion === "number" && Number.isSafeInteger(loadedVersion + 1))
-        {
-            return loadedVersion + 1;
-        }
-
-        if (typeof loadedVersion === "bigint")
-        {
-            return loadedVersion + 1n;
-        }
-
-        if (typeof loadedVersion === "string" && /^-?\d+$/.test(loadedVersion))
-        {
-            return String(BigInt(loadedVersion) + 1n);
-        }
-
-        throw new RepositoryDefinitionError(
-            version.repositoryName,
-            `its versionColumn '${version.columnPropertyName}' held no integer for ` +
-            `${PersistedSubject.describe(PersistedSubject.tableNameOf(binding.table), PersistedSubject.entityNameOf(persistedObject, binding.mapping))}, ` +
-            `so a commit cannot count its next version: the table in the database does not match its declaration. ` +
-            `Make the column a NOT NULL integer.`
-        );
     }
 
     /**

@@ -286,7 +286,7 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         className: "StaleEntityError",
         errorClass: StaleEntityError,
         expectedCode: "database-stale-entity",
-        construct: (options) => new StaleEntityError("orders", "Order", true, options),
+        construct: (options) => new StaleEntityError("update-affected-no-row", "orders", "Order", true, options),
     },
     {
         className: "UniqueViolationError",

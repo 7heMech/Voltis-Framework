@@ -351,7 +351,7 @@ describe("a versioned table repository", () => {
 
             expect(failure).toBeInstanceOf(RepositoryDefinitionError);
             expect((failure as RepositoryDefinitionError).repositoryName).toBe("PostRepository");
-            expect((failure as Error).message).toContain("its versionColumn 'version' held no integer");
+            expect((failure as Error).message).toContain("its versionColumn 'version' holds no integer");
         });
 
         expect(updatesOf(database)).toEqual([]);

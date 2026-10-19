@@ -7,9 +7,10 @@ import type { UntrackedRowReason } from "@voltis/modules/Database/Types/Untracke
  * object that already carries a database-generated key (a row read with
  * the query builder or outside any request scope, or a copy of one), an
  * object this request already holds through another repository or
- * table, a part an aggregate holds that belongs to another owner, or a
- * new object whose INSERT collided with a stored row's primary key.
- * `reason` names which.
+ * table, a part an aggregate holds that belongs to another owner, a new
+ * object whose INSERT collided with a stored row's primary key, or an
+ * object this request holds no record of, given to a call that reads
+ * what it recorded, such as `versionOf()`. `reason` names which.
  */
 export class UntrackedRowError extends DatabaseError
 {
@@ -58,6 +59,11 @@ export class UntrackedRowError extends DatabaseError
                 return `Inserting ${subject} collided with a stored row's primary key: the object is new to this ` +
                     `unit of work, but a row with its key already exists. Find that row and change it, or give the ` +
                     `new object a key of its own.`;
+            case "not-tracked":
+                return `The unit of work holds no record of ${subject} in this request, so it has nothing recorded ` +
+                    `to read for it: the object is new, before the commit that inserts it; a commit deleted its row; ` +
+                    `or it was read outside any request scope. Load it through its repository in this request, or ` +
+                    `commit it first.`;
         }
     }
 }

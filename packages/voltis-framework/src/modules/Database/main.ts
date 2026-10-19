@@ -295,6 +295,7 @@ export type { UnitOfWorkOperation } from "@voltis/modules/Database/Types/UnitOfW
 export type { UpsertOperation } from "@voltis/modules/Database/Types/UpsertOperation";
 export type { UnitOfWorkUnavailableReason } from "@voltis/modules/Database/Types/UnitOfWorkUnavailableReason";
 export type { UntrackedRowReason } from "@voltis/modules/Database/Types/UntrackedRowReason";
+export type { StaleEntityReason } from "@voltis/modules/Database/Types/StaleEntityReason";
 export type { ImmutableColumnKind } from "@voltis/modules/Database/Types/ImmutableColumnKind";
 export type { CommitSpansConnectionsReason } from "@voltis/modules/Database/Types/CommitSpansConnectionsDetails";
 

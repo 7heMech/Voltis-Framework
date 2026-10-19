@@ -1,6 +1,5 @@
 /**
- * Why the unit of work refused to write an object it does not track
- * as staged:
+ * Why the unit of work refused an object it does not track as given:
  *
  * - `carries-generated-key`: the object is untracked but already holds
  *   a database-generated key — a row read with the query builder, or a
@@ -13,9 +12,14 @@
  *   twice in one commit.
  * - `primary-key-collision`: inserting the object collided with a stored
  *   row's primary key.
+ * - `not-tracked`: a call that reads what the unit of work recorded for
+ *   an object, such as its version, was given one this request holds no
+ *   record of: a new object before the commit that inserts it, one whose
+ *   row a commit deleted, or one read outside any request scope.
  */
 export type UntrackedRowReason =
     | "carries-generated-key"
     | "tracked-elsewhere"
     | "part-owned-elsewhere"
-    | "primary-key-collision";
+    | "primary-key-collision"
+    | "not-tracked";

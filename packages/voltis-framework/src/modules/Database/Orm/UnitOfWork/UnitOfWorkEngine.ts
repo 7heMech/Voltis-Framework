@@ -4,6 +4,7 @@ import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/Unit
 import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
+import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
 import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
 import { CommitApplier } from "@voltis/modules/Database/Orm/UnitOfWork/CommitApplier";
 import { CommitExecutor } from "@voltis/modules/Database/Orm/UnitOfWork/CommitExecutor";
@@ -103,6 +104,18 @@ export class UnitOfWorkEngine
     public isTracked(persistedObject: object): boolean
     {
         return this.registry.recordFor(persistedObject) !== null;
+    }
+
+    /**
+     * The entry the calling request's unit of work holds for a tracked
+     * object, for a call that reads what it recorded, such as its
+     * version: refused outside a live scope, and for an object the
+     * request holds no record of, holds under another repository, or
+     * another request owns.
+     */
+    public trackedEntryFor(trackedObject: object, binding: PersistenceBinding, operation: UnitOfWorkOperation): TrackedObjectEntry
+    {
+        return this.requireLiveState(operation).requireTrackedEntry(trackedObject, binding);
     }
 
     public stage(stagedObject: object, binding: PersistenceBinding): void

@@ -438,17 +438,7 @@ export class UnitOfWorkState
 
         if (trackedEntry !== null)
         {
-            const record = trackedEntry.record;
-
-            if (record.owner !== this)
-            {
-                throw new CrossRequestEntityError(
-                    PersistedSubject.tableNameOf(record.binding.table),
-                    PersistedSubject.entityNameOf(stagedObject, record.binding.mapping)
-                );
-            }
-
-            UnitOfWorkState.requireSameDestination(stagedObject, record.binding, binding);
+            this.requireOwnEntry(stagedObject, trackedEntry, binding);
 
             return { persistence: "tracked", entry: trackedEntry };
         }
@@ -470,6 +460,51 @@ export class UnitOfWorkState
         }
 
         return { persistence: "new" };
+    }
+
+    /**
+     * The entry this scope holds for an object, for a call that reads
+     * what the unit of work recorded for it, such as its version. Refused
+     * with `UntrackedRowError` for an object this request holds no record
+     * of — new, before the commit that inserts it; deleted by a commit; or
+     * read outside any scope — and, as at staging, for one another scope
+     * owns or this scope holds somewhere other than the binding names.
+     */
+    public requireTrackedEntry(trackedObject: object, binding: PersistenceBinding): TrackedObjectEntry
+    {
+        const trackedEntry = this.registry.entryFor(trackedObject);
+
+        if (trackedEntry === null)
+        {
+            throw new UntrackedRowError(
+                "not-tracked",
+                PersistedSubject.tableNameOf(binding.table),
+                PersistedSubject.entityNameOf(trackedObject, binding.mapping)
+            );
+        }
+
+        this.requireOwnEntry(trackedObject, trackedEntry, binding);
+
+        return trackedEntry;
+    }
+
+    /**
+     * Refuses an entry another scope owns, and one this scope holds under
+     * another repository or table than `binding` names.
+     */
+    private requireOwnEntry(persistedObject: object, trackedEntry: TrackedObjectEntry, binding: PersistenceBinding): void
+    {
+        const record = trackedEntry.record;
+
+        if (record.owner !== this)
+        {
+            throw new CrossRequestEntityError(
+                PersistedSubject.tableNameOf(record.binding.table),
+                PersistedSubject.entityNameOf(persistedObject, record.binding.mapping)
+            );
+        }
+
+        UnitOfWorkState.requireSameDestination(persistedObject, record.binding, binding);
     }
 
     private static requireSameDestination(
