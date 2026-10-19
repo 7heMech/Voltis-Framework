@@ -217,11 +217,11 @@ export abstract class Generator extends Command
 
     /**
      * The class-style name `deriveClassName()` gives `rawName` under
-     * `suffix` — for a generator that names a second artefact by
-     * another generator's rule, as `create:repository --table` names a
-     * declaration the way `create:table` does.
+     * `suffix` — for naming a second artefact by another generator's
+     * rule, as `--table` on `create:repository` and `create:resource`
+     * names a declaration the way `create:table` does.
      */
-    protected static classNameFrom(rawName: string, suffix: string): string
+    public static classNameFrom(rawName: string, suffix: string): string
     {
         const nameParts = rawName
             .split(/[^A-Za-z0-9]+/)

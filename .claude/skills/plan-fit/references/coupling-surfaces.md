@@ -242,6 +242,10 @@ A table's `timestamps` and `versionColumn` options (`TableDefinition.timestampCo
 
 A select whose `with` clause carries a data-modifying query runs that write every time its statement is sent (`StatementNature.of(node) === ConnectionSide.Write` is the one test for it). `KeysetChunker`'s constructor refuses such a query, since every batch — and a fixed boundary's first read — is a statement; `KeysetPaginator.paginateByOffset` refuses it under `withTotal`, since the count is a second statement. Every other terminal sends the statement once, and `stream()` is the one that reads such a query in pieces with the write run once (Postgres itself refuses a `DECLARE CURSOR` over a data-modifying `WITH`; the driver's portal-based cursor runs it once). Check: a new terminal or walk that sends a select's statement more than once — another count, a probe, a retry, a re-fetch — makes the same refusal before any SQL. Why it bites: nothing fails; the write runs once per statement, and since builder writes stamp and version their tables, every repeat also moves the rows' update time and version.
 
+
+## 58. A table declaration's names are derived in one place, for its writer and its importers
+
+`create:table` writes a declaration and `create:repository --table` / `create:resource --table` import one, so all three must agree on its file name, export, directory and import path. `Console/Generators/TableDeclarationNaming` owns those facts (the `Table` suffix, `Infrastructure/Persistence/Schema/`, the acronym rule, the refused exports), and `Console/Generators/NamedTableDeclaration` is the one reader of a `--table` value: its refusals, the tree it imports from (the target module's `Schema/`, else the shared tree's when only that declares the table), and the printed `create:table` command, named so it reproduces the imported file. A generator that takes `--table`, or a change to where declarations live, goes through these two classes — a second derivation forks the file the importer names from the file `create:table` writes, which only the agreement tests and the slow stub compile catch.
 ---
 
 ## How to extend this map

@@ -16,6 +16,7 @@ import { FacadeCreateCommand } from "@voltis/modules/Console/Generators/FacadeCr
 import type { Generator } from "@voltis/modules/Console/Generators/Generator";
 import { MiddlewareCreateCommand } from "@voltis/modules/Console/Generators/MiddlewareCreateCommand";
 import { RepositoryCreateCommand } from "@voltis/modules/Console/Generators/RepositoryCreateCommand";
+import { ResourceCreateCommand } from "@voltis/modules/Console/Generators/ResourceCreateCommand";
 import { RequestCreateCommand } from "@voltis/modules/Console/Generators/RequestCreateCommand";
 import { TableCreateCommand } from "@voltis/modules/Console/Generators/TableCreateCommand";
 import { Input } from "@voltis/modules/Console/Input/Input";
@@ -1005,11 +1006,6 @@ describe("create:* generator commands", () => {
     describe("create:repository", () => {
         const persistenceDirectory = "modules/Billing/Infrastructure/Persistence";
 
-        /** The refusal every --table value that names no table gets, word for word. */
-        const tableOptionGuidance =
-            "--table takes the name of one table as create:table was given it: letters, digits, dashes or underscores, " +
-            "starting with a letter, and more than the word 'table' itself (e.g. --table=tags or --table=calendar-events).";
-
         describe("command metadata and signature", () => {
             test("carries an explicit displayName and the one-line description the command list renders", () => {
                 expect(RepositoryCreateCommand.displayName).toBe("RepositoryCreateCommand");
@@ -1189,31 +1185,6 @@ describe("create:* generator commands", () => {
             ]);
         });
 
-        test.each(["calendar_events", "calendar events", "HTTPLog", "http-log", "UsersTable"])(
-            "running the printed create:table command for --table %j writes the very file the repository imports",
-            async (rawTableName) => {
-                // The command names the table as its declaration's file does,
-                // so it reproduces that file whatever spelling --table took —
-                // a space included, which a pasted command would split.
-                await shapeAsVoltisApp(["Billing"]);
-                const io = new FakeConsoleIo();
-
-                await runGenerator(RepositoryCreateCommand, { name: "entry", module: "Billing", table: rawTableName }, io);
-
-                const createStep = io.commandHints[0] ?? "";
-                const printedCommand = /: bun voltis create:table (\S+) -m Billing$/.exec(createStep);
-
-                expect(printedCommand).not.toBeNull();
-                expect(await runGenerator(TableCreateCommand, { name: printedCommand?.[1], module: "Billing" })).toBe(0);
-
-                const repository = await readGeneratedFile(`${persistenceDirectory}/EntryRepository.ts`);
-                const importedFile = /from '@modules\/Billing\/(Infrastructure\/Persistence\/Schema\/\w+)';/.exec(repository)?.[1];
-
-                expect(importedFile).toBeDefined();
-                expect(await Bun.file(joinPath(tempBasePath, `modules/Billing/${importedFile}.ts`)).exists()).toBe(true);
-            }
-        );
-
         test("--shared over a missing declaration prints the create:table command for the shared tree", async () => {
             await shapeAsVoltisApp([]);
             const io = new FakeConsoleIo();
@@ -1224,40 +1195,6 @@ describe("create:* generator commands", () => {
                 "Create the declaration it imports, which does not exist yet: bun voltis create:table AuditLog --shared"
             );
         });
-
-        test("a declaration in another module is not the one the stub imports — the step still names the target module's", async () => {
-            await shapeAsVoltisApp(["Billing", "Crm"]);
-            expect(await runGenerator(TableCreateCommand, { name: "tags", module: "Crm" })).toBe(0);
-            const io = new FakeConsoleIo();
-
-            await runGenerator(RepositoryCreateCommand, { name: "tag", module: "Billing", table: "tags" }, io);
-
-            expect(io.commandHints[0]).toBe(
-                "Create the declaration it imports, which does not exist yet: bun voltis create:table Tags -m Billing"
-            );
-        });
-
-        test.each([
-            ["My Billing", "-m 'My Billing'"],
-            ["O'Brien", "-m 'O'\\''Brien'"],
-            ["Bil;ling", "-m 'Bil;ling'"],
-            ["Billing-2_v.1", "-m Billing-2_v.1"],
-        ])(
-            "the module %j is printed as one shell word in the create:table command (%s)",
-            async (moduleName, printedModuleArgument) => {
-                // A directory's name is pasted into a shell from this step, so
-                // anything beyond letters, digits, dots, dashes and underscores
-                // is single-quoted, a quote inside closing and reopening it.
-                await shapeAsVoltisApp([moduleName]);
-                const io = new FakeConsoleIo();
-
-                await runGenerator(RepositoryCreateCommand, { name: "tag", module: moduleName, table: "tags" }, io);
-
-                expect(io.commandHints[0]).toBe(
-                    `Create the declaration it imports, which does not exist yet: bun voltis create:table Tags ${printedModuleArgument}`
-                );
-            }
-        );
 
         test("without --table, the next steps lead with importing the table the generated file's TODO names", async () => {
             await shapeAsVoltisApp(["Billing"]);
@@ -1391,80 +1328,6 @@ describe("create:* generator commands", () => {
                     `'${rawName}' names only the artefact type — nothing remains once the 'Repository' suffix is applied.`
                 );
                 expect(error.message).not.toContain("a base every repository extends");
-            }
-        );
-
-        test.each([
-            ["class", "class"],
-            ["Timestamps", "timestamps"],
-            ["id-primary-key", "idPrimaryKey"],
-            ["NULL", "null"],
-        ])(
-            "a --table whose declaration create:table would refuse (%j would export %j) is refused before the module prompt",
-            async (rawTableName, refusedExportName) => {
-                // Several modules and no --module: the generator would ask
-                // which module, so an empty prompt record proves the
-                // refusal comes first.
-                await shapeAsVoltisApp(["Billing", "Crm"]);
-                const io = new FakeConsoleIo();
-                io.interactive = true;
-                io.suggestAnswer = "Billing";
-
-                const error = await runGeneratorExpectingError(
-                    RepositoryCreateCommand,
-                    { name: "entry", table: rawTableName },
-                    InvalidGeneratorNameError,
-                    io
-                );
-
-                expect(error.message).toBe(
-                    `Cannot derive a class name from '${rawTableName}'. ` +
-                    `--table '${rawTableName}' names a table create:table would refuse: its declaration would export ` +
-                    `'${refusedExportName}', a reserved word or an identifier its file imports.`
-                );
-                expect(io.suggestCalls).toEqual([]);
-                expect(io.startedTaskTitles).toEqual([]);
-            }
-        );
-
-        test.each(["", "2fast", "--", "table", "Table"])(
-            "a --table value that names no table (%j) is refused as --table's, before the module prompt, with the naming rule's own refusal as its cause",
-            async (rawTableName) => {
-                await shapeAsVoltisApp(["Billing", "Crm"]);
-                const io = new FakeConsoleIo();
-                io.interactive = true;
-                io.suggestAnswer = "Billing";
-
-                const error = await runGeneratorExpectingError(
-                    RepositoryCreateCommand,
-                    { name: "entry", table: rawTableName },
-                    InvalidGeneratorNameError,
-                    io
-                );
-
-                expect(error.message).toBe(`Cannot derive a class name from '${rawTableName}'. ${tableOptionGuidance}`);
-                expect(error.cause).toBeInstanceOf(InvalidGeneratorNameError);
-                expect(io.suggestCalls).toEqual([]);
-                expect(io.startedTaskTitles).toEqual([]);
-            }
-        );
-
-        test.each([
-            [true, "true"],
-            [["tags", "users"], "tags,users"],
-        ] as const)(
-            "a --table value that is not one string (%j) is refused with the same guidance rather than written into an import",
-            async (tableValue, echoedValue) => {
-                await shapeAsVoltisApp(["Billing"]);
-
-                const error = await runGeneratorExpectingError(
-                    RepositoryCreateCommand,
-                    { name: "entry", module: "Billing", table: tableValue },
-                    InvalidGeneratorNameError
-                );
-
-                expect(error.message).toBe(`Cannot derive a class name from '${echoedValue}'. ${tableOptionGuidance}`);
-                expect(directoryExists("modules/Billing/Infrastructure")).toBe(false);
             }
         );
 
@@ -1677,6 +1540,365 @@ describe("create:* generator commands", () => {
             expect(generated).not.toContain("stale contents");
             expect(generated).toContain("export class TagRepository extends TableRepository<typeof tags>");
         });
+    });
+
+    describe("create:resource", () => {
+        const resourcesDirectory = "modules/Billing/Interface/Resources";
+
+        describe("command metadata and signature", () => {
+            test("carries an explicit displayName and the one-line description the command list renders", () => {
+                expect(ResourceCreateCommand.displayName).toBe("ResourceCreateCommand");
+                expect(ResourceCreateCommand.description).toBe("Generate an API resource under Interface/Resources/.");
+            });
+
+            test("the signature is create:resource with one required name argument", () => {
+                expect(ResourceCreateCommand.signature.commandName).toBe("create:resource");
+                expect(ResourceCreateCommand.signature.argumentDefinitions).toEqual([
+                    {
+                        name: "name",
+                        kind: ArgumentKind.Single,
+                        required: true,
+                        defaultValue: null,
+                        description: "The resource name in any case (CalendarEvent, CalendarEventResource, calendar-event)",
+                    },
+                ]);
+            });
+
+            test("the signature declares the valued --module and --table options with the -m and -t shortcuts and the force flag — in that order, nothing else; a resource is a module's, like a controller", () => {
+                expect(ResourceCreateCommand.signature.optionDefinitions).toEqual([
+                    {
+                        name: "module",
+                        shortcut: "m",
+                        takesValue: true,
+                        array: false,
+                        required: false,
+                        defaultValue: null,
+                        description: "Target module (prompted when omitted)",
+                    },
+                    {
+                        name: "table",
+                        shortcut: "t",
+                        takesValue: true,
+                        array: false,
+                        required: false,
+                        defaultValue: null,
+                        description: "The table whose rows it shapes, as create:table was given it (tags, CalendarEvents)",
+                    },
+                    {
+                        name: "force",
+                        shortcut: null,
+                        takesValue: false,
+                        array: false,
+                        required: false,
+                        defaultValue: null,
+                        description: "Overwrite the file if it already exists",
+                    },
+                ]);
+            });
+        });
+
+        test("with --table, writes <Name>Resource.ts into the module's Interface/Resources/, typing its input as the table's row", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(
+                ResourceCreateCommand,
+                { name: "calendar-event", module: "Billing", table: "calendar-events" },
+                io
+            );
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile(`${resourcesDirectory}/CalendarEventResource.ts`);
+
+            expect(generated).toContain("import { Resource } from 'voltis/http';");
+            expect(generated).toContain("import type { InferRow } from 'voltis/database';");
+            expect(generated).toContain(
+                "import type { calendarEvents } from '@modules/Billing/Infrastructure/Persistence/Schema/CalendarEventsTable';"
+            );
+            expect(generated).toContain("/** A calendar_events row, as the query builder and the table's repository hand it back. */");
+            expect(generated).toContain("type CalendarEventRow = InferRow<typeof calendarEvents>;");
+            expect(generated).toContain(" * The calendar_events table's rows as a response carries them: toJson()");
+            expect(generated).toContain("export class CalendarEventResource extends Resource<CalendarEventRow>");
+            expect(generated).toContain("    public toJson(row: CalendarEventRow)");
+            expect(generated).toContain("            // TODO: name each field a response carries, e.g. id: row.id.");
+            expect(generated).not.toContain("{{");
+            expectParsesAsTypeScript(generated);
+
+            expect(io.startedTaskTitles).toEqual(["Creating directories", `Writing ${resourcesDirectory}/CalendarEventResource.ts`]);
+            expect(io.successLines).toEqual([`Resource created: ${resourcesDirectory}/CalendarEventResource.ts`]);
+        });
+
+        test("without --table, its input is a placeholder alias over object named after the resource, under a TODO to replace it — and it compiles as written", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            expect(await runGenerator(ResourceCreateCommand, { name: "calendar-event", module: "Billing" })).toBe(0);
+
+            const generated = await readGeneratedFile(`${resourcesDirectory}/CalendarEventResource.ts`);
+
+            expect(generated).toContain("// TODO: replace this alias with the type the resource shapes — a DTO, a");
+            expect(generated).toContain("type CalendarEvent = object;");
+            expect(generated).toContain(" * CalendarEvent values as a response carries them: toJson() builds a");
+            expect(generated).toContain("export class CalendarEventResource extends Resource<CalendarEvent>");
+            expect(generated).toContain("    public toJson(input: CalendarEvent)");
+            expect(generated.match(/^import /gm)).toHaveLength(1);
+            expect(generated).not.toContain("{{");
+            expectParsesAsTypeScript(generated);
+        });
+
+        test("--table imports the very file and const create:table writes for that name, an acronym-led one included", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            expect(await runGenerator(TableCreateCommand, { name: "HTTPLog", module: "Billing" })).toBe(0);
+            expect(await runGenerator(ResourceCreateCommand, { name: "log-entry", module: "Billing", table: "HTTPLog" })).toBe(0);
+
+            expect(await readGeneratedFile("modules/Billing/Infrastructure/Persistence/Schema/HTTPLogTable.ts")).toContain(
+                "export const httpLog = table("
+            );
+            expect(await readGeneratedFile(`${resourcesDirectory}/LogEntryResource.ts`)).toContain(
+                "import type { httpLog } from '@modules/Billing/Infrastructure/Persistence/Schema/HTTPLogTable';"
+            );
+        });
+
+        test("the next steps over a declaration that exists: naming the fields, then returning it from a controller", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            expect(await runGenerator(TableCreateCommand, { name: "calendar-events", module: "Billing" })).toBe(0);
+            const io = new FakeConsoleIo();
+
+            await runGenerator(ResourceCreateCommand, { name: "calendar-event", module: "Billing", table: "calendar-events" }, io);
+
+            expect(io.commandHintLeads).toEqual(["Next steps:"]);
+            expect(io.commandHints).toEqual([
+                "Name the fields a response carries in toJson(), where the generated file's TODO says",
+                "Return it from a controller: context.response.json(CalendarEventResource.make(value)), " +
+                    "or CalendarEventResource.collection(values) for a list",
+            ]);
+        });
+
+        test("--table over a declaration that does not exist yet leads the next steps with the create:table command that writes it", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            await runGenerator(ResourceCreateCommand, { name: "calendar-event", module: "Billing", table: "calendar-events" }, io);
+
+            expect(io.commandHints[0]).toBe(
+                "Create the declaration it shapes, which does not exist yet: bun voltis create:table CalendarEvents -m Billing"
+            );
+            expect(io.commandHints).toHaveLength(3);
+        });
+
+        test("without --table, the next steps lead with replacing the placeholder alias", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            await runGenerator(ResourceCreateCommand, { name: "calendar-event", module: "Billing" }, io);
+
+            expect(io.commandHints).toEqual([
+                "Replace the CalendarEvent TODO alias with the type it shapes",
+                "Name the fields a response carries in toJson(), where the generated file's TODO says",
+                "Return it from a controller: context.response.json(CalendarEventResource.make(value)), " +
+                    "or CalendarEventResource.collection(values) for a list",
+            ]);
+        });
+
+        test.each(["CalendarEventResource", "calendar_event_resource"])(
+            "a name already carrying the Resource suffix (%j) is not doubled — the file is CalendarEventResource.ts",
+            async (rawName) => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                expect(await runGenerator(ResourceCreateCommand, { name: rawName, module: "Billing" })).toBe(0);
+
+                const generated = await readGeneratedFile(`${resourcesDirectory}/CalendarEventResource.ts`);
+
+                expect(generated).toContain("export class CalendarEventResource extends Resource<CalendarEvent>");
+                expect(generated).not.toContain("ResourceResource");
+            }
+        );
+
+        test.each([
+            ["infer", { table: "tags" }, "InferRow"],
+            ["resource-resource", {}, "Resource"],
+        ] as ReadonlyArray<readonly [string, ParsedArgumentValues, string]>)(
+            "a name whose input alias would collide with the stub's own imports (%j, its input %s) is refused before the module prompt",
+            async (rawName, extraValues, refusedInputType) => {
+                await shapeAsVoltisApp(["Billing", "Crm"]);
+                const io = new FakeConsoleIo();
+                io.interactive = true;
+                io.suggestAnswer = "Billing";
+
+                const error = await runGeneratorExpectingError(
+                    ResourceCreateCommand,
+                    { name: rawName, ...extraValues },
+                    InvalidGeneratorNameError,
+                    io
+                );
+
+                expect(error.message).toBe(
+                    `Cannot derive a class name from '${rawName}'. ` +
+                    `The resource's input would be named ${refusedInputType}, a name the generated file already imports. ` +
+                    "Name the resource after what it shapes (e.g. 'CalendarEvent' becomes CalendarEventResource)."
+                );
+                expect(io.suggestCalls).toEqual([]);
+                expect(io.startedTaskTitles).toEqual([]);
+            }
+        );
+
+        test("the input-alias refusal follows the alias the stub writes — 'infer' without --table names its input Infer, which collides with nothing", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            expect(await runGenerator(ResourceCreateCommand, { name: "infer", module: "Billing" })).toBe(0);
+            expect(await readGeneratedFile(`${resourcesDirectory}/InferResource.ts`)).toContain("type Infer = object;");
+        });
+
+        test.each(["resource", "Resource"])(
+            "the bare artefact word (%j) is refused by the base suffix guard — nothing remains once the suffix is applied",
+            async (rawName) => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                const error = await runGeneratorExpectingError(
+                    ResourceCreateCommand,
+                    { name: rawName, module: "Billing" },
+                    InvalidGeneratorNameError
+                );
+
+                expect(error.message).toContain(
+                    `'${rawName}' names only the artefact type — nothing remains once the 'Resource' suffix is applied.`
+                );
+            }
+        );
+
+        test("a module directory containing a single quote is escaped in the table's import specifier, so the emitted import still parses", async () => {
+            await shapeAsVoltisApp(["O'Brien"]);
+
+            expect(await runGenerator(ResourceCreateCommand, { name: "tag", module: "O'Brien", table: "tags" })).toBe(0);
+
+            const generated = await readGeneratedFile("modules/O'Brien/Interface/Resources/TagResource.ts");
+
+            expect(generated).toContain("import type { tags } from '@modules/O\\'Brien/Infrastructure/Persistence/Schema/TagsTable';");
+            expectParsesAsTypeScript(generated);
+        });
+    });
+
+    describe("--table, as create:repository and create:resource share it", () => {
+        // The option's own rules — the names, every refusal message, the
+        // shell quoting — are NamedTableDeclaration's, pinned in its unit
+        // test; these cases pin each generator's wiring to them.
+        const tableOptionGuidance =
+            "--table takes the name of one table as create:table was given it: letters, digits, dashes or underscores, " +
+            "starting with a letter, and more than the word 'table' itself (e.g. --table=tags or --table=calendar-events).";
+
+        /** Each generator taking --table, and where its `entry` file lands in Billing. */
+        const tableGenerators: ReadonlyArray<readonly [string, GeneratorClass, string]> = [
+            ["create:repository", RepositoryCreateCommand, "modules/Billing/Infrastructure/Persistence/EntryRepository.ts"],
+            ["create:resource", ResourceCreateCommand, "modules/Billing/Interface/Resources/EntryResource.ts"],
+        ];
+
+        const printedCommandCases = tableGenerators.flatMap(([label, generatorClass, targetPath]) =>
+            ["calendar events", "HTTPLog"].map((rawTableName) => [label, generatorClass, targetPath, rawTableName] as const)
+        );
+
+        test.each(tableGenerators)(
+            "%s refuses a --table whose declaration create:table would refuse, before the module prompt",
+            async (_label, generatorClass) => {
+                // Several modules and no --module: the generator would ask
+                // which module, so an empty prompt record proves the
+                // refusal comes first.
+                await shapeAsVoltisApp(["Billing", "Crm"]);
+                const io = new FakeConsoleIo();
+                io.interactive = true;
+                io.suggestAnswer = "Billing";
+
+                const error = await runGeneratorExpectingError(generatorClass, { name: "entry", table: "class" }, InvalidGeneratorNameError, io);
+
+                expect(error.message).toContain("--table 'class' names a table create:table would refuse");
+                expect(io.suggestCalls).toEqual([]);
+                expect(io.startedTaskTitles).toEqual([]);
+            }
+        );
+
+        test.each(tableGenerators)(
+            "%s refuses a --table value that names no table, before the module prompt",
+            async (_label, generatorClass) => {
+                await shapeAsVoltisApp(["Billing", "Crm"]);
+                const io = new FakeConsoleIo();
+                io.interactive = true;
+                io.suggestAnswer = "Billing";
+
+                const error = await runGeneratorExpectingError(generatorClass, { name: "entry", table: "2fast" }, InvalidGeneratorNameError, io);
+
+                expect(error.message).toBe(`Cannot derive a class name from '2fast'. ${tableOptionGuidance}`);
+                expect(io.suggestCalls).toEqual([]);
+            }
+        );
+
+        test.each(tableGenerators)(
+            "%s imports a table only the shared tree declares, with no create:table step — never a second declaration in the module",
+            async (_label, generatorClass, targetPath) => {
+                await shapeAsVoltisApp(["Billing"]);
+                expect(await runGenerator(TableCreateCommand, { name: "audit-log", shared: true })).toBe(0);
+                const io = new FakeConsoleIo();
+
+                expect(await runGenerator(generatorClass, { name: "entry", module: "Billing", table: "audit-log" }, io)).toBe(0);
+
+                expect(await readGeneratedFile(targetPath)).toMatch(
+                    /import (type )?\{ auditLog \} from '@shared\/Infrastructure\/Persistence\/Schema\/AuditLogTable';/
+                );
+                expect(io.commandHints.some((commandHint) => commandHint.includes("create:table"))).toBe(false);
+            }
+        );
+
+        test.each(tableGenerators)(
+            "%s imports the module's own declaration when the shared tree declares the table too",
+            async (_label, generatorClass, targetPath) => {
+                await shapeAsVoltisApp(["Billing"]);
+                expect(await runGenerator(TableCreateCommand, { name: "tags", module: "Billing" })).toBe(0);
+                expect(await runGenerator(TableCreateCommand, { name: "tags", shared: true })).toBe(0);
+
+                expect(await runGenerator(generatorClass, { name: "entry", module: "Billing", table: "tags" })).toBe(0);
+
+                expect(await readGeneratedFile(targetPath)).toMatch(
+                    /import (type )?\{ tags \} from '@modules\/Billing\/Infrastructure\/Persistence\/Schema\/TagsTable';/
+                );
+            }
+        );
+
+        test.each(tableGenerators)(
+            "for %s, another module's declaration is not the one the stub imports — the step names the target module's",
+            async (_label, generatorClass) => {
+                await shapeAsVoltisApp(["Billing", "Crm"]);
+                expect(await runGenerator(TableCreateCommand, { name: "tags", module: "Crm" })).toBe(0);
+                const io = new FakeConsoleIo();
+
+                await runGenerator(generatorClass, { name: "entry", module: "Billing", table: "tags" }, io);
+
+                expect(io.commandHints[0]).toEndWith(": bun voltis create:table Tags -m Billing");
+            }
+        );
+
+        test.each(printedCommandCases)(
+            "%s: running the printed create:table command for --table %j writes the very file the stub imports",
+            async (_label, generatorClass, targetPath, rawTableName) => {
+                // The command names the table as its declaration's file does,
+                // so it reproduces that file whatever spelling --table took —
+                // a space included, which a pasted command would split.
+                await shapeAsVoltisApp(["Billing"]);
+                const io = new FakeConsoleIo();
+
+                await runGenerator(generatorClass, { name: "entry", module: "Billing", table: rawTableName }, io);
+
+                const printedCommand = /: bun voltis create:table (\S+) -m Billing$/.exec(io.commandHints[0] ?? "");
+
+                expect(printedCommand).not.toBeNull();
+                expect(await runGenerator(TableCreateCommand, { name: printedCommand?.[1], module: "Billing" })).toBe(0);
+
+                const importedFile = /from '@modules\/Billing\/(Infrastructure\/Persistence\/Schema\/\w+)';/.exec(
+                    await readGeneratedFile(targetPath)
+                )?.[1];
+
+                expect(importedFile).toBeDefined();
+                expect(await Bun.file(joinPath(tempBasePath, `modules/Billing/${importedFile}.ts`)).exists()).toBe(true);
+            }
+        );
     });
 
     describe("target collisions", () => {
@@ -2056,7 +2278,9 @@ describe("create:* generator commands", () => {
         // import of a generated declaration through `@modules/*` or
         // `@shared/*`, and each class satisfying the template's real shared
         // `TableRepository` or `AggregateRepository` base over a root that
-        // extends its real `AggregateRoot`. One real `tsc` run over a rendered stub
+        // extends its real `AggregateRoot`; for the resource stubs, a table's
+        // row or the placeholder alias satisfying `voltis/http`'s `Resource`,
+        // with both kinds of row going into `make()`. One real `tsc` run over a rendered stub
         // per family pins all of it: break any of those contracts and this
         // case shows the compiler's own diagnostics. Slow-gated for its
         // real-compiler wall clock; CI's `:slow` suites always run it.
@@ -2099,6 +2323,11 @@ describe("create:* generator commands", () => {
                 },
             ] as const;
 
+            const resourceVariants = [
+                { values: { name: "member", module: "Billing", table: "members" }, path: "modules/Billing/Interface/Resources/MemberResource.ts" },
+                { values: { name: "invoice", module: "Billing" }, path: "modules/Billing/Interface/Resources/InvoiceResource.ts" },
+            ] as const;
+
             const placeholderRepositoryPath = "modules/Billing/Infrastructure/Persistence/TagRepository.ts";
             const placeholderAggregateRepositoryPath = "modules/Billing/Infrastructure/Persistence/AccountRepository.ts";
 
@@ -2121,6 +2350,14 @@ describe("create:* generator commands", () => {
                     "import { AggregateRoot } from '@shared/Domain/AggregateRoot';\n\nexport class Member extends AggregateRoot<number>\n{\n}\n",
                 "modules/Billing/Domain/Entities/Account.ts":
                     "import { AggregateRoot } from '@shared/Domain/AggregateRoot';\n\nexport class Account extends AggregateRoot<number>\n{\n}\n",
+                // A repository's tracked row and the query builder's row both go
+                // into a --table resource, as its stub's comment says.
+                "modules/Billing/Interface/Resources/memberResourceUsage.ts":
+                    "import type { InferRow, MutableRow } from 'voltis/database';\n" +
+                    "import type { members } from '@modules/Billing/Infrastructure/Persistence/Schema/MembersTable';\n" +
+                    "import { MemberResource } from '@modules/Billing/Interface/Resources/MemberResource';\n\n" +
+                    "export const fromRepository = (row: MutableRow<typeof members>) => MemberResource.make(row);\n" +
+                    "export const fromBuilder = (row: InferRow<typeof members>) => MemberResource.make(row);\n",
             };
 
             const stubFilesByRelativePath: Record<string, string> = {};
@@ -2145,6 +2382,13 @@ describe("create:* generator commands", () => {
                 expect(await runGenerator(RepositoryCreateCommand, repositoryVariant.values)).toBe(0);
 
                 stubFilesByRelativePath[repositoryVariant.path] = await readGeneratedFile(repositoryVariant.path);
+            }
+
+            for (const resourceVariant of resourceVariants)
+            {
+                expect(await runGenerator(ResourceCreateCommand, resourceVariant.values)).toBe(0);
+
+                stubFilesByRelativePath[resourceVariant.path] = await readGeneratedFile(resourceVariant.path);
             }
 
             for (const aggregateRepositoryVariant of aggregateRepositoryVariants)
@@ -2185,6 +2429,7 @@ describe("create:* generator commands", () => {
                 tableVariants.length +
                 repositoryVariants.length +
                 aggregateRepositoryVariants.length +
+                resourceVariants.length +
                 [placeholderRepositoryPath, placeholderAggregateRepositoryPath].length +
                 templateSharedPaths.length +
                 Object.keys(handWrittenSourcesByPath).length

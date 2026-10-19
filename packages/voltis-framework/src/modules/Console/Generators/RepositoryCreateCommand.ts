@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 
 import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
 import { Generator } from "@voltis/modules/Console/Generators/Generator";
-import { TableDeclarationNaming } from "@voltis/modules/Console/Generators/TableDeclarationNaming";
+import { NamedTableDeclaration } from "@voltis/modules/Console/Generators/NamedTableDeclaration";
 import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
 import {
     aggregateRepositoryStub,
@@ -10,7 +10,6 @@ import {
     repositoryStub,
     repositoryWithoutTableStub,
 } from "@voltis/modules/Console/Generators/Stubs/repositoryStub";
-import { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
 import type { ParsedArgumentValue, ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 
@@ -23,12 +22,13 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
  * the repository (`OrderRepository` maps `Order`, imported from the
  * module's `Domain/Entities/`). The file is `<Name>Repository.ts`.
  * `--table` names the table it persists, in any case, as `create:table`
- * took it, and the stub then imports that declaration from the same
- * tree's `Schema/` — `--table=calendar-events` imports `calendarEvents`
- * from `CalendarEventsTable` — and compiles once what it imports
- * exists; while a declaration or root does not, the next steps say
- * how to create it. Without `--table`, the stub leaves a TODO to import
- * the table.
+ * took it, and the stub then imports that declaration
+ * (`NamedTableDeclaration`) — `--table=calendar-events` imports
+ * `calendarEvents` from `CalendarEventsTable`, out of the target's own
+ * `Schema/`, or the shared tree's when only that declares it — and
+ * compiles once what it imports exists; while a declaration or root
+ * does not, the next steps say how to create it. Without `--table`,
+ * the stub leaves a TODO to import the table.
  */
 export class RepositoryCreateCommand extends Generator
 {
@@ -64,11 +64,6 @@ export class RepositoryCreateCommand extends Generator
 
     /** The name the stub without `--table` gives the table it has not imported, which its TODO says to replace. */
     private static readonly PLACEHOLDER_TABLE_REFERENCE: string = "table";
-
-    /** What `--table` takes, for every refusal of a value it cannot use. */
-    private static readonly TABLE_OPTION_GUIDANCE: string =
-        "--table takes the name of one table as create:table was given it: letters, digits, dashes or underscores, " +
-        "starting with a letter, and more than the word 'table' itself (e.g. --table=tags or --table=calendar-events).";
 
     protected artefactLabel(): string
     {
@@ -111,7 +106,7 @@ export class RepositoryCreateCommand extends Generator
 
         if (rawInputValues.table !== undefined)
         {
-            RepositoryCreateCommand.tableFileNameOf(rawInputValues.table);
+            NamedTableDeclaration.fromTableOption(rawInputValues.table);
         }
     }
 
@@ -123,7 +118,7 @@ export class RepositoryCreateCommand extends Generator
     {
         const tokens = {
             ...super.stubTokens(className, targetModuleName),
-            ...RepositoryCreateCommand.tableTokensOf(rawInputValues?.table, targetModuleName),
+            ...this.tableTokens(rawInputValues?.table, targetModuleName),
         };
 
         // An aggregate repository's root lives in a module: with --shared,
@@ -215,27 +210,22 @@ export class RepositoryCreateCommand extends Generator
      * with it, the declaration's export, its import path and the
      * table's name.
      */
-    private static tableTokensOf(
-        rawTableName: ParsedArgumentValue,
-        targetModuleName: string | null
-    ): Readonly<Record<string, string>>
+    private tableTokens(rawTableName: ParsedArgumentValue, targetModuleName: string | null): Readonly<Record<string, string>>
     {
         if (rawTableName === undefined)
         {
             return { tableReference: RepositoryCreateCommand.PLACEHOLDER_TABLE_REFERENCE };
         }
 
-        const tableFileName = RepositoryCreateCommand.tableFileNameOf(rawTableName);
-        const bareTableName = RepositoryCreateCommand.bareTableNameOf(tableFileName);
+        const declaration = NamedTableDeclaration.fromTableOption(rawTableName);
+        const declaringTree = declaration.declaringTreeFor(this.context.basePath, targetModuleName);
 
         return {
-            tableReference: TableDeclarationNaming.exportNameOf(bareTableName),
+            tableReference: declaration.exportName,
             // A module directory's name is not guaranteed to be quotable,
             // and it lands inside the import's single-quoted specifier.
-            tableImportPath: Generator.escapeForSingleQuotedLiteral(
-                TableDeclarationNaming.importPathOf(tableFileName, targetModuleName)
-            ),
-            tableName: TableDefinition.toSnakeCase(bareTableName),
+            tableImportPath: Generator.escapeForSingleQuotedLiteral(declaration.importPathFrom(declaringTree)),
+            tableName: declaration.sqlName,
         };
     }
 
@@ -250,14 +240,15 @@ export class RepositoryCreateCommand extends Generator
             return ["Import the table it persists, where the generated file's TODO says"];
         }
 
-        const tableFileName = RepositoryCreateCommand.tableFileNameOf(rawInputValues.table);
+        const declaration = NamedTableDeclaration.fromTableOption(rawInputValues.table);
+        const declaringTree = declaration.declaringTreeFor(this.context.basePath, targetModuleName);
 
-        if (this.declarationExists(tableFileName, targetModuleName))
+        if (declaration.existsIn(this.context.basePath, declaringTree))
         {
             return [];
         }
 
-        return [RepositoryCreateCommand.createDeclarationStep(tableFileName, targetModuleName)];
+        return [`Create the declaration it imports, which does not exist yet: ${declaration.createTableCommandFor(declaringTree)}`];
     }
 
     /**
@@ -290,114 +281,9 @@ export class RepositoryCreateCommand extends Generator
         ];
     }
 
-    /** Whether the declaration the stub imports exists, in the tree the repository was written to. */
-    private declarationExists(tableFileName: string, targetModuleName: string | null): boolean
-    {
-        const pathResolver = new TargetPathResolver(this.context.basePath);
-        const declarationFileName = `${tableFileName}.ts`;
-        const declarationPath = targetModuleName === null
-            ? pathResolver.sharedPath(TableDeclarationNaming.DECLARATION_DIRECTORY, declarationFileName)
-            : pathResolver.modulePath(targetModuleName, TableDeclarationNaming.DECLARATION_DIRECTORY, declarationFileName);
-
-        return existsSync(declarationPath);
-    }
-
-    /**
-     * The step that runs `create:table` for the missing declaration,
-     * under the table's name as the declaration's file carries it —
-     * `CalendarEvents`, `HTTPLog` — which reproduces that file exactly
-     * and holds nothing a shell would read, whatever spelling `--table`
-     * was given.
-     */
-    private static createDeclarationStep(tableFileName: string, targetModuleName: string | null): string
-    {
-        const target = targetModuleName === null ? "--shared" : `-m ${RepositoryCreateCommand.shellWordOf(targetModuleName)}`;
-
-        return (
-            "Create the declaration it imports, which does not exist yet: " +
-            `bun voltis create:table ${RepositoryCreateCommand.bareTableNameOf(tableFileName)} ${target}`
-        );
-    }
-
-    /**
-     * `value` as one word for a POSIX shell, for a command the next
-     * steps print to be pasted: as it is when it holds only letters,
-     * digits, dots, dashes and underscores, otherwise single-quoted —
-     * a module directory's name can hold a space, a quote or `;`.
-     */
-    private static shellWordOf(value: string): string
-    {
-        if (/^[A-Za-z0-9._-]+$/.test(value))
-        {
-            return value;
-        }
-
-        return `'${value.replaceAll("'", "'\\''")}'`;
-    }
-
-    /**
-     * The file `create:table` writes for `rawTableName`'s declaration —
-     * `calendar-events` → `CalendarEventsTable` — refused when it is no
-     * single name, or when `create:table` would refuse its export.
-     */
-    private static tableFileNameOf(rawTableName: ParsedArgumentValue): string
-    {
-        if (typeof rawTableName !== "string")
-        {
-            throw new InvalidGeneratorNameError(String(rawTableName), {
-                guidance: RepositoryCreateCommand.TABLE_OPTION_GUIDANCE,
-            });
-        }
-
-        const tableFileName = RepositoryCreateCommand.deriveTableFileName(rawTableName);
-        const exportName = TableDeclarationNaming.exportNameOf(RepositoryCreateCommand.bareTableNameOf(tableFileName));
-
-        if (TableDeclarationNaming.isRefusedExportName(exportName))
-        {
-            throw new InvalidGeneratorNameError(rawTableName, {
-                guidance:
-                    `--table '${rawTableName}' names a table create:table would refuse: its declaration would export ` +
-                    `'${exportName}', a reserved word or an identifier its file imports.`,
-            });
-        }
-
-        return tableFileName;
-    }
-
-    /**
-     * `create:table`'s file name for `rawTableName`, by the name rule
-     * every generator shares — its refusal restated for `--table`, so
-     * the message says which input it is about.
-     */
-    private static deriveTableFileName(rawTableName: string): string
-    {
-        try
-        {
-            return Generator.classNameFrom(rawTableName, TableDeclarationNaming.DECLARATION_FILE_SUFFIX);
-        }
-        catch (namingError)
-        {
-            if (namingError instanceof InvalidGeneratorNameError)
-            {
-                throw new InvalidGeneratorNameError(rawTableName, {
-                    guidance: RepositoryCreateCommand.TABLE_OPTION_GUIDANCE,
-                    cause: namingError,
-                });
-            }
-
-            throw namingError;
-        }
-    }
-
     /** `OrderRepository` → `Order`: the root an aggregate repository maps, named after the repository. */
     private static rootNameOf(className: string): string
     {
         return className.slice(0, className.length - RepositoryCreateCommand.CLASS_NAME_SUFFIX.length);
-    }
-
-    /** `CalendarEventsTable` → `CalendarEvents`: the table's name as its declaration's file carries it. */
-    private static bareTableNameOf(tableFileName: string): string
-    {
-        return tableFileName.slice(0, tableFileName.length - TableDeclarationNaming.DECLARATION_FILE_SUFFIX.length);
     }
 }

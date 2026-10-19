@@ -11,6 +11,7 @@ bun voltis create:middleware RateLimit -m Api
 bun voltis create:request StoreLinkRequest -m Links
 bun voltis create:table CalendarEvents -m Calendar
 bun voltis create:repository CalendarEvent -m Calendar --table=CalendarEvents --aggregate
+bun voltis create:resource CalendarEvent -m Calendar --table=CalendarEvents
 ```
 
 ## The shared surface
@@ -35,12 +36,18 @@ Generators run on the bootless tier — they need a Voltis app root (fails loudl
 | `create:middleware` | `modules/<Module>/Interface/Middleware/<Name>Middleware.ts` | The standard middleware shape. |
 | `create:request` | `modules/<Module>/Interface/Requests/<Name>Request.ts` | Extends `RequestValidation` with an example `v.schema`. |
 | `create:table` | `modules/<Module>/Infrastructure/Persistence/Schema/<Name>Table.ts` | A `table()` declaration exporting a camelCase reference over the snake-cased table name, with an `idPrimaryKey()` and `timestamps()` under the table's `timestamps: true` option; `--uuid` swaps in `uuidPrimaryKey()`, `--shared` targets `shared/Infrastructure/Persistence/Schema/`. Its `name` is the table's: `CalendarEvents` and `calendar-events` both declare `'calendar_events'` and export `calendarEvents`, and a leading acronym is lowered as one word (`HTTPLog` exports `httpLog` over `'http_log'`). A name whose export would be a reserved word, or one of the identifiers the file imports (`table`, `idPrimaryKey`, `uuidPrimaryKey`, `timestamps`), is refused. See [Schema files](../database/schema/schema-files.md#createtable). |
-| `create:repository` | `modules/<Module>/Infrastructure/Persistence/<Name>Repository.ts` | A table repository over the app's shared `TableRepository` base. `--table` (`-t`) names the table it persists, as `create:table` was given it, and the file imports that table's declaration from the same tree's `Schema/` — `--table=calendar-events` imports `calendarEvents` from `CalendarEventsTable` — so it compiles once the declaration exists; until it does, the next steps lead with the `create:table` command that writes it. Without `--table` the file names a placeholder `table` under a TODO to import it, and does not compile until that is done. `--shared` targets `shared/Infrastructure/Persistence/`. The names `TableRepository` and `AggregateRepository` are refused, since the class would shadow the shared base it extends, and so is a `--table` value whose declaration `create:table` would refuse. A comment in the file gives the two steps that turn it into an aggregate repository. `--aggregate` writes one from the start, over the shared `AggregateRepository`: it maps rows to the root named after the repository (`CalendarEventRepository` maps `CalendarEvent`, imported from the module's `Domain/Entities/`), with `toDomain()` and `toRow()` left as TODOs. It cannot be combined with `--shared`, since an aggregate always belongs to a module ([Modules — aggregates belong to a module](../core-concepts/modules.md#aggregates-belong-to-a-module)). |
+| `create:repository` | `modules/<Module>/Infrastructure/Persistence/<Name>Repository.ts` | A table repository over the app's shared `TableRepository` base; `--table` (`-t`) names the table it persists ([The `--table` option](#the---table-option)). Without `--table` the file names a placeholder `table` under a TODO to import it, and does not compile until that is done. `--shared` targets `shared/Infrastructure/Persistence/`. The names `TableRepository` and `AggregateRepository` are refused, since the class would shadow the shared base it extends. A comment in the file gives the two steps that turn it into an aggregate repository. `--aggregate` writes one from the start, over the shared `AggregateRepository`: it maps rows to the root named after the repository (`CalendarEventRepository` maps `CalendarEvent`, imported from the module's `Domain/Entities/`), with `toDomain()` and `toRow()` left as TODOs. It cannot be combined with `--shared`, since an aggregate always belongs to a module ([Modules — aggregates belong to a module](../core-concepts/modules.md#aggregates-belong-to-a-module)). |
+| `create:resource` | `modules/<Module>/Interface/Resources/<Name>Resource.ts` | An API resource extending `Resource` from `voltis/http`, whose `toJson()` names the fields a response carries, left as a TODO. With `--table` (`-t`), its input is the table's row — `type CalendarEventRow = InferRow<typeof calendarEvents>` ([The `--table` option](#the---table-option)); without, it is a placeholder alias over `object` named after the resource (`type CalendarEvent = object`), which a TODO says to replace with the type it shapes: a DTO, a domain object or a row. A resource belongs to a module, like a controller, so there is no `--shared`. A name whose input alias would be one the file imports (`resource-resource`, or `infer` with `--table`) is refused. |
 
 A successful run prints `<Label> created: <path>` — `Command created: modules/Calendar/Interface/Commands/SyncCalendarCommand.ts` — and then what to do next, where there is something:
 
 - `create:command` prints the command that runs the new command, under `Next, run:`.
-- `create:controller`, `create:facade`, `create:table` and `create:repository` print instructions under `Next steps:` — register a route for the controller; replace the facade's service alias and bind the facade; declare the table's columns, import the declaration where it is queried, and check it with `schema:validate`; inject the repository where its rows are read or written, and stage changes for `this.commit()` to write — after importing the table, without `--table`, or with it, after running the printed `create:table` command when the declaration does not exist yet; with `--aggregate`, creating the root when its file does not exist yet and writing the mapping come first too.
+- `create:controller`, `create:facade`, `create:table`, `create:repository` and `create:resource` print instructions under `Next steps:`:
+  - the controller: register a route for it;
+  - the facade: replace its service alias and bind it;
+  - the table: declare its columns, import the declaration where it is queried, and check it with `schema:validate`;
+  - the repository: inject it where its rows are read or written, and stage changes for `this.commit()` to write — after importing the table, without `--table`, or with it, after running the printed `create:table` command while the declaration is missing; with `--aggregate`, creating the root while its file is missing, and writing the mapping, come first too;
+  - the resource: name its fields in `toJson()`, and return it from a controller with `make()` or `collection()` — after replacing its placeholder alias, without `--table`, or with it, after running the printed `create:table` command while the declaration is missing.
 - `create:middleware` and `create:request` print the path alone.
 
 A generated command is live immediately — discovery picks it up on the next `voltis` invocation, no registration:
@@ -49,6 +56,15 @@ A generated command is live immediately — discovery picks it up on the next `v
 $ bun voltis create:command Demo --module=Calendar
 $ bun voltis calendar:demo
 ```
+
+### The `--table` option
+
+`create:repository` and `create:resource` take `--table` (`-t`): the table the file persists or shapes, named as `create:table` was given it, in any case.
+
+- **It imports the declaration `create:table` writes.** `--table=calendar-events` imports `calendarEvents` from `Infrastructure/Persistence/Schema/CalendarEventsTable`, so the file compiles once that declaration exists.
+- **From the module's own `Schema/`, or the shared tree's.** A module imports its own declaration of the table. When only `shared/Infrastructure/Persistence/Schema/` declares it — a table no single module owns — the module imports that one instead, rather than declaring the table a second time. A shared target only ever imports from the shared tree.
+- **A missing declaration gets a step.** While the declaration does not exist, the next steps lead with the `create:table` command that writes it: `bun voltis create:table CalendarEvents -m Calendar`, or `--shared`. The table is named as its file will carry it (`CalendarEvents`, `HTTPLog`), whatever spelling `--table` was given, and a module name a shell would split is single-quoted.
+- **Refused before the module prompt**, with `InvalidGeneratorNameError`: a value that names no table, and one whose declaration `create:table` would refuse — see [A name that cannot become a class](#a-name-that-cannot-become-a-class).
 
 ## When a generator refuses
 
@@ -79,8 +95,9 @@ To derive a class name, every character other than an ASCII letter or digit sepa
 | `create:table` only: the export would be a reserved word or one of the file's own imports (`class`, `NULL`, `timestamps`) | `'<name>' would export the declaration as '<const>', which is a reserved word or one of the identifiers the generated file imports. Name the table itself (e.g. 'Classes' or 'ClassRooms').` |
 | `create:repository` only: the class would be a shared repository base (`TableRepository`, `aggregate`) | `'<name>' would name the class <Class>, a base every repository extends. Name the repository after what it persists (e.g. 'Tag' becomes TagRepository).` |
 | `create:repository --aggregate` only: the root would collide with one of the file's imports (`infer-row`) | `With --aggregate it would map the root <Root>, a name the generated file already imports. Name the repository after the root it maps (e.g. 'Order' becomes OrderRepository over Order).` |
-| `create:repository` only: `--table` names no table (`2fast`, `table`) | `--table takes the name of one table as create:table was given it: letters, digits, dashes or underscores, starting with a letter, and more than the word 'table' itself (e.g. --table=tags or --table=calendar-events).` |
-| `create:repository` only: `--table` names a table `create:table` would refuse (`class`, `NULL`) | `--table '<name>' names a table create:table would refuse: its declaration would export '<const>', a reserved word or an identifier its file imports.` |
+| `create:resource` only: the input alias would be one of the file's imports (`resource-resource`, or `infer` with `--table`) | `The resource's input would be named <Type>, a name the generated file already imports. Name the resource after what it shapes (e.g. 'CalendarEvent' becomes CalendarEventResource).` |
+| `create:repository` and `create:resource`: `--table` names no table (`2fast`, `table`) | `--table takes the name of one table as create:table was given it: letters, digits, dashes or underscores, starting with a letter, and more than the word 'table' itself (e.g. --table=tags or --table=calendar-events).` |
+| `create:repository` and `create:resource`: `--table` names a table `create:table` would refuse (`class`, `NULL`) | `--table '<name>' names a table create:table would refuse: its declaration would export '<const>', a reserved word or an identifier its file imports.` |
 
 The class is exported from `voltis/console`, so a custom generator's own name rules throw it with a guidance of their own — see [the worked example](#a-worked-example).
 
@@ -118,17 +135,17 @@ and may override the rest:
 | Member | Default | Override it to |
 | --- | --- | --- |
 | `stubTokens(className, targetModuleName, rawInputValues)` | `{ className }` | add template tokens — spread `super.stubTokens(...)` into the result |
-| `assertUsableOptions(className, rawInputValues)` | accepts every value | refuse, by throwing, an option value the stub cannot be written from, alone or beside the class name — `create:repository` refuses a `--table` value, and `--aggregate` beside `--shared` or over a root its file imports, this way |
+| `assertUsableOptions(className, rawInputValues)` | accepts every value | refuse, by throwing, an option value the stub cannot be written from, alone or beside the class name — `create:repository` and `create:resource` refuse a `--table` value this way, `create:repository` also `--aggregate` beside `--shared` or over a root its file imports, and `create:resource` an input alias its file imports |
 | `supportsSharedTarget()` | `false` | accept `--shared` |
 | `nextSteps(className, targetModuleName, rawInputValues)` | no steps | list what to do once the file is written |
-| `nextStepsLead()` | `Next, run:` | lead instructions rather than shell commands — `create:controller`, `create:facade`, `create:table` and `create:repository` return `Next steps:` |
+| `nextStepsLead()` | `Next, run:` | lead instructions rather than shell commands — `create:controller`, `create:facade`, `create:table`, `create:repository` and `create:resource` return `Next steps:` |
 | `deriveClassName(rawName)` | the [name rules](#a-name-that-cannot-become-a-class) | add a rule of the generator's own: call `super.deriveClassName(rawName)` first, then throw `InvalidGeneratorNameError` with a `guidance` — `create:table` refuses reserved export names this way, and `create:repository` the shared bases' names |
 
-These protected helpers serve stubs:
+These helpers serve stubs:
 
-- `deriveKebabName(className)` suggests a CLI name: `SendEmailsCommand` becomes `send-emails`.
-- `Generator.classNameFrom(rawName, suffix)` applies the [name rules](#a-name-that-cannot-become-a-class) under another suffix, for a stub that names a second artefact — `create:repository --table` names a declaration's file with the `Table` suffix, as `create:table` does.
-- `Generator.escapeForSingleQuotedLiteral(rawValue)` escapes backslashes, single quotes and line breaks, for a value read from disk that a stub writes inside a single-quoted literal — a module directory's name is not guaranteed to be quotable.
+- `deriveKebabName(className)`, protected, suggests a CLI name: `SendEmailsCommand` becomes `send-emails`.
+- `Generator.classNameFrom(rawName, suffix)`, public, applies the [name rules](#a-name-that-cannot-become-a-class) under another suffix, for naming a second artefact — `--table` names a declaration's file with the `Table` suffix, as `create:table` does.
+- `Generator.escapeForSingleQuotedLiteral(rawValue)`, protected, escapes backslashes, single quotes and line breaks, for a value read from disk that a stub writes inside a single-quoted literal — a module directory's name is not guaranteed to be quotable.
 
 `stubTemplate()`, `assertUsableOptions()`, `stubTokens()` and `nextSteps()` receive the parsed input values, typed `ParsedArgumentValues` (`import type { ParsedArgumentValues } from 'voltis/console'`). A generator whose stub, tokens or steps vary by option reads them there; one without options omits the parameter. A `{{ token }}` in the stub with no value in `stubTokens()` fails the run with `StubRenderingError` rather than writing a broken file.
 
