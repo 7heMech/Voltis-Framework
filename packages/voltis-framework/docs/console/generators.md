@@ -10,6 +10,7 @@ bun voltis create:facade Visit -m Calendar --request-scoped --helper
 bun voltis create:middleware RateLimit -m Api
 bun voltis create:request StoreLinkRequest -m Links
 bun voltis create:table CalendarEvents -m Calendar
+bun voltis create:repository CalendarEvent -m Calendar --table=CalendarEvents
 ```
 
 ## The shared surface
@@ -33,12 +34,13 @@ Generators run on the bootless tier — they need a Voltis app root (fails loudl
 | `create:facade` | `modules/<Module>/Interface/Facades/<Name>.ts` | A slot-backed static facade with a **plain** class name (`Cart`, never `CartFacade` — the empty suffix is deliberate). Accepts `--shared` for `shared/Interface/Facades/`, `--helper` to co-export the camelCase helper twin, and `--request-scoped` to emit the per-request family (a recipe-bound facade resolving through the request scope) instead of the singleton one. See [Facades & Helpers](../core-concepts/facades-and-helpers.md). |
 | `create:middleware` | `modules/<Module>/Interface/Middleware/<Name>Middleware.ts` | The standard middleware shape. |
 | `create:request` | `modules/<Module>/Interface/Requests/<Name>Request.ts` | Extends `RequestValidation` with an example `v.schema`. |
-| `create:table` | `modules/<Module>/Infrastructure/Persistence/Schema/<Name>Table.ts` | A `table()` declaration exporting a camelCase reference over the snake-cased table name, with an `idPrimaryKey()` and `timestamps()` under the table's `timestamps: true` option; `--uuid` swaps in `uuidPrimaryKey()`, `--shared` targets `shared/Infrastructure/Persistence/Schema/`. Its `name` is the table's: `CalendarEvents` and `calendar-events` both declare `'calendar_events'` and export `calendarEvents`, and a leading acronym is lowered as one word (`HTTPLog` exports `httpLog` over `'http_log'`). A name whose export would be a reserved word, or one of the identifiers the file imports (`table`, `idPrimaryKey`, `uuidPrimaryKey`, `timestamps`), is refused. The one generator that targets a layer other than `Interface/` — see [Schema files](../database/schema/schema-files.md#createtable). |
+| `create:table` | `modules/<Module>/Infrastructure/Persistence/Schema/<Name>Table.ts` | A `table()` declaration exporting a camelCase reference over the snake-cased table name, with an `idPrimaryKey()` and `timestamps()` under the table's `timestamps: true` option; `--uuid` swaps in `uuidPrimaryKey()`, `--shared` targets `shared/Infrastructure/Persistence/Schema/`. Its `name` is the table's: `CalendarEvents` and `calendar-events` both declare `'calendar_events'` and export `calendarEvents`, and a leading acronym is lowered as one word (`HTTPLog` exports `httpLog` over `'http_log'`). A name whose export would be a reserved word, or one of the identifiers the file imports (`table`, `idPrimaryKey`, `uuidPrimaryKey`, `timestamps`), is refused. See [Schema files](../database/schema/schema-files.md#createtable). |
+| `create:repository` | `modules/<Module>/Infrastructure/Persistence/<Name>Repository.ts` | A table repository over the app's shared `TableRepository` base. `--table` (`-t`) names the table it persists, as `create:table` was given it, and the file imports that table's declaration from the same tree's `Schema/` — `--table=calendar-events` imports `calendarEvents` from `CalendarEventsTable` — so it compiles once the declaration exists; until it does, the next steps lead with the `create:table` command that writes it. Without `--table` the file names a placeholder `table` under a TODO to import it, and does not compile until that is done. `--shared` targets `shared/Infrastructure/Persistence/`. The names `TableRepository` and `AggregateRepository` are refused, since the class would shadow the shared base it extends, and so is a `--table` value whose declaration `create:table` would refuse. A comment in the file gives the two steps that turn it into an aggregate repository. |
 
 A successful run prints `<Label> created: <path>` — `Command created: modules/Calendar/Interface/Commands/SyncCalendarCommand.ts` — and then what to do next, where there is something:
 
 - `create:command` prints the command that runs the new command, under `Next, run:`.
-- `create:controller`, `create:facade` and `create:table` print instructions under `Next steps:` — register a route for the controller; replace the facade's service alias and bind the facade; declare the table's columns, import the declaration where it is queried, and check it with `schema:validate`.
+- `create:controller`, `create:facade`, `create:table` and `create:repository` print instructions under `Next steps:` — register a route for the controller; replace the facade's service alias and bind the facade; declare the table's columns, import the declaration where it is queried, and check it with `schema:validate`; inject the repository where its rows are read or written, and stage changes for `this.commit()` to write — after importing the table, without `--table`, or with it, after running the printed `create:table` command when the declaration does not exist yet.
 - `create:middleware` and `create:request` print the path alone.
 
 A generated command is live immediately — discovery picks it up on the next `voltis` invocation, no registration:
@@ -67,13 +69,16 @@ A refused run writes no file. The framework's generators run bootless, so the [d
 
 ### A name that cannot become a class
 
-To derive a class name, every character other than an ASCII letter or digit separates words, then each word's first letter is upper-cased and the words are joined — `send_emails`, `send emails!` and `sendEmails` all derive `SendEmails`. `InvalidGeneratorNameError` refuses a name when the result is not an identifier, or when nothing but the artefact word is left. Its message is `Cannot derive a class name from '<name>'.`, followed by one guidance per cause:
+To derive a class name, every character other than an ASCII letter or digit separates words, then each word's first letter is upper-cased and the words are joined — `send_emails`, `send emails!` and `sendEmails` all derive `SendEmails`. `InvalidGeneratorNameError` refuses a name when the result is not an identifier, or when nothing but the artefact word is left. Its message is `Cannot derive a class name from '<name>'.`, followed by one guidance per cause; for a `--table` cause, `<name>` is the `--table` value:
 
 | Cause | Guidance |
 | --- | --- |
 | Nothing is left, or the result starts with a digit (`!!!`, `🙂`, `2fast`) | `Use letters, digits, dashes, or underscores, starting with a letter (e.g. 'SendEmails' or 'send-emails').` |
 | The name is only the artefact word (`command`, `Middleware`) | `'<name>' names only the artefact type — nothing remains once the '<Suffix>' suffix is applied. Name the thing itself (e.g. 'SyncOrders' becomes SyncOrders<Suffix>).` |
 | `create:table` only: the export would be a reserved word or one of the file's own imports (`class`, `NULL`, `timestamps`) | `'<name>' would export the declaration as '<const>', which is a reserved word or one of the identifiers the generated file imports. Name the table itself (e.g. 'Classes' or 'ClassRooms').` |
+| `create:repository` only: the class would be a shared repository base (`TableRepository`, `aggregate`) | `'<name>' would name the class <Class>, a base every repository extends. Name the repository after what it persists (e.g. 'Tag' becomes TagRepository).` |
+| `create:repository` only: `--table` names no table (`2fast`, `table`) | `--table takes the name of one table as create:table was given it: letters, digits, dashes or underscores, starting with a letter, and more than the word 'table' itself (e.g. --table=tags or --table=calendar-events).` |
+| `create:repository` only: `--table` names a table `create:table` would refuse (`class`, `NULL`) | `--table '<name>' names a table create:table would refuse: its declaration would export '<const>', a reserved word or an identifier its file imports.` |
 
 The class is exported from `voltis/console`, so a custom generator's own name rules throw it with a guidance of their own — see [the worked example](#a-worked-example).
 
@@ -86,7 +91,7 @@ The class is exported from `voltis/console`, so a custom generator's own name ru
 `handle()` belongs to the base, and runs the same steps for every generator:
 
 1. Checks the working directory is a Voltis app root.
-2. Derives the class name from the `name` argument, through `deriveClassName()`.
+2. Derives the class name from the `name` argument, through `deriveClassName()`, then refuses any option value the stub cannot be written from, through `assertUsableOptions()` — both before a module is resolved, so a bad value never waits behind the module prompt.
 3. Resolves the target: the shared tree with `--shared` where supported, otherwise `--module`, the only module, or a prompt.
 4. Renders the stub: `stubTemplate()`, filled from `stubTokens()`.
 5. Runs the `Creating directories` and `Writing <path>` tasks. The write is an exclusive create, so an existing file fails it and stays untouched; `--force` makes it a plain write.
@@ -110,15 +115,20 @@ and may override the rest:
 
 | Member | Default | Override it to |
 | --- | --- | --- |
-| `stubTokens(className, targetModuleName)` | `{ className }` | add template tokens — spread `super.stubTokens(...)` into the result |
+| `stubTokens(className, targetModuleName, rawInputValues)` | `{ className }` | add template tokens — spread `super.stubTokens(...)` into the result |
+| `assertUsableOptions(rawInputValues)` | accepts every value | refuse, by throwing, an option value the stub cannot be written from — `create:repository` refuses a `--table` value this way |
 | `supportsSharedTarget()` | `false` | accept `--shared` |
 | `nextSteps(className, targetModuleName, rawInputValues)` | no steps | list what to do once the file is written |
-| `nextStepsLead()` | `Next, run:` | lead instructions rather than shell commands — `create:controller`, `create:facade` and `create:table` return `Next steps:` |
-| `deriveClassName(rawName)` | the [name rules](#a-name-that-cannot-become-a-class) | add a rule of the generator's own: call `super.deriveClassName(rawName)` first, then throw `InvalidGeneratorNameError` with a `guidance` — `create:table` refuses reserved export names this way |
+| `nextStepsLead()` | `Next, run:` | lead instructions rather than shell commands — `create:controller`, `create:facade`, `create:table` and `create:repository` return `Next steps:` |
+| `deriveClassName(rawName)` | the [name rules](#a-name-that-cannot-become-a-class) | add a rule of the generator's own: call `super.deriveClassName(rawName)` first, then throw `InvalidGeneratorNameError` with a `guidance` — `create:table` refuses reserved export names this way, and `create:repository` the shared bases' names |
 
-`deriveKebabName(className)` is a protected helper for a CLI-name suggestion: `SendEmailsCommand` becomes `send-emails`.
+These protected helpers serve stubs:
 
-`stubTemplate()` and `nextSteps()` receive the parsed input values, typed `ParsedArgumentValues` (`import type { ParsedArgumentValues } from 'voltis/console'`). A generator whose stub or steps vary by flag reads them there; one without flags omits the parameter. A `{{ token }}` in the stub with no value in `stubTokens()` fails the run with `StubRenderingError` rather than writing a broken file.
+- `deriveKebabName(className)` suggests a CLI name: `SendEmailsCommand` becomes `send-emails`.
+- `Generator.classNameFrom(rawName, suffix)` applies the [name rules](#a-name-that-cannot-become-a-class) under another suffix, for a stub that names a second artefact — `create:repository --table` names a declaration's file with the `Table` suffix, as `create:table` does.
+- `Generator.escapeForSingleQuotedLiteral(rawValue)` escapes backslashes, single quotes and line breaks, for a value read from disk that a stub writes inside a single-quoted literal — a module directory's name is not guaranteed to be quotable.
+
+`stubTemplate()`, `assertUsableOptions()`, `stubTokens()` and `nextSteps()` receive the parsed input values, typed `ParsedArgumentValues` (`import type { ParsedArgumentValues } from 'voltis/console'`). A generator whose stub, tokens or steps vary by option reads them there; one without options omits the parameter. A `{{ token }}` in the stub with no value in `stubTokens()` fails the run with `StubRenderingError` rather than writing a broken file.
 
 ### A worked example
 

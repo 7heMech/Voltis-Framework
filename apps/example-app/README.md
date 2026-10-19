@@ -82,8 +82,12 @@ apps/example-app/
 ├── shared/                   Cross-module primitives. Only things used by multiple modules live here.
 │   ├── SharedModule.ts       Entry point for the shared module — auto-discovered alongside feature modules
 │   ├── Application/
-│   │   └── Jobs/
-│   │       └── Job.ts        Base class for queued/background jobs
+│   │   ├── Handlers/
+│   │   │   └── Handler.ts    Base for handlers — carries out one action or answers one query
+│   │   ├── Jobs/
+│   │   │   └── Job.ts        Base class for queued/background jobs
+│   │   └── Services/
+│   │       └── Service.ts    Base for application services — coordination that is neither a domain rule nor an adapter
 │   ├── Domain/
 │   │   ├── Entity.ts         Base for all domain entities — has an id, equals()
 │   │   ├── ValueObject.ts    Base for value objects — immutable, self-validating, no id
@@ -91,8 +95,9 @@ apps/example-app/
 │   │   └── DomainEvent.ts    Base for domain events raised by aggregates
 │   ├── Infrastructure/
 │   │   └── Persistence/
-│   │       ├── Repository.ts App-level base repository — holds the table reference, declares toDomain / toRow (the voltis/database base lands with the ORM phase)
-│   │       └── Schema/       Shared table() declarations, scanned by schema:validate like a module's
+│   │       ├── AggregateRepository.ts  App-level base for repositories that map rows to aggregate roots (toDomain / toRow)
+│   │       ├── TableRepository.ts      App-level base for repositories that hand back a table's rows as tracked objects
+│   │       └── Schema/                 Shared table() declarations, scanned by schema:validate like a module's
 │   └── Interface/
 │       ├── Commands/
 │       │   └── ConsoleCommand.ts        Base class for CLI commands
@@ -162,7 +167,7 @@ modules/Calendar/
 │   │   │   └── CalendarEventRepositoryInterface.ts   Interface the Application layer depends on
 │   │   ├── Schema/
 │   │   │   └── CalendarEventsTable.ts     table() declaration — the row type is InferRow<typeof calendarEvents>
-│   │   ├── CalendarEventRepository.ts         Database implementation — a stub until the ORM phase
+│   │   ├── CalendarEventRepository.ts         Database implementation over AggregateRepository — its mappings still TODO, and not yet bound
 │   │   └── InMemoryCalendarEventRepository.ts  In-memory implementation for testing
 │   ├── Providers/
 │   │   └── CalendarServiceProvider.ts  Composition root for the module's interface→concrete bindings
@@ -268,17 +273,17 @@ Domain events decouple reactions from the action itself. The entity knows nothin
 
 ### Repository pattern
 
-All repositories follow a fixed inheritance chain:
+All repositories follow a fixed inheritance chain, in one of two tiers:
 
 ```
-voltis/database Repository           ←  findById, save, delete, all — lands with the ORM phase
+voltis/database AggregateRepository / TableRepository   ←  finders, staging, and the commit that writes what was staged
         ↓
-shared/Infrastructure/Persistence/Repository  ←  holds the table reference, declares toDomain / toRow
+shared/Infrastructure/Persistence/AggregateRepository / TableRepository   ←  the app's own bases
         ↓
-CalendarEventRepository              ←  holds calendarEvents, implements toDomain + toRow
+CalendarEventRepository   ←  an AggregateRepository over calendarEvents, mapping rows to CalendarEvent roots: toDomain + toRow
 ```
 
-Concrete repositories never import from `voltis/database` directly. They always extend the shared app base. This gives you one place to add app-wide behaviour like soft deletes or multi-tenancy.
+A `TableRepository` hands back a table's rows as tracked objects in the declared shape; an `AggregateRepository` maps each row to a domain aggregate root and back. Concrete repositories never extend a `voltis/database` class directly — they extend the shared app base, which gives you one place for behaviour every repository in the app shares. `bun voltis create:repository <Name> -m <Module> --table=<table>` scaffolds a table repository.
 
 The in-memory repository (`InMemoryCalendarEventRepository`) implements the interface directly — it has no database infrastructure and stores `CalendarEvent` objects in a plain Map.
 

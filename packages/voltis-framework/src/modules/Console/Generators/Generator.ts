@@ -18,7 +18,9 @@ import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/Parse
  * 1. assert the working directory is a Voltis app root (fail loud
  *    otherwise);
  * 2. derive a PascalCase class name with the artefact's suffix from
- *    the raw name argument;
+ *    the raw name argument, and refuse any option value the stub
+ *    cannot be written from — both before a module is resolved, so a
+ *    bad value never waits behind the module prompt;
  * 3. resolve the target module — `--module=<Name>`, the only module
  *    when exactly one exists, or an interactive pick (`--shared`
  *    targets the shared tree for generators that support it), and
@@ -63,11 +65,29 @@ export abstract class Generator extends Command
     /**
      * Token map for the stub. The base supplies `className`; override
      * to add artefact-specific tokens (call `super.stubTokens(...)`
-     * and spread).
+     * and spread). Receives the parsed input too, for a generator whose
+     * options add tokens (`create:repository --table`).
      */
-    protected stubTokens(className: string, _targetModuleName: string | null): Readonly<Record<string, string>>
+    protected stubTokens(
+        className: string,
+        _targetModuleName: string | null,
+        _rawInputValues?: ParsedArgumentValues
+    ): Readonly<Record<string, string>>
     {
         return { className: className };
+    }
+
+    /**
+     * Refuses an option value the stub cannot be written from, by
+     * throwing. Runs right after the name argument is turned into a
+     * class name and before a module is resolved, so a generator whose
+     * options feed its stub (`create:repository --table`) refuses a bad
+     * value before prompting for the module. The default accepts every
+     * value.
+     */
+    protected assertUsableOptions(_rawInputValues: ParsedArgumentValues): void
+    {
+        // Generators whose options feed no stub token have nothing to refuse.
     }
 
     /** Whether `--shared` may target the shared tree's equivalent of `targetDirectory()` (off by default). */
@@ -115,6 +135,8 @@ export abstract class Generator extends Command
 
         const className = this.deriveClassName(rawName);
 
+        this.assertUsableOptions(rawValues);
+
         const targetModuleName = useSharedTarget
             ? null
             : await this.resolveTargetModule(rawValues.module, pathResolver);
@@ -129,7 +151,7 @@ export abstract class Generator extends Command
         const targetRelativePath = this.io.sanitise(pathResolver.relativeToBase(targetAbsolutePath));
         const renderedStub = this.stubRenderer.render(
             this.stubTemplate(rawValues),
-            this.stubTokens(className, targetModuleName)
+            this.stubTokens(className, targetModuleName, rawValues)
         );
 
         await this.io.tasks([
@@ -190,6 +212,17 @@ export abstract class Generator extends Command
      */
     protected deriveClassName(rawName: string): string
     {
+        return Generator.classNameFrom(rawName, this.classNameSuffix());
+    }
+
+    /**
+     * The class-style name `deriveClassName()` gives `rawName` under
+     * `suffix` — for a generator that names a second artefact by
+     * another generator's rule, as `create:repository --table` names a
+     * declaration the way `create:table` does.
+     */
+    protected static classNameFrom(rawName: string, suffix: string): string
+    {
         const nameParts = rawName
             .split(/[^A-Za-z0-9]+/)
             .filter((part) => part.length > 0)
@@ -201,8 +234,6 @@ export abstract class Generator extends Command
         {
             throw new InvalidGeneratorNameError(rawName);
         }
-
-        const suffix = this.classNameSuffix();
 
         // A name that reduces to the artefact suffix alone ('command',
         // 'Middleware') would generate a class named after its own kind:
@@ -219,6 +250,21 @@ export abstract class Generator extends Command
         }
 
         return joinedName.endsWith(suffix) ? joinedName : `${joinedName}${suffix}`;
+    }
+
+    /**
+     * `rawValue` escaped for a single-quoted string literal in a stub —
+     * backslashes, single quotes and line breaks — so a value read from
+     * disk, such as a module directory's name, which is not guaranteed
+     * to be quotable, always emits a literal that parses.
+     */
+    protected static escapeForSingleQuotedLiteral(rawValue: string): string
+    {
+        return rawValue
+            .replace(/\\/g, "\\\\")
+            .replace(/'/g, "\\'")
+            .replace(/\n/g, "\\n")
+            .replace(/\r/g, "\\r");
     }
 
     /**

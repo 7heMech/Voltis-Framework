@@ -111,27 +111,33 @@ const members = await db().from(users)
 ## How declarations fit the framework
 
 - **The query builder** types every query from the declarations: each column carries the operators of its family, and each row arrives in the declared shape. See [Query builder](../query-builder/index.md).
-- **Repositories** map a table's row to and from a domain entity. The app's own base, `shared/Infrastructure/Persistence/Repository.ts`, is `abstract class Repository<EntityType, RowType>`: it declares a `table` reference and the `toDomain` / `toRow` pair, and a concrete repository fills them in over the row the declaration infers. The framework's own repository base, with `findById`, `save`, `delete` and `all`, is *coming soon* with the ORM.
+- **Repositories** read and write a table's rows through the ORM. A concrete repository extends one of the app's two shared bases in `shared/Infrastructure/Persistence/`, each over the framework's own from `voltis/database`, and names the declaration it persists in its `table` field. A `TableRepository` hands back the table's rows as tracked objects in the declared shape — `bun voltis create:repository` scaffolds one — and an `AggregateRepository` maps each row to a domain aggregate root and back, through `toDomain()` and `toRow()`.
 
   ```typescript
-  // Illustrative — assumes a User entity with a reconstitute() factory, and the users table above
-  import { Repository } from '@shared/Infrastructure/Persistence/Repository';
-  import type { InferRow } from 'voltis/database';
+  // Illustrative — assumes a User aggregate root with a reconstitute() factory, and the tables above
+  import { AggregateRepository } from '@shared/Infrastructure/Persistence/AggregateRepository';
+  import { TableRepository } from '@shared/Infrastructure/Persistence/TableRepository';
+  import type { InferInsert, InferRow } from 'voltis/database';
 
-  type UserRow = InferRow<typeof users>;
+  // A team is read and written as its row.
+  export class TeamRepository extends TableRepository<typeof teams>
+  {
+      protected readonly table = teams;
+  }
 
-  export class UserRepository extends Repository<User, UserRow>
+  // A user is read as a User, and written back as its row.
+  export class UserRepository extends AggregateRepository<typeof users, User>
   {
       protected readonly table = users;
 
-      protected toDomain(row: UserRow): User
+      protected toDomain(row: InferRow<typeof users>): User
       {
           return User.reconstitute(row.id, row.email, row.plan);
       }
 
-      protected toRow(user: User): UserRow
+      protected toRow(user: User): InferInsert<typeof users>
       {
-          // … the entity's fields, back under the row's property names
+          // … the root's fields, back under the row's property names
       }
   }
   ```

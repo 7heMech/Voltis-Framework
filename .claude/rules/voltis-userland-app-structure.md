@@ -26,12 +26,17 @@ config/
 env.schema.ts         ← typed env declarations, validated at boot
 shared/
   Application/
+    Handlers/
+      Handler.ts      ← shared base class for handlers (voltis/application's Handler)
     Jobs/
       Job.ts          ← shared base class for queued/background jobs
+    Services/
+      Service.ts      ← shared base class for application services (voltis/application's Service)
   Domain/             ← Entity, ValueObject, AggregateRoot, DomainEvent
   Infrastructure/
     Persistence/
-      Repository.ts   ← app-level base: holds the table reference, declares toDomain / toRow
+      AggregateRepository.ts ← app-level base for repositories that map rows to aggregate roots (toDomain / toRow)
+      TableRepository.ts     ← app-level base for repositories that hand back a table's rows as tracked objects
       Schema/         ← table() declarations no single module owns (create:table --shared), scanned by schema:validate
   Interface/
     Commands/
@@ -80,7 +85,7 @@ modules/Calendar/
     Persistence/
       Contracts/                 ← repository interfaces (co-located with implementations)
       Schema/                    ← table() declarations, one <Name>Table.ts per table (create:table) — THE place tables are declared
-      <Name>Repository.ts
+      <Name>Repository.ts        ← a table or aggregate repository over a Schema/ declaration (create:repository scaffolds a table one)
       InMemory<Name>Repository.ts
     Services/
       Contracts/                 ← service interfaces (co-located with implementations)
@@ -182,17 +187,20 @@ export class SyncCalendarJob extends Job
 
 ## Repository pattern
 
-Inheritance chain (always followed, no exceptions):
+Inheritance chain (always followed, no exceptions), in one of two tiers:
 
 ```
-shared/Infrastructure/Persistence/Repository   ← holds the table reference, abstract toDomain / toRow
+voltis/database TableRepository / AggregateRepository   ← the framework bases: finders, staging, the commit
         ↓ extends
-CalendarEventRepository              ← holds calendarEvents, implements toDomain / toRow over InferRow<typeof calendarEvents>
+shared/Infrastructure/Persistence/TableRepository / AggregateRepository   ← the app's own bases, forwarding every generic
+        ↓ extends
+CalendarEventRepository   ← an AggregateRepository over calendarEvents, implementing toDomain / toRow
 ```
 
-The framework base with `findById` / `save` / `delete` / `all` lands with the ORM phase and slots in above the shared base; until then the shared base is the top of the chain.
+- **Tier 1, `TableRepository<typeof table>`** hands back the table's rows as tracked objects in the declared shape. `bun voltis create:repository <Name> --table=<table>` scaffolds one.
+- **Tier 2, `AggregateRepository<typeof table, Root, Parts>`** maps each row to an aggregate root and back through `toDomain` / `toRow`, with the parts the root owns.
 
-Concrete repos always extend `@shared/Infrastructure/Persistence/Repository`, never a `voltis/database` class directly; from `voltis/database` they import only types, such as `InferRow`.
+Concrete repos always extend the shared base of their tier (`@shared/Infrastructure/Persistence/TableRepository` or `AggregateRepository`), never a `voltis/database` class directly. From `voltis/database` they import the declaration's types (`InferRow`, `InferInsert`) and the helpers a repository declares with (`relations()` and its kinds, `parts()` and its kinds) — never a base class.
 
 ## Import aliases
 
@@ -251,7 +259,7 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - **Application Service** — application-layer coordination that is neither a domain rule nor an infrastructure adapter: per-request/per-invocation state holders (a unit of work, the current visit — the natural backing for a request-scoped facade) and orchestration shared by several handlers that does not merit a Command/Query pair. Lives in `Application/Services/`. May depend on domain types and repository interfaces, never on Infrastructure concrete classes — the standard application-layer constraint. Distinct from **Domain Service** (pure business logic, `Domain/Services/`) and from Infrastructure `Services/` (technical adapters, clients, exporters). The example-app's `CalendarVisit` (behind the `Visit` facade) is the canonical shape.
 - **Domain exception** — signals a business rule violation. Extends `DomainException` from `voltis/exceptions`. Lives in `Domain/Exceptions/`. **Must not import from `voltis/http`** — no status codes, no framework coupling. Translated to an HTTP response at the interface boundary by a `ControllerExceptionHandler` or `HttpExceptionHandler`. The shared base enables catch-all handler registrations: `{ exceptions: [DomainException], handler: AuditHandler }` matches every subclass automatically via prototype-chain dispatch.
 - **Application exception** — signals an application-layer coordination failure (not a domain rule violation). Extends `AppException` from `voltis/exceptions`. Lives in `Application/Exceptions/`. Same rule: no `voltis/http` import. Mapped to HTTP at the interface boundary. `{ exceptions: [AppException], handler: ... }` catches the whole application exception family.
-- **Row** — a table's inferred persistence shape, `InferRow<typeof calendarEvents>`, never a hand-written class. The repository maps it to and from the entity (`toDomain` / `toRow`).
+- **Row** — a table's inferred persistence shape, `InferRow<typeof calendarEvents>`, never a hand-written class. A table repository hands it back as a tracked object; an aggregate repository maps it to and from the entity (`toDomain` / `toRow`).
 - **Model** — the domain model as a layer, the M in MVC: the entities, aggregates and value objects under `Domain/`. Voltis does not require ORM model classes — domain entities and value objects form the application's domain model, while the Schema declarations describe the database structure — so `Model` is never a class suffix.
 - **DTO** — a plain data transfer object used to pass data between layers (e.g. Application to Interface). Has no behaviour, no validation, no domain rules.
 - **Resource** — HTTP/API response transformer, lives in `Interface/Resources/` and is used by controllers to shape response payloads. Resources are not frontend assets and must not contain business logic.

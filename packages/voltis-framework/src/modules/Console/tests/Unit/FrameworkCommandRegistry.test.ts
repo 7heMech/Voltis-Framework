@@ -45,6 +45,7 @@ const expectedTiersByCommandName: ReadonlyMap<string, FrameworkCommandTier> = ne
     ["create:middleware", FrameworkCommandTier.Bootless],
     ["create:request", FrameworkCommandTier.Bootless],
     ["create:table", FrameworkCommandTier.Bootless],
+    ["create:repository", FrameworkCommandTier.Bootless],
     // schema:validate imports the app's schema files bootless, and
     // reports a file that needs a booted app rather than booting one.
     ["schema:validate", FrameworkCommandTier.Bootless],
