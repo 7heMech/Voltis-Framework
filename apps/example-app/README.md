@@ -285,6 +285,8 @@ CalendarEventRepository   ←  an AggregateRepository over calendarEvents, mappi
 
 A `TableRepository` hands back a table's rows as tracked objects in the declared shape; an `AggregateRepository` maps each row to a domain aggregate root and back. Concrete repositories never extend a `voltis/database` class directly — they extend the shared app base, which gives you one place for behaviour every repository in the app shares. `bun voltis create:repository <Name> -m <Module> --table=<table>` scaffolds a table repository, and `--aggregate` an aggregate one.
 
+Aggregates always belong to a module: the shared tree holds the bases they extend, never a root of its own. An aggregate several modules need gets a module of its own, and the others refer to it by id — see [Modules — aggregates belong to a module](../../packages/voltis-framework/docs/core-concepts/modules.md#aggregates-belong-to-a-module).
+
 The in-memory repository (`InMemoryCalendarEventRepository`) implements the interface directly — it has no database infrastructure and stores `CalendarEvent` objects in a plain Map.
 
 ### Declaring tables

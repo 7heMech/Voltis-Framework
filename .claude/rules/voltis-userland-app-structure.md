@@ -32,7 +32,7 @@ shared/
       Job.ts          ← shared base class for queued/background jobs
     Services/
       Service.ts      ← shared base class for application services (voltis/application's Service)
-  Domain/             ← Entity, ValueObject, AggregateRoot, DomainEvent
+  Domain/             ← the bases only: Entity, ValueObject, AggregateRoot, DomainEvent (no concrete roots — aggregates belong to a module)
   Infrastructure/
     Persistence/
       AggregateRepository.ts ← app-level base for repositories that map rows to aggregate roots (toDomain / toRow)
@@ -254,6 +254,7 @@ This keeps the contract of "what this app needs to run" visible in one place and
 
 - **Entity** — business rules and behaviour, lives in Domain. Has a unique identity (`id`).
 - **AggregateRoot** — an Entity that acts as the entry point for a cluster of related objects. External code only ever holds a reference to the root, never to its internals directly. Extends `Entity` and holds domain events.
+- **Aggregates belong to a module — there are no shared aggregates.** A root lives in its module's `Domain/Entities/` and its repository in that module's `Infrastructure/Persistence/`; `shared/Domain/` holds only the bases a root extends. An aggregate several modules need gets a module of its own, and the others refer to it by id and read or change it through that module's application services, so its rules keep one owner. A table no single module owns may still live in the shared `Schema/`, with a shared table repository. `create:repository --aggregate` refuses `--shared` for this reason; the decision and its reasoning are in `docs/core-concepts/modules.md` (*Aggregates belong to a module*).
 - **ValueObject** — an immutable, self-validating typed wrapper with no identity (e.g. `EventTitle`, `EventDate`). Two value objects with the same value are considered equal.
 - **Domain Service** — pure domain logic that does not naturally belong on an Entity or ValueObject. Lives in `Domain/Services/` and must not depend on Infrastructure.
 - **Application Service** — application-layer coordination that is neither a domain rule nor an infrastructure adapter: per-request/per-invocation state holders (a unit of work, the current visit — the natural backing for a request-scoped facade) and orchestration shared by several handlers that does not merit a Command/Query pair. Lives in `Application/Services/`. May depend on domain types and repository interfaces, never on Infrastructure concrete classes — the standard application-layer constraint. Distinct from **Domain Service** (pure business logic, `Domain/Services/`) and from Infrastructure `Services/` (technical adapters, clients, exporters). The example-app's `CalendarVisit` (behind the `Visit` facade) is the canonical shape.

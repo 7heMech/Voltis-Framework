@@ -273,6 +273,55 @@ Between them sits the repository. A concrete repository extends one of the app's
 
 `Schema/` is the one place tables are declared — `bun voltis create:table` scaffolds one there ([Schema files](../database/schema/schema-files.md)), and `bun voltis schema:validate` checks every declaration in it against the others ([Validating schemas](../database/schema/validating-schemas.md)). The database itself is kept in step by hand until DDL and migrations ship ([Declaring tables — the database must match the declaration](../database/schema/declaring-tables.md#the-database-must-match-the-declaration)). The whole of it is the [Schema](../database/schema/index.md) section.
 
+### Aggregates belong to a module
+
+An aggregate — its root, the parts it owns, and its repository — belongs to the one module whose rules it carries: the root in that module's `Domain/Entities/`, the repository in its `Infrastructure/Persistence/`. Nothing under `shared/` is an aggregate.
+
+- **Why.** An aggregate is a consistency boundary: one owner holds its rules and is the only code that changes it. Shared between modules, it would have no single owner, and its rules would spread into every module that touched it.
+- **What `shared/` holds instead.** The base classes every module's classes extend — `shared/Domain/AggregateRoot.ts` is the class a root extends, not an aggregate — app-wide wiring such as middleware, and the tables no single module owns.
+- **An aggregate several modules need gets a module of its own** — an `Audit` module for audit entries, say. Other modules refer to it by its id, and read or change it through the owning module's application services, so its rules stay in one place.
+- **A shared table is still fine.** A table no single module owns is declared in `shared/Infrastructure/Persistence/Schema/`, and a table repository reads and writes its rows: `bun voltis create:repository AuditLog --shared --table=audit-log`.
+
+A root that needs another module's aggregate holds that aggregate's id, never the aggregate itself:
+
+```typescript
+// modules/Billing/Domain/Entities/Invoice.ts
+import { Identity } from 'voltis/domain';
+
+import { AggregateRoot } from '@shared/Domain/AggregateRoot';
+
+// Billing's aggregate. The customer belongs to the Customers module, so
+// an invoice holds the customer's id, not the Customer itself.
+export class Invoice extends AggregateRoot<number>
+{
+    // Private, so an invoice is only ever made by the two factories below.
+    private constructor(identity: Identity<number>, private readonly customerId: number)
+    {
+        super(identity);
+    }
+
+    // A new invoice: its id stays pending until the commit that inserts it.
+    public static create(customerId: number): Invoice
+    {
+        return new Invoice(Identity.pending(), customerId);
+    }
+
+    // An invoice loaded from storage, rebuilt by its repository's toDomain().
+    public static reconstitute(id: number, customerId: number): Invoice
+    {
+        return new Invoice(Identity.of(id), customerId);
+    }
+
+    public getCustomerId(): number
+    {
+        return this.customerId;
+    }
+}
+```
+
+`bun voltis create:repository --aggregate` refuses `--shared` for this reason ([Generators](../console/generators.md)).
+
+
 ---
 
 ## What Happens If Module Discovery Fails?
