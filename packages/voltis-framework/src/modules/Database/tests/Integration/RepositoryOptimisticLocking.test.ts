@@ -38,21 +38,19 @@ import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/Ref
  * a rollback puts the version back.
  */
 
-const posts = table("posts", { id: idPrimaryKey(), title: text(), version: integer().default(1), ...softDeletes() }, { softDeletes: true });
-const ledgers = table("ledgers", { id: idPrimaryKey(), name: text(), revision: bigint().default("1") });
-const carts = table("carts", { id: idPrimaryKey(), owner: text(), version: integer().default(1) });
+const posts = table("posts", { id: idPrimaryKey(), title: text(), version: integer().default(1), ...softDeletes() }, { softDeletes: true, versionColumn: true });
+const ledgers = table("ledgers", { id: idPrimaryKey(), name: text(), revision: bigint().default("1") }, { versionColumn: "revision" });
+const carts = table("carts", { id: idPrimaryKey(), owner: text(), version: integer().default(1) }, { versionColumn: true });
 const cartItems = table("cart_items", { id: idPrimaryKey(), cartId: foreignId((): ReferencedColumn => carts.id), sku: text() });
 
 class PostRepository extends TableRepository<typeof posts>
 {
     protected readonly table = posts;
-    protected override readonly versionColumn = posts.version;
 }
 
 class LedgerRepository extends TableRepository<typeof ledgers>
 {
     protected readonly table = ledgers;
-    protected override readonly versionColumn = ledgers.revision;
 }
 
 class CartItem extends Entity<number>
@@ -124,7 +122,6 @@ type CartParts = { readonly items: CartItem[] };
 class CartRepository extends AggregateRepository<typeof carts, Cart, CartParts>
 {
     protected readonly table = carts;
-    protected override readonly versionColumn = carts.version;
 
     protected override readonly parts = parts(carts, {
         items: ownsMany(cartItems, {
@@ -351,7 +348,7 @@ describe("a versioned table repository", () => {
 
             expect(failure).toBeInstanceOf(RepositoryDefinitionError);
             expect((failure as RepositoryDefinitionError).repositoryName).toBe("PostRepository");
-            expect((failure as Error).message).toContain("its versionColumn 'version' holds no integer");
+            expect((failure as Error).message).toContain("its table's versionColumn 'version' holds no integer");
         });
 
         expect(updatesOf(database)).toEqual([]);

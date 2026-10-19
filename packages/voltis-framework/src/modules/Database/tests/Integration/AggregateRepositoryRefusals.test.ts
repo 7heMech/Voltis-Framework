@@ -478,6 +478,60 @@ describe("declarations the commit could not rely on are refused when the reposit
     });
 });
 
+describe("when the declaration checks run", () => {
+    /** What the read raises; `null` when it succeeds. */
+    async function readFailureOf(read: () => Promise<unknown>): Promise<unknown>
+    {
+        try
+        {
+            await read();
+
+            return null;
+        }
+        catch (failure)
+        {
+            return failure;
+        }
+    }
+
+    // Regression: the checks live in the binding, which was built only
+    // once a read tracked a row, so a read over no rows, or outside any
+    // request scope, let a misdeclared repository pass until its first
+    // write.
+    test.each([
+        ["over a table with no rows", true],
+        ["outside any request scope", false],
+    ] as const)("a read %s is refused too, before it sends any SQL", async (_case, runsInRequestScope) => {
+        const database = bindDatabase();
+        const repository = new UndeclaredKeyTranslationRepository();
+        const read = async (): Promise<unknown> => await repository.all();
+        const failure = await readFailureOf(runsInRequestScope ? async () => await runInTestRequestScope(read) : read);
+
+        expect(failure).toBeInstanceOf(RepositoryDefinitionError);
+        expect((failure as Error).message).toContain("covers exactly");
+        expect(database.statements()).toEqual([]);
+    });
+
+    test.each([
+        ["find()", (repository: UndeclaredKeyTranslationRepository) => repository.find(1)],
+        ["findOrFail()", (repository: UndeclaredKeyTranslationRepository) => repository.findOrFail(1)],
+        ["findMany()", (repository: UndeclaredKeyTranslationRepository) => repository.findMany([1, 2])],
+        ["findMany() of no keys, which sends no query", (repository: UndeclaredKeyTranslationRepository) => repository.findMany([])],
+    ] as const)("%s is refused before it sends any SQL", async (_case, read) => {
+        const database = bindDatabase();
+        const failure = await readFailureOf(async () => await runInTestRequestScope(async () => await read(new UndeclaredKeyTranslationRepository())));
+
+        expect(failure).toBeInstanceOf(RepositoryDefinitionError);
+        expect(database.statements()).toEqual([]);
+    });
+
+    test("a query() is refused when it is built, before it is run", () => {
+        bindDatabase();
+
+        expect(() => new UndeclaredKeyTranslationRepository().query()).toThrow(RepositoryDefinitionError);
+    });
+});
+
 describe("new entities the database could not hand a key to are refused at the commit", () => {
     test.each<[string, () => RefusalCase, string]>([
         ["a new part that does not extend Entity, over a key the database generates", () => ({ repository: new PlainLinesRepository(), stagedObject: PlainLineOrder.create([new PlainLine("p")]) }), "does not extend Entity"],

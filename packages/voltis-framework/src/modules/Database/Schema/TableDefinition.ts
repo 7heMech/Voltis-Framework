@@ -9,9 +9,11 @@ import type { ResolvedCheckConstraint } from "@voltis/modules/Database/Schema/Ty
 import type { ResolvedForeignKey } from "@voltis/modules/Database/Schema/Types/ResolvedForeignKey";
 import type { ResolvedIndex } from "@voltis/modules/Database/Schema/Types/ResolvedIndex";
 import type { ResolvedUniqueConstraint } from "@voltis/modules/Database/Schema/Types/ResolvedUniqueConstraint";
+import type { ResolvedTimestampColumns } from "@voltis/modules/Database/Schema/Types/ResolvedTimestampColumns";
 import type { SoftDeleteColumns } from "@voltis/modules/Database/Schema/Types/SoftDeleteColumns";
 import type { TableConstraints } from "@voltis/modules/Database/Schema/Types/TableConstraints";
 import type { TableDeclarationOptions } from "@voltis/modules/Database/Schema/Types/TableDeclarationOptions";
+import type { TimestampColumns } from "@voltis/modules/Database/Schema/Types/TimestampColumns";
 
 /**
  * A table declaration after every check has run: the name, the
@@ -41,6 +43,18 @@ export class TableDefinition
     /** The column `softDeletes: true` means: the one `softDeletes()` declares. */
     private static readonly CONVENTIONAL_SOFT_DELETE_COLUMN: keyof SoftDeleteColumns = "deletedAt";
 
+    /** The columns `timestamps: true` means: the ones `timestamps()` declares. */
+    private static readonly CONVENTIONAL_TIMESTAMP_COLUMNS: { readonly [Job in keyof TimestampColumns]: Job } = {
+        createdAt: "createdAt",
+        updatedAt: "updatedAt",
+    };
+
+    /** The column `versionColumn: true` means. */
+    private static readonly CONVENTIONAL_VERSION_COLUMN: string = "version";
+
+    /** The column types a version counts in: the integers. */
+    private static readonly VERSION_SQL_TYPES: ReadonlySet<string> = new Set(["int2", "int4", "int8", "serial", "bigserial"]);
+
     public readonly name: string;
     public readonly schema: string | null;
     public readonly columnNaming: ColumnNaming;
@@ -57,6 +71,20 @@ export class TableDefinition
      * row live.
      */
     public readonly softDeleteColumn: string | null;
+
+    /**
+     * The two columns writes stamp, when the `timestamps` option is set —
+     * `createdAt` and `updatedAt` for `true`, or the columns it names;
+     * `null` when nothing stamps the table's rows.
+     */
+    public readonly timestampColumns: ResolvedTimestampColumns | null;
+
+    /**
+     * The property of the column that versions each row, when the
+     * `versionColumn` option is set — `version` for `true`, or the column
+     * it names; `null` when the table's rows hold no version.
+     */
+    public readonly versionColumn: string | null;
     public readonly comment: string | null;
 
     /**
@@ -126,6 +154,9 @@ export class TableDefinition
         this.primaryKey = this.resolvePrimaryKey(options.primaryKey);
         this.primaryKeyName = this.primaryKey.length === 0 ? null : ConstraintNameFactory.primaryKey(this.name);
         this.softDeleteColumn = this.resolveSoftDeleteColumn(options.softDeletes);
+        this.timestampColumns = this.resolveTimestampColumns(options.timestamps);
+        this.versionColumn = this.resolveVersionColumn(options.versionColumn);
+        this.requireEachManagedColumnOnce();
 
         // "Lifted" constraints are the ones a column declared on itself —
         // `text().unique()`, `.index()`, `.references(...)` — raised to the
@@ -295,6 +326,229 @@ export class TableDefinition
         }
 
         return columnPropertyName;
+    }
+
+    /**
+     * The `timestamps` setting, checked against the columns it means:
+     * `true` means `createdAt` and `updatedAt`, the columns `timestamps()`
+     * declares, and an object names two columns declared another way.
+     * Each must be declared, a `timestamptz` (a stamped time is an
+     * instant), and not generated (writes stamp it).
+     */
+    private resolveTimestampColumns(declaredSetting: unknown): ResolvedTimestampColumns | null
+    {
+        if (declaredSetting === undefined)
+        {
+            return null;
+        }
+
+        if (declaredSetting === true)
+        {
+            const conventional = TableDefinition.CONVENTIONAL_TIMESTAMP_COLUMNS;
+            const missingColumns = [conventional.createdAt, conventional.updatedAt]
+                .filter((columnPropertyName) => this.columnsByProperty.has(columnPropertyName) === false);
+
+            if (missingColumns.length > 0)
+            {
+                throw new SchemaDefinitionError(
+                    `the timestamps setting is true, which means the createdAt and updatedAt columns timestamps() ` +
+                    `declares, and no ${missingColumns.map((columnPropertyName) => `'${columnPropertyName}'`).join(" or ")} ` +
+                    `column is declared; spread ...timestamps() into the columns, or name the two columns to stamp`,
+                    { tableName: this.name, columnName: missingColumns[0] ?? null }
+                );
+            }
+
+            return {
+                createdAt: this.requireTimestampColumn(conventional.createdAt),
+                updatedAt: this.requireTimestampColumn(conventional.updatedAt),
+            };
+        }
+
+        if (TableDefinition.isTimestampsObjectForm(declaredSetting) === false)
+        {
+            throw new SchemaDefinitionError(
+                "the timestamps setting takes true, for the createdAt and updatedAt columns timestamps() declares, or " +
+                "an object with exactly the keys createdAt and updatedAt, each the property name of a declared column",
+                { tableName: this.name, columnName: null }
+            );
+        }
+
+        return {
+            createdAt: this.requireTimestampColumn(declaredSetting.createdAt, "createdAt"),
+            updatedAt: this.requireTimestampColumn(declaredSetting.updatedAt, "updatedAt"),
+        };
+    }
+
+    /**
+     * A timestamp column's property name, refused unless it is a declared
+     * `timestamptz` the database does not generate. `job` names the key
+     * of an object setting that named it, for the message.
+     */
+    private requireTimestampColumn(columnPropertyName: string, job: "createdAt" | "updatedAt" | null = null): string
+    {
+        const column = this.columnsByProperty.get(columnPropertyName);
+
+        if (column === undefined)
+        {
+            throw new SchemaDefinitionError(
+                `the timestamps setting names '${columnPropertyName}' for its ${job ?? "times"}, which is not a declared column`,
+                { tableName: this.name, columnName: columnPropertyName }
+            );
+        }
+
+        if (column.definition.sqlType !== "timestamptz")
+        {
+            throw new SchemaDefinitionError(
+                `the timestamps column '${columnPropertyName}' must be a timestamptz — a stamped time is an instant; ` +
+                `declare it as timestamps() does, timestamptz(3).default(now())`,
+                { tableName: this.name, columnName: columnPropertyName }
+            );
+        }
+
+        if (column.definition.isGenerated)
+        {
+            throw new SchemaDefinitionError(
+                `the timestamps column '${columnPropertyName}' must not be generated — the database would compute it, ` +
+                `and writes stamp it; declare it as timestamps() does, timestamptz(3).default(now())`,
+                { tableName: this.name, columnName: columnPropertyName }
+            );
+        }
+
+        return columnPropertyName;
+    }
+
+    /**
+     * The `versionColumn` setting, checked against the column it means:
+     * `true` means a column named `version`, and a string names a column
+     * declared another way. The column must be a NOT NULL integer outside
+     * the primary key, not generated (every UPDATE moves it), and filled
+     * by the database when an INSERT leaves it out — a default, an
+     * identity or the sequence behind `serial()` — since that is the
+     * version a new row starts at.
+     */
+    private resolveVersionColumn(declaredSetting: unknown): string | null
+    {
+        if (declaredSetting === undefined)
+        {
+            return null;
+        }
+
+        if (declaredSetting !== true && typeof declaredSetting !== "string")
+        {
+            throw new SchemaDefinitionError(
+                "the versionColumn setting takes true, for a column named version, or the property name of the column " +
+                "that versions each row",
+                { tableName: this.name, columnName: null }
+            );
+        }
+
+        const columnPropertyName = declaredSetting === true ? TableDefinition.CONVENTIONAL_VERSION_COLUMN : declaredSetting;
+        const column = this.columnsByProperty.get(columnPropertyName);
+
+        if (column === undefined)
+        {
+            throw new SchemaDefinitionError(
+                declaredSetting === true
+                    ? "the versionColumn setting is true, which means a column named version, and none is declared; " +
+                      "declare version: integer().default(1), or name the column that versions each row"
+                    : `the versionColumn setting names '${columnPropertyName}', which is not a declared column`,
+                { tableName: this.name, columnName: columnPropertyName }
+            );
+        }
+
+        const problem = this.versionProblemOf(column);
+
+        if (problem !== null)
+        {
+            throw new SchemaDefinitionError(
+                `the versionColumn '${columnPropertyName}' ${problem}; declare the version as a NOT NULL integer with a ` +
+                `default, such as integer().default(1)`,
+                { tableName: this.name, columnName: columnPropertyName }
+            );
+        }
+
+        return columnPropertyName;
+    }
+
+    /** Why a column cannot hold the version, or `null` when it can. */
+    private versionProblemOf(column: ResolvedColumn): string | null
+    {
+        const definition = column.definition;
+
+        if (definition.isNullable)
+        {
+            return "is nullable, and a version must hold a number on every row";
+        }
+
+        if (TableDefinition.VERSION_SQL_TYPES.has(definition.sqlType) === false)
+        {
+            return `is a ${definition.sqlType}, and a version counts in an integer`;
+        }
+
+        if (this.primaryKey.includes(column.propertyName))
+        {
+            return "is part of the primary key, which never changes, and every UPDATE moves the version";
+        }
+
+        if (definition.isGenerated)
+        {
+            return "is generated, so the database computes it, and every UPDATE writes the version";
+        }
+
+        if (definition.isFilledByDatabase === false)
+        {
+            return "has no default, and an INSERT leaves the version to the database";
+        }
+
+        return null;
+    }
+
+    /**
+     * Refuses one column named for two of the columns writes manage
+     * themselves — the soft-delete column, the two timestamps and the
+     * version — since a write could not put both values into it.
+     */
+    private requireEachManagedColumnOnce(): void
+    {
+        const managedNames = [
+            this.softDeleteColumn,
+            this.timestampColumns?.createdAt ?? null,
+            this.timestampColumns?.updatedAt ?? null,
+            this.versionColumn,
+        ].filter((columnPropertyName) => columnPropertyName !== null);
+        const repeatedName = managedNames.find((columnPropertyName, position) => managedNames.indexOf(columnPropertyName) !== position);
+
+        if (repeatedName !== undefined)
+        {
+            throw new SchemaDefinitionError(
+                `the column '${repeatedName}' is named for two jobs among the softDeletes, timestamps and versionColumn ` +
+                `settings, and each needs a column of its own`,
+                { tableName: this.name, columnName: repeatedName }
+            );
+        }
+    }
+
+    /**
+     * Whether the `timestamps` setting is in its object form: an object
+     * with exactly the keys `createdAt` and `updatedAt`, each a string. A
+     * missing key would leave a time unstamped, and another key — a
+     * `deletedAt` set here, say — would be ignored, so both are refused.
+     */
+    private static isTimestampsObjectForm(setting: unknown): setting is ResolvedTimestampColumns
+    {
+        if (typeof setting !== "object" || setting === null || Array.isArray(setting))
+        {
+            return false;
+        }
+
+        const keys = Object.keys(setting);
+        const { createdAt, updatedAt } = setting as { readonly createdAt?: unknown; readonly updatedAt?: unknown };
+
+        return keys.length === 2
+            && keys.includes("createdAt")
+            && keys.includes("updatedAt")
+            && typeof createdAt === "string"
+            && typeof updatedAt === "string";
     }
 
     private resolvePrimaryKey(declaredKey: readonly string[] | undefined): readonly string[]

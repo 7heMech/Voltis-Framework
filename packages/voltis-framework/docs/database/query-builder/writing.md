@@ -361,6 +361,59 @@ A write named with `returning().as('name')` is a named query and does splice, bu
 
 ---
 
+## Timestamps and versions
+
+A table declared with the `timestamps` option has its creation and update times stamped by builder writes, and one declared with the `versionColumn` option has its version moved on — the rules a repository's commit keeps, so a row reads the same whichever wrote it. Both options are on [Declaring tables](../schema/declaring-tables.md#declaring-a-table):
+
+```typescript
+// modules/Blog/Infrastructure/Persistence/Schema/PostsTable.ts
+import { idPrimaryKey, integer, table, text, timestamps } from 'voltis/database';
+
+export const posts = table('posts', {
+    id: idPrimaryKey(),
+    slug: text().unique(),
+    title: text(),
+    views: integer().default(0),
+    version: integer().default(1),
+    ...timestamps(),
+}, { timestamps: true, versionColumn: true });
+```
+
+```typescript
+// Illustrative — assumes the posts table above
+import { db } from 'voltis/database';
+
+await db().insert(posts).values({ slug: 'hello', title: 'Hello' }).execute();
+// → insert into "posts" ("slug", "title", "created_at", "updated_at") values ($1, $2, $3, $4)
+
+await db().update(posts).set({ title: 'Hello again' }).where(posts.id.eq(1)).execute();
+// → update "posts" set "title" = $1, "updated_at" = $2, "version" = "posts"."version" + $3 where "posts"."id" = $4
+
+await db().update(posts).increment(posts.views).where(posts.id.eq(1)).execute();
+// → update "posts" set "views" = "posts"."views" + $1, "version" = "posts"."version" + $2 where "posts"."id" = $3
+```
+
+- **The time** is the framework clock, `Clock.now()`, read each time the statement compiles: one builder run twice stamps two times, a clock frozen in a test fixes every stamp, and every stamp in one statement is the same instant.
+- **An insert of values** stamps both times on every row, keeping a time a row sets itself, and leaves the version to the column's default. **An insert from a select** stamps nothing: its rows take the columns' defaults.
+- **An update** stamps its update time when it sets a value, and moves the version on. One whose only assignments are `increment()` and `decrement()` — a counter moved on every page view, say — still moves the version on, but stamps its update time only under `withTimestamps()`.
+- **A column the statement sets itself wins**: `set({ updatedAt: … })` or `set({ version: … })` writes that value, and nothing is added for it.
+- **A write in a select's `with` clause** is stamped and versioned the same way, whether the select runs through the builder or is spliced into a template.
+- **`delete()` is a real DELETE** on any table, and raw SQL and tagged templates run as written: the options add to the statement a builder writes, and never change which statement runs.
+
+Because a builder update moves the version on, a repository save that loaded the row before it fails with `StaleEntityError` rather than overwriting it ([Errors — `StaleEntityError`](../errors.md#staleentityerror)).
+
+Three calls change this for one statement, each anywhere in its chain, the last call winning:
+
+| Call | On | Effect |
+|---|---|---|
+| `withTimestamps()` | `update()` | Stamps the update time of an update made only of increments and decrements. A compile error on a table without the `timestamps` option, and refused with `QueryBuildError` should one reach it. |
+| `withoutTimestamps()` | `insert()`, `update()`, `merge()` | Stamps nothing: the rows keep the columns' defaults, and the update time stays as it is. |
+| `withoutVersioning()` | `insert()` (its upsert arm), `update()`, `merge()` | Leaves the version as it is. |
+
+The opt-outs change nothing on a table without the option. `withoutVersioning()` makes a write invisible to optimistic locking — a repository that loaded the row before it passes its version check, and a save that changes the same column overwrites the write — so keep it for columns nobody saves through a repository, such as a counter whose every increment would otherwise fail the next editor's save.
+
+---
+
 ## Encrypted columns
 
 A column declared `.encrypted()` takes a **plain value** in `values()` and `set()` — its plaintext — and the builder encrypts it at the execution boundary: the compiled statement carries the plaintext bind (so `toSql()` and `toDebugSql()` show what you wrote), and the token replaces it just before the statement leaves the process. `null` on a nullable encrypted column stays SQL `NULL`. A `returning()` that includes the column decrypts it as the rows are assembled.
@@ -414,3 +467,4 @@ Everything else — the purpose a token is bound to, what a read may do with the
 - [Running queries — Writes](../running-queries.md#writes) — the SQL-text overloads of `insert` / `update` / `delete` and the `…Returning` verbs beside the builder.
 - [Errors — `UnrestrictedWriteError`](../errors.md#unrestrictedwriteerror) — the reference entry for the guard, with its code and fields.
 - [Generated and identity columns](../schema/generated-and-identity-columns.md) — the columns a write may not set, and reading their generated values back with `returning()`.
+- [Declaring tables](../schema/declaring-tables.md#declaring-a-table) — the `timestamps` and `versionColumn` options a write honours, and the checks they run at declaration.

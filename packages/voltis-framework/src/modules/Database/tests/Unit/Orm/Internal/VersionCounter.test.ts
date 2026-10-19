@@ -121,7 +121,7 @@ describe("VersionCounter.requireVersion()", () => {
 
         expect(refusal).toBeInstanceOf(RepositoryDefinitionError);
         expect((refusal as RepositoryDefinitionError).repositoryName).toBe("LedgerRepository");
-        expect((refusal as Error).message).toContain("its versionColumn 'revision' holds no integer for a row of table 'ledgers'");
+        expect((refusal as Error).message).toContain("its table's versionColumn 'revision' holds no integer for a row of table 'ledgers'");
     });
 });
 

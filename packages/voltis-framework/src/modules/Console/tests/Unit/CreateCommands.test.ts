@@ -704,6 +704,9 @@ describe("create:* generator commands", () => {
             expect(generated).toContain("    id: idPrimaryKey(),");
             expect(generated).toContain("    // TODO: declare the table's columns.");
             expect(generated).toContain("    ...timestamps(),");
+            // The timestamps() pair is stamped by every write only once the
+            // table's option says so, and the stub says so.
+            expect(generated).toContain("}, { timestamps: true });");
             // Every token the stub carries is rendered; the base's
             // `className` token is simply unused by this stub — the
             // renderer refuses only MISSING tokens, never surplus ones —
@@ -771,6 +774,7 @@ describe("create:* generator commands", () => {
             expect(generated).toContain("export const auditLog = table('audit_log', {");
             expect(generated).toContain("    id: uuidPrimaryKey(),");
             expect(generated).toContain("    ...timestamps(),");
+            expect(generated).toContain("}, { timestamps: true });");
             // `uuidPrimaryKey` ends in the letters `idPrimaryKey`, so the
             // absence of the identity helper is a whole-word check.
             expect(generated).not.toMatch(/\bidPrimaryKey\b/);

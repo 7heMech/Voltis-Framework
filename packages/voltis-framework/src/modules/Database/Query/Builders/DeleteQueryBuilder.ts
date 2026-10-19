@@ -197,7 +197,7 @@ export class DeleteQueryBuilder<Target extends WriteTarget, Sources extends read
 
     protected override compile(): CompiledQuery
     {
-        return this.dependencies.services.grammar.compile(this.node);
+        return this.dependencies.services.grammar.compile(this.node, this.compileOptions());
     }
 
     protected override statementNode(): StatementNode

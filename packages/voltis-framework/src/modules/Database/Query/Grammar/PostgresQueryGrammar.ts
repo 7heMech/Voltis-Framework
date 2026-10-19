@@ -82,6 +82,7 @@ import type { ProjectionSource } from "@voltis/modules/Database/Query/Execution/
 import type { QueryGrammar } from "@voltis/modules/Database/Query/Grammar/QueryGrammar";
 import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
 import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
+import type { Instant } from "@voltis/modules/DateTime/Instant";
 
 /**
  * The Postgres grammar: every statement and expression node compiled to
@@ -207,6 +208,7 @@ export class PostgresQueryGrammar implements QueryGrammar
         sql_type: (node, emission) => emission.write(this.typeText(node, emission)),
         bind: (node, emission) => this.emitBind(node, emission),
         default: (_node, emission) => emission.write("default"),
+        statement_time: (_node, emission) => emission.bind(emission.requireStatementTime()),
         binary: (node, emission) => this.emitBinary(node, emission),
         unary: (node, emission) => this.emitUnary(node, emission),
         logical: (node, emission) => this.emitLogical(node, emission),
@@ -245,7 +247,7 @@ export class PostgresQueryGrammar implements QueryGrammar
     public compile(statement: StatementNode, options: CompileOptions = {}): CompiledQuery
     {
         const sink = PostgresQueryGrammar.freshSink();
-        const emission = new StatementEmission(sink, ScopeStack.restricted(options.outerScope ?? []), this.dialect);
+        const emission = new StatementEmission(sink, ScopeStack.restricted(options.outerScope ?? []), this.dialect, options.statementTime ?? null);
         const projection = this.emitStatement(statement, emission, ProjectionAliasing.Internal);
 
         return { statement: this.finish(sink, statement), projection: PostgresQueryGrammar.toProjectionMap(projection) };
@@ -274,14 +276,19 @@ export class PostgresQueryGrammar implements QueryGrammar
         const sink = PostgresQueryGrammar.freshSink();
         const scopes = options.outerScope === undefined ? ScopeStack.unrestricted() : ScopeStack.restricted(options.outerScope);
 
-        this.emitExpression(expression, new StatementEmission(sink, scopes, this.dialect));
+        this.emitExpression(expression, new StatementEmission(sink, scopes, this.dialect, options.statementTime ?? null));
 
         return { text: sink.textPieces.join(""), parameters: sink.parameters };
     }
 
-    public spliceStatement(statement: StatementNode, sink: SpliceSink): void
+    /**
+     * Writes a statement into a sink another statement is filling — a
+     * builder spliced into a tagged template — with the time its writes
+     * stamp, when it stamps one.
+     */
+    public spliceStatement(statement: StatementNode, sink: SpliceSink, statementTime: Instant | null = null): void
     {
-        this.emitStatement(statement, new StatementEmission(sink, ScopeStack.unrestricted(), this.dialect), ProjectionAliasing.OutputKey);
+        this.emitStatement(statement, new StatementEmission(sink, ScopeStack.unrestricted(), this.dialect, statementTime), ProjectionAliasing.OutputKey);
     }
 
     public spliceExpression(expression: ExpressionNode, sink: SpliceSink): void

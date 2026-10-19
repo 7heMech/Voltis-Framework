@@ -88,7 +88,7 @@ export class PartBindings
                 repository.mapping,
                 keyMatcher,
                 DuplicateTranslator.forPrimaryKeyOnly(part.table, repository.mapping),
-                ManagedColumnResolver.forTable(part.table),
+                ManagedColumnResolver.forRepository(repository.repositoryName, part.table),
                 {
                     readWriteShape: (partObject) => entityPersistence.readWriteShape(partObject),
                     readKey: (partObject) => entityPersistence.readKey(partObject),

@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { AggregateRepository, idPrimaryKey, integer, table, TableRepository, text } from "@voltis/modules/Database/main";
 import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
 import { Identity } from "@voltis/modules/Domain/Identity";
-import type { MutableRow, StaleEntityReason } from "@voltis/modules/Database/main";
+import type { MutableRow, StaleEntityReason, TableReference } from "@voltis/modules/Database/main";
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
 
@@ -14,6 +14,9 @@ import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
  * the forms a caller has it in. Anything else is a compile error, and
  * refused at runtime too, since the value comes from outside the
  * process. `StaleEntityReason` names both ways an object is found stale.
+ * Both calls compile only over a table declared with the `versionColumn`
+ * option; one whose type lost its mark — annotated by hand — still
+ * compiles, and is refused at runtime.
  *
  * The teeth are in `bun run typecheck`: the runtime test at the bottom
  * only proves the file loaded.
@@ -23,12 +26,11 @@ type Equal<Left, Right> =
     (<Probe>() => Probe extends Left ? 1 : 2) extends (<Probe>() => Probe extends Right ? 1 : 2) ? true : false;
 type Expect<Condition extends true> = Condition;
 
-const articles = table("articles", { id: idPrimaryKey(), title: text(), version: integer().default(1) });
+const articles = table("articles", { id: idPrimaryKey(), title: text(), version: integer().default(1) }, { versionColumn: true });
 
 class ArticleRepository extends TableRepository<typeof articles>
 {
     protected readonly table = articles;
-    protected override readonly versionColumn = articles.version;
 }
 
 class Article extends AggregateRoot<number>
@@ -42,7 +44,6 @@ class Article extends AggregateRoot<number>
 class ArticleAggregateRepository extends AggregateRepository<typeof articles, Article>
 {
     protected readonly table = articles;
-    protected override readonly versionColumn = articles.version;
 
     protected toDomain(row: InferRow<typeof articles>): Article
     {
@@ -55,10 +56,52 @@ class ArticleAggregateRepository extends AggregateRepository<typeof articles, Ar
     }
 }
 
+const notes = table("notes", { id: idPrimaryKey(), body: text() });
+const annotatedNotes: TableReference<"notes", (typeof notes)["$definitions"]> = notes;
+
+class NoteRepository extends TableRepository<typeof notes>
+{
+    protected readonly table = notes;
+}
+
+class AnnotatedNoteRepository extends TableRepository<typeof annotatedNotes>
+{
+    protected readonly table = annotatedNotes;
+}
+
+class Note extends AggregateRoot<number>
+{
+    public static reconstitute(id: number): Note
+    {
+        return new Note(Identity.of(id));
+    }
+}
+
+class NoteAggregateRepository extends AggregateRepository<typeof notes, Note>
+{
+    protected readonly table = notes;
+
+    protected toDomain(row: InferRow<typeof notes>): Note
+    {
+        return Note.reconstitute(row.id);
+    }
+
+    protected toRow(_note: Note): InferInsert<typeof notes>
+    {
+        return { body: "B" };
+    }
+}
+
 declare const articleRepository: ArticleRepository;
 declare const articleAggregates: ArticleAggregateRepository;
 declare const article: MutableRow<typeof articles>;
 declare const articleAggregate: Article;
+declare const noteRepository: NoteRepository;
+declare const annotatedNoteRepository: AnnotatedNoteRepository;
+declare const noteAggregates: NoteAggregateRepository;
+declare const note: MutableRow<typeof notes>;
+declare const annotatedNote: MutableRow<typeof annotatedNotes>;
+declare const noteAggregate: Note;
 
 function versionShapes(): void
 {
@@ -96,10 +139,26 @@ function refusedVersions(): void
     articleAggregates.versionOf(article);
 }
 
+function gatedToVersionedTables(): void
+{
+    // A table whose type lost its mark compiles; the call is refused at runtime.
+    void annotatedNoteRepository.versionOf(annotatedNote);
+    annotatedNoteRepository.expectVersion(annotatedNote, 1);
+
+    // @ts-expect-error — versionOf() over a table declared without the versionColumn option
+    void noteRepository.versionOf(note);
+    // @ts-expect-error — and expectVersion()
+    noteRepository.expectVersion(note, 1);
+    // @ts-expect-error — on the aggregate tier as on the table tier
+    void noteAggregates.versionOf(noteAggregate);
+    // @ts-expect-error — and its expectVersion()
+    noteAggregates.expectVersion(noteAggregate, 1);
+}
+
 describe("the repositories' version typing", () => {
     test("every compile-time pin above is enforced by the type checker, not by this runtime pass", () => {
         // Bun erases types, so this case only proves the module loaded.
         // `bun run typecheck` is what enforces the pins.
-        expect([typeof versionShapes, typeof refusedVersions]).toEqual(["function", "function"]);
+        expect([typeof versionShapes, typeof refusedVersions, typeof gatedToVersionedTables]).toEqual(["function", "function", "function"]);
     });
 });

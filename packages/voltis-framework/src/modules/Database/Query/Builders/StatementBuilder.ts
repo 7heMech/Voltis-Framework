@@ -7,6 +7,7 @@ import { StatementNature } from "@voltis/modules/Database/Query/Builders/Interna
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+import type { CompileOptions } from "@voltis/modules/Database/Query/Grammar/Types/CompileOptions";
 import type { ExplainOptions } from "@voltis/modules/Database/Query/Execution/Types/ExplainOptions";
 import type { ExpressionNode } from "@voltis/modules/Database/Query/Ast/ExpressionNode";
 import type { ExplainPlan } from "@voltis/modules/Database/Query/Execution/Types/ExplainPlan";
@@ -136,13 +137,23 @@ export abstract class StatementBuilder
             analyze: executes,
             buffers: options.buffers ?? false,
             verbose: options.verbose ?? false,
-        });
+        }, this.compileOptions());
         const result = await this.dependencies.target.execute(compiled.statement, this.nature);
 
         return ExplainPlanParser.parse(SingleValueExtractor.extract(result, compiled.statement.text));
     }
 
     protected abstract compile(): CompiledQuery;
+
+    /**
+     * What every compilation of this builder's statement is told: the
+     * time its writes stamp their tables' timestamps with — the framework
+     * clock read now, so a builder that runs twice stamps two times.
+     */
+    protected compileOptions(): CompileOptions
+    {
+        return { statementTime: this.dependencies.services.statementClock() };
+    }
 
     protected abstract statementNode(): StatementNode;
 

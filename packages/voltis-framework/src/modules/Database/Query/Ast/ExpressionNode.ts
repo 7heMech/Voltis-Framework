@@ -62,6 +62,16 @@ export type DefaultNode = {
     readonly kind: "default";
 };
 
+/**
+ * The time a write stamps its table's timestamps with: one bound value,
+ * the framework clock read once when the statement compiles, so a
+ * builder that runs twice stamps two times, and every stamp in one
+ * statement holds the same one.
+ */
+export type StatementTimeNode = {
+    readonly kind: "statement_time";
+};
+
 export type BinaryNode = {
     readonly kind: "binary";
     readonly operator: BinaryOperator;
@@ -246,6 +256,7 @@ export type ExpressionNode =
     | SqlTypeNode
     | BindNode
     | DefaultNode
+    | StatementTimeNode
     | BinaryNode
     | UnaryNode
     | LogicalNode

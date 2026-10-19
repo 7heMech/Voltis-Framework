@@ -2,8 +2,9 @@ import { TableConstraintResolver } from "@voltis/modules/Database/Schema/Constra
 import { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
 import { TableReference } from "@voltis/modules/Database/Schema/TableReference";
 import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
-import type { NoSoftDeletesTable } from "@voltis/modules/Database/Schema/Types/NoSoftDeletesTable";
+import type { OnlyTimestampKeys } from "@voltis/modules/Database/Schema/Types/OnlyTimestampKeys";
 import type { Table } from "@voltis/modules/Database/Schema/Types/Table";
+import type { TableMarks } from "@voltis/modules/Database/Schema/Types/TableMarks";
 import type { TableOptions } from "@voltis/modules/Database/Schema/Types/TableOptions";
 
 /**
@@ -11,10 +12,13 @@ import type { TableOptions } from "@voltis/modules/Database/Schema/Types/TableOp
  * `$`-prefixed metadata. Every declaration check runs here, at
  * module load — a mistake surfaces at boot, never at first query.
  *
- * A table declared without the `softDeletes` option is also typed as
- * a `NoSoftDeletesTable`, a mark only the types read: its rows are
- * never retired, so a NOT NULL `belongsTo()` to it always loads its
- * row.
+ * A table declared without an option the types read is also marked
+ * for it, a mark no value carries at runtime: without `softDeletes`, a
+ * `NoSoftDeletesTable`, whose rows are never retired, so a NOT NULL
+ * `belongsTo()` to it always loads its row; without `timestamps`, a
+ * `NoTimestampsTable`, which `withTimestamps()` has nothing to stamp
+ * on; and without `versionColumn`, a `NoVersionColumnTable`, whose
+ * repository has no version for `versionOf()` / `expectVersion()`.
  *
  * Two phases when the options carry a constraint callback: the table
  * is built from its columns first, the callbacks run against that
@@ -27,12 +31,18 @@ import type { TableOptions } from "@voltis/modules/Database/Schema/Types/TableOp
 export function table<
     Name extends string,
     Definitions extends ColumnDefinitions,
-    SoftDeleteSetting extends true | (keyof Definitions & string) | undefined = undefined
+    SoftDeleteSetting extends true | (keyof Definitions & string) | undefined = undefined,
+    TimestampsSetting extends true | { readonly createdAt: string; readonly updatedAt: string } | undefined = undefined,
+    VersionSetting extends true | (keyof Definitions & string) | undefined = undefined
 >(
     name: Name,
     definitions: Definitions,
-    options: TableOptions<Name, Definitions> & { readonly softDeletes?: SoftDeleteSetting } = {}
-): SoftDeleteSetting extends undefined ? Table<Name, Definitions> & NoSoftDeletesTable : Table<Name, Definitions>
+    options: TableOptions<Name, Definitions> & {
+        readonly softDeletes?: SoftDeleteSetting;
+        readonly timestamps?: TimestampsSetting & OnlyTimestampKeys<TimestampsSetting>;
+        readonly versionColumn?: VersionSetting;
+    } = {}
+): Table<Name, Definitions> & TableMarks<SoftDeleteSetting, TimestampsSetting, VersionSetting>
 {
     const { indexes, uniques, checks, foreignKeys, ...declarationOptions } = options;
     const provisional = new TableDefinition(name, definitions, declarationOptions);
@@ -43,15 +53,13 @@ export function table<
     // them — the cast asserts the shape the constructor just built.
     if (indexes === undefined && uniques === undefined && checks === undefined && foreignKeys === undefined)
     {
-        return new TableReference(provisional, name) as unknown as SoftDeleteSetting extends undefined
-            ? Table<Name, Definitions> & NoSoftDeletesTable
-            : Table<Name, Definitions>;
+        return new TableReference(provisional, name) as unknown as Table<Name, Definitions>
+            & TableMarks<SoftDeleteSetting, TimestampsSetting, VersionSetting>;
     }
 
     const provisionalReference = new TableReference(provisional, name) as unknown as Table<Name, Definitions>;
     const tableLevelConstraints = new TableConstraintResolver(provisionalReference).resolve(options);
 
-    return new TableReference(provisional.withConstraints(tableLevelConstraints), name) as unknown as SoftDeleteSetting extends undefined
-        ? Table<Name, Definitions> & NoSoftDeletesTable
-        : Table<Name, Definitions>;
+    return new TableReference(provisional.withConstraints(tableLevelConstraints), name) as unknown as Table<Name, Definitions>
+        & TableMarks<SoftDeleteSetting, TimestampsSetting, VersionSetting>;
 }

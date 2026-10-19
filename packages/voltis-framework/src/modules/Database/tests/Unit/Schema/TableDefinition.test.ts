@@ -9,12 +9,18 @@ import { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition
 import { check } from "@voltis/modules/Database/Schema/Helpers/check";
 import { foreignKey } from "@voltis/modules/Database/Schema/Helpers/foreignKey";
 import { index } from "@voltis/modules/Database/Schema/Helpers/index";
+import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
+import { bigserial } from "@voltis/modules/Database/Schema/Helpers/bigserial";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
+import { now } from "@voltis/modules/Database/Query/Helpers/now";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
+import { smallint } from "@voltis/modules/Database/Schema/Helpers/smallint";
 import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { timestamp } from "@voltis/modules/Database/Schema/Helpers/timestamp";
+import { timestamps } from "@voltis/modules/Database/Schema/Helpers/timestamps";
 import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
 import { unique } from "@voltis/modules/Database/Schema/Helpers/unique";
 import type { ColumnDefinitions } from "@voltis/modules/Database/Schema/Types/ColumnDefinitions";
@@ -519,6 +525,213 @@ describe("TableDefinition", () => {
             expect(error.message).toContain("the softDeletes setting takes true");
             expect(error.message).not.toContain("'false'");
             expect(error.columnName).toBeNull();
+        });
+    });
+
+    describe("the timestamps setting", () => {
+        test("true means the createdAt and updatedAt columns timestamps() declares", () => {
+            const definition = declareTable("t", { a: text(), ...timestamps() }, { timestamps: true });
+
+            expect(definition.timestampColumns).toEqual({ createdAt: "createdAt", updatedAt: "updatedAt" });
+        });
+
+        test("an object names two columns declared another way", () => {
+            const definition = declareTable(
+                "t",
+                { a: text(), publishedAt: timestamptz(3).default(now()), editedAt: timestamptz(3).default(now()) },
+                { timestamps: { createdAt: "publishedAt", updatedAt: "editedAt" } }
+            );
+
+            expect(definition.timestampColumns).toEqual({ createdAt: "publishedAt", updatedAt: "editedAt" });
+        });
+
+        test("the timestamps() columns alone turn nothing on: without the setting no write stamps them", () => {
+            expect(declareTable("t", { a: text(), ...timestamps() }).timestampColumns).toBeNull();
+        });
+
+        test("true on a table that declares neither column is refused, naming both and the fix", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text() }, { timestamps: true }));
+
+            expect(error.message).toContain(
+                "the timestamps setting is true, which means the createdAt and updatedAt columns timestamps() declares, " +
+                "and no 'createdAt' or 'updatedAt' column is declared; spread ...timestamps() into the columns, or name " +
+                "the two columns to stamp"
+            );
+            expect([error.tableName, error.columnName]).toEqual(["t", "createdAt"]);
+        });
+
+        test("true on a table that declares createdAt alone names only the missing updatedAt", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text(), createdAt: timestamptz(3).default(now()) }, { timestamps: true }));
+
+            expect(error.message).toContain("and no 'updatedAt' column is declared");
+            expect(error.columnName).toBe("updatedAt");
+        });
+
+        test("an object naming no declared column is refused, naming the key that named it", () => {
+            const error = captureSchemaDefinitionError(() => declareTable(
+                "t",
+                { a: text(), ...timestamps() },
+                { timestamps: { createdAt: "createdAt", updatedAt: "editedAt" } }
+            ));
+
+            expect(error.message).toContain("the timestamps setting names 'editedAt' for its updatedAt, which is not a declared column");
+            expect(error.columnName).toBe("editedAt");
+        });
+
+        test("a named column that is a timestamp, not a timestamptz, is refused: a stamped time is an instant", () => {
+            const error = captureSchemaDefinitionError(() => declareTable(
+                "t",
+                { a: text(), loggedAt: timestamp(3).nullable(), ...timestamps() },
+                { timestamps: { createdAt: "loggedAt", updatedAt: "updatedAt" } }
+            ));
+
+            expect(error.message).toContain("the timestamps column 'loggedAt' must be a timestamptz — a stamped time is an instant");
+            expect(error.message).toContain("declare it as timestamps() does, timestamptz(3).default(now())");
+        });
+
+        test("a named column the database generates is refused: writes stamp it", () => {
+            const error = captureSchemaDefinitionError(() => declareTable(
+                "t",
+                { a: text(), computedAt: timestamptz(3).generatedAs(() => "now()" as never), ...timestamps() },
+                { timestamps: { createdAt: "createdAt", updatedAt: "computedAt" } }
+            ));
+
+            expect(error.message).toContain("the timestamps column 'computedAt' must not be generated");
+        });
+
+        test("true runs the checks a named column does: a createdAt that is a timestamp is refused", () => {
+            const error = captureSchemaDefinitionError(() => declareTable(
+                "t",
+                { a: text(), createdAt: timestamp(3).nullable(), updatedAt: timestamptz(3).default(now()) },
+                { timestamps: true }
+            ));
+
+            expect(error.message).toContain("the timestamps column 'createdAt' must be a timestamptz");
+        });
+
+        test.each([
+            ["false", false],
+            ["null", null],
+            ["a column's name", "createdAt"],
+            ["a number", 1],
+            ["an array of two names", ["createdAt", "updatedAt"]],
+            ["an object missing updatedAt", { createdAt: "createdAt" }],
+            ["an object with a key beside the two", { createdAt: "createdAt", updatedAt: "updatedAt", deletedAt: "deletedAt" }],
+            ["an object whose names are not strings", { createdAt: 1, updatedAt: 2 }],
+        ] as const)("%s is refused, naming the forms the setting takes, never echoing it", (_case, givenSetting) => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text(), ...timestamps() }, { timestamps: givenSetting as never }));
+
+            expect(error.message).toContain(
+                "the timestamps setting takes true, for the createdAt and updatedAt columns timestamps() declares, or " +
+                "an object with exactly the keys createdAt and updatedAt, each the property name of a declared column"
+            );
+            expect(error.columnName).toBeNull();
+        });
+    });
+
+    describe("the versionColumn setting", () => {
+        test("true means a column named version", () => {
+            expect(declareTable("t", { a: text(), version: integer().default(1) }, { versionColumn: true }).versionColumn).toBe("version");
+        });
+
+        test("a string names a column declared another way", () => {
+            expect(declareTable("t", { a: text(), revision: bigint().default("1") }, { versionColumn: "revision" }).versionColumn).toBe("revision");
+        });
+
+        test("a version column alone turns nothing on: without the setting no write moves or checks it", () => {
+            expect(declareTable("t", { a: text(), version: integer().default(1) }).versionColumn).toBeNull();
+        });
+
+        test("true on a table that declares no version column is refused, naming the fix", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text() }, { versionColumn: true }));
+
+            expect(error.message).toContain(
+                "the versionColumn setting is true, which means a column named version, and none is declared; declare " +
+                "version: integer().default(1), or name the column that versions each row"
+            );
+            expect([error.tableName, error.columnName]).toEqual(["t", "version"]);
+        });
+
+        test("a string naming no declared column is refused by its own message", () => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text() }, { versionColumn: "revision" }));
+
+            expect(error.message).toContain("the versionColumn setting names 'revision', which is not a declared column");
+        });
+
+        test.each([
+            ["nullable", integer().nullable().default(1), "is nullable, and a version must hold a number on every row"],
+            ["a text", text().default("1"), "is a text, and a version counts in an integer"],
+            ["generated", integer().generatedAs(() => "1" as never), "is generated, so the database computes it, and every UPDATE writes the version"],
+            ["an identity generated always", integer().identity(), "is generated, so the database computes it"],
+            ["without a default", integer(), "has no default, and an INSERT leaves the version to the database"],
+        ] as const)("a column that is %s is refused, naming why and the fix", (_case, versionDeclaration, expectedProblem) => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text(), version: versionDeclaration }, { versionColumn: true }));
+
+            expect(error.message).toContain(`the versionColumn 'version' ${expectedProblem}`);
+            expect(error.message).toContain("declare the version as a NOT NULL integer with a default, such as integer().default(1)");
+            expect(error.columnName).toBe("version");
+        });
+
+        test("a column in the primary key is refused: the key never changes, and every UPDATE moves the version", () => {
+            const error = captureSchemaDefinitionError(() => declareTable(
+                "t",
+                { id: integer(), version: integer().default(1) },
+                { primaryKey: ["id", "version"], versionColumn: true }
+            ));
+
+            expect(error.message).toContain("the versionColumn 'version' is part of the primary key, which never changes");
+        });
+
+        test.each([
+            ["an integer with a default", integer().default(1)],
+            ["a smallint with a default", smallint().default(1)],
+            ["a bigint with a default", bigint().default("1")],
+            ["a serial(), whose sequence fills it", serial()],
+            ["a bigserial(), whose sequence fills it", bigserial()],
+            ["an identity generated by default, which every UPDATE may write", integer().identity({ generation: "by default" })],
+        ] as const)("%s is accepted", (_case, versionDeclaration) => {
+            expect(declareTable("t", { a: text(), version: versionDeclaration }, { versionColumn: true }).versionColumn).toBe("version");
+        });
+
+        test.each([
+            ["false", false],
+            ["null", null],
+            ["a number", 1],
+            ["an object", { column: "version" }],
+        ] as const)("%s is refused, naming the forms the setting takes, never echoing it", (_case, givenSetting) => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text(), version: integer().default(1) }, { versionColumn: givenSetting as never }));
+
+            expect(error.message).toContain("the versionColumn setting takes true, for a column named version, or the property name of the column");
+            expect(error.columnName).toBeNull();
+        });
+    });
+
+    describe("one column named for two managed jobs", () => {
+        test.each([
+            ["both timestamps", { timestamps: { createdAt: "stampedAt", updatedAt: "stampedAt" } }, "stampedAt"],
+            ["a timestamp and the soft-delete column", { softDeletes: true, timestamps: { createdAt: "stampedAt", updatedAt: "deletedAt" } }, "deletedAt"],
+        ] as const)("is refused when a column is named as %s: a write could not put both values into it", (_case, options, repeatedColumn) => {
+            const error = captureSchemaDefinitionError(() => declareTable(
+                "t",
+                { a: text(), stampedAt: timestamptz(3).default(now()), ...softDeletes() },
+                options as TableDeclarationOptions
+            ));
+
+            expect(error.message).toContain(
+                `the column '${repeatedColumn}' is named for two jobs among the softDeletes, timestamps and versionColumn settings`
+            );
+            expect(error.columnName).toBe(repeatedColumn);
+        });
+
+        test("every managed column on one table, each its own, is accepted", () => {
+            const definition = declareTable(
+                "t",
+                { a: text(), version: integer().default(1), ...timestamps(), ...softDeletes() },
+                { softDeletes: true, timestamps: true, versionColumn: true }
+            );
+
+            expect([definition.softDeleteColumn, definition.timestampColumns, definition.versionColumn])
+                .toEqual(["deletedAt", { createdAt: "createdAt", updatedAt: "updatedAt" }, "version"]);
         });
     });
 

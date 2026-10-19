@@ -74,14 +74,15 @@ type OwnerKeySource =
  * column. The same runs at every level of nested parts.
  *
  * The columns a commit writes itself are planned here too, from one
- * reading of the framework clock: an INSERT stamps a repository's
- * creation and update times, and an UPDATE that changes something its
- * update time — a column the object sets itself keeps its value; a
- * versioned repository's UPDATE moves the version on, requiring the
- * version loaded for a save or a restore; removing an object of a table
- * with the `softDeletes` option retires it, leaving its parts, and
- * restoring it clears its retirement. An aggregate whose parts changed
- * records it on its root, when the root has a version or timestamps.
+ * reading of the framework clock: on a table with the `timestamps`
+ * option an INSERT stamps the creation and update times, and an UPDATE
+ * that changes something the update time — a column the object sets
+ * itself keeps its value; a versioned table's UPDATE moves the version
+ * on, requiring the version loaded for a save or a restore; removing an
+ * object of a table with the `softDeletes` option retires it, leaving
+ * its parts, and restoring it clears its retirement. An aggregate whose
+ * parts changed records it on its root, when the root has a version or
+ * timestamps.
  *
  * Each write shape is read once, here, and copied — for an aggregate,
  * its repository's `toRow()` runs now, so an entity holding another's
@@ -573,7 +574,7 @@ export class CommitPlanner
 
     /**
      * The times an INSERT stamps: the creation and update times of a
-     * repository that declares timestamps, apart from one the object sets
+     * table with the `timestamps` option, apart from one the object sets
      * itself — a row imported with its own creation time keeps it.
      */
     private static insertStampsFor(managedColumns: ManagedColumns, writeShape: WriteShape, now: Instant): WriteShape
@@ -592,7 +593,7 @@ export class CommitPlanner
     }
 
     /**
-     * How an UPDATE moves a versioned repository's version column, or
+     * How an UPDATE moves a versioned table's version column, or
      * `null` when it has none: from the version the object's snapshot
      * holds, required in the `WHERE` when `isChecked`, to the next one.
      * A snapshot whose version holds no integer is refused with

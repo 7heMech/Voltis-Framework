@@ -86,7 +86,7 @@ The bare word `table` is refused before that, because it names only the kind of 
 
 ### The generated file
 
-The file declares the key and the `timestamps()` pair, with the columns left as a TODO:
+The file declares the key and the `timestamps()` pair, stamped through the table's `timestamps: true` option, with the columns left as a TODO:
 
 ```typescript
 // modules/Calendar/Infrastructure/Persistence/Schema/CalendarEventsTable.ts — as generated
@@ -101,7 +101,7 @@ export const calendarEvents = table('calendar_events', {
     id: idPrimaryKey(),
     // TODO: declare the table's columns.
     ...timestamps(),
-});
+}, { timestamps: true });
 ```
 
 With `--uuid`, the key and its import change and nothing else does:
@@ -119,7 +119,7 @@ export const auditLog = table('audit_log', {
     id: uuidPrimaryKey(),
     // TODO: declare the table's columns.
     ...timestamps(),
-});
+}, { timestamps: true });
 ```
 
 ### What it prints

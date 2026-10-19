@@ -33,33 +33,30 @@ import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/Ref
  * parts alone changed stamps its root.
  */
 
-const articles = table("articles", { id: idPrimaryKey(), title: text(), ...timestamps() });
+const articles = table("articles", { id: idPrimaryKey(), title: text(), ...timestamps() }, { timestamps: true });
 const events = table("events", {
     id: idPrimaryKey(),
     name: text(),
     publishedAt: timestamptz(3).nullable(),
     editedAt: timestamptz(3).nullable(),
-});
-const baskets = table("baskets", { id: idPrimaryKey(), owner: text(), ...timestamps() });
-const drafts = table("drafts", { id: idPrimaryKey(), title: text(), ...timestamps(), ...softDeletes() }, { softDeletes: true });
+}, { timestamps: { createdAt: "publishedAt", updatedAt: "editedAt" } });
+const baskets = table("baskets", { id: idPrimaryKey(), owner: text(), ...timestamps() }, { timestamps: true });
+const drafts = table("drafts", { id: idPrimaryKey(), title: text(), ...timestamps(), ...softDeletes() }, { softDeletes: true, timestamps: true });
 const basketItems = table("basket_items", { id: idPrimaryKey(), basketId: foreignId((): ReferencedColumn => baskets.id), sku: text() });
 
 class ArticleRepository extends TableRepository<typeof articles>
 {
     protected readonly table = articles;
-    protected override readonly timestamps = true;
 }
 
 class DraftRepository extends TableRepository<typeof drafts>
 {
     protected readonly table = drafts;
-    protected override readonly timestamps = true;
 }
 
 class EventRepository extends TableRepository<typeof events>
 {
     protected readonly table = events;
-    protected override readonly timestamps = { createdAt: events.publishedAt, updatedAt: events.editedAt };
 }
 
 class BasketItem extends Entity<number>
@@ -131,7 +128,6 @@ type BasketParts = { readonly items: BasketItem[] };
 class BasketRepository extends AggregateRepository<typeof baskets, Basket, BasketParts>
 {
     protected readonly table = baskets;
-    protected override readonly timestamps = true;
 
     protected override readonly parts = parts(baskets, {
         items: ownsMany(basketItems, {

@@ -173,7 +173,7 @@ export class KeysetPaginator
             orderBy: ordering,
             limit: size + 1,
             offset,
-        });
+        }, { statementTime: this.context.dependencies.services.statementClock() });
         const result = await this.context.dependencies.target.execute(compiled.statement, StatementNature.of(this.context.node));
         const rows = await this.context.dependencies.services.assembler.assemble(result, compiled.projection);
         const total = withTotal ? await countRows() : null;
@@ -229,7 +229,7 @@ export class KeysetPaginator
             limit: size + 1,
             offset: null,
         };
-        const compiled = this.context.dependencies.services.grammar.compile(pageNode);
+        const compiled = this.context.dependencies.services.grammar.compile(pageNode, { statementTime: this.context.dependencies.services.statementClock() });
         const result = await this.context.dependencies.target.execute(compiled.statement, StatementNature.of(this.context.node));
         const assembled = await this.context.dependencies.services.assembler.assemble(result, compiled.projection);
 

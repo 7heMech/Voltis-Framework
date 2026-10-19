@@ -61,8 +61,8 @@ export class VersionCounter
 
         throw new RepositoryDefinitionError(
             version.repositoryName,
-            `its versionColumn '${version.columnPropertyName}' holds no integer for ${subject}: the table in the ` +
-            `database does not match its declaration. Make the column a NOT NULL integer.`
+            `its table's versionColumn '${version.columnPropertyName}' holds no integer for ${subject}: the table in ` +
+            `the database does not match its declaration. Make the column a NOT NULL integer.`
         );
     }
 

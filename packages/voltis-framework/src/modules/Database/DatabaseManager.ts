@@ -29,6 +29,7 @@ import type { QueryBuilderServices } from "@voltis/modules/Database/Query/Execut
 import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ShutdownBudget } from "@voltis/modules/System/Shutdown/ShutdownBudget";
+import { Clock } from "@voltis/modules/DateTime/Clock";
 
 /**
  * One pool the manager has built, remembered with the identity the
@@ -324,6 +325,9 @@ export class DatabaseManager
                 streamIdleTimeoutMs: this.databaseConfig.streaming?.idleTimeoutMs ?? null,
                 slowQueryThresholdMs: this.databaseConfig.logging?.slowQueryMs ?? null,
             },
+            // The clock repository commits stamp with too, read per call, so
+            // a clock bound after the connection was built still applies.
+            statementClock: () => Clock.now(),
         };
         const transactionsConfig = this.databaseConfig.transactions;
 

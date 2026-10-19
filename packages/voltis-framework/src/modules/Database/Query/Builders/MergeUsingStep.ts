@@ -1,3 +1,4 @@
+import { ManagedColumnAssembler } from "@voltis/modules/Database/Query/Builders/Internal/ManagedColumnAssembler";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { SoftDeleteScope } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteScope";
 import { MergeQueryBuilder } from "@voltis/modules/Database/Query/Builders/MergeQueryBuilder";
@@ -39,6 +40,7 @@ export class MergeUsingStep<Target extends WriteTarget>
             },
             referencedAliases: Expression.mergeAliases(source.$freeAliases, on.referencedAliases),
             softDeleteScope: SoftDeleteScope.LIVE,
+            managedWriteMode: ManagedColumnAssembler.DEFAULT_MODE,
         });
     }
 }

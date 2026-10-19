@@ -46,6 +46,8 @@ const subscribers = table("subscribers", {
     version: integer().default(1),
     ...timestamps(),
 }, {
+    timestamps: true,
+    versionColumn: true,
     indexes: (subscribers) => [index(subscribers.name).unique().where(subscribers.plan.eq("vip"))],
 });
 
@@ -57,7 +59,7 @@ const topics = table("topics", {
     secret: text().encrypted().nullable(),
     version: integer().default(1),
     ...timestamps(),
-});
+}, { timestamps: true, versionColumn: true });
 
 const members = table("members", { id: uuidPrimaryKey(), email: text().unique(), name: text().nullable() });
 
@@ -80,16 +82,12 @@ class TagRepository extends TableRepository<typeof tags>
 class SubscriberRepository extends TableRepository<typeof subscribers>
 {
     protected readonly table = subscribers;
-    protected override readonly timestamps = true;
-    protected override readonly versionColumn = subscribers.version;
     protected override readonly duplicates = [duplicateOf(subscribers.handle, () => new HandleTakenError())];
 }
 
 class TopicRepository extends TableRepository<typeof topics>
 {
     protected readonly table = topics;
-    protected override readonly timestamps = true;
-    protected override readonly versionColumn = topics.version;
 }
 
 class MemberRepository extends TableRepository<typeof members>

@@ -41,7 +41,7 @@ export class TruncateStatement extends StatementBuilder
 
     protected override compile(): CompiledQuery
     {
-        return this.dependencies.services.grammar.compile(this.node);
+        return this.dependencies.services.grammar.compile(this.node, this.compileOptions());
     }
 
     protected override statementNode(): StatementNode

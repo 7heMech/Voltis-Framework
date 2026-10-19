@@ -1,3 +1,4 @@
+import { Clock } from "@voltis/modules/DateTime/Clock";
 import { ColumnCipher } from "@voltis/modules/Database/Query/Execution/ColumnCipher";
 import { CursorCodec } from "@voltis/modules/Database/Query/Execution/CursorCodec";
 import { DebugSqlRenderer } from "@voltis/modules/Database/Query/Execution/DebugSqlRenderer";
@@ -11,6 +12,7 @@ import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/Sta
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
+import type { Instant } from "@voltis/modules/DateTime/Instant";
 import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import type { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
 import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
@@ -34,6 +36,9 @@ export type QueryBuilderTestServiceOverrides = {
 
     /** `database.logging.slowQueryMs` as the builder reads it. */
     readonly slowQueryThresholdMs?: number | null;
+
+    /** The time a write stamps its table's timestamps with; the framework clock, read per call, unless a suite pins one. */
+    readonly statementClock?: () => Instant;
 };
 
 /**
@@ -62,6 +67,7 @@ export function buildQueryBuilderServices(overrides: QueryBuilderTestServiceOver
             streamIdleTimeoutMs: overrides.streamIdleTimeoutMs ?? null,
             slowQueryThresholdMs: overrides.slowQueryThresholdMs ?? null,
         },
+        statementClock: overrides.statementClock ?? ((): Instant => Clock.now()),
     };
 }
 

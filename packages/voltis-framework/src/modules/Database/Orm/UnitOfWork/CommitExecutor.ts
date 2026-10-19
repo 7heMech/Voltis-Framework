@@ -546,7 +546,9 @@ export class CommitExecutor
 
     /**
      * The INSERT of these rows into their table, built now unless a row's
-     * via cell waits for an owner's INSERT in this commit.
+     * via cell waits for an owner's INSERT in this commit. Each row
+     * already holds the times the commit stamps, so the builder adds none
+     * of its own.
      */
     private static insertQuery(writes: BindingInserts, connection: DatabaseConnection): InsertQuery
     {
@@ -682,6 +684,9 @@ export class CommitExecutor
             }
         }
 
+        // The plan sets the managed columns itself — the commit's one time,
+        // and the version as this UPDATE moves it — and the builder never
+        // adds a column a statement already sets.
         const query = connection.update(write.binding.tableReference)
             .set(assignments as never)
             .where(condition);

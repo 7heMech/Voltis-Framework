@@ -101,7 +101,7 @@ export class OnConflictArmBuilder<Target extends WriteTarget>
      */
     private requireInsertSource(): void
     {
-        if (this.insert.node.rows === null && this.insert.node.select === null)
+        if (this.insert.writtenStatement.rows === null && this.insert.writtenStatement.select === null)
         {
             throw new QueryBuildError(
                 "doUpdateFromExcluded() reads the insert's own column list — call values() or columns(...).from() first"
@@ -126,7 +126,7 @@ export class OnConflictArmBuilder<Target extends WriteTarget>
 
         WriteValueBinder.requireWritable(this.target, column.$column, "doUpdateFromExcluded()");
 
-        if (this.insert.node.columns.includes(columnName) === false)
+        if (this.insert.writtenStatement.columns.includes(columnName) === false)
         {
             throw new QueryBuildError(
                 `doUpdateFromExcluded() cannot copy '${column.$column}' — the insert does not supply it, so excluded.${columnName} would ` +
@@ -150,6 +150,6 @@ export class OnConflictArmBuilder<Target extends WriteTarget>
             }
         }
 
-        return this.insert.node.columns.filter((columnName) => excludedNames.has(columnName) === false);
+        return this.insert.writtenStatement.columns.filter((columnName) => excludedNames.has(columnName) === false);
     }
 }

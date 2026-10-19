@@ -49,21 +49,22 @@ import { Clock } from "@voltis/modules/DateTime/Clock";
  * more if a concurrent transaction removed it in between, then failing
  * with `UpsertRaceError`.
  *
- * A repository declaring timestamps stamps the creation and update
- * times on an INSERT, and the update time on an update, apart from a
- * time `values` sets itself; a versioned repository's update moves the
- * version on, unchecked, since an upsert matches by its key and not by
- * a loaded version. A row left alone keeps both. The row an upsert returns is tracked as the
- * repository's reads are: the object the request holds for its key is
- * brought up to date with it, or the row is tracked from now on, and a
- * rollback that undoes the upsert puts that back. Outside any request
- * scope the row comes back untracked.
+ * On a table with the `timestamps` option an upsert stamps the creation
+ * and update times on an INSERT, and the update time on an update,
+ * apart from a time `values` sets itself; a versioned table's update
+ * moves the version on, unchecked, since an upsert matches by its key
+ * and not by a loaded version. A row left alone keeps both. The row an
+ * upsert returns is tracked as the repository's reads are: the object
+ * the request holds for its key is brought up to date with it, or the
+ * row is tracked from now on, and a rollback that undoes the upsert
+ * puts that back. Outside any request scope the row comes back
+ * untracked.
  *
  * Refused with `QueryBuildError`, before any SQL: a match that is no
  * declared unique key, a match cell holding `null` or `undefined` —
  * NULL never conflicts, so it would always insert — a value column the
- * match names too, an `undefined` value, and a versioned repository's
- * version, which only its commits move: one set by hand could let a
+ * match names too, an `undefined` value, and a versioned table's
+ * version, which only its writes move: one set by hand could let a
  * stale save through.
  */
 export class RowUpserter
@@ -152,8 +153,8 @@ export class RowUpserter
     }
 
     /**
-     * Refuses a versioned repository's version in `values`. Its commits
-     * move the version themselves — an INSERT starts it at the column's
+     * Refuses a versioned table's version in `values`. Its writes move
+     * the version themselves — an INSERT starts it at the column's
      * default, an update moves it on — and one set by hand could let a
      * stale save through.
      */
@@ -170,7 +171,11 @@ export class RowUpserter
         }
     }
 
-    /** The INSERT of `insertValues`, its conflict target the match's unique key. */
+    /**
+     * The INSERT of `insertValues`, its conflict target the match's unique
+     * key. The upsert sets its own stamps and version, so the builder
+     * adds neither.
+     */
     private conflictingInsert(insertValues: WriteShape, matchColumnNames: readonly string[]): OnConflictArmBuilder<AnyTable>
     {
         return this.connection.insert(this.table)
@@ -219,7 +224,7 @@ export class RowUpserter
 
     /**
      * What an update of the matching row sets: each value from
-     * `excluded`, the update time of a repository declaring timestamps
+     * `excluded`, the update time of a table with the `timestamps` option
      * unless the values set it, and the version of a versioned one moved
      * on, unchecked.
      */
@@ -334,8 +339,8 @@ export class RowUpserter
 
     /**
      * What the INSERT sends: the match and the values, with the creation
-     * and update times of a repository declaring timestamps, apart from a
-     * time the values set themselves. `undefined` is never a value.
+     * and update times of a table with the `timestamps` option, apart
+     * from a time the values set themselves. `undefined` is never a value.
      */
     private insertValuesOf(match: WriteShape, values: WriteShape, call: UpsertOperation): WriteShape
     {

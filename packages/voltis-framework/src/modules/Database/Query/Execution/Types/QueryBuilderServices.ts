@@ -6,6 +6,7 @@ import type { QueryBuilderSettings } from "@voltis/modules/Database/Query/Execut
 import type { QueryGrammar } from "@voltis/modules/Database/Query/Grammar/QueryGrammar";
 import type { RowAssembler } from "@voltis/modules/Database/Query/Execution/RowAssembler";
 import type { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
+import type { Instant } from "@voltis/modules/DateTime/Instant";
 
 /**
  * The builder-side services one connection entry shares: built once
@@ -22,4 +23,11 @@ export type QueryBuilderServices = {
     readonly annotator: StatementAnnotator;
     readonly columnCipher: ColumnCipher;
     readonly settings: QueryBuilderSettings;
+
+    /**
+     * Reads the time a write stamps its table's timestamps with — the
+     * framework clock, so a clock frozen in a test freezes the stamps
+     * too — once each time a builder compiles a statement.
+     */
+    readonly statementClock: () => Instant;
 };

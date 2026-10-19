@@ -146,6 +146,20 @@ Every check runs at the call, as a `QueryBuildError` whose message is `The query
 | A second on-conflict clause on one insert | `an insert takes one on conflict clause` |
 | `excluded(x)` where `x` is not a column reference — a JavaScript caller; the types refuse it first | `excluded() takes a column reference` |
 
+### Timestamps and versions in an upsert
+
+On a table with the `timestamps` or `versionColumn` option — the `posts` table on [Writing — Timestamps and versions](./writing.md#timestamps-and-versions) — an upsert's rows are stamped as any insert's, and its `doUpdate()` or `doUpdateFromExcluded()` arm stamps the update time and moves the version on, after the assignments it was given:
+
+```
+insert into "posts" ("slug", "title", "created_at", "updated_at") values ($1, $2, $3, $4)
+on conflict ("slug") do update set "title" = excluded."title", "updated_at" = $5, "version" = "posts"."version" + $6
+```
+
+- **`doUpdateFromExcluded()` copies what the insert wrote**, never the creation time the framework stamped on the proposed row, so a conflict keeps the stored row's `createdAt`.
+- **An arm that sets the update time or the version itself** keeps that value, and nothing is added for it.
+- **An insert from a select** stamps its update arm and leaves its rows to the columns' defaults.
+- **`withoutTimestamps()` and `withoutVersioning()`** on the insert turn either off for the rows and the arm alike, called before `onConflict()` or after its arm.
+
 ### Returning from an upsert
 
 `returning()` sits after the arm and reads like any write's: the rows the statement inserted **or updated** come back, so a `do update` arm answers "insert, or give me the existing row" in one round trip. Listing the conflict column itself — `doUpdateFromExcluded(users.email)` — sets it to the value it already holds, which is enough for the existing row to count as updated and be returned.
@@ -277,6 +291,16 @@ It has meaning nowhere else. In a select list, or in an insert's `returning()`, 
 
 An encrypted target column takes **plain values only**, in `thenUpdate()` and `thenInsert()` alike — the plaintext is encrypted at the execution boundary as in any write. There is no expression form here: `excluded()` has no meaning in a merge (it is refused when the statement compiles), a source column or any other expression would store what the database computed, in the clear, so the column refuses it at the call, and a values list cannot declare an encrypted column. See [Encrypted columns](./encrypted-columns.md#what-you-can-do).
 
+### Timestamps and versions in a merge
+
+On a table with the `timestamps` or `versionColumn` option ([Writing — Timestamps and versions](./writing.md#timestamps-and-versions)), a merge's update arms stamp the update time and move the version on, and its insert arms stamp both times; delete and do-nothing arms are left as they are. An arm that sets one of those columns itself keeps its value, and `withoutTimestamps()` / `withoutVersioning()`, anywhere in the chain after `using()`, turn either off for the whole merge. A merge from a `drafts` table into that page's `posts`:
+
+```
+merge into "posts" using "drafts" on "posts"."id" = "drafts"."id"
+when matched then update set "title" = $1, "updated_at" = $2, "version" = "posts"."version" + $3
+when not matched then insert ("slug", "title", "created_at", "updated_at") values ($4, $5, $6, $7)
+```
+
 ---
 
 ## Why an upsert is on conflict
@@ -298,6 +322,7 @@ So `merge` never backs an upsert in the builder: `insert(...).onConflict(...)` i
 ## Related
 
 - [Writing](./writing.md#insert) — `values()` and `columns(...).from(select)`, the rows an `on conflict` arm reads; `returning()` and where a write runs.
+- [Writing — Timestamps and versions](./writing.md#timestamps-and-versions) — what the `timestamps` and `versionColumn` options add to every builder write, and the calls that change it.
 - [Declaring tables — Typed values lists](../schema/declaring-tables.md#typed-values-lists) — `valuesSource()`, the natural input to a merge, and every check it runs at declaration.
 - [Composing queries — Data-modifying CTEs](./composing-queries.md#data-modifying-ctes) — `returning().as(name)` on an upsert or a merge, and `with(...).merge(target)`.
 - [Transactions](../transactions.md#automatic-retry) — what `retries` covers, and the transaction handle's `trx.merge(users)`.

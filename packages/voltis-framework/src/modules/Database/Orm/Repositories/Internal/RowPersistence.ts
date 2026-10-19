@@ -53,7 +53,7 @@ export class RowPersistence
             "row",
             keyMatcher,
             DuplicateTranslator.forPrimaryKeyOnly(table, "row"),
-            ManagedColumnResolver.forTable(table),
+            ManagedColumnResolver.forReadOnlyRows(table),
             new RowPersistence(table, keyMatcher).objectBinding()
         );
     }

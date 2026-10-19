@@ -12,7 +12,6 @@ import { PersistenceBindingAssembler } from "@voltis/modules/Database/Orm/Reposi
 import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
 import { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/RepositoryQuery";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
-import type { ColumnOf } from "@voltis/modules/Database/Orm/Types/ColumnOf";
 import type { CountableVersion } from "@voltis/modules/Database/Orm/Types/CountableVersion";
 import type { DuplicateTranslation } from "@voltis/modules/Database/Orm/Types/DuplicateTranslation";
 import type { FindOrFailOptions } from "@voltis/modules/Database/Orm/Types/FindOrFailOptions";
@@ -24,11 +23,11 @@ import type { ObjectBinding } from "@voltis/modules/Database/Orm/Types/ObjectBin
 import type { RepositoryQueryState } from "@voltis/modules/Database/Orm/Types/RepositoryQueryState";
 import type { RepositoryReader } from "@voltis/modules/Database/Orm/Types/RepositoryReader";
 import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
-import type { RepositoryTimestamps } from "@voltis/modules/Database/Orm/Types/RepositoryTimestamps";
 import type { RetiredRowSelection } from "@voltis/modules/Database/Orm/Types/RetiredRowSelection";
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
 import type { NoSoftDeletesTable } from "@voltis/modules/Database/Schema/Types/NoSoftDeletesTable";
+import type { NoVersionColumnTable } from "@voltis/modules/Database/Schema/Types/NoVersionColumnTable";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
@@ -59,9 +58,12 @@ type KeyLookup<EntityType extends object> =
  * includes them, or reads only them; `remove()` retires an object,
  * `restore()` brings it back, and `hardDelete()` deletes it.
  *
- * On a repository with a `versionColumn`, `versionOf()` hands a caller
- * an object's version, and `expectVersion()` checks the one they bring
- * back when they save.
+ * On a table with the `timestamps` option, commits stamp the creation
+ * and update times; on one with the `versionColumn` option, every
+ * UPDATE a commit writes moves the version on, a save or a restore
+ * requires the version its object was loaded with, `versionOf()` hands
+ * a caller an object's version, and `expectVersion()` checks the one
+ * they bring back when they save.
  */
 export abstract class RepositoryCore<TableType extends AnyTable, EntityType extends object, StageableType extends object>
 {
@@ -75,15 +77,6 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     protected abstract readonly table: TableType;
 
     /**
-     * Whether a commit stamps the creation and update times, from the
-     * framework clock: `true` for the conventional `createdAt` /
-     * `updatedAt` columns, or an object naming the two columns. An INSERT
-     * stamps both, and an UPDATE that changes something the update
-     * time; a column the object already sets itself keeps its value.
-     */
-    protected readonly timestamps: RepositoryTimestamps<TableType> = false;
-
-    /**
      * The unique keys whose violation becomes the application's own
      * error, each declared with `duplicateOf()`: a commit's write of one
      * of this repository's objects that breaks one throws what its
@@ -91,19 +84,6 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      * declared unique keys when the repository is first used.
      */
     protected readonly duplicates: readonly DuplicateTranslation<EntityType>[] = [];
-
-    /**
-     * The column that versions each row for optimistic locking, or
-     * `null` for none: a NOT NULL integer with a default. Every UPDATE a
-     * commit writes moves it on, and a save or a restore requires the
-     * version the object was loaded with, so one saved by someone else
-     * since fails with `StaleEntityError` rather than overwriting their
-     * change. Only commits move it: a hand-changed version is refused.
-     * For a change a caller asked for after seeing the object earlier —
-     * in a form, say — `versionOf()` and `expectVersion()` carry the
-     * version they saw there and back.
-     */
-    protected readonly versionColumn: ColumnOf<TableType> | null = null;
 
     // A pinned view is an object whose prototype is this repository: it
     // shares every field and method but the pin. These are plain fields,
@@ -296,11 +276,12 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      * entities never see their version, so this is how one reaches a
      * caller.
      *
-     * Refused with `QueryBuildError` on a repository without a
-     * `versionColumn`; with `UnitOfWorkUnavailableError` outside a live
-     * request scope; with `UntrackedRowError` for an object the request
-     * holds no record of — a new one before the commit that inserts it,
-     * or one a commit deleted — or holds through another repository; with
+     * A compile error on a table declared without the `versionColumn`
+     * option, and refused with `QueryBuildError` should one reach it; then
+     * with `UnitOfWorkUnavailableError` outside a live request scope; with
+     * `UntrackedRowError` for an object the request holds no record of —
+     * a new one before the commit that inserts it, or one a commit
+     * deleted — or holds through another repository; with
      * `CrossRequestEntityError` for another request's object; and with
      * `RepositoryDefinitionError` when the database holds no integer in
      * the version column.
@@ -311,9 +292,13 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      * return context.response.json({ order: OrderResource.make(order), version: this.orders.versionOf(order) });
      * ```
      */
-    public versionOf(persistedObject: StageableType): string
+    public versionOf(this: TableType extends NoVersionColumnTable ? never : this, persistedObject: StageableType): string
     {
-        return VersionCounter.digitsOf(this.recordedVersionOf(persistedObject, "versionOf()"));
+        // As in onlyTrashed(): the `this` type refuses a table without the
+        // option, and a table whose type lost the mark is refused at runtime.
+        const repository = this as unknown as RepositoryCore<TableType, EntityType, StageableType>;
+
+        return VersionCounter.digitsOf(repository.recordedVersionOf(persistedObject, "versionOf()"));
     }
 
     /**
@@ -341,9 +326,14 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      * this.orders.stage(order);
      * ```
      */
-    public expectVersion(persistedObject: StageableType, expectedVersion: number | bigint | string): void
+    public expectVersion(
+        this: TableType extends NoVersionColumnTable ? never : this,
+        persistedObject: StageableType,
+        expectedVersion: number | bigint | string
+    ): void
     {
-        const recordedVersion = this.recordedVersionOf(persistedObject, "expectVersion()");
+        const repository = this as unknown as RepositoryCore<TableType, EntityType, StageableType>;
+        const recordedVersion = repository.recordedVersionOf(persistedObject, "expectVersion()");
 
         if (VersionCounter.isVersion(expectedVersion) === false)
         {
@@ -358,8 +348,8 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
         {
             throw new StaleEntityError(
                 "expected-version-mismatch",
-                this.tableName,
-                PersistedSubject.entityNameOf(persistedObject, this.binding.mapping),
+                repository.tableName,
+                PersistedSubject.entityNameOf(persistedObject, repository.binding.mapping),
                 true
             );
         }
@@ -434,10 +424,10 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
 
     /**
      * Prepares one read before it sends any SQL: the repository's binding
-     * is built first, so a declaration it refuses — its versionColumn, its
-     * timestamps, a duplicate translation, an aggregate's parts — is
-     * refused before the read, whether or not the read finds rows or runs
-     * in a request scope. Then the read's reader.
+     * is built first, so a declaration it refuses — a duplicate
+     * translation, an aggregate's parts — is refused before the read,
+     * whether or not the read finds rows or runs in a request scope. Then
+     * the read's reader.
      */
     private prepareRead(): RepositoryReader<EntityType>
     {
@@ -469,14 +459,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
                     // which are the only objects the unit of work hands them.
                     root.duplicates as unknown as readonly DuplicateTranslation<object>[]
                 ),
-                ManagedColumnResolver.forRepository(
-                    root.repositoryName,
-                    root.table,
-                    root.timestamps,
-                    // A column reference of the repository's table, which
-                    // the resolver checks it is.
-                    root.versionColumn as { readonly $column: string } | null
-                ),
+                ManagedColumnResolver.forRepository(root.repositoryName, root.table),
                 root.buildObjectBinding()
             );
         }
@@ -584,9 +567,9 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
 
     /**
      * The version this request's unit of work recorded for an object, for
-     * `versionOf()` and `expectVersion()`: the repository must declare a
-     * `versionColumn`, the request must hold the object, and the version
-     * it recorded must be an integer.
+     * `versionOf()` and `expectVersion()`: the table must declare the
+     * `versionColumn` option, the request must hold the object, and the
+     * version it recorded must be an integer.
      */
     private recordedVersionOf(persistedObject: StageableType, call: "versionOf()" | "expectVersion()"): CountableVersion
     {
@@ -595,8 +578,8 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
         if (version === null)
         {
             throw new QueryBuildError(
-                `${call} reads the version a versioned repository records for its objects, and ` +
-                `${this.repositoryName} declares no versionColumn`
+                `${call} reads the version a versioned table's rows hold, and table '${this.tableName}' declares no ` +
+                `versionColumn option, so its rows hold none`
             );
         }
 

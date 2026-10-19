@@ -7,7 +7,7 @@ import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
  * column, by value — what a commit's UPDATE diff and the request-end
  * report both ask. A column only the snapshot holds counts as changed:
  * a row's column the object no longer holds. The one exception is the
- * version column of a versioned repository when the write shape lacks
+ * version column of a versioned table when the write shape lacks
  * it: an entity's mapping never returns the version, and its snapshot
  * keeps the version only for the commit's version check.
  */

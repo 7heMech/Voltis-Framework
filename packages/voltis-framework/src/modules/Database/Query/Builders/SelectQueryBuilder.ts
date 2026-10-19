@@ -711,7 +711,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     {
         const builder = (this as unknown as SelectQueryBuilder<State>).limit(1);
         const item = SelectionResolver.itemFor(expression, "value");
-        const compiled = builder.dependencies.services.grammar.compile(builder.projectedAs("value()", [item]));
+        const compiled = builder.dependencies.services.grammar.compile(builder.projectedAs("value()", [item]), builder.compileOptions());
         const result = await builder.run(compiled);
         const cell = SingleValueExtractor.extract(result, compiled.statement.text);
         const [entry] = compiled.projection.visibleEntries();
@@ -1007,7 +1007,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
      */
     public [SPLICE_INTO](sink: SpliceSink, _dialect: SqlDialect): void
     {
-        this.dependencies.services.grammar.spliceStatement(this.node, sink);
+        this.dependencies.services.grammar.spliceStatement(this.node, sink, this.dependencies.services.statementClock());
     }
 
     // ------------------------------------------------------------------
@@ -1016,7 +1016,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
 
     protected override compile(): CompiledQuery
     {
-        return this.dependencies.services.grammar.compile(this.node);
+        return this.dependencies.services.grammar.compile(this.node, this.compileOptions());
     }
 
     protected override statementNode(): StatementNode
@@ -1348,7 +1348,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         const idleTimeoutMs = options.idleTimeoutMs === undefined
             ? this.dependencies.services.settings.streamIdleTimeoutMs
             : QueryOptionValidator.requireTimerDelayOrNull(options.idleTimeoutMs, "idleTimeoutMs");
-        const compiled = this.dependencies.services.grammar.compile(this.node);
+        const compiled = this.dependencies.services.grammar.compile(this.node, this.compileOptions());
 
         // The lock fact is the compiled statement's, exactly as the
         // connection judges it — a lock nested in a CTE or a subquery
@@ -1376,7 +1376,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
     /** `select count(*)` over the query, decoded under the safe-integer guard — one owner for `count()` and an offset page's total. */
     private async countRows(countArgument: ExpressionNode | null): Promise<number>
     {
-        const compiled = this.dependencies.services.grammar.compileCount(this.node, countArgument);
+        const compiled = this.dependencies.services.grammar.compileCount(this.node, countArgument, this.compileOptions());
         const result = await this.run(compiled);
         const cell = SingleValueExtractor.extract(result, compiled.statement.text);
 
@@ -1385,7 +1385,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
 
     private async fetchRows(node: SelectStatementNode | SetOperationNode): Promise<readonly DatabaseRow[]>
     {
-        return await this.assembled(this.dependencies.services.grammar.compile(node));
+        return await this.assembled(this.dependencies.services.grammar.compile(node, this.compileOptions()));
     }
 
     private async assembled(compiled: CompiledQuery): Promise<readonly DatabaseRow[]>

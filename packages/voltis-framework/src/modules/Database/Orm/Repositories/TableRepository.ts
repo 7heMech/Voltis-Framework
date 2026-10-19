@@ -122,8 +122,8 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
      * may be retired: the key covers retired rows too. Nothing is written
      * to a row that exists. A concurrent transaction that removes the
      * matching row between the INSERT and the read is retried once, then
-     * refused with `UpsertRaceError`. A versioned repository's version is
-     * its commits' to move, so `values` may not name it.
+     * refused with `UpsertRaceError`. A versioned table's version is its
+     * writes' to move, so `values` may not name it.
      *
      * The row comes back tracked: the object the request holds for its
      * key is brought up to date with it, or the row is tracked from now
@@ -157,9 +157,9 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
      * already holding them all is left alone and read back. A primary-key
      * value is the new row's, so an update never moves the matching row's
      * key, and with nothing else to write this is `firstOrCreate()`. A
-     * versioned repository's version is its commits' to move, so `values`
-     * may not name it. A repository declaring timestamps stamps the
-     * update time on the update, and a versioned one moves the version
+     * versioned table's version is its writes' to move, so `values` may
+     * not name it. On a table with the `timestamps` option the update
+     * stamps the update time, and on a versioned one it moves the version
      * on, unchecked; a row left alone keeps both. The row comes back
      * tracked, as `firstOrCreate()`'s does.
      *

@@ -1,4 +1,5 @@
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { ManagedColumnAssembler } from "@voltis/modules/Database/Query/Builders/Internal/ManagedColumnAssembler";
 import { SoftDeleteAssembler } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteAssembler";
 import { SoftDeleteMode } from "@voltis/modules/Database/Query/Builders/Types/SoftDeleteMode";
 import type { SoftDeleteScope } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteScope";
@@ -10,6 +11,7 @@ import { ReturningQuery } from "@voltis/modules/Database/Query/Builders/Returnin
 import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
 import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Types/CompiledQuery";
 import type { DuplicateKeyGuard } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryGuards";
+import type { ManagedWriteMode } from "@voltis/modules/Database/Query/Builders/Types/ManagedWriteMode";
 import type { MatchedArm, NotMatchedArm, NotMatchedBySourceArm } from "@voltis/modules/Database/Query/Builders/Types/MergeArms";
 import type { MergeArmNode } from "@voltis/modules/Database/Query/Ast/WriteNode";
 import type { MergeReturnable, ReturningFamiliesOf, ReturningRowOf, SourceEntryOf, WriteTarget } from "@voltis/modules/Database/Query/Builders/Types/WriteScope";
@@ -22,6 +24,7 @@ type MergeShape = {
     readonly node: MergeStatementNode;
     readonly referencedAliases: readonly string[];
     readonly softDeleteScope: SoftDeleteScope;
+    readonly managedWriteMode: ManagedWriteMode;
 };
 
 /** The sources a merge's expressions and `returning` see: the target and the source, both present for every row an arm touches. */
@@ -41,6 +44,12 @@ export type MergeSources<Target extends WriteTarget, Source extends SourceLike> 
  * insert arms. Merge from a filtered named query instead. The
  * refusal fires when the statement is built — at `execute()`,
  * `returning()`, `toSql()`, `dump()` or `explain()`.
+ *
+ * On a table with the `timestamps` option the update arms stamp the
+ * update time and the insert arms both times, and on one with the
+ * `versionColumn` option the update arms move the version on; a column
+ * an arm sets itself keeps its value, and `withoutTimestamps()` /
+ * `withoutVersioning()` turn either off.
  */
 export class MergeQueryBuilder<Target extends WriteTarget, Source extends SourceLike> extends StatementBuilder
 {
@@ -50,6 +59,7 @@ export class MergeQueryBuilder<Target extends WriteTarget, Source extends Source
     private readonly target: Target;
     private readonly referencedAliases: readonly string[];
     private readonly softDeleteScope: SoftDeleteScope;
+    private readonly managedWriteMode: ManagedWriteMode;
     private assembledNode: MergeStatementNode | null = null;
 
     public constructor(dependencies: QueryBuilderDependencies, target: Target, shape: MergeShape)
@@ -59,12 +69,17 @@ export class MergeQueryBuilder<Target extends WriteTarget, Source extends Source
         this.rawNode = shape.node;
         this.referencedAliases = shape.referencedAliases;
         this.softDeleteScope = shape.softDeleteScope;
+        this.managedWriteMode = shape.managedWriteMode;
     }
 
     /** The statement as it runs, after the soft-delete source refusal. */
     public get node(): MergeStatementNode
     {
-        this.assembledNode ??= SoftDeleteAssembler.assembleMerge(this.rawNode, this.softDeleteScope);
+        this.assembledNode ??= ManagedColumnAssembler.assembleMerge(
+            SoftDeleteAssembler.assembleMerge(this.rawNode, this.softDeleteScope),
+            this.target,
+            this.managedWriteMode
+        );
 
         return this.assembledNode;
     }
@@ -97,6 +112,7 @@ export class MergeQueryBuilder<Target extends WriteTarget, Source extends Source
             node: { ...this.rawNode, arms: [...this.rawNode.arms, arm] },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, referencedAliases),
             softDeleteScope: this.softDeleteScope,
+            managedWriteMode: this.managedWriteMode,
         });
     }
 
@@ -111,7 +127,28 @@ export class MergeQueryBuilder<Target extends WriteTarget, Source extends Source
             node: this.rawNode,
             referencedAliases: this.referencedAliases,
             softDeleteScope: this.softDeleteScope.withMode("withTrashed()", SoftDeleteMode.WithTrashed, tables),
+            managedWriteMode: this.managedWriteMode,
         });
+    }
+
+    /**
+     * Leaves the table's timestamps as they are, for this merge: nothing
+     * is stamped but what its arms write themselves. Nothing changes on a
+     * table without the `timestamps` option.
+     */
+    public withoutTimestamps(): MergeQueryBuilder<Target, Source>
+    {
+        return this.withManagedWriteMode({ ...this.managedWriteMode, timestamps: "never" });
+    }
+
+    /**
+     * Leaves the version as it is in this merge's update arms, which
+     * would otherwise move it on. Nothing changes on a table without the
+     * `versionColumn` option.
+     */
+    public withoutVersioning(): MergeQueryBuilder<Target, Source>
+    {
+        return this.withManagedWriteMode({ ...this.managedWriteMode, versioning: "skip" });
     }
 
     /**
@@ -152,7 +189,7 @@ export class MergeQueryBuilder<Target extends WriteTarget, Source extends Source
 
     protected override compile(): CompiledQuery
     {
-        return this.dependencies.services.grammar.compile(this.node);
+        return this.dependencies.services.grammar.compile(this.node, this.compileOptions());
     }
 
     protected override statementNode(): StatementNode
@@ -171,5 +208,15 @@ export class MergeQueryBuilder<Target extends WriteTarget, Source extends Source
     private arm(match: MergeMatch, condition: Expression<boolean | null, string, boolean> | undefined): MergeArmBuilder<Target, Source>
     {
         return new MergeArmBuilder<Target, Source>(this, this.target, match, condition ?? null);
+    }
+
+    private withManagedWriteMode(managedWriteMode: ManagedWriteMode): MergeQueryBuilder<Target, Source>
+    {
+        return new MergeQueryBuilder<Target, Source>(this.dependencies, this.target, {
+            node: this.rawNode,
+            referencedAliases: this.referencedAliases,
+            softDeleteScope: this.softDeleteScope,
+            managedWriteMode: managedWriteMode,
+        });
     }
 }

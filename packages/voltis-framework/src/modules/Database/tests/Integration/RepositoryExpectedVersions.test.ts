@@ -43,24 +43,22 @@ import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/Ref
  * the round trip against Postgres.
  */
 
-const articles = table("articles", { id: idPrimaryKey(), title: text(), version: integer().default(1) });
-const ledgers = table("ledgers", { id: idPrimaryKey(), name: text(), revision: bigint().default("1") });
+const articles = table("articles", { id: idPrimaryKey(), title: text(), version: integer().default(1) }, { versionColumn: true });
+const ledgers = table("ledgers", { id: idPrimaryKey(), name: text(), revision: bigint().default("1") }, { versionColumn: "revision" });
 const notes = table("notes", { id: idPrimaryKey(), body: text() });
-const authors = table("authors", { id: idPrimaryKey(), name: text(), version: integer().default(1) });
+const authors = table("authors", { id: idPrimaryKey(), name: text(), version: integer().default(1) }, { versionColumn: true });
 const books = table("books", { id: idPrimaryKey(), title: text(), authorId: foreignId((): ReferencedColumn => authors.id) });
-const carts = table("carts", { id: idPrimaryKey(), owner: text(), version: integer().default(1) });
+const carts = table("carts", { id: idPrimaryKey(), owner: text(), version: integer().default(1) }, { versionColumn: true });
 const cartItems = table("cart_items", { id: idPrimaryKey(), cartId: foreignId((): ReferencedColumn => carts.id), sku: text() });
 
 class ArticleRepository extends TableRepository<typeof articles>
 {
     protected readonly table = articles;
-    protected override readonly versionColumn = articles.version;
 }
 
 class LedgerRepository extends TableRepository<typeof ledgers>
 {
     protected readonly table = ledgers;
-    protected override readonly versionColumn = ledgers.revision;
 }
 
 class NoteRepository extends TableRepository<typeof notes>
@@ -71,7 +69,6 @@ class NoteRepository extends TableRepository<typeof notes>
 class AuthorRepository extends TableRepository<typeof authors>
 {
     protected readonly table = authors;
-    protected override readonly versionColumn = authors.version;
 }
 
 class BookRepository extends TableRepository<typeof books>
@@ -152,7 +149,6 @@ type CartParts = { readonly items: CartItem[] };
 class CartRepository extends AggregateRepository<typeof carts, Cart, CartParts>
 {
     protected readonly table = carts;
-    protected override readonly versionColumn = carts.version;
 
     protected override readonly parts = parts(carts, {
         items: ownsMany(cartItems, {
@@ -336,7 +332,7 @@ describe("versionOf()", () => {
 
             expect(refusal).toBeInstanceOf(RepositoryDefinitionError);
             expect((refusal as RepositoryDefinitionError).repositoryName).toBe("ArticleRepository");
-            expect((refusal as Error).message).toContain("its versionColumn 'version' holds no integer for a row of table 'articles'");
+            expect((refusal as Error).message).toContain("its table's versionColumn 'version' holds no integer for a row of table 'articles'");
         });
     });
 });
@@ -481,7 +477,7 @@ describe("expectVersion()", () => {
 });
 
 describe("what versionOf() and expectVersion() refuse, before any SQL", () => {
-    test("a repository without a versionColumn, with QueryBuildError naming it", async () => {
+    test("a table without the versionColumn option, with QueryBuildError naming the table", async () => {
         bindStoredRows();
         const repository = new NoteRepository();
 
@@ -489,13 +485,19 @@ describe("what versionOf() and expectVersion() refuse, before any SQL", () => {
         {
             const note = await repository.findOrFail(1);
 
-            for (const call of [() => repository.versionOf(note), () => repository.expectVersion(note, 1)])
-            {
-                const refusal = await failureOf(call);
+            // @ts-expect-error — versionOf() is a compile error on a table declared without the option
+            const versionOfFailure = await failureOf(() => repository.versionOf(note));
+            // @ts-expect-error — and so is expectVersion()
+            const expectVersionFailure = await failureOf(() => repository.expectVersion(note, 1));
 
+            for (const refusal of [versionOfFailure, expectVersionFailure])
+            {
                 expect(refusal).toBeInstanceOf(QueryBuildError);
-                expect((refusal as Error).message).toContain("reads the version a versioned repository records for its objects, and NoteRepository declares no versionColumn");
+                expect((refusal as Error).message).toContain("reads the version a versioned table's rows hold, and table 'notes' declares no versionColumn option, so its rows hold none");
             }
+
+            expect((versionOfFailure as Error).message).toContain("versionOf()");
+            expect((expectVersionFailure as Error).message).toContain("expectVersion()");
         });
     });
 

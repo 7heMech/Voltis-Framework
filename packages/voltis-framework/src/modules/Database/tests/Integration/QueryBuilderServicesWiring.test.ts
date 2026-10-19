@@ -1,6 +1,14 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
+import { Clock } from "@voltis/modules/DateTime/Clock";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
+import { Instant } from "@voltis/modules/DateTime/Instant";
+import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { table } from "@voltis/modules/Database/Schema/Helpers/table";
+import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { timestamps } from "@voltis/modules/Database/Schema/Helpers/timestamps";
 import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
@@ -250,6 +258,36 @@ describe("what a connection's builder services are wired from", () => {
             expect(written[0]).toContain("-- parameters: 1");
             expect(written[0]).not.toContain("ada@example.com");
             expect(written[1]).toContain("'ada@example.com'");
+        });
+    });
+
+    describe("the statement clock", () => {
+        const stampedNotes = table("stamped_notes", { id: idPrimaryKey(), body: text(), ...timestamps() }, { timestamps: true });
+        const STAMP_TIME = Instant.fromIso("2026-10-19T12:00:00Z");
+
+        afterEach(() =>
+        {
+            resetBoundClock();
+        });
+
+        test("is the framework clock, so the clock an app binds is the time a builder write stamps", () => {
+            Clock.bind(new FrozenClock(STAMP_TIME));
+
+            const update = buildHarness().connection.update(stampedNotes).set({ body: "edited" }).where(stampedNotes.id.eq(1));
+
+            expect(update.toSql().parameters).toEqual(["edited", STAMP_TIME, 1]);
+        });
+
+        test("stamps a write in a select's with clause when the select is spliced into a template", () => {
+            Clock.bind(new FrozenClock(STAMP_TIME));
+
+            const harness = buildHarness();
+            const moved = harness.connection.update(stampedNotes).set({ body: "edited" }).where(stampedNotes.id.eq(1)).returning(stampedNotes.id).as("moved");
+            const select = harness.connection.with(moved).from(archive).select(archive.id);
+            const statement = harness.connection.sql`${select} limit ${5}`.toStatement();
+
+            expect(statement.text).toContain('"updated_at" = $2');
+            expect(statement.parameters).toEqual(["edited", STAMP_TIME, 1, 5]);
         });
     });
 });

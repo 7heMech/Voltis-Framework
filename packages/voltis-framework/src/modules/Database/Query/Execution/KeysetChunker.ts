@@ -170,7 +170,7 @@ export class KeysetChunker
             limit: this.size,
             offset: null,
         };
-        const compiled = this.context.dependencies.services.grammar.compile(batchNode);
+        const compiled = this.context.dependencies.services.grammar.compile(batchNode, { statementTime: this.context.dependencies.services.statementClock() });
         const result = await this.context.dependencies.target.execute(compiled.statement, StatementNature.of(this.context.node));
         const rows = await this.context.dependencies.services.assembler.assemble(result, compiled.projection);
         const lastDriverRow = result.rows.at(-1);
@@ -191,7 +191,7 @@ export class KeysetChunker
             limit: 1,
             offset: null,
         };
-        const compiled = this.context.dependencies.services.grammar.compile(boundaryNode);
+        const compiled = this.context.dependencies.services.grammar.compile(boundaryNode, { statementTime: this.context.dependencies.services.statementClock() });
         const result = await this.context.dependencies.target.execute(compiled.statement, StatementNature.of(this.context.node));
         const boundaryRow = result.rows.at(0);
 

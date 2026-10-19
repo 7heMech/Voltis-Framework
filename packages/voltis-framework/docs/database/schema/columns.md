@@ -330,7 +330,7 @@ The timestamp helpers declare the conventional timestamp columns, spread into th
 
 | Helper | Declares |
 |---|---|
-| `timestamps()` | `{ createdAt, updatedAt }`, each `timestamptz(3).default(now())`. A repository declaring `timestamps = true` stamps both on an insert and `updatedAt` on every update that changes the row; a builder `update()` stamps nothing, so set `updatedAt` in its `set()` |
+| `timestamps()` | `{ createdAt, updatedAt }`, each `timestamptz(3).default(now())` — the helper only declares the columns; the table's `timestamps: true` option, which means these columns, is what makes repository commits and query-builder writes stamp both on an insert of values and `updatedAt` on an update ([Writing — Timestamps and versions](../query-builder/writing.md#timestamps-and-versions)). Columns declared another way are named instead: `timestamps: { createdAt: 'publishedAt', updatedAt: 'editedAt' }` |
 | `softDeletes()` | `{ deletedAt }`, a `timestamptz(3).nullable()` — the helper only declares the column; the table's `softDeletes: true` option, which means this column, is what makes every query-builder and repository read hide retired rows (`withTrashed()` / `onlyTrashed()` opt out) and a repository's `remove()` retire a row rather than delete it (`hardDelete()` deletes). A column declared another way is named instead: `softDeletes: 'archivedAt'` |
 
 ```typescript
@@ -343,7 +343,7 @@ export const creditNotes = table('credit_notes', {
     total: numeric(12, 2),
     ...timestamps(),       // createdAt, updatedAt
     ...softDeletes(),      // deletedAt
-});
+}, { timestamps: true, softDeletes: true });
 ```
 
 Each call hands back fresh declarations, so two tables spreading `timestamps()` share nothing. `TimestampColumns` and `SoftDeleteColumns`, exported as types, name the two spread shapes, for a column map that annotates them.

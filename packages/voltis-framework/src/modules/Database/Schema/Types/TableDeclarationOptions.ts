@@ -12,6 +12,8 @@ export type TableDeclarationOptions = {
     readonly columnNaming?: ColumnNaming;
     readonly primaryKey?: readonly string[];
     readonly softDeletes?: true | string;
+    readonly timestamps?: true | { readonly createdAt: string; readonly updatedAt: string };
+    readonly versionColumn?: true | string;
     readonly comment?: string;
     readonly connection?: string;
 };
