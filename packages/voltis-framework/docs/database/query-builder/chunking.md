@@ -60,7 +60,7 @@ select … from "users" where "users"."plan" = $1::"plan" order by "users"."id" 
 select … from "users" where "users"."plan" = $1::"plan" and "users"."id" > $2 order by "users"."id" asc limit $3
 ```
 
-Everything the query carries travels with every batch — its `where()`, its joins, its `with()` members — because each batch is the whole statement. A data-modifying CTE inside `with()` therefore runs once per batch, not once per walk.
+Everything the query carries travels with every batch — its `where()`, its joins, its `with()` members — because each batch is the whole statement. That is why a `with()` member that writes is refused ([below](#the-source-and-its-key)): it would run once per batch, as many times as the data makes batches.
 
 **The keyset checks below run inside the `chunk()` call, in both forms.** The walker is built eagerly, so the callback form throws rather than handing back a rejected promise, and the async-iterable form throws before the first `for await` step. Every refusal a walk raises on this page is a [`QueryBuildError`](../errors.md#querybuilderror) whose message begins `The query cannot be built:`; the text quoted here is what follows. (The one declaration-time refusal mentioned — an encrypted primary key — is `table()`'s `SchemaDefinitionError`.)
 
@@ -77,6 +77,7 @@ A keyset walk compares every row against the last row it saw — `(key) > (last 
 - **A set operation cannot be walked** by either verb: `chunk() applies to a select — a set operation takes only ordering, limit and offset; apply it to a side before combining`. See [Composing queries — Set operations](./composing-queries.md#set-operations).
 - **`distinct` cannot be walked** by either verb — a batch or page is keyed by the source's own rows, which a distinct collapses: `chunk() cannot walk a distinct query — a batch is keyed by the source's own rows, which a distinct collapses`. `paginate()` refuses it too, with the way out named (de-duplicate inside a named query and walk over that); `paginateByOffset()` takes a distinct.
 - **`chunk()` owns the ordering, the limit and the offset.** A query bringing any of them is refused: `chunk() owns the query's ordering, limit and offset — remove orderBy() / limit() / offset() from the query`. `paginate()` owns only the limit and the offset — the ordering is yours.
+- **`chunk()` refuses a `with` clause that writes.** Every batch sends the whole statement again, so the write would run once per batch: `chunk() runs the query once per batch, so the write in its with clause would run again with every batch — stream() runs it once and hands its rows over in pieces; or run the write on its own first, with execute() or returning(), and chunk a query that only reads`. [`stream()`](./streaming.md) sends the statement once and reads it through one cursor, so the write runs once however many round trips the rows take; a page from `paginate()` is one statement too — see [Composing queries — Data-modifying CTEs](./composing-queries.md#data-modifying-ctes).
 
 ### Every key column never `NULL`
 

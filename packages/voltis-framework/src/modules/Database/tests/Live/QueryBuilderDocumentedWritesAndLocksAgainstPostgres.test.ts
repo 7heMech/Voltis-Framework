@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 
 import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
 import { backendStates, captureRejection, waitUntil, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
@@ -369,25 +370,40 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
     });
 
     describe("chunking.md — every batch is its own statement", () => {
-        liveTest("a data-modifying CTE inside with() runs once per BATCH, not once per walk", async () => {
-            await harness.adminExecuteRaw("delete from voltis_live_qb_docs_events where id > 5");
-
-            const batches = await withConnection(async (connection) => {
+        // Regression: every batch sent the whole statement, so a write in
+        // the query's with clause ran once per batch — as many times as
+        // the data made batches.
+        liveTest("a data-modifying CTE inside with() is refused by chunk(), before any SQL — every batch would run it again", async () => {
+            const refusal = await withConnection(async (connection) => {
                 const stamp = connection.insert(audit).values({ note: "batch" }).returning(audit.id).as("stamp");
-                let seen = 0;
 
-                await connection.with(stamp).from(events).chunk(2, async (batch): Promise<void> => {
-                    seen += batch.length;
-                });
-
-                return seen;
+                return await captureRejection(async () =>
+                    await connection.with(stamp).from(events).chunk(2, async (): Promise<void> => undefined)
+                );
             });
 
-            // Five rows in batches of two, two and one: the short third
-            // batch ends the walk, so three statements ran and each
-            // one performed the insert the CTE carries.
-            expect(batches).toBe(5);
-            expect(await rowsOf("voltis_live_qb_docs_audit")).toHaveLength(3);
+            expect(refusal).toBeInstanceOf(QueryBuildError);
+            expect((refusal as Error).message).toContain("chunk() runs the query once per batch");
+            expect(await rowsOf("voltis_live_qb_docs_audit")).toHaveLength(0);
+        });
+
+        liveTest("stream() — the way the refusal names — runs that CTE once, however many round trips the rows take", async () => {
+            const pulledIds = await withConnection(async (connection) => {
+                const stamp = connection.insert(audit).values({ note: "stream" }).returning(audit.id).as("stamp");
+                const ids: number[] = [];
+
+                for await (const row of connection.with(stamp).from(events).orderBy(events.id.asc()).stream({ batchSize: 2 }))
+                {
+                    ids.push(row.id);
+                }
+
+                return ids;
+            });
+
+            // Six rows read two at a time: three round trips over one
+            // cursor, one statement, one insert.
+            expect(pulledIds).toEqual([1, 2, 3, 4, 5, 6]);
+            expect(await rowsOf("voltis_live_qb_docs_audit")).toHaveLength(1);
         });
 
         liveTest("rows removed BEHIND the cursor shift nothing ahead, and a row removed before its batch is simply not there", async () => {

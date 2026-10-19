@@ -373,7 +373,7 @@ Both read a large result without loading it all at once. The difference is what 
 | Cost of a long run | a pinned connection and snapshot | a statement per batch; rows can shift under a long walk |
 | Failure cost | a driver-level decode failure evicts the connection; other failures are probed | an ordinary query failure the connection survives |
 
-Reach for `stream()` when you want the cursor's single consistent snapshot and the work per row is quick. Reach for `chunk()` when the per-row work is slow, or when the walk may run long enough that holding a connection the whole time is a liability — it holds nothing between batches, which is exactly what a `StreamIdleTimeoutError` tells a paused consumer to do.
+Reach for `stream()` when you want the cursor's single consistent snapshot and the work per row is quick — and for a query whose `with()` writes, which `chunk()` refuses, since its every batch would run the write again while a stream runs it once. Reach for `chunk()` when the per-row work is slow, or when the walk may run long enough that holding a connection the whole time is a liability — it holds nothing between batches, which is exactly what a `StreamIdleTimeoutError` tells a paused consumer to do.
 
 When the result comfortably fits in memory, neither is needed: [`get()`](./reading.md#terminals) buffers it in one round trip and holds no connection afterwards. Stream or chunk only once the row count is large enough that holding it all at once is the wrong trade.
 

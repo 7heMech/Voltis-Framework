@@ -538,4 +538,50 @@ describe("KeysetPaginator", () => {
             expect(page.hasPrevious).toBe(true);
         });
     });
+
+    // Each query here is a select over archive headed by an update, so
+    // every statement it sends carries the write.
+    describe("a query whose with clause writes", () => {
+        function writesSent(target: RecordingQueryTarget): number
+        {
+            return target.executedStatements.filter((execution) => execution.statement.text.includes('update "users"')).length;
+        }
+
+        test("paginateByOffset() with withTotal is refused before any SQL — the page and its total would each run the write", async () => {
+            const target = walkingArchiveTarget();
+            const builders = buildersOver(target);
+            const moved = builders.update(users).set({ name: "renamed" }).where(users.id.eq(1)).returning(users.id).as("moved");
+            const error = await captureRejection(() =>
+                builders.with(moved).from(archive).orderBy(archive.id.asc()).paginateByOffset({ page: 1, size: 2, withTotal: true })
+            );
+
+            expect(error).toBeInstanceOf(QueryBuildError);
+            expect(error.message).toContain(
+                "paginateByOffset() with withTotal runs the query twice, once for the page and once for its total, so the " +
+                "write in its with clause would run twice — run the write on its own first, with execute() or returning(), " +
+                "or leave withTotal off"
+            );
+            expect(target.executedStatements).toHaveLength(0);
+        });
+
+        test("paginateByOffset() without a total sends the write once, in its one statement", async () => {
+            const target = walkingArchiveTarget();
+            const builders = buildersOver(target);
+            const moved = builders.update(users).set({ name: "renamed" }).where(users.id.eq(1)).returning(users.id).as("moved");
+
+            await builders.with(moved).from(archive).orderBy(archive.id.asc()).paginateByOffset({ page: 1, size: 2 });
+
+            expect([target.executedStatements.length, writesSent(target)]).toEqual([1, 1]);
+        });
+
+        test("paginate() sends the write once, in its one statement", async () => {
+            const target = walkingArchiveTarget();
+            const builders = buildersOver(target);
+            const moved = builders.update(users).set({ name: "renamed" }).where(users.id.eq(1)).returning(users.id).as("moved");
+
+            await builders.with(moved).from(archive).orderBy(archive.id.asc()).paginate({ size: 2 });
+
+            expect([target.executedStatements.length, writesSent(target)]).toEqual([1, 1]);
+        });
+    });
 });

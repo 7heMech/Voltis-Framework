@@ -234,6 +234,41 @@ describe("KeysetChunker", () => {
     });
 
     describe("what a chunk walk refuses", () => {
+        test("a query whose with clause writes is refused before any SQL — every batch would run the write again", async () => {
+            const target = walkingTarget([1, 2, 3]);
+            const builders = buildersOver(target);
+            const moved = builders.update(users).set({ name: "renamed" }).where(users.id.eq(1)).returning(users.id).as("moved");
+            const error = await captureWalkRefusal(() => builders.with(moved).from(archive).chunk(2));
+
+            expect(error.message).toContain(
+                "chunk() runs the query once per batch, so the write in its with clause would run again with every batch — " +
+                "stream() runs it once and hands its rows over in pieces; or run the write on its own first, with execute() " +
+                "or returning(), and chunk a query that only reads"
+            );
+            expect(target.executedStatements).toHaveLength(0);
+        });
+
+        test("…in the callback form too, at the call", () => {
+            const target = walkingTarget([1, 2, 3]);
+            const builders = buildersOver(target);
+            const moved = builders.update(users).set({ name: "renamed" }).where(users.id.eq(1)).returning(users.id).as("moved");
+
+            // The callback stops the walk after one batch, so a walk that
+            // wrongly starts ends rather than running on behind the test.
+            expect(captureQueryBuildError(() => builders.with(moved).from(archive).chunk(2, () => false)).message)
+                .toContain("chunk() runs the query once per batch");
+            expect(target.executedStatements).toHaveLength(0);
+        });
+
+        test("a with clause that only reads is walked, riding every batch", async () => {
+            const target = walkingTarget([1, 2, 3]);
+            const builders = buildersOver(target);
+            const recent = builders.from(users).select(users.id).as("recent");
+
+            expect(await idsFromChunks(builders.with(recent).from(archive).chunk(2))).toEqual([[1, 2], [3]]);
+            expect(target.executedStatements.map((execution) => execution.statement.text.startsWith('with "recent" as ('))).toEqual([true, true]);
+        });
+
         test("a batch size outside its domain is refused at the CALL, before any generator exists", () => {
             const target = walkingTarget([1]);
 

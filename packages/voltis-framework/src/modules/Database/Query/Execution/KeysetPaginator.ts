@@ -2,6 +2,7 @@ import { KeysetFingerprint } from "@voltis/modules/Database/Query/Execution/Inte
 import { KeysetJoinShape } from "@voltis/modules/Database/Query/Execution/Internal/KeysetJoinShape";
 import { KeysetPredicate } from "@voltis/modules/Database/Query/Execution/Internal/KeysetPredicate";
 import { KeysetProjection } from "@voltis/modules/Database/Query/Execution/Internal/KeysetProjection";
+import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
 import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
@@ -57,7 +58,8 @@ type KeysetWalk = {
  * under its own, weaker rule: an offset window compares no rows, so
  * its ordering needs to be deterministic, never NULL-free. `limit size
  * + 1` answers `hasNext` without a second statement, and `total` costs
- * a count only when asked for.
+ * a count only when asked for — refused when the query's `with` clause
+ * writes, since the count would run the write a second time.
  */
 export class KeysetPaginator
 {
@@ -155,6 +157,15 @@ export class KeysetPaginator
         if (typeof withTotal !== "boolean")
         {
             throw new QueryBuildError(`withTotal takes a boolean — received ${String(withTotal)}`);
+        }
+
+        if (withTotal && StatementNature.of(this.context.node) === ConnectionSide.Write)
+        {
+            throw new QueryBuildError(
+                `${this.verb} with withTotal runs the query twice, once for the page and once for its total, so the ` +
+                `write in its with clause would run twice — run the write on its own first, with execute() or ` +
+                `returning(), or leave withTotal off`
+            );
         }
 
         const offset = (page - 1) * size;
