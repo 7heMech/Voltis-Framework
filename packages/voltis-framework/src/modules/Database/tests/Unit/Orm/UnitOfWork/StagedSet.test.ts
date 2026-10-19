@@ -151,9 +151,11 @@ describe("what the next commit does once a later call changes a staged write", (
         [["stage", "remove"], null],
         [["stage", "hardDelete"], null],
         [["hardDelete"], null],
-        // Nor is there anything to restore, so a restore leaves what was staged.
+        // Nor is anything of it retired: restoring it saves it, as restoring
+        // a live object does, whether or not it was staged before.
         [["stage", "restore"], "save"],
-        [["restore"], null],
+        [["restore"], "save"],
+        [["restore", "remove"], null],
     ] as const)("a new object after %j is staged to %s", (calls, expectedOperation) => {
         expect(operationAfter("new", calls)).toBe(expectedOperation);
     });

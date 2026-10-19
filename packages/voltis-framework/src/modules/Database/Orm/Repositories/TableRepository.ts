@@ -122,7 +122,8 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
      * may be retired: the key covers retired rows too. Nothing is written
      * to a row that exists. A concurrent transaction that removes the
      * matching row between the INSERT and the read is retried once, then
-     * refused with `UpsertRaceError`.
+     * refused with `UpsertRaceError`. A versioned repository's version is
+     * its commits' to move, so `values` may not name it.
      *
      * The row comes back tracked: the object the request holds for its
      * key is brought up to date with it, or the row is tracked from now
@@ -153,11 +154,14 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
      * The update happens only when one of the values differs from what
      * the row holds — always, when a value is an encrypted column's or
      * one declaring a collation, which cannot be compared exactly. A row
-     * already holding them all is left alone and read back, and with no
-     * values at all this is `firstOrCreate()`. A repository declaring
-     * timestamps stamps the update time on the update, and a versioned
-     * one moves the version on, unchecked; a row left alone keeps both.
-     * The row comes back tracked, as `firstOrCreate()`'s does.
+     * already holding them all is left alone and read back. A primary-key
+     * value is the new row's, so an update never moves the matching row's
+     * key, and with nothing else to write this is `firstOrCreate()`. A
+     * versioned repository's version is its commits' to move, so `values`
+     * may not name it. A repository declaring timestamps stamps the
+     * update time on the update, and a versioned one moves the version
+     * on, unchecked; a row left alone keeps both. The row comes back
+     * tracked, as `firstOrCreate()`'s does.
      *
      * ```ts
      * const subscriber = await this.subscribers.updateOrCreate({ email }, { name, plan: "free" });

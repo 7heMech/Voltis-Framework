@@ -12,6 +12,7 @@ import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { timestamps } from "@voltis/modules/Database/Schema/Helpers/timestamps";
+import { uuidPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/uuidPrimaryKey";
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
 import { Instant } from "@voltis/modules/DateTime/Instant";
@@ -58,6 +59,8 @@ const topics = table("topics", {
     ...timestamps(),
 });
 
+const members = table("members", { id: uuidPrimaryKey(), email: text().unique(), name: text().nullable() });
+
 class HandleTakenError extends Error
 {
     public static readonly displayName: string = "HandleTakenError";
@@ -89,6 +92,15 @@ class TopicRepository extends TableRepository<typeof topics>
     protected override readonly versionColumn = topics.version;
 }
 
+class MemberRepository extends TableRepository<typeof members>
+{
+    protected readonly table = members;
+}
+
+/** The key the stored member holds; a new member's key is another. */
+const STORED_MEMBER_KEY = "0192a3b4-0000-7000-8000-000000000001";
+const NEW_MEMBER_KEY = "0192a3b4-0000-7000-8000-000000000002";
+
 const COMMIT_TIME = Instant.fromIso("2026-10-15T12:00:00Z");
 const RETIRED_AT = "2026-10-01 00:00:00+00";
 
@@ -111,6 +123,7 @@ function bindStoredRows(options: { readonly withEncryption?: boolean } = {}): Fa
             created_at: COMMIT_TIME,
             updated_at: COMMIT_TIME,
         }])
+        .hold("members", [{ id: STORED_MEMBER_KEY, email: "ann@example.com", name: "Ann" }])
         .hold("topics", [{
             id: 1,
             slug: "intro",
@@ -393,6 +406,40 @@ describe("updateOrCreate()", () => {
         expect(upsert?.text).not.toContain(" where ");
     });
 
+    test("a primary key in the values is the new row's: the INSERT sends it, and the update never moves the matching row's key", async () => {
+        const database = bindStoredRows();
+        const repository = new MemberRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const held = await repository.findOrFail(STORED_MEMBER_KEY);
+            const returned = await repository.updateOrCreate({ email: "ann@example.com" }, { id: NEW_MEMBER_KEY, name: "Ann B" });
+
+            expect(returned).toBe(held);
+            expect(held.id).toBe(STORED_MEMBER_KEY);
+        });
+
+        const upsert = database.statements()[1]?.text ?? "";
+
+        expect(upsert).toStartWith('insert into "members" ("email", "id", "name") values ($1, $2, $3) on conflict ("email") do update set "name" = excluded."name" where');
+        // Regression: the update once set "id" = excluded."id", moving the
+        // stored row's key, and compared the key in its guard.
+        expect(upsert).not.toContain('"id" = excluded');
+        expect(upsert).not.toContain('"members"."id"::text');
+    });
+
+    test("with a primary key the only value, an existing row has nothing to update: it is firstOrCreate()", async () => {
+        const database = bindStoredRows();
+        const repository = new MemberRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            await repository.updateOrCreate({ email: "ann@example.com" }, { id: NEW_MEMBER_KEY });
+        });
+
+        expect(database.statements()[0]?.text).toContain('on conflict ("email") do nothing returning');
+    });
+
     test("tries once more when the matching row is gone before the read, then fails with UpsertRaceError naming updateOrCreate()", async () => {
         const database = bindStoredRows();
         const repository = new SubscriberRepository();
@@ -406,6 +453,23 @@ describe("updateOrCreate()", () => {
         expect((failure as UpsertRaceError).operation).toBe("updateOrCreate()");
         expect((failure as Error).message).toContain("updateOrCreate() on table 'subscribers' settled on no row, after one retry");
         expect(database.statements().map((statement) => statement.text.split(" ")[0])).toEqual(["insert", "select", "insert", "select"]);
+    });
+});
+
+describe("an upsert's values", () => {
+    test.each([
+        ["firstOrCreate()", (repository: SubscriberRepository) => repository.firstOrCreate({ email: "bob@example.com" }, { handle: "bob", name: "Bob", plan: "free", version: 9 })],
+        ["updateOrCreate()", (repository: SubscriberRepository) => repository.updateOrCreate({ email: "ann@example.com" }, { handle: "ann", name: "Ann", plan: "free", version: 9 })],
+    ] as const)("%s refuses a versioned repository's version, which only its commits move, before any SQL", async (call, upsert) => {
+        const database = bindStoredRows();
+
+        const failure = await runInTestRequestScope(async () => await failureOf(async () => await upsert(new SubscriberRepository())));
+
+        // Regression: the INSERT once sent it, and the update silently
+        // replaced it with version + 1, comparing it in its guard.
+        expect(failure).toBeInstanceOf(QueryBuildError);
+        expect((failure as Error).message).toContain(`${call} names the version column 'version' in its values`);
+        expect(database.statements()).toEqual([]);
     });
 });
 

@@ -257,7 +257,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      * column cleared, its other changes included. A compile error on a
      * table declared without the option, and refused with
      * `QueryBuildError` should one reach it. Restoring a live object
-     * saves it.
+     * saves it, and restoring one never saved inserts it.
      */
     public restore(this: TableType extends NoSoftDeletesTable ? never : this, persistedObject: StageableType): void
     {

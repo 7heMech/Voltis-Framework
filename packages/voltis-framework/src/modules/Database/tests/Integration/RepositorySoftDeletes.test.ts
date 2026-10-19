@@ -374,6 +374,25 @@ describe("restoring a retired object", () => {
         expect(database.writeStatements()).toEqual([]);
     });
 
+    test("restoring an object never saved is a save too: it is inserted, as stage() would", async () => {
+        const database = bindStoredRows();
+        const repository = new UserRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const cat = repository.make({ name: "cat" });
+
+            // Regression: with nothing of it stored, restore() once left it
+            // out of the commit without a word.
+            repository.restore(cat);
+            await database.engine.commit();
+
+            expect(database.engine.isTracked(cat)).toBe(true);
+        });
+
+        expect(database.writeStatements()).toEqual(['insert into "users" ("name") values ($1) returning "users"."id" as "c0", "users"."name" as "c1", "users"."deleted_at" as "c2"']);
+    });
+
     test("stage() after restore() keeps the restore, and remove() after it stages the removal", async () => {
         const database = bindStoredRows();
         const repository = new UserRepository();

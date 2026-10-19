@@ -19,8 +19,9 @@ import type { StagingPersistence } from "@voltis/modules/Database/Orm/Types/Stag
  *   nothing of it is stored yet; removing a new, unstaged object does
  *   nothing.
  * - `restore` turns a tracked object's staged write into a restore,
- *   which saves it with its retirement cleared; a new object has
- *   nothing stored to restore, so its staged write stays as it was.
+ *   which saves it with its retirement cleared. A new object has nothing
+ *   stored, so nothing retired: restoring it stages its save, as
+ *   restoring a live object saves it.
  * - `unstage` takes an object out of the next commit, whatever was
  *   staged for it.
  *
@@ -80,12 +81,14 @@ export class StagedSet
 
     public restore(stagedObject: object, binding: PersistenceBinding, persistence: StagingPersistence): void
     {
-        // Nothing of a new object is stored, so there is nothing to
-        // restore: whatever is staged for it stays.
-        if (persistence === "tracked")
+        if (persistence === "new")
         {
-            this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: "restore" });
+            this.stage(stagedObject, binding);
+
+            return;
         }
+
+        this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: "restore" });
     }
 
     /**

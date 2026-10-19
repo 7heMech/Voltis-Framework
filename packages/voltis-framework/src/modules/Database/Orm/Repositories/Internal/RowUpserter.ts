@@ -40,8 +40,9 @@ import { Clock } from "@voltis/modules/DateTime/Clock";
  *   nothing to a row that exists.
  * - `updateOrCreate()` inserts the row, or updates the one that
  *   matches with `values`, a retired one included — only when one of
- *   them differs from what it holds. With no values it is
- *   `firstOrCreate()`.
+ *   them differs from what it holds. A primary-key value is the new
+ *   row's: an update never moves the matching row's key. With nothing
+ *   else to write, it is `firstOrCreate()`.
  *
  * A row an upsert leaves alone is read back in a statement of its own,
  * retired or not, since the key covers retired rows too, trying once
@@ -61,7 +62,9 @@ import { Clock } from "@voltis/modules/DateTime/Clock";
  * Refused with `QueryBuildError`, before any SQL: a match that is no
  * declared unique key, a match cell holding `null` or `undefined` —
  * NULL never conflicts, so it would always insert — a value column the
- * match names too, and an `undefined` value.
+ * match names too, an `undefined` value, and a versioned repository's
+ * version, which only its commits move: one set by hand could let a
+ * stale save through.
  */
 export class RowUpserter
 {
@@ -100,6 +103,9 @@ export class RowUpserter
     {
         const call = "firstOrCreate()";
         const matchColumnNames = this.requireMatch(match, values, call);
+
+        this.requireNoVersionValue(values, call);
+
         const insertValues = this.insertValuesOf(match, values, call);
         const insertQuery = this.conflictingInsert(insertValues, matchColumnNames).doNothing().returning() as ReturningQuery<DatabaseRow>;
 
@@ -109,21 +115,25 @@ export class RowUpserter
     /**
      * The row inserted from `match` and `values`, or the one `match`
      * finds, updated with `values` when one of them differs from what it
-     * holds, and otherwise read back as it is. With no values there is
-     * nothing to write to a row that exists, so this is
-     * `firstOrCreate()`.
+     * holds, and otherwise read back as it is. A primary-key value is the
+     * new row's, so an update leaves it out; with nothing else to write to
+     * a row that exists, this is `firstOrCreate()`.
      */
     public async updateOrCreate(match: WriteShape, values: WriteShape): Promise<object>
     {
         const call = "updateOrCreate()";
         const matchColumnNames = this.requireMatch(match, values, call);
+
+        this.requireNoVersionValue(values, call);
+
         const insertValues = this.insertValuesOf(match, values, call);
 
         // Built first, so the INSERT refuses a column it cannot write —
         // one the table does not declare, or a generated one — before the
         // update reads it.
         const conflictingInsert = this.conflictingInsert(insertValues, matchColumnNames);
-        const valueColumnNames = Object.keys(values);
+        const primaryKey = this.table.$definition.primaryKey;
+        const valueColumnNames = Object.keys(values).filter((columnPropertyName) => primaryKey.includes(columnPropertyName) === false);
 
         if (valueColumnNames.length === 0)
         {
@@ -139,6 +149,25 @@ export class RowUpserter
             .returning() as ReturningQuery<DatabaseRow>;
 
         return await this.storeOrReadBack(upsertQuery, match, matchColumnNames, insertValues, call);
+    }
+
+    /**
+     * Refuses a versioned repository's version in `values`. Its commits
+     * move the version themselves — an INSERT starts it at the column's
+     * default, an update moves it on — and one set by hand could let a
+     * stale save through.
+     */
+    private requireNoVersionValue(values: WriteShape, call: UpsertOperation): void
+    {
+        const versionPropertyName = this.binding.managedColumns.version?.columnPropertyName ?? null;
+
+        if (versionPropertyName !== null && Object.hasOwn(values, versionPropertyName))
+        {
+            throw new QueryBuildError(
+                `${call} names the version column '${versionPropertyName}' in its values: the repository's commits ` +
+                `move the version themselves, and a version set by hand could let a stale save through. Leave it out.`
+            );
+        }
     }
 
     /** The INSERT of `insertValues`, its conflict target the match's unique key. */
