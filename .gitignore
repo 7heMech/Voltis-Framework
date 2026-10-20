@@ -27,3 +27,6 @@ packages/voltis-framework/dist/
 # Local Docker development settings. The committed template is
 # .env.example.docker, which must stay tracked.
 .env.docker
+
+# Claude Code personal settings for this checkout, never shared.
+.claude/settings.local.json
