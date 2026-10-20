@@ -1,3 +1,5 @@
+import { ResourceError } from "@voltis/modules/Http/Resources/Errors/ResourceError";
+
 /**
  * Thrown when a resource's `make()`, `collection()` or `page()` runs
  * without a resource class as `this`.
@@ -7,15 +9,12 @@
  * class — and the other is calling the abstract `Resource` base
  * itself. Either way there is no `toJson` to run, so this names the
  * fix instead of letting an opaque `TypeError` escape.
- *
- * This is a programmer error, not an HTTP-status response, so it
- * extends `Error` directly rather than `HttpException`.
  */
-export class ResourceInvocationError extends Error
+export class ResourceInvocationError extends ResourceError
 {
-    public static readonly displayName: string = "ResourceInvocationError";
+    public static override readonly displayName: string = "ResourceInvocationError";
 
-    public readonly code = "http-resource-invocation" as const;
+    public override readonly code = "http-resource-invocation" as const;
 
     public constructor()
     {

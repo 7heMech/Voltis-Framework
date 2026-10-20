@@ -1,3 +1,5 @@
+import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
+import { AsyncResourceOutputError } from "@voltis/modules/Http/Resources/Errors/AsyncResourceOutputError";
 import { ResourceInvocationError } from "@voltis/modules/Http/Resources/Errors/ResourceInvocationError";
 import type { MappablePage } from "@voltis/modules/Http/Resources/Types/MappablePage";
 import type {
@@ -5,6 +7,7 @@ import type {
     ResourceInput,
     ResourceOutput,
 } from "@voltis/modules/Http/Resources/Types/ResourceConstructor";
+import type { SynchronousToJson } from "@voltis/modules/Http/Resources/Types/SynchronousToJson";
 
 /**
  * The base for API resources: a class that decides exactly what one
@@ -32,12 +35,18 @@ import type {
  *
  * The output type is inferred from `toJson`, so a resource nested
  * inside another stays fully typed.
+ *
+ * `toJson` is synchronous: a resource shapes values it already holds.
+ * One that returns a promise is a compile error on `make()`,
+ * `collection()` and `page()` wherever its return type shows the
+ * promise, and an `AsyncResourceOutputError` when they run.
  */
 export abstract class Resource<InputType>
 {
     /**
-     * Shapes one input into its JSON-ready form. Implement it, and
-     * call `make()`, `collection()` or `page()` rather than this.
+     * Shapes one input into its JSON-ready form, synchronously.
+     * Implement it, and call `make()`, `collection()` or `page()`
+     * rather than this.
      *
      * It is public because those static methods infer their output
      * type from it, and TypeScript cannot read a protected member's
@@ -51,11 +60,11 @@ export abstract class Resource<InputType>
      * relation needs no branch: `UserResource.make(post.editor)`.
      */
     public static make<ResourceType extends Resource<unknown>>(
-        this: ResourceConstructor<ResourceType>,
+        this: ResourceConstructor<ResourceType> & SynchronousToJson<ResourceType>,
         input: ResourceInput<ResourceType>
     ): ResourceOutput<ResourceType>;
     public static make<ResourceType extends Resource<unknown>>(
-        this: ResourceConstructor<ResourceType>,
+        this: ResourceConstructor<ResourceType> & SynchronousToJson<ResourceType>,
         input: ResourceInput<ResourceType> | null
     ): ResourceOutput<ResourceType> | null;
     public static make(this: unknown, input: unknown): unknown
@@ -67,14 +76,14 @@ export abstract class Resource<InputType>
             return null;
         }
 
-        return resource.toJson(input);
+        return Resource.requireSynchronousOutput(resource, resource.toJson(input));
     }
 
     /**
      * Shapes every value in a list.
      */
     public static collection<ResourceType extends Resource<unknown>>(
-        this: ResourceConstructor<ResourceType>,
+        this: ResourceConstructor<ResourceType> & SynchronousToJson<ResourceType>,
         inputs: readonly ResourceInput<ResourceType>[]
     ): ResourceOutput<ResourceType>[]
     {
@@ -82,7 +91,9 @@ export abstract class Resource<InputType>
 
         // The base types `toJson` as returning `unknown`; the subclass's
         // inferred return is what ResourceOutput reads.
-        return inputs.map((input) => resource.toJson(input) as ResourceOutput<ResourceType>);
+        return inputs.map(
+            (input) => Resource.requireSynchronousOutput(resource, resource.toJson(input)) as ResourceOutput<ResourceType>
+        );
     }
 
     /**
@@ -99,13 +110,41 @@ export abstract class Resource<InputType>
         ResourceType extends Resource<unknown>,
         PageType extends MappablePage<ResourceInput<ResourceType>>,
     >(
-        this: ResourceConstructor<ResourceType>,
+        this: ResourceConstructor<ResourceType> & SynchronousToJson<ResourceType>,
         page: PageType
     ): ReturnType<PageType["through"]>
     {
         const resource = Resource.instantiate(this);
 
-        return page.through((item) => resource.toJson(item)) as ReturnType<PageType["through"]>;
+        return page.through(
+            (item) => Resource.requireSynchronousOutput(resource, resource.toJson(item))
+        ) as ReturnType<PageType["through"]>;
+    }
+
+    /**
+     * The output `resource`'s `toJson` returned, refused when it is a
+     * promise or another thenable: one would reach the response as
+     * `{}`, dropping every field.
+     */
+    private static requireSynchronousOutput(resource: Resource<unknown>, output: unknown): unknown
+    {
+        if (Resource.isPromiseLike(output))
+        {
+            throw new AsyncResourceOutputError(readConstructorName(resource.constructor));
+        }
+
+        return output;
+    }
+
+    /** Whether `value` is a promise or another thenable: an object or function with a callable `then`. */
+    private static isPromiseLike(value: unknown): value is PromiseLike<unknown>
+    {
+        if ((typeof value !== "object" || value === null) && typeof value !== "function")
+        {
+            return false;
+        }
+
+        return typeof (value as { then?: unknown }).then === "function";
     }
 
     /**

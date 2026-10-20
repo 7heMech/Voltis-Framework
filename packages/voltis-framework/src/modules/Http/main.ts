@@ -50,13 +50,17 @@ export { Router } from "@voltis/modules/Http/Routing/Router";
 export { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";
 
 // API resources — the base userland resources extend to decide exactly
-// what a response sends (`make()`, `collection()`, `page()`). Both
-// errors are programmer errors that extend Error, not HttpException:
-// ResourceInvocationError when a resource's static method runs detached
-// from its class, ResponseCycleError when `response.json()` is given a
-// value that refers back to itself.
+// what a response sends (`make()`, `collection()`, `page()`). The errors
+// are programmer errors that extend Error, not HttpException:
+// ResourceError is the family of a resource used in a way that cannot
+// shape a response — ResourceInvocationError when a static method runs
+// detached from its class, AsyncResourceOutputError when `toJson()`
+// returns a promise — and ResponseCycleError is raised when
+// `response.json()` is given a value that refers back to itself.
 export { Resource } from "@voltis/modules/Http/Resources/Resource";
+export { ResourceError } from "@voltis/modules/Http/Resources/Errors/ResourceError";
 export { ResourceInvocationError } from "@voltis/modules/Http/Resources/Errors/ResourceInvocationError";
+export { AsyncResourceOutputError } from "@voltis/modules/Http/Resources/Errors/AsyncResourceOutputError";
 export { ResponseCycleError } from "@voltis/modules/Http/Errors/ResponseCycleError";
 
 // Request input accessors — typed query / body / route-param
