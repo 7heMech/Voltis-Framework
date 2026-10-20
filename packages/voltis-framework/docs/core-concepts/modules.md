@@ -322,6 +322,42 @@ export class Invoice extends AggregateRoot<number>
 
 `bun voltis create:repository --aggregate` refuses `--shared` for this reason ([Generators](../console/generators.md)).
 
+### Contracts live beside their implementations
+
+A contract is the interface a repository, a read model or a service implements. It lives in a `Contracts/` folder beside the code that implements it: `Infrastructure/Persistence/Contracts/` for repositories and read models, and `Infrastructure/Services/Contracts/` for services. Application code depends on the contract, never on the class behind it, and the module's service provider binds one to the other.
+
+This departs on purpose from the usual domain-driven placement, which puts an interface in the layer that consumes it — a repository's in `Domain/`, a read model's in `Application/` — so that every dependency points inward. That placement splits each contract from its implementation across two layers. Voltis keeps them together.
+
+- **Why.** One capability stays in one place. Everything about how Calendar reads and stores its events — the contracts, the repository, the read model, an in-memory stand-in — is under `Infrastructure/Persistence/`.
+- **Why a folder of its own.** `Contracts/` keeps interfaces apart from the concrete classes beside them, so a file's folder says which it is.
+- **What keeps it sound as an app grows:**
+  - **A contract speaks its caller's language.** Its methods take and return domain types and Application DTOs, never the database layer's types (a row type, a query builder). It stays a contract, rather than a mirror of one implementation.
+  - **Application code imports only contracts from `Infrastructure/`,** never a concrete class, and the Domain layer imports neither. The one exception is a tier-1 controller, which injects its table repository directly: a table repository hands back plain rows, with no domain to protect.
+  - **The imports are type-only.** A handler names the contract as a type, and the container injects whatever the provider bound, so Application code never loads infrastructure code. The one reference back, from `Infrastructure/` to `Application/`, is to the DTOs a read-model contract returns, and it is type-only too.
+
+```typescript
+// modules/Calendar/Application/Queries/GetEvents/GetEventsHandler.ts
+import { Handler } from '@shared/Application/Handlers/Handler';
+import type { GetEventsQuery } from './GetEventsQuery';
+import type { CalendarEventDTO } from '@modules/Calendar/Application/DTOs/CalendarEventDTO';
+import type { CalendarEventReadModelInterface } from '@modules/Calendar/Infrastructure/Persistence/Contracts/CalendarEventReadModelInterface';
+
+export class GetEventsHandler extends Handler
+{
+    public constructor(private readonly calendarEvents: CalendarEventReadModelInterface)
+    {
+        super();
+    }
+
+    public async handle(query: GetEventsQuery): Promise<CalendarEventDTO[]>
+    {
+        return this.calendarEvents.events(query.fromDate, query.toDate);
+    }
+}
+```
+
+The module's service provider binds the contract to the class that implements it: `container.bind('CalendarEventReadModelInterface', InMemoryCalendarEventReadModel)`. Another implementation, such as a database-backed read model, replaces it by changing that one binding, and the handler never changes ([Service Providers](./service-providers.md)).
+
 
 ---
 

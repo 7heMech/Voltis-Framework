@@ -123,12 +123,13 @@ Infrastructure → Application (only the DTOs a read-model contract returns)
 | Layer | Holds | Imports from Voltis | Never imports |
 |---|---|---|---|
 | `Domain/` | Entities, aggregates, value objects, domain events, domain exceptions, domain services | `voltis/domain`, `voltis/exceptions` (`DomainException`), `voltis/datetime` | `voltis/database`, `voltis/http`, `voltis/application`, Infrastructure |
-| `Application/` | Action and query handlers, application services, DTOs, app exceptions, jobs | `voltis/application`, `voltis/exceptions` (`AppException`) | Infrastructure concrete classes — only the contracts in `Infrastructure/Persistence/Contracts/` |
+| `Application/` | Action and query handlers, application services, DTOs, app exceptions, jobs | `voltis/application`, `voltis/exceptions` (`AppException`) | Infrastructure concrete classes — only the contracts in `Infrastructure/Persistence/Contracts/` and `Infrastructure/Services/Contracts/` |
 | `Infrastructure/` | Schema, repositories, read models, adapters, providers | `voltis/database` | `voltis/http` |
 | `Interface/` | Controllers, routes, requests, resources, CLI commands, middleware, facades | `voltis/http`, `voltis/console` | Infrastructure concrete classes, except a table repository in a tier-1 controller |
 
 - Domain never imports Infrastructure
-- Application layer never imports Infrastructure concrete classes — only the repository and read-model interfaces in `Infrastructure/Persistence/Contracts/`, bound in the module's service provider
+- Application layer never imports Infrastructure concrete classes — only the contracts in `Infrastructure/Persistence/Contracts/` (repositories, read models) and `Infrastructure/Services/Contracts/` (services), type-only, bound in the module's service provider
+- **Contracts live beside their implementations, by design.** This departs on purpose from the usual DDD placement (an interface in the layer that consumes it): a contract sits in a `Contracts/` folder next to the classes that implement it, so one capability lives in one place, and the folder of its own keeps interfaces apart from concrete classes. A contract speaks domain types and Application DTOs, never `voltis/database` types. Do not move contracts into `Domain/` or `Application/`; the reasoning is in `docs/core-concepts/modules.md` (*Contracts live beside their implementations*)
 - **A tier-1 controller injects its table repository directly**, with no interface between: a `TableRepository` hands back the rows themselves, with no domain to protect. Tier-2 repositories are reached through their contracts, by handlers and services
 - An aggregate repository is the only place that knows about both the entity and the row (`toDomain` / `toRow`); a table repository hands the row back as it is
 - Domain services live in `Domain/Services/` and may depend only on other domain types and framework utilities — never on Infrastructure
