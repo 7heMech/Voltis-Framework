@@ -284,7 +284,7 @@ Between them sits the repository. A concrete repository extends one of the app's
 An aggregate — its root, the parts it owns, and its repository — belongs to the one module whose rules it carries: the root in that module's `Domain/Entities/`, the repository in its `Infrastructure/Persistence/`, and the repository's contract in its `Application/Contracts/`. Nothing under `shared/` is an aggregate.
 
 - **Why.** An aggregate is a consistency boundary: one owner holds its rules and is the only code that changes it. Shared between modules, it would have no single owner, and its rules would spread into every module that touched it.
-- **What `shared/` holds instead.** The base classes every module's classes extend — `shared/Domain/AggregateRoot.ts` is the class a root extends, not an aggregate — app-wide wiring such as middleware, and the tables no single module owns.
+- **What `shared/` holds instead.** The base classes every module's classes extend — `shared/Domain/AggregateRoot.ts` is the class a root extends, not an aggregate — app-wide wiring such as middleware, the tables no single module owns, and thin contracts several modules depend on ([App-wide contracts](#app-wide-contracts)).
 - **An aggregate several modules need gets a module of its own** — an `Audit` module for audit entries, say. Other modules refer to it by its id, and read or change it through the owning module's application services, so its rules stay in one place.
 - **A shared table is still fine.** A table no single module owns is declared in `shared/Infrastructure/Persistence/Schema/`, and a table repository reads and writes its rows: `bun voltis create:repository AuditLog --shared --table=audit-log`.
 
@@ -375,6 +375,16 @@ export interface CalendarEventRepositoryInterface extends AggregateRepositoryCon
 - **The key type** is the root's id type: `string` for `CalendarEvent`. A composite key passes its key object as the second argument, as in `AggregateRepositoryContract<Seat, { readonly hallId: number; readonly seatNo: number }>`.
 - **Left out on purpose:** `all()` and `query()`, since a screen reads through a read model; `hardDelete()`; and the verbs a table's options add (`restore()`, `versionOf()`, `expectVersion()`). A contract that needs one declares it, in the repository's own signature. Declare an option's verb only when the table has that option: on a table without it the verb is a compile error, but that check does not reach through a contract, so a call there fails at runtime instead.
 - **Scaffolding.** `bun voltis create:repository --aggregate` lists the contract's steps among its next steps: declaring it in `Application/Contracts/` while it is missing, binding it, and injecting it in place of the repository class ([Generators](../console/generators.md)).
+
+#### App-wide contracts
+
+A contract several modules depend on has two homes, and which to use is a choice, made by how much the capability owns:
+
+- **A thin contract can go in `shared/`.** One interface and one adapter, with no rules or data of its own — a mailer that only wraps an SMTP client, say — fits the shared application layer, `shared/Application/Contracts/`. Its implementation lives in `shared/Infrastructure/Services/`, and the shared module's `register()` (`shared/SharedModule.ts`) binds the two, as a module's service provider does for its own contracts. A module's handler imports it as `@shared/Application/Contracts/MailerInterface`, and the container injects the bound implementation.
+- **A capability with substance gets a module of its own.** Once it has rules or data of its own — templates, a log of what was sent, retries, unsubscribe rules, its own configuration — it is a module like any other (`modules/Mail/`), owning them as a module owns its aggregates. Other modules depend on the contracts in its `Application/Contracts/`, or on its application services. A shared contract that grows can move into a module of its own: its consumers change only the import path.
+- **Either way, a consuming module depends only on the contract or service,** never on the providing module's Domain or Infrastructure, and the provider binds its own contracts. Keep dependencies between modules one-way: if `Billing` depends on `Mail`, `Mail` does not depend on `Billing`.
+- **The shared folders are optional.** An app creates them with its first shared contract.
+- **An aggregate's repository contract never lives in `shared/`.** An aggregate belongs to one module ([Aggregates belong to a module](#aggregates-belong-to-a-module)), so its repository's contract lives in that module's `Application/Contracts/`.
 
 ---
 

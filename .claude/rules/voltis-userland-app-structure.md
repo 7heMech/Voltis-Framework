@@ -26,6 +26,7 @@ config/
 env.schema.ts         ← typed env declarations, validated at boot
 shared/
   Application/
+    Contracts/        ← thin app-wide contracts several modules depend on, such as a mailer wrapping an SMTP client (optional; a capability with rules of its own gets a module instead)
     Handlers/
       Handler.ts      ← shared base class for handlers (voltis/application's Handler)
     Jobs/
@@ -38,6 +39,7 @@ shared/
       AggregateRepository.ts ← app-level base for repositories that map rows to aggregate roots (toDomain / toRow)
       TableRepository.ts     ← app-level base for repositories that hand back a table's rows as tracked objects
       Schema/         ← table() declarations no single module owns (create:table --shared), scanned by schema:validate
+    Services/         ← implementations of the app-wide contracts (optional)
   Interface/
     Commands/
       ConsoleCommand.ts ← shared base class for CLI commands
@@ -45,7 +47,7 @@ shared/
     Facades/            ← app-wide slot-backed static facades (optional, create:facade --shared)
     Exceptions/         ← global userland exception handlers (optional)
       <Name>ExceptionHandler.ts
-  SharedModule.ts     ← entry point for the shared module (auto-discovered alongside feature modules)
+  SharedModule.ts     ← entry point for the shared module (auto-discovered alongside feature modules); its register() binds the app-wide contracts
 modules/
   <ModuleName>/       ← self-contained module (see module structure below)
 storage/
@@ -129,6 +131,7 @@ Interface → Infrastructure             (the tier-1 path only: a table reposito
 - Domain never imports Application or Infrastructure
 - **Application never imports Infrastructure.** It depends on its own contracts, in `Application/Contracts/` — repository, read-model and service interfaces, imported type-only — and the module's service provider binds each one to the Infrastructure class that implements it
 - **Contracts belong to the Application layer.** A contract states what a use case needs, so it lives with the code that depends on it, not with the classes that implement it, and every dependency between the two layers points one way: Infrastructure implements Application's contracts and imports the types they name, such as a read model's DTOs. A contract's methods take and return domain types and Application DTOs, never `voltis/database`'s row types or query builders. An aggregate repository's contract extends `AggregateRepositoryContract<Root>` from `voltis/application` and declares only the module's own finders, so nothing is restated. The reasoning is in `docs/core-concepts/modules.md` (*Contracts belong to the Application layer*)
+- **A contract several modules depend on has two homes — a choice, made by how much the capability owns.** A thin one (one interface and one adapter, with no rules or data of its own, such as a mailer that only wraps an SMTP client) can live in `shared/Application/Contracts/`, implemented in `shared/Infrastructure/Services/` and bound in `SharedModule`'s `register()`; modules import it through `@shared/Application/Contracts/…`. A capability with rules or data of its own (templates, a delivery log, retries) gets a module of its own (`modules/Mail/`), and other modules depend on the contracts in its `Application/Contracts/` or on its application services. Either way, a consuming module depends only on the contract or service, never on the provider's Domain or Infrastructure; the provider binds its own contracts; and dependencies between modules stay one-way. An aggregate's repository contract never lives in `shared/`: aggregates belong to a module
 - **A tier-1 controller injects its table repository directly**, with no interface between: a `TableRepository` hands back the rows themselves, with no domain to protect. Tier-2 repositories are reached through their contracts, by handlers and services
 - An aggregate repository is the only place that knows about both the entity and the row (`toDomain` / `toRow`); a table repository hands the row back as it is
 - Domain services live in `Domain/Services/` and may depend only on other domain types and framework utilities — never on Infrastructure
@@ -218,7 +221,7 @@ Concrete repos always extend the shared base of their tier (`@shared/Infrastruct
 |---|---|---|
 | `voltis/application`, `voltis/config`, `voltis/console`, `voltis/container`, `voltis/database`, `voltis/datetime`, `voltis/domain`, `voltis/encryption`, `voltis/exceptions`, `voltis/hashing`, `voltis/http`, `voltis/job`, `voltis/logging`, `voltis/pagination`, `voltis/routing`, `voltis/security`, `voltis/server`, `voltis/storage`, `voltis/system`, `voltis/utilities`, `voltis/validation` | Framework public API (one entry per channel/module — the framework `package.json` `exports` map) | Importing framework features |
 | `@modules/*` | `./modules/*` | Cross-module imports |
-| `@shared/*` | `./shared/*` | Shared domain base classes |
+| `@shared/*` | `./shared/*` | The shared tree: base classes, app-wide contracts and app-wide wiring |
 | `@config/*` | `./config/*` | Config files |
 | `@bootstrap/*` | `./bootstrap/*` | Bootstrap files |
 | `@app/*` | `./` | Root catch-all |

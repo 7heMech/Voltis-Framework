@@ -312,7 +312,7 @@ Path aliases keep imports clean and prevent fragile deep relative paths like `..
 | `voltis/database`  | Framework database public API        | table(), the query builder, InferRow  |
 | `voltis/config`    | Framework config public API          | `config()`, `env()` accessors         |
 | `@modules/*`       | `./modules/*`                        | Importing from another module         |
-| `@shared/*`        | `./shared/*`                         | Importing shared domain primitives    |
+| `@shared/*`        | `./shared/*`                         | Importing shared bases and app-wide contracts |
 | `@config/*`        | `./config/*`                         | Importing config files                |
 | `@bootstrap/*`     | `./bootstrap/*`                      | Importing bootstrap wiring            |
 | `@app/*`           | `./`                                 | Root catch-all for anything else      |
