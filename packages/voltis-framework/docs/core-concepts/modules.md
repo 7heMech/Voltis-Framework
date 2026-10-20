@@ -87,7 +87,7 @@ Use `register()` to:
 ```typescript
 public register(container: ServiceContainer): void
 {
-    container.bind("CalendarEventRepositoryInterface", InMemoryCalendarEventRepository);
+    container.bind("CalendarEventRepositoryInterface", CalendarEventRepository);
     container.singleton("CalendarAnalyticsService", CalendarAnalyticsService);
 }
 ```
@@ -180,7 +180,7 @@ import { Module } from "voltis/system";
 import type { ServiceContainer } from "voltis/container";
 import { Router } from "voltis/http";
 
-import { InMemoryCalendarEventRepository } from "./Infrastructure/Persistence/InMemoryCalendarEventRepository";
+import { CalendarEventRepository } from "./Infrastructure/Persistence/CalendarEventRepository";
 import { CalendarController } from "./Interface/Controllers/CalendarController";
 import { registerCalendarRoutes } from "./Interface/Routes/calendar.routes";
 
@@ -188,7 +188,7 @@ export class CalendarModule extends Module
 {
     public register(container: ServiceContainer): void
     {
-        container.bind("CalendarEventRepositoryInterface", InMemoryCalendarEventRepository);
+        container.bind("CalendarEventRepositoryInterface", CalendarEventRepository);
     }
 
     public async boot(container: ServiceContainer): Promise<void>
@@ -227,9 +227,9 @@ modules/
   Calendar/
     CalendarModule.ts
     Application/
-      Commands/
+      Actions/
         CreateEvent/
-          CreateEventCommand.ts
+          CreateEventAction.ts
           CreateEventHandler.ts
       Queries/
         GetEvents/
@@ -247,11 +247,12 @@ modules/
     Infrastructure/
       Persistence/
         Contracts/
+          CalendarEventReadModelInterface.ts
           CalendarEventRepositoryInterface.ts
         Schema/
           CalendarEventsTable.ts
         CalendarEventRepository.ts
-        InMemoryCalendarEventRepository.ts
+        InMemoryCalendarEventReadModel.ts
     Interface/
       Controllers/
         CalendarController.ts

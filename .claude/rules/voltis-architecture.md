@@ -55,9 +55,10 @@ Rules that follow:
 
 ## Using the Config module when adding new modules
 
-The Config module is fully built and must be used when new modules or features introduce tuneable values:
+The Config module is fully built and must be used when new modules or features introduce tuneable values. Voltis has two kinds of module, and they declare their settings in different places:
 
-- Any module with user-facing settings should read them from the config tree via `config('moduleName.*')` at runtime.
+- **A framework module** (`<Name>FrameworkModule`, extending `FrameworkModule`) has `register()`, `boot()` and `shutdown()` hooks, and no `config()` hook. Its settings live in the app's own `config/<namespace>.ts` file (`config/database.ts`), which every app must have, so a missing file fails the boot. A default for an optional setting is a named constant applied where the value is read (`DEFAULT_TRACKED_OBJECT_WARNING_THRESHOLD`), never a literal inside a class's logic, and the shipped `config/*.ts` files write each default out, so an app sees every setting it can change.
+- **A userland module** (`modules/<Name>/<Name>Module.ts`, extending `Module` from `voltis/system`) may declare a `config()` hook, which returns its defaults under the module's own namespace for the framework to merge into the config tree (`CalendarModule`, over `modules/Calendar/config/calendar.ts`).
+- Either kind reads its settings at runtime through `config('namespace.*')`.
 - Declare new env vars in `env.schema.ts` as `optional: true` (for module-specific vars) or with a `default` (for framework-wide vars).
-- Module defaults belong in the module's `config()` hook, not hardcoded in classes.
 - Never reach for `process.env` or `Bun.env` directly anywhere in the framework.

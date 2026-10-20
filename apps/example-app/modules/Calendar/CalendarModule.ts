@@ -6,7 +6,6 @@ import { HttpGroup, Router } from 'voltis/http';
 import { CalendarServiceProvider } from '@modules/Calendar/Infrastructure/Providers/CalendarServiceProvider';
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
 import { CalendarVisit } from '@modules/Calendar/Application/Services/CalendarVisit';
-import { InMemoryCalendarEventRepository } from '@modules/Calendar/Infrastructure/Persistence/InMemoryCalendarEventRepository';
 import { Calendar } from '@modules/Calendar/Interface/Facades/Calendar';
 import { Visit } from '@modules/Calendar/Interface/Facades/Visit';
 import { registerCalendarRoutes } from '@modules/Calendar/Interface/Routes/calendar.routes';
@@ -31,13 +30,12 @@ export class CalendarModule extends Module
     public register(container: ServiceContainer): void
     {
         this.registerServiceProviders(container, [CalendarServiceProvider]);
-        container.bind('CalendarEventRepositoryInterface', InMemoryCalendarEventRepository);
 
         // The Calendar facade fronts this handler, so it must be a genuine
         // singleton: an unregistered concrete resolves transient, and the
         // facade's boot-bound instance would silently diverge from the
-        // controller's per-request injection — along with the repository
-        // state sitting behind it. One registration, one shared graph.
+        // controller's per-request injection — along with the read model
+        // sitting behind it. One registration, one shared graph.
         container.singleton(GetEventsHandler, GetEventsHandler);
 
         // The Visit facade is the request-scoped counterpart: its backing

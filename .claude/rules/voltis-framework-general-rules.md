@@ -124,11 +124,16 @@ when features are fully implemented/finished.
 
 # Config module — use it when building new features
 
-The Config module is fully operational. Any new framework module or userland feature that needs runtime values, tuning options, or environment-specific settings should use it. The key rules are:
+The Config module is fully operational. Any new framework module or userland feature that needs runtime values, tuning options, or environment-specific settings should use it. Voltis has two kinds of module, and they declare their settings in different places:
+
+- A **framework module** (`<Name>FrameworkModule`, extending `FrameworkModule`) has `register()`, `boot()` and `shutdown()` hooks, and no `config()` hook. It reads the app's `config/*.ts` files.
+- A **userland module** (`modules/<Name>/<Name>Module.ts`, extending `Module` from `voltis/system`) may also declare a `config()` hook, which contributes its defaults to the config tree.
+
+The key rules are:
 
 - **Never use `process.env` or `Bun.env` directly** — not in framework code and not in userland. Use `env()` inside `config/*.ts` files and `config()` everywhere else.
-- **New modules that expose user-facing settings** should have a corresponding `config/<module>.ts` file in userland (e.g. `config/server.ts`, `config/logging.ts`) and read their values via `config('server.*')` at boot time.
+- **A new framework module that exposes user-facing settings** gets its own `config/<namespace>.ts` file in the app (e.g. `config/server.ts`, `config/logging.ts`), shipped in the template and the example-app, and reads its values via `config('server.*')` at boot time.
 - **A missing required config file must fail the boot loudly — never silently default.** Every `config/*.ts` file is part of the app contract, so a framework module that reads a config namespace validates that its file/keys are present and throws a module-specific `*ConfigMissingError` when they are absent (mirror `HttpFrameworkModule` / `HashingFrameworkModule` and their `REQUIRED_*_CONFIG_KEYS` constant — `register()` for register-time wiring, `boot()` for post-config validation — and keep the fail-loud table in `docs/deployment/config-and-env-in-production.md` in sync, plus add the now-required file to every full-`Application.boot()` test fixture). A hardcoded constant standing in for a missing required file (e.g. a `DEFAULT_PORT = 80` fallback that silently ignores `APP_PORT` / `APP_HOSTNAME`) is the anti-pattern this prevents. Last-resort hardcoded defaults are acceptable only for genuinely optional values *within a present file* (e.g. `app.name`), never as a substitute for a required file's presence.
 - **New `env.schema.ts` entries** should be added alongside any new env var that a module introduces — `optional: true` for vars that are only needed when the module is actively configured, required or with a sensible `default` for vars every app will use.
-- **Module-level config defaults** belong in the module's `config()` hook, not hardcoded inside the module class. Register them under a unique namespace matching the module name.
-- **Do not read `config()` inside a `Module.config()` hook at the top level** — that hook provides static defaults; it does not call `config()` for its own values. Reading `config('env.*')` inside the hook IS fine since the validated env is already in the tree by then.
+- **Defaults depend on the kind of module.** A framework module has no `config()` hook, so the default for an optional setting is a named constant applied where the value is read (`DEFAULT_TRACKED_OBJECT_WARNING_THRESHOLD`), and the shipped `config/*.ts` files write each default out, so an app sees every setting it can change. A userland module declares its defaults in its `config()` hook, under a unique namespace matching the module name.
+- **Inside a userland module's `config()` hook, do not read `config()` at the top level** — the hook provides static defaults; it does not call `config()` for its own values. Reading `config('env.*')` inside the hook IS fine since the validated env is already in the tree by then.

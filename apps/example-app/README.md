@@ -140,7 +140,7 @@ modules/Calendar/
 │   ├── Entities/
 │   │   └── CalendarEvent.ts  The aggregate root. Owns business rules and raises domain events.
 │   ├── ValueObjects/
-│   │   ├── EventDate.ts      A valid Date wrapper — validates and encapsulates date logic
+│   │   ├── EventDate.ts      The event's date and time on the calendar, a LocalDateTime
 │   │   └── EventTitle.ts     A non-empty string wrapper — enforces title constraints
 │   ├── Events/
 │   │   └── CalendarEventCreated.ts   Raised when a new calendar event is created
@@ -148,14 +148,14 @@ modules/Calendar/
 │       └── CalendarEventConflictChecker.ts   Pure domain logic that doesn't belong on an entity
 │
 ├── Application/              Orchestration layer. Coordinates domain and infrastructure.
-│   ├── Commands/
+│   ├── Actions/
 │   │   └── CreateEvent/
-│   │       ├── CreateEventCommand.ts   Data object carrying the intent to create an event
-│   │       └── CreateEventHandler.ts  Executes the command: validates, creates, saves, dispatches events
+│   │       ├── CreateEventAction.ts    Data object carrying the intent to create an event
+│   │       └── CreateEventHandler.ts   Carries out the action: creates the event, stages it, commits
 │   ├── Queries/
 │   │   └── GetEvents/
 │   │       ├── GetEventsQuery.ts       Data object carrying read parameters
-│   │       └── GetEventsHandler.ts    Reads from the repository, maps to DTOs
+│   │       └── GetEventsHandler.ts     Reads events as DTOs from the read model
 │   ├── Jobs/
 │   │   └── SyncCalendarJob.ts         Queued background job for async calendar work
 │   └── DTOs/
@@ -164,13 +164,14 @@ modules/Calendar/
 ├── Infrastructure/           Database, external services, and persistence details.
 │   ├── Persistence/
 │   │   ├── Contracts/
-│   │   │   └── CalendarEventRepositoryInterface.ts   Interface the Application layer depends on
+│   │   │   ├── CalendarEventReadModelInterface.ts   The read side the query depends on
+│   │   │   └── CalendarEventRepositoryInterface.ts  The repository contract the action depends on
 │   │   ├── Schema/
 │   │   │   └── CalendarEventsTable.ts     table() declaration — the row type is InferRow<typeof calendarEvents>
-│   │   ├── CalendarEventRepository.ts         Database implementation over AggregateRepository — its mappings still TODO, and not yet bound
-│   │   └── InMemoryCalendarEventRepository.ts  In-memory implementation for testing
+│   │   ├── CalendarEventRepository.ts         The tier-2 repository: maps each row to a CalendarEvent and back
+│   │   └── InMemoryCalendarEventReadModel.ts  The read model, in memory: two fixed events, so the build smoke needs no database
 │   ├── Providers/
-│   │   └── CalendarServiceProvider.ts  Composition root for the module's interface→concrete bindings
+│   │   └── CalendarServiceProvider.ts  Composition root: one binding per contract the Application layer depends on
 │   └── Services/
 │       ├── Contracts/
 │       │   └── CalendarSyncServiceInterface.ts  Interface for the sync service
@@ -212,7 +213,7 @@ An **Entity** lives in the Domain layer. It contains business rules and behaviou
 
 A **row** is a table's persistence shape as its `table()` declaration infers it — `InferRow<typeof calendarEvents>` — never a hand-written class. The repository is the only place that knows both: it uses `toDomain()` and `toRow()` to translate between them.
 
-The **model** is the domain model as a layer — the M in MVC — not a class suffix. Voltis does not require ORM model classes: domain entities and value objects form the application's domain model, while the Schema declarations describe the database structure. The Calendar module maps out the shape this app is aiming for — the domain layer under `Domain/`, the repository translating rows to entities, and the table declaration under `Schema/` — even while the repository's query methods wait for the ORM phase.
+The **model** is the domain model as a layer — the M in MVC — not a class suffix. Voltis does not require ORM model classes: domain entities and value objects form the application's domain model, while the Schema declarations describe the database structure. The Calendar module shows the shape working: the domain layer under `Domain/`, the repository translating rows to entities, and the table declaration under `Schema/`.
 
 ```
 CalendarEvent (Domain/Entity)                         — business rules, raises events
@@ -243,11 +244,11 @@ An AggregateRoot is an entity that acts as the entry point for a cluster of rela
 
 `CalendarEvent` is an aggregate root. If it had attendees or recurrence rules, external code would never manipulate those directly — it would always go through `CalendarEvent`.
 
-### Application Command vs CLI Command
+### Application Action vs CLI Command
 
-These are completely different things that share the word "command".
+These are completely different things, and the two words keep them apart.
 
-An **Application Command** (`Application/Commands/`) is a data object carrying an intent to change state. It is paired with a Handler that executes it. This is a CQRS pattern — it has nothing to do with the CLI.
+An **Application Action** (`Application/Actions/`) is a data object carrying an intent to change state. It is paired with a Handler that carries it out. This is a CQRS pattern — it has nothing to do with the CLI.
 
 A **CLI Command** (`Interface/Commands/`) is a command-line entrypoint, like an Artisan command in Laravel. It parses CLI input and delegates to Application handlers or Jobs.
 
@@ -260,13 +261,13 @@ Both interfaces lead to the same Application layer.
 
 ### Domain events
 
-When something significant happens in the domain, the aggregate records it as a domain event. The repository dispatches those events after saving.
+When something significant happens in the domain, the aggregate records it as a domain event. Dispatching recorded events once their changes commit waits for the Events module.
 
 ```
-CalendarEvent.create()         — raises CalendarEventCreated
-repository.save(event)         — persists the entity
-repository dispatches events   — CalendarEventCreated fires
-listener reacts                — sends confirmation email, updates search index, etc.
+CalendarEvent.create()         — records CalendarEventCreated on the event
+repository.stage(event)        — stages the event for the handler's commit
+this.commit()                  — writes it: one INSERT
+listener reacts                — once the Events module dispatches it: a confirmation email, a search index update
 ```
 
 Domain events decouple reactions from the action itself. The entity knows nothing about emails or search indexes.
@@ -287,7 +288,7 @@ A `TableRepository` hands back a table's rows as tracked objects in the declared
 
 Aggregates always belong to a module: the shared tree holds the bases they extend, never a root of its own. An aggregate several modules need gets a module of its own, and the others refer to it by id — see [Modules — aggregates belong to a module](../../packages/voltis-framework/docs/core-concepts/modules.md#aggregates-belong-to-a-module).
 
-The in-memory repository (`InMemoryCalendarEventRepository`) implements the interface directly — it has no database infrastructure and stores `CalendarEvent` objects in a plain Map.
+Calendar reads through a separate contract, `CalendarEventReadModelInterface`, bound to `InMemoryCalendarEventReadModel`: two fixed events, so the e2e build smoke drives the module with no database. Its writes go through the real `CalendarEventRepository`. The DatabaseDemo module shows the other tier live: `DemoUserRepository`, a `TableRepository` with each user's team as a `belongsTo()` relation, injected straight into `DemoUserController` with no interface between.
 
 ### Declaring tables
 
@@ -329,11 +330,11 @@ Never use `@voltis/*` in userland — that alias is for internal framework code 
 | Domain interfaces               | `Interface` suffix                  | `CalendarEventRepositoryInterface`       |
 | Tables                          | `<Name>Table.ts`, camelCase export  | `CalendarEventsTable.ts` → `calendarEvents` |
 | Repositories                    | Named after what they persist       | `CalendarEventRepository`                |
-| In-memory repositories          | `InMemory` prefix                   | `InMemoryCalendarEventRepository`        |
+| In-memory implementations       | `InMemory` prefix                   | `InMemoryCalendarEventReadModel`         |
 | External API adapters           | `Adapter` suffix                    | `GoogleCalendarAdapter`                  |
 | Internal services               | `Service` suffix                    | `CalendarSyncService`                    |
 | Exporters                       | `Exporter` suffix                   | `IcsFileExporter`                        |
-| Application Commands            | `Command` suffix                    | `CreateEventCommand`                     |
+| Application Actions             | `Action` suffix                     | `CreateEventAction`                      |
 | Application Queries             | `Query` suffix                      | `GetEventsQuery`                         |
 | CLI Commands                    | `Command` suffix                    | `SyncCalendarCommand`                    |
 | Jobs                            | `Job` suffix                        | `SyncCalendarJob`                        |

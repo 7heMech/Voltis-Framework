@@ -20,6 +20,11 @@ Transactions/      TransactionRunner (THE control-verb choke point), Transaction
                    terminal-settlement routine), TransactionSession (the internal state machine),
                    DatabaseTransaction / ManualDatabaseTransaction (userland handles),
                    TransactionScope (the ambient ALS carrier)
+Orm/               the ORM on the builder: Repositories/ (RepositoryCore under TableRepository and
+                   AggregateRepository, RepositoryQuery), Relations/ and Parts/ (tier-1 relations, tier-2
+                   owned parts), UnitOfWork/ (UnitOfWorkEngine, the per-scope UnitOfWorkState, the
+                   CommitPlanner → WriteOrder → CommitExecutor → CommitApplier commit, the
+                   RollbackJournal, UnitOfWorkGateway), Helpers/ (relations(), parts() and their kinds)
 (root)             DatabaseManager, DatabaseConnection, DB, Internal/ wiring
 ```
 
@@ -104,6 +109,18 @@ Transactions/      TransactionRunner (THE control-verb choke point), Transaction
 - **A pull after settlement throws `TransactionSettledError`**; a mid-cursor decode failure evicts the connection (pg's client is genuinely unqueryable after a mid-parse throw, and the lease's usability probe makes it a clean eviction). **A connection-class failure skips the cursor close** — a native close would wait on a socket that is gone — and marks the connection dead instead.
 - **Only pooled streams register with the request-state leak net**, each on its own pooled connection. A stream inside a transaction is that transaction's to close, at settlement (*Control statements never wait behind an open cursor*, above) — a leaked manual transaction's sweep-time rollback included. The net's two halves therefore never share a connection, and the order it sweeps them in carries no weight.
 - **The idle watchdog is ONE unref'd timer**, cleared on close — like the pool reaper, it must never hold the process open. A drain's force-close surfaces to the consumer as `ConnectionLostError`.
+
+## The ORM and unit of work — the invariants
+
+- **One engine, one state per scope.** `UnitOfWorkEngine` is process-wide and keeps no request's state: it holds the persistence registry, weakly keyed by object. Each request scope's `UnitOfWorkState` — identity map, staged set, callbacks — lives in that scope's store and dies with it. An object another scope tracks is refused (`CrossRequestEntityError`), and a call after the scope ends is refused (`scope-ended`), never silently untracked.
+- **The bases reach the engine only through `UnitOfWorkGateway`.** `Service`, `Handler`, `Controller`, `Middleware` and `Command` delegate their five commit methods to it; nothing in Http, Console or Application names the engine or its slot, even for a type (`UnitOfWorkGatewayBoundary` pins the gateway's runtime closure). Outside any request scope, `commit()`, `discard()` and `clear()` are no-ops.
+- **One object per row per scope.** The identity map and the registry share one `TrackedObjectEntry` per object; `objectFor` finds or creates, so a second object for a key cannot appear. A snapshot is a deep copy (`WriteShapeSnapshot`), so an edit inside a jsonb, array or bytea cell counts as a change. Keys are normalised to their string forms (`find(1)` meets `find("1")`).
+- **Refuse before any SQL.** Classification (`UnitOfWorkState.classify`) is shared by staging and planning; a commit plans first — the generated-key, immutable-column, `undefined`, write-order-cycle and one-connection refusals all fire before the first statement, and every statement of an attempt is built before the first is sent (a part's INSERT, which needs its owner's returned key, is the one exception). Declarations are checked before a read's first statement too.
+- **The commit's shapes.** Inside an ambient transaction, a commit is a flush: a savepoint scope that outside work WAITS for (never refused), and nothing inside a flush ever awaits work outside it — that is what keeps it deadlock-free. Outside one, a single statement runs alone and two or more run in the commit's own transaction under `defaultRetries`. Commits in one scope run one at a time (`commitInTurn`).
+- **Apply only once the work stands.** Keys, snapshots and tracking change after COMMIT (or at the flush's release), never before; inside a transaction the rollback journal — registered from the calling scope before any change applies — undoes them if the transaction later rolls back. A COMMIT sent and lost is an unknown outcome: when it is the commit's own, its staged entries leave the set and its callbacks are dropped, so a retried `commit()` writes nothing twice; when it is an ambient transaction's, the journal is dropped unrun; either way `ConnectionLostError` propagates. A COMMIT never sent is a certain rollback.
+- **The commit writes its own managed columns.** Timestamps and the version are set by the commit's statements at its one `Clock.now()`; the builder never adds a column a statement already sets, so it adds nothing to them.
+- **Retired rows stay honest.** A soft-delete removal retires the row and keeps the object tracked, marked retired; identity-map answers follow the view (`find()` skips a retired object, `onlyTrashed()` a live one), and every relation kind hides retired related rows unless its handle asks with `withTrashed()`.
+- **Messages carry names and counts, never values** — a key, a cell or a snapshot never reaches an error, a log or its context, as everywhere in this module.
 
 ## Config and validation
 

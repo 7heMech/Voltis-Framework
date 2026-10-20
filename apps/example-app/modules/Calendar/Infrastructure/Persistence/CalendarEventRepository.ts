@@ -1,29 +1,36 @@
 import { AggregateRepository } from '@shared/Infrastructure/Persistence/AggregateRepository';
+import { CalendarEvent } from '@modules/Calendar/Domain/Entities/CalendarEvent';
+import { EventDate } from '@modules/Calendar/Domain/ValueObjects/EventDate';
+import { EventTitle } from '@modules/Calendar/Domain/ValueObjects/EventTitle';
+import type { CalendarEventRepositoryInterface } from '@modules/Calendar/Infrastructure/Persistence/Contracts/CalendarEventRepositoryInterface';
 import { calendarEvents } from '@modules/Calendar/Infrastructure/Persistence/Schema/CalendarEventsTable';
-import type { CalendarEvent } from '@modules/Calendar/Domain/Entities/CalendarEvent';
 import type { InferInsert, InferRow } from 'voltis/database';
 
 /**
  * The Calendar module's database repository: an aggregate repository
  * over calendar_events, mapping each row to a CalendarEvent and back.
- *
- * TODO: implement toDomain() and toRow(), and bind this repository in
- * place of InMemoryCalendarEventRepository, once calendar_events
- * declares the timestamps() pair under its timestamps option, so the
- * commit stamps the audit columns the event does not model. Until then
- * nothing binds it, and the module runs on the in-memory repository.
+ * The commit stamps created_at and updated_at under the table's
+ * timestamps option, so the event never models them.
  */
-export class CalendarEventRepository extends AggregateRepository<typeof calendarEvents, CalendarEvent>
+export class CalendarEventRepository
+    extends AggregateRepository<typeof calendarEvents, CalendarEvent>
+    implements CalendarEventRepositoryInterface
 {
     protected readonly table = calendarEvents;
 
-    protected toDomain(_row: InferRow<typeof calendarEvents>): CalendarEvent
+    protected toDomain(row: InferRow<typeof calendarEvents>): CalendarEvent
     {
-        throw new Error('Not yet implemented.');
+        return CalendarEvent.reconstitute(row.id, EventTitle.reconstitute(row.title), EventDate.reconstitute(row.date));
     }
 
-    protected toRow(_event: CalendarEvent): InferInsert<typeof calendarEvents>
+    // The id is the event's own, assigned by CalendarEvent.create(), so
+    // the row carries it: the table's uuid key has no default to fill it.
+    protected toRow(event: CalendarEvent): InferInsert<typeof calendarEvents>
     {
-        throw new Error('Not yet implemented.');
+        return {
+            id: event.getId(),
+            title: event.getTitle().getValue(),
+            date: event.getDate().getValue(),
+        };
     }
 }

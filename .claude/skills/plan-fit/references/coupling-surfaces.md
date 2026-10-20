@@ -72,7 +72,7 @@ When a change legitimately moves a pinned behaviour, update the pin to the new *
 
 A title or rationale comment that names the class an error CURRENTLY resolves to goes false the moment a subclass is introduced, while the assertions stay green — `toBeInstanceOf(BaseClass)` and a SQLSTATE check both hold for the subclass. The shipped example: `PgErrorTranslator.test.ts`'s "a statement timeout (57014) … stays a query failure" and the matching live case in `PostgresDriverSession.test.ts`, both true only until `StatementTimeoutError` exists. Whenever a plan adds a subclass, grep test titles and comments for the base class's name and retitle in the same change.
 
-Moving a fixture can remove the bait it exists to plant. `Console/tests/Unit/CommandSourceDiscoverer.test.ts` writes `Application/Commands/…/*Command.ts` precisely so a broad `Commands` or `*Command.ts` scan fails; a folder rename keeps the old bait and adds the new file beside it, rather than moving the bait away.
+Moving a fixture can remove the bait it exists to plant. `Console/tests/Unit/CommandSourceDiscoverer.test.ts` writes `Application/Commands/…/*Command.ts` precisely so a broad `Commands` or `*Command.ts` scan fails; a folder rename keeps the old bait and adds the new file beside it, rather than moving the bait away — as the `Application/Actions/` rename did, its `*Action.ts` file written beside the old `Application/Commands/` bait.
 
 ## 16. Database module surface pins and containment scans
 

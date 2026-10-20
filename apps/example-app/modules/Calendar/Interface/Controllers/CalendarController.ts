@@ -1,7 +1,12 @@
-import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
+import { Context, Controller, HttpResponse, HttpStatus, bindController } from 'voltis/http';
 import { config } from 'voltis/config';
+import { db } from 'voltis/database';
+import type { IanaTimeZone } from 'voltis/datetime';
 
+import { CreateEventAction } from '@modules/Calendar/Application/Actions/CreateEvent/CreateEventAction';
+import { CreateEventHandler } from '@modules/Calendar/Application/Actions/CreateEvent/CreateEventHandler';
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
+import { calendarEventsCreateStatement } from '@modules/Calendar/Infrastructure/Persistence/Schema/CalendarEventsTable';
 import { CalendarControllerExceptionHandler } from '@modules/Calendar/Interface/Controllers/Exceptions/CalendarControllerExceptionHandler';
 import { CreateEventRequest } from '@modules/Calendar/Interface/Requests/CreateEventRequest';
 import { CalendarEventResource } from '@modules/Calendar/Interface/Resources/CalendarEventResource';
@@ -10,12 +15,14 @@ export class CalendarControllerDefinition extends Controller
 {
     protected static override exceptionHandler = CalendarControllerExceptionHandler;
 
-    private readonly getEventsHandler: GetEventsHandler
+    private readonly getEventsHandler: GetEventsHandler;
+    private readonly createEventHandler: CreateEventHandler;
 
-    public constructor(getEventsHandler: GetEventsHandler)
+    public constructor(getEventsHandler: GetEventsHandler, createEventHandler: CreateEventHandler)
     {
         super();
         this.getEventsHandler = getEventsHandler;
+        this.createEventHandler = createEventHandler;
     }
 
     public async index(context: Context): Promise<HttpResponse>
@@ -63,11 +70,18 @@ export class CalendarControllerDefinition extends Controller
         // `CreateEventRequest.schema()` — no `as` casts at the call site.
         const data = await context.request.validate(CreateEventRequest);
 
-        return context.response.json({
-            route: 'calendar.store',
-            message: 'Create calendar event — TODO: implement via CreateEventHandler',
-            data: data,
-        });
+        // Demo bootstrap only, the DatabaseDemo way: `create table if not
+        // exists` keeps the route runnable on an empty database, until
+        // migrations ship. It runs after validation, so a refused body
+        // never reaches the database.
+        await db().statement(calendarEventsCreateStatement());
+
+        // The event's date is when it starts, read in the app's time zone:
+        // calendar_events.date is a timestamp without one.
+        const date = data.startsAt.atZone(config.getOrFail<IanaTimeZone>('app.timezone')).toLocalDateTime();
+        const eventId = await this.createEventHandler.handle(new CreateEventAction(data.title, date));
+
+        return context.response.json({ route: 'calendar.store', id: eventId }, HttpStatus.CREATED);
     }
 
     public async destroy(context: Context): Promise<HttpResponse>

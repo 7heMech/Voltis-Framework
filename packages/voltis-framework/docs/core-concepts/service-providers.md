@@ -99,7 +99,7 @@ import type { ServiceContainer } from "voltis/container";
 import { Router } from "voltis/http";
 
 import { CalendarServiceProvider } from "./Infrastructure/Providers/CalendarServiceProvider";
-import { InMemoryCalendarEventRepository } from "./Infrastructure/Persistence/InMemoryCalendarEventRepository";
+import { CalendarEventRepository } from "./Infrastructure/Persistence/CalendarEventRepository";
 import { registerCalendarRoutes } from "./Interface/Routes/calendar.routes";
 
 export class CalendarModule extends Module
@@ -107,7 +107,7 @@ export class CalendarModule extends Module
     public register(container: ServiceContainer): void
     {
         this.registerServiceProviders(container, [CalendarServiceProvider]);
-        container.bind("CalendarEventRepositoryInterface", InMemoryCalendarEventRepository);
+        container.bind("CalendarEventRepositoryInterface", CalendarEventRepository);
     }
 
     public override async boot(container: ServiceContainer): Promise<void>

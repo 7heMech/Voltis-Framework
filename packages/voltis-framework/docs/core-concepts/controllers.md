@@ -91,7 +91,7 @@ If the handler depends on an interface (e.g. `CalendarEventRepositoryInterface`)
 ```typescript
 public register(container: ServiceContainer): void
 {
-    container.bind("CalendarEventRepositoryInterface", InMemoryCalendarEventRepository);
+    container.bind("CalendarEventRepositoryInterface", CalendarEventRepository);
 }
 ```
 
@@ -388,7 +388,7 @@ public async show(context: Context): Promise<HttpResponse>
 // Inside CalendarService:
 public async findEvent(id: string): Promise<CalendarEvent>
 {
-    const event = await this.repository.findById(id);
+    const event = await this.repository.find(id);
 
     if (event === null)
     {
@@ -447,7 +447,7 @@ import type { Context } from "voltis/http";
 
 import { Context, Controller, HttpResponse, bindController } from "voltis/http";
 import { GetOrdersHandler } from "@modules/Orders/Application/Queries/GetOrders/GetOrdersHandler";
-import { CreateOrderHandler } from "@modules/Orders/Application/Commands/CreateOrder/CreateOrderHandler";
+import { CreateOrderHandler } from "@modules/Orders/Application/Actions/CreateOrder/CreateOrderHandler";
 
 export class OrderControllerDefinition extends Controller
 {

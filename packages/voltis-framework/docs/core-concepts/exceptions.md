@@ -32,7 +32,7 @@ public async show(context: Context): Promise<HttpResponse>
 // Inside CalendarService:
 public async findEvent(id: string): Promise<CalendarEvent>
 {
-    const event = await this.repository.findById(id);
+    const event = await this.repository.find(id);
 
     if (event === null)
     {
@@ -337,7 +337,7 @@ public handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
 // Inside a service class
 public async getEvent(id: string): Promise<CalendarEvent>
 {
-    const event = await this.repository.findById(id);
+    const event = await this.repository.find(id);
 
     if (event === null)
     {
