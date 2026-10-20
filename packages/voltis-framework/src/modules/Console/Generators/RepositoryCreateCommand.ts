@@ -28,7 +28,10 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
  * `Schema/`, or the shared tree's when only that declares it — and
  * compiles once what it imports exists; while a declaration or root
  * does not, the next steps say how to create it. Without `--table`,
- * the stub leaves a TODO to import the table.
+ * the stub leaves a TODO to import the table. An aggregate
+ * repository's next steps also lead to its contract, in the module's
+ * `Application/Contracts/`: declaring it while it is missing, binding
+ * it to the repository, and injecting it where handlers change roots.
  */
 export class RepositoryCreateCommand extends Generator
 {
@@ -61,6 +64,15 @@ export class RepositoryCreateCommand extends Generator
 
     /** Where a module keeps its aggregate roots, under its root. */
     private static readonly ROOT_DIRECTORY: readonly string[] = ["Domain", "Entities"];
+
+    /** Where a module keeps the contracts its application layer depends on, under its root. */
+    private static readonly CONTRACT_DIRECTORY: readonly string[] = ["Application", "Contracts"];
+
+    /** The suffix of an aggregate repository's contract: `OrderRepository` is bound to `OrderRepositoryInterface`. */
+    private static readonly CONTRACT_SUFFIX: string = "Interface";
+
+    /** The last step for either kind: what a repository is for. */
+    private static readonly STAGING_STEP: string = "Stage what changes with stage() or remove(), then write it with this.commit()";
 
     /** The name the stub without `--table` gives the table it has not imported, which its TODO says to replace. */
     private static readonly PLACEHOLDER_TABLE_REFERENCE: string = "table";
@@ -167,13 +179,20 @@ export class RepositoryCreateCommand extends Generator
         rawInputValues: ParsedArgumentValues
     ): readonly string[]
     {
-        const mapsRoots = rawInputValues.aggregate === true;
+        if (rawInputValues.aggregate !== true)
+        {
+            return [
+                ...this.tableSteps(targetModuleName, rawInputValues),
+                `Inject it where its rows are read or written: constructor(private readonly repository: ${className})`,
+                RepositoryCreateCommand.STAGING_STEP,
+            ];
+        }
 
         return [
             ...this.tableSteps(targetModuleName, rawInputValues),
-            ...(mapsRoots ? this.rootSteps(className, targetModuleName) : []),
-            `Inject it where its ${mapsRoots ? "roots" : "rows"} are read or written: constructor(private readonly repository: ${className})`,
-            "Stage what changes with stage() or remove(), then write it with this.commit()",
+            ...this.rootSteps(className, targetModuleName),
+            ...this.contractSteps(className, targetModuleName),
+            RepositoryCreateCommand.STAGING_STEP,
         ];
     }
 
@@ -278,6 +297,42 @@ export class RepositoryCreateCommand extends Generator
             `Create the root it maps rows to, which does not exist yet: ${rootRelativePath}, ` +
             `where ${rootName} extends AggregateRoot from '@shared/Domain/AggregateRoot'`,
             mappingStep,
+        ];
+    }
+
+    /**
+     * What an aggregate repository's handlers depend on instead of the
+     * class: its contract in the module's `Application/Contracts/`,
+     * declared while its file is missing, bound to the repository, and
+     * injected where the roots are loaded and changed.
+     */
+    private contractSteps(className: string, targetModuleName: string | null): readonly string[]
+    {
+        const contractName = `${className}${RepositoryCreateCommand.CONTRACT_SUFFIX}`;
+        const bindingAndInjectionSteps = [
+            `Bind the contract to the repository in the module's service provider: container.bind('${contractName}', ${className})`,
+            `Inject the contract where its roots are loaded and changed: constructor(private readonly repository: ${contractName})`,
+        ];
+
+        // --aggregate is refused with --shared, so a contract's module is known.
+        if (targetModuleName === null)
+        {
+            return bindingAndInjectionSteps;
+        }
+
+        const contractRelativePath = ["modules", targetModuleName, ...RepositoryCreateCommand.CONTRACT_DIRECTORY, `${contractName}.ts`].join("/");
+        const pathResolver = new TargetPathResolver(this.context.basePath);
+
+        if (existsSync(pathResolver.modulePath(targetModuleName, RepositoryCreateCommand.CONTRACT_DIRECTORY, `${contractName}.ts`)))
+        {
+            return bindingAndInjectionSteps;
+        }
+
+        return [
+            `Declare the contract its handlers inject, which does not exist yet: ${contractRelativePath}, ` +
+            `where ${contractName} extends AggregateRepositoryContract<${RepositoryCreateCommand.rootNameOf(className)}> ` +
+            `from 'voltis/application', and ${className} implements it`,
+            ...bindingAndInjectionSteps,
         ];
     }
 

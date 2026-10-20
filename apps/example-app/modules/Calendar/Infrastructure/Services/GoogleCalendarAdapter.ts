@@ -1,4 +1,4 @@
-import type { CalendarSyncServiceInterface } from './Contracts/CalendarSyncServiceInterface';
+import type { CalendarSyncServiceInterface } from '@modules/Calendar/Application/Contracts/CalendarSyncServiceInterface';
 
 export class GoogleCalendarAdapter implements CalendarSyncServiceInterface
 {

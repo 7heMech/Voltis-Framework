@@ -1,5 +1,6 @@
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import type { AggregateRepositoryContract } from "@voltis/modules/Database/Orm/Contracts/AggregateRepositoryContract";
 import { PartBindings } from "@voltis/modules/Database/Orm/Parts/PartBindings";
 import { PartLoader } from "@voltis/modules/Database/Orm/Parts/PartLoader";
 import { PartSet } from "@voltis/modules/Database/Orm/Parts/PartSet";
@@ -9,6 +10,7 @@ import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 import type { OwnedPartBinding } from "@voltis/modules/Database/Orm/Types/OwnedPartBinding";
 import type { AggregateRepositoryClass, PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
 import type { ObjectBinding } from "@voltis/modules/Database/Orm/Types/ObjectBinding";
+import type { RepositoryKey } from "@voltis/modules/Database/Orm/Types/RepositoryKey";
 import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
@@ -29,6 +31,11 @@ import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
  * Reads go to the write side of the connection unless pinned with
  * `.read`: an aggregate is loaded to be changed, and a lagging replica
  * could let a business rule pass on data already overtaken.
+ *
+ * It implements `AggregateRepositoryContract`, keyed by its table's
+ * primary key: the finders and staging verbs a module's repository
+ * contract extends, so its handlers depend on that contract rather
+ * than on this class.
  *
  * ```ts
  * type OrderParts = { readonly lines: OrderLine[] };
@@ -64,6 +71,7 @@ export abstract class AggregateRepository<
     PartsType = {}
 >
     extends RepositoryCore<TableType, RootType, RootType>
+    implements AggregateRepositoryContract<RootType, RepositoryKey<TableType>>
 {
     public static override readonly displayName: string = "AggregateRepository";
 

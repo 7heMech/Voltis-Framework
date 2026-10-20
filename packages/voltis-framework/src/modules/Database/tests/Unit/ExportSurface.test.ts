@@ -13,6 +13,8 @@ import type {
     PendingQuery,
     SqlInterpolation,
 } from "@voltis/modules/Database/main";
+// @ts-expect-error — voltis/application is the aggregate repository contract's one import path
+import type { AggregateRepositoryContract as ContractOnTheDatabaseBarrel } from "@voltis/modules/Database/main";
 
 describe("voltis/database export surface", () => {
     test("the runtime surface is EXACTLY the deliberate public API — additions and leaks both fail here", () => {
@@ -304,6 +306,19 @@ describe("voltis/database export surface", () => {
         // the runner never drives, so the constructors never ship.
         expect("DatabaseTransaction" in databaseBarrel).toBe(false);
         expect("ManualDatabaseTransaction" in databaseBarrel).toBe(false);
+    });
+
+    test("the aggregate repository contract is not on this barrel — voltis/application is its one import path", () => {
+        // Compile-time half (held by `bun run typecheck`): the import
+        // above expects an error, so a barrel that exported the
+        // contract would leave its @ts-expect-error unused and fail.
+        type ContractNamedHere = ContractOnTheDatabaseBarrel;
+        const contractNamedHere: ContractNamedHere | null = null;
+
+        expect(contractNamedHere).toBeNull();
+
+        // Runtime half: an interface carries no runtime key either way.
+        expect("AggregateRepositoryContract" in databaseBarrel).toBe(false);
     });
 
     test("internals stay internal — drivers, pools, compilers, the accessor and the framework module never leak", () => {

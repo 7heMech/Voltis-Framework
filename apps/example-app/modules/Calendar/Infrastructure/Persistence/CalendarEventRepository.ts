@@ -2,7 +2,7 @@ import { AggregateRepository } from '@shared/Infrastructure/Persistence/Aggregat
 import { CalendarEvent } from '@modules/Calendar/Domain/Entities/CalendarEvent';
 import { EventDate } from '@modules/Calendar/Domain/ValueObjects/EventDate';
 import { EventTitle } from '@modules/Calendar/Domain/ValueObjects/EventTitle';
-import type { CalendarEventRepositoryInterface } from '@modules/Calendar/Infrastructure/Persistence/Contracts/CalendarEventRepositoryInterface';
+import type { CalendarEventRepositoryInterface } from '@modules/Calendar/Application/Contracts/CalendarEventRepositoryInterface';
 import { calendarEvents } from '@modules/Calendar/Infrastructure/Persistence/Schema/CalendarEventsTable';
 import type { InferInsert, InferRow } from 'voltis/database';
 

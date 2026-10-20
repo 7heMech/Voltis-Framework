@@ -235,6 +235,10 @@ modules/
         GetEvents/
           GetEventsQuery.ts
           GetEventsHandler.ts
+      Contracts/
+        CalendarEventReadModelInterface.ts
+        CalendarEventRepositoryInterface.ts
+        CalendarSyncServiceInterface.ts
       DTOs/
         CalendarEventDTO.ts
       Services/
@@ -246,13 +250,14 @@ modules/
         EventDate.ts
     Infrastructure/
       Persistence/
-        Contracts/
-          CalendarEventReadModelInterface.ts
-          CalendarEventRepositoryInterface.ts
         Schema/
           CalendarEventsTable.ts
         CalendarEventRepository.ts
         InMemoryCalendarEventReadModel.ts
+      Services/
+        GoogleCalendarAdapter.ts
+      Providers/
+        CalendarServiceProvider.ts
     Interface/
       Controllers/
         CalendarController.ts
@@ -276,7 +281,7 @@ Between them sits the repository. A concrete repository extends one of the app's
 
 ### Aggregates belong to a module
 
-An aggregate — its root, the parts it owns, and its repository — belongs to the one module whose rules it carries: the root in that module's `Domain/Entities/`, the repository in its `Infrastructure/Persistence/`. Nothing under `shared/` is an aggregate.
+An aggregate — its root, the parts it owns, and its repository — belongs to the one module whose rules it carries: the root in that module's `Domain/Entities/`, the repository in its `Infrastructure/Persistence/`, and the repository's contract in its `Application/Contracts/`. Nothing under `shared/` is an aggregate.
 
 - **Why.** An aggregate is a consistency boundary: one owner holds its rules and is the only code that changes it. Shared between modules, it would have no single owner, and its rules would spread into every module that touched it.
 - **What `shared/` holds instead.** The base classes every module's classes extend — `shared/Domain/AggregateRoot.ts` is the class a root extends, not an aggregate — app-wide wiring such as middleware, and the tables no single module owns.
@@ -322,25 +327,20 @@ export class Invoice extends AggregateRoot<number>
 
 `bun voltis create:repository --aggregate` refuses `--shared` for this reason ([Generators](../console/generators.md)).
 
-### Contracts live beside their implementations
+### Contracts belong to the Application layer
 
-A contract is the interface a repository, a read model or a service implements. It lives in a `Contracts/` folder beside the code that implements it: `Infrastructure/Persistence/Contracts/` for repositories and read models, and `Infrastructure/Services/Contracts/` for services. Application code depends on the contract, never on the class behind it, and the module's service provider binds one to the other.
+A contract is the interface a repository, a read model or a service implements. A module keeps its contracts in `Application/Contracts/`, beside the handlers and services that depend on them, while the classes that implement them live in `Infrastructure/`: `CalendarEventRepository`, in `Infrastructure/Persistence/`, implements `CalendarEventRepositoryInterface`. The module's service provider binds each contract to its implementation, and the container injects that implementation wherever a constructor asks for the contract.
 
-This departs on purpose from the usual domain-driven placement, which puts an interface in the layer that consumes it — a repository's in `Domain/`, a read model's in `Application/` — so that every dependency points inward. That placement splits each contract from its implementation across two layers. Voltis keeps them together.
-
-- **Why.** One capability stays in one place. Everything about how Calendar reads and stores its events — the contracts, the repository, the read model, an in-memory stand-in — is under `Infrastructure/Persistence/`.
-- **Why a folder of its own.** `Contracts/` keeps interfaces apart from the concrete classes beside them, so a file's folder says which it is.
-- **What keeps it sound as an app grows:**
-  - **A contract speaks its caller's language.** Its methods take and return domain types and Application DTOs, never the database layer's types (a row type, a query builder). It stays a contract, rather than a mirror of one implementation.
-  - **Application code imports only contracts from `Infrastructure/`,** never a concrete class, and the Domain layer imports neither. The one exception is a tier-1 controller, which injects its table repository directly: a table repository hands back plain rows, with no domain to protect.
-  - **The imports are type-only.** A handler names the contract as a type, and the container injects whatever the provider bound, so Application code never loads infrastructure code. The one reference back, from `Infrastructure/` to `Application/`, is to the DTOs a read-model contract returns, and it is type-only too.
+- **Why here.** A contract states what a use case needs, so it belongs to the layer that uses it. Every dependency between the two layers then points one way: Application depends on its own contracts and never imports `Infrastructure/`, while Infrastructure implements those contracts and imports the types they name, such as the DTOs a read model returns. A read model's contract sits beside those DTOs.
+- **A contract speaks its caller's language.** Its methods take and return domain types and Application DTOs, never the database layer's types (a row type, a query builder), so it stays a contract rather than a mirror of one implementation.
+- **A tier-1 controller needs no contract.** It injects its table repository directly: a table repository hands back plain rows, with no domain to protect.
 
 ```typescript
 // modules/Calendar/Application/Queries/GetEvents/GetEventsHandler.ts
 import { Handler } from '@shared/Application/Handlers/Handler';
 import type { GetEventsQuery } from './GetEventsQuery';
 import type { CalendarEventDTO } from '@modules/Calendar/Application/DTOs/CalendarEventDTO';
-import type { CalendarEventReadModelInterface } from '@modules/Calendar/Infrastructure/Persistence/Contracts/CalendarEventReadModelInterface';
+import type { CalendarEventReadModelInterface } from '@modules/Calendar/Application/Contracts/CalendarEventReadModelInterface';
 
 export class GetEventsHandler extends Handler
 {
@@ -358,6 +358,23 @@ export class GetEventsHandler extends Handler
 
 The module's service provider binds the contract to the class that implements it: `container.bind('CalendarEventReadModelInterface', InMemoryCalendarEventReadModel)`. Another implementation, such as a database-backed read model, replaces it by changing that one binding, and the handler never changes ([Service Providers](./service-providers.md)).
 
+A repository's contract does not restate the repository's verbs. It extends `AggregateRepositoryContract` from `voltis/application`, which declares `find()`, `findOrFail()`, `findMany()`, `stage()`, `remove()` and `unstage()` in terms of the root and its key, and adds only the module's own finders:
+
+```typescript
+// modules/Calendar/Application/Contracts/CalendarEventRepositoryInterface.ts
+import type { AggregateRepositoryContract } from 'voltis/application';
+import type { CalendarEvent } from '@modules/Calendar/Domain/Entities/CalendarEvent';
+
+export interface CalendarEventRepositoryInterface extends AggregateRepositoryContract<CalendarEvent>
+{
+    findByTitle(title: string): Promise<readonly CalendarEvent[]>;
+}
+```
+
+- **Nothing is restated.** Every `AggregateRepository` implements `AggregateRepositoryContract`, so `CalendarEventRepository` satisfies this contract by writing only `findByTitle()`. Declaring `implements CalendarEventRepositoryInterface` on the repository has the compiler check that it does.
+- **The key type** is the root's id type: `string` for `CalendarEvent`. A composite key passes its key object as the second argument, as in `AggregateRepositoryContract<Seat, { readonly hallId: number; readonly seatNo: number }>`.
+- **Left out on purpose:** `all()` and `query()`, since a screen reads through a read model; `hardDelete()`; and the verbs a table's options add (`restore()`, `versionOf()`, `expectVersion()`). A contract that needs one declares it, in the repository's own signature. Declare an option's verb only when the table has that option: on a table without it the verb is a compile error, but that check does not reach through a contract, so a call there fails at runtime instead.
+- **Scaffolding.** `bun voltis create:repository --aggregate` lists the contract's steps among its next steps: declaring it in `Application/Contracts/` while it is missing, binding it, and injecting it in place of the repository class ([Generators](../console/generators.md)).
 
 ---
 

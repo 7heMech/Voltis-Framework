@@ -2,7 +2,7 @@ import { Handler } from '@shared/Application/Handlers/Handler';
 import { CalendarEvent } from '@modules/Calendar/Domain/Entities/CalendarEvent';
 import { EventDate } from '@modules/Calendar/Domain/ValueObjects/EventDate';
 import { EventTitle } from '@modules/Calendar/Domain/ValueObjects/EventTitle';
-import type { CalendarEventRepositoryInterface } from '@modules/Calendar/Infrastructure/Persistence/Contracts/CalendarEventRepositoryInterface';
+import type { CalendarEventRepositoryInterface } from '@modules/Calendar/Application/Contracts/CalendarEventRepositoryInterface';
 import type { CreateEventAction } from './CreateEventAction';
 
 /** Creates a calendar event, writes it, and hands back its id. */

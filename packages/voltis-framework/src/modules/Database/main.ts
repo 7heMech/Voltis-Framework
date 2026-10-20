@@ -23,6 +23,9 @@ export { DatabaseSsl } from "@voltis/modules/Database/Config/DatabaseSsl";
 // through the shared bases, staging with stage() / remove() and writing
 // with commit(). parts() / ownsMany() / ownsOne() declare an aggregate's
 // parts, and duplicateOf() turns a unique violation into the app's error.
+// A module's repository contract, in its Application/Contracts/, extends
+// AggregateRepositoryContract from voltis/application, which every
+// AggregateRepository implements.
 export { AggregateRepository } from "@voltis/modules/Database/Orm/Repositories/AggregateRepository";
 export { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
 export { parts } from "@voltis/modules/Database/Orm/Helpers/parts";

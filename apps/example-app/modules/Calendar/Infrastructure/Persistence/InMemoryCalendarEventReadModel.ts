@@ -1,7 +1,7 @@
 import { Instant } from 'voltis/datetime';
 
 import type { CalendarEventDTO } from '@modules/Calendar/Application/DTOs/CalendarEventDTO';
-import type { CalendarEventReadModelInterface } from '@modules/Calendar/Infrastructure/Persistence/Contracts/CalendarEventReadModelInterface';
+import type { CalendarEventReadModelInterface } from '@modules/Calendar/Application/Contracts/CalendarEventReadModelInterface';
 
 /**
  * The calendar's read model, held in memory: two fixed events, filtered

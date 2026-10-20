@@ -1,4 +1,4 @@
-import type { InvoiceRepositoryInterface } from "../../Infrastructure/Persistence/Contracts/InvoiceRepositoryInterface";
+import type { InvoiceRepositoryInterface } from "../Contracts/InvoiceRepositoryInterface";
 
 export class InvoiceService
 {

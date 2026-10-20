@@ -75,6 +75,7 @@ modules/Calendar/
     Queries/<Name>/
       <Name>Query.ts           ← application read/query object
       <Name>Handler.ts         ← answers it, as DTOs, typically from a read-model contract
+    Contracts/                   ← the interfaces the layer depends on — repository, read-model and service contracts — implemented in Infrastructure
     Exceptions/                  ← application exceptions extending AppException from voltis/exceptions — no voltis/http import
     Jobs/
       <Name>Job.ts             ← queued/background application work
@@ -83,19 +84,17 @@ modules/Calendar/
     DTOs/                        ← readonly interfaces or types, with no framework base class
   Infrastructure/
     Persistence/
-      Contracts/                 ← repository and read-model interfaces (co-located with implementations)
       Schema/                    ← table() declarations, one <Name>Table.ts per table (create:table) — THE place tables are declared
       <Name>Repository.ts        ← a table or aggregate repository over a Schema/ declaration (create:repository scaffolds either, --aggregate for the second)
       InMemory<Name>Repository.ts  ← an in-memory implementation of a contract, for a handler's unit test
     Services/
-      Contracts/                 ← service interfaces (co-located with implementations)
       <Name>Adapter.ts
       <Name>Service.ts
       <Name>Exporter.ts
       <Name>Client.ts
       etc.
     Providers/
-      <Name>ServiceProvider.ts   ← composition-root wiring for the module's interface-to-concrete bindings
+      <Name>ServiceProvider.ts   ← composition root: binds each Application contract to the Infrastructure class that implements it
   Interface/
     Commands/                  ← CLI commands for this module
     Controllers/
@@ -112,24 +111,24 @@ modules/Calendar/
 
 ## Dependency direction
 
-Dependencies only point inward:
+Dependencies point inward, toward the domain. The exception is the tier-1 path, where Interface code works on tables directly: a controller injects its table repository, and a route, controller or command that uses the query builder, or a resource typed by a table's row, imports that table's declaration:
 
 ```
 Interface → Application → Domain
-Infrastructure ↔ Domain (via Repository bridge only)
-Infrastructure → Application (only the DTOs a read-model contract returns)
+Infrastructure → Application, Domain   (implements Application's contracts; maps rows to and from domain objects)
+Interface → Infrastructure             (the tier-1 path only: a table repository, or a Schema/ table declaration)
 ```
 
 | Layer | Holds | Imports from Voltis | Never imports |
 |---|---|---|---|
-| `Domain/` | Entities, aggregates, value objects, domain events, domain exceptions, domain services | `voltis/domain`, `voltis/exceptions` (`DomainException`), `voltis/datetime` | `voltis/database`, `voltis/http`, `voltis/application`, Infrastructure |
-| `Application/` | Action and query handlers, application services, DTOs, app exceptions, jobs | `voltis/application`, `voltis/exceptions` (`AppException`) | Infrastructure concrete classes — only the contracts in `Infrastructure/Persistence/Contracts/` and `Infrastructure/Services/Contracts/` |
-| `Infrastructure/` | Schema, repositories, read models, adapters, providers | `voltis/database` | `voltis/http` |
-| `Interface/` | Controllers, routes, requests, resources, CLI commands, middleware, facades | `voltis/http`, `voltis/console` | Infrastructure concrete classes, except a table repository in a tier-1 controller |
+| `Domain/` | Entities, aggregates, value objects, domain events, domain exceptions, domain services | `voltis/domain`, `voltis/exceptions` (`DomainException`), `voltis/datetime` | `voltis/database`, `voltis/http`, `voltis/application`, Application, Infrastructure |
+| `Application/` | Action and query handlers, application services, contracts, DTOs, app exceptions, jobs | `voltis/application`, `voltis/exceptions` (`AppException`) | Infrastructure — it depends on its own contracts, which Infrastructure implements |
+| `Infrastructure/` | Schema, repositories, read models, adapters, providers | `voltis/database` | `voltis/http`, Interface |
+| `Interface/` | Controllers, routes, requests, resources, CLI commands, middleware, facades | `voltis/http`, `voltis/console` | Infrastructure, except the tier-1 path: a table repository, or a `Schema/` table declaration (for the query builder, or a resource's row type) |
 
-- Domain never imports Infrastructure
-- Application layer never imports Infrastructure concrete classes — only the contracts in `Infrastructure/Persistence/Contracts/` (repositories, read models) and `Infrastructure/Services/Contracts/` (services), type-only, bound in the module's service provider
-- **Contracts live beside their implementations, by design.** This departs on purpose from the usual DDD placement (an interface in the layer that consumes it): a contract sits in a `Contracts/` folder next to the classes that implement it, so one capability lives in one place, and the folder of its own keeps interfaces apart from concrete classes. A contract speaks domain types and Application DTOs, never `voltis/database` types. Do not move contracts into `Domain/` or `Application/`; the reasoning is in `docs/core-concepts/modules.md` (*Contracts live beside their implementations*)
+- Domain never imports Application or Infrastructure
+- **Application never imports Infrastructure.** It depends on its own contracts, in `Application/Contracts/` — repository, read-model and service interfaces, imported type-only — and the module's service provider binds each one to the Infrastructure class that implements it
+- **Contracts belong to the Application layer.** A contract states what a use case needs, so it lives with the code that depends on it, not with the classes that implement it, and every dependency between the two layers points one way: Infrastructure implements Application's contracts and imports the types they name, such as a read model's DTOs. A contract's methods take and return domain types and Application DTOs, never `voltis/database`'s row types or query builders. An aggregate repository's contract extends `AggregateRepositoryContract<Root>` from `voltis/application` and declares only the module's own finders, so nothing is restated. The reasoning is in `docs/core-concepts/modules.md` (*Contracts belong to the Application layer*)
 - **A tier-1 controller injects its table repository directly**, with no interface between: a `TableRepository` hands back the rows themselves, with no domain to protect. Tier-2 repositories are reached through their contracts, by handlers and services
 - An aggregate repository is the only place that knows about both the entity and the row (`toDomain` / `toRow`); a table repository hands the row back as it is
 - Domain services live in `Domain/Services/` and may depend only on other domain types and framework utilities — never on Infrastructure
@@ -209,6 +208,7 @@ CalendarEventRepository   ← an AggregateRepository over calendarEvents, implem
 
 - **Tier 1, `TableRepository<typeof table>`** hands back the table's rows as tracked objects in the declared shape. `bun voltis create:repository <Name> --table=<table>` scaffolds one.
 - **Tier 2, `AggregateRepository<typeof table, Root, Parts>`** maps each row to an aggregate root and back through `toDomain` / `toRow`, with the parts the root owns. `create:repository --aggregate` scaffolds one, mapping the root named after it from the module's `Domain/Entities/`.
+- **A tier-2 repository's contract** (`Application/Contracts/<Name>RepositoryInterface.ts`) extends `AggregateRepositoryContract<Root>` from `voltis/application` — `find()`, `findOrFail()`, `findMany()`, `stage()`, `remove()` and `unstage()` — and declares only the module's own finders, plus `hardDelete()` or a verb its table's options add (`restore()`, `versionOf()`, `expectVersion()`) when its handlers need one, in the repository's own signature. Declare an option's verb only when the table has the option: the compile error those verbs give on a table without it does not reach through a contract, so a call there fails at runtime instead. The key type defaults to the root's id type; a composite key passes its key object as the second argument. Every `AggregateRepository` implements the contract, so the repository satisfies the module's contract with nothing restated; declaring `implements <Name>RepositoryInterface` on the repository has the compiler check the module's own finders as well. `create:repository --aggregate` prints the steps: declare the contract, bind it, inject it.
 
 Concrete repos always extend the shared base of their tier (`@shared/Infrastructure/Persistence/TableRepository` or `AggregateRepository`), never a `voltis/database` class directly. From `voltis/database` they import the declaration's types (`InferRow`, `InferInsert`) and the helpers a repository declares with (`relations()` and its kinds, `parts()` and its kinds) — never a base class.
 
@@ -237,7 +237,7 @@ This keeps the contract of "what this app needs to run" visible in one place and
 
 ## Naming conventions
 
-- Interfaces: `CalendarEventRepositoryInterface` (`Interface` suffix, no `I` prefix)
+- Contracts: `CalendarEventRepositoryInterface` (`Interface` suffix, no `I` prefix), in the module's `Application/Contracts/`
 - Tables: `<Name>Table.ts` exporting a camelCase reference over the snake_case SQL name (`CalendarEventsTable.ts` exports `calendarEvents` over `'calendar_events'`)
 - Service implementation suffixes are role-based:
   - Adapters: `GoogleCalendarAdapter` (`Adapter` suffix, external provider/protocol integration)
@@ -267,7 +267,7 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - **Aggregates belong to a module — there are no shared aggregates.** A root lives in its module's `Domain/Entities/` and its repository in that module's `Infrastructure/Persistence/`; `shared/Domain/` holds only the bases a root extends. An aggregate several modules need gets a module of its own, and the others refer to it by id and read or change it through that module's application services, so its rules keep one owner. A table no single module owns may still live in the shared `Schema/`, with a shared table repository. `create:repository --aggregate` refuses `--shared` for this reason; the decision and its reasoning are in `docs/core-concepts/modules.md` (*Aggregates belong to a module*).
 - **ValueObject** — an immutable, self-validating typed wrapper with no identity (e.g. `EventTitle`, `EventDate`). Two value objects with the same value are considered equal.
 - **Domain Service** — pure domain logic that does not naturally belong on an Entity or ValueObject. Lives in `Domain/Services/` and must not depend on Infrastructure.
-- **Application Service** — application-layer coordination that is neither a domain rule nor an infrastructure adapter: per-request/per-invocation state holders (the current visit — the natural backing for a request-scoped facade) and orchestration shared by several handlers that does not merit an Action/Query pair. Lives in `Application/Services/` and extends the shared `Service` base. May depend on domain types and repository interfaces, never on Infrastructure concrete classes — the standard application-layer constraint. Distinct from **Domain Service** (pure business logic, `Domain/Services/`) and from Infrastructure `Services/` (technical adapters, clients, exporters). The example-app's `CalendarVisit` (behind the `Visit` facade) is the canonical shape.
+- **Application Service** — application-layer coordination that is neither a domain rule nor an infrastructure adapter: per-request/per-invocation state holders (the current visit — the natural backing for a request-scoped facade) and orchestration shared by several handlers that does not merit an Action/Query pair. Lives in `Application/Services/` and extends the shared `Service` base. May depend on domain types and the module's contracts, never on Infrastructure — the standard application-layer constraint. Distinct from **Domain Service** (pure business logic, `Domain/Services/`) and from Infrastructure `Services/` (technical adapters, clients, exporters). The example-app's `CalendarVisit` (behind the `Visit` facade) is the canonical shape.
 - **Domain exception** — signals a business rule violation. Extends `DomainException` from `voltis/exceptions`. Lives in `Domain/Exceptions/`. **Must not import from `voltis/http`** — no status codes, no framework coupling. Translated to an HTTP response at the interface boundary by a `ControllerExceptionHandler` or `HttpExceptionHandler`. The shared base enables catch-all handler registrations: `{ exceptions: [DomainException], handler: AuditHandler }` matches every subclass automatically via prototype-chain dispatch.
 - **Application exception** — signals an application-layer coordination failure (not a domain rule violation). Extends `AppException` from `voltis/exceptions`. Lives in `Application/Exceptions/`. Same rule: no `voltis/http` import. Mapped to HTTP at the interface boundary. `{ exceptions: [AppException], handler: ... }` catches the whole application exception family.
 - **Row** — a table's inferred persistence shape, `InferRow<typeof calendarEvents>`, never a hand-written class. A table repository hands it back as a tracked object; an aggregate repository maps it to and from the entity (`toDomain` / `toRow`).

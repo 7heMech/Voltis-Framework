@@ -5,6 +5,9 @@ import type { CalendarEventDTO } from '@modules/Calendar/Application/DTOs/Calend
  * response carries, within an optional date range. Queries read here
  * rather than through the repository, which loads aggregates to change
  * them.
+ *
+ * InMemoryCalendarEventReadModel implements it, and
+ * CalendarServiceProvider binds the two.
  */
 export interface CalendarEventReadModelInterface
 {

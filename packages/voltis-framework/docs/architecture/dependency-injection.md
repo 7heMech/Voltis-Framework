@@ -121,13 +121,13 @@ The constructor reference is still a Map key. The container holds the factory cl
 
 ### 3. `BindingRegistry` — userland `container.bind(...)` calls
 
-Used by userland modules to bind an abstract interface to a concrete implementation:
+Used by userland modules to bind a contract — an interface in the module's `Application/Contracts/` — to the concrete class that implements it:
 
 ```ts
-container.bind(CalendarEventRepositoryInterface, CalendarEventRepository);
+container.bind('CalendarEventRepositoryInterface', CalendarEventRepository);
 ```
 
-`CalendarEventRepositoryInterface` is the token. On resolution, the binding's `implementation` field (`CalendarEventRepository`, the concrete class) is fed to the dependency map for instantiation.
+The contract's name, `'CalendarEventRepositoryInterface'`, is the token: TypeScript erases interfaces, so the binding names the contract as a string, and a constructor parameter typed to the contract resolves through it. On resolution, the binding's `implementation` field (`CalendarEventRepository`, the concrete class) is fed to the dependency map for instantiation.
 
 ### 4. Dependency-map fallback — AST-driven recursive instantiation
 

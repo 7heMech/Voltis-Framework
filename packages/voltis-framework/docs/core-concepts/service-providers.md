@@ -26,8 +26,7 @@ Extend `ServiceProvider` from `voltis/system` and implement `register()`. Overri
 import { ServiceProvider } from "voltis/system";
 import type { ServiceContainer } from "voltis/container";
 
-import { CalendarSyncServiceInterface } from "../Services/Contracts/CalendarSyncServiceInterface";
-import { GoogleCalendarAdapter } from "../Services/GoogleCalendarAdapter";
+import { GoogleCalendarAdapter } from "@modules/Calendar/Infrastructure/Services/GoogleCalendarAdapter";
 
 export class CalendarServiceProvider extends ServiceProvider
 {
@@ -37,6 +36,8 @@ export class CalendarServiceProvider extends ServiceProvider
     }
 }
 ```
+
+The binding names a contract the Application layer depends on, `CalendarSyncServiceInterface` in the module's `Application/Contracts/`, and the Infrastructure class that implements it. The token is the contract's name as a string, so the provider imports only the implementation; a constructor typed to the contract receives an instance of the bound class ([Modules — contracts belong to the Application layer](./modules.md#contracts-belong-to-the-application-layer)).
 
 ---
 
@@ -69,7 +70,7 @@ Override `boot()` only when you need it. The default implementation is a no-op s
 
 ## File Placement
 
-Service providers live inside the module they belong to, under `Infrastructure/Providers/`:
+Service providers live inside the module they belong to, under `Infrastructure/Providers/`, beside the implementations they bind:
 
 ```
 modules/Calendar/

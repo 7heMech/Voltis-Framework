@@ -1396,7 +1396,7 @@ describe("create:* generator commands", () => {
                 expect(generated).not.toContain("import { AggregateRepository }");
             });
 
-            test("with the declaration and the root both present, the next steps are the mapping, injecting the repository where its roots are used, and committing", async () => {
+            test("with the declaration and the root both present, the next steps are the mapping, then the contract its handlers inject — declared in Application/Contracts/, bound and injected — and committing", async () => {
                 await shapeAsVoltisApp(["Billing"]);
                 expect(await runGenerator(TableCreateCommand, { name: "orders", module: "Billing" })).toBe(0);
                 await writeFixtureFile(joinPath(tempBasePath, `${rootsDirectory}/Order.ts`), "export class Order {}\n");
@@ -1407,7 +1407,30 @@ describe("create:* generator commands", () => {
                 expect(io.commandHintLeads).toEqual(["Next steps:"]);
                 expect(io.commandHints).toEqual([
                     "Map each row to its root and back in toDomain() and toRow(), where the generated file's TODOs say",
-                    "Inject it where its roots are read or written: constructor(private readonly repository: OrderRepository)",
+                    "Declare the contract its handlers inject, which does not exist yet: modules/Billing/Application/Contracts/OrderRepositoryInterface.ts, " +
+                        "where OrderRepositoryInterface extends AggregateRepositoryContract<Order> from 'voltis/application', and OrderRepository implements it",
+                    "Bind the contract to the repository in the module's service provider: container.bind('OrderRepositoryInterface', OrderRepository)",
+                    "Inject the contract where its roots are loaded and changed: constructor(private readonly repository: OrderRepositoryInterface)",
+                    "Stage what changes with stage() or remove(), then write it with this.commit()",
+                ]);
+            });
+
+            test("with the contract present too, the next steps skip declaring it, and still bind it and inject it rather than the repository class", async () => {
+                await shapeAsVoltisApp(["Billing"]);
+                expect(await runGenerator(TableCreateCommand, { name: "orders", module: "Billing" })).toBe(0);
+                await writeFixtureFile(joinPath(tempBasePath, `${rootsDirectory}/Order.ts`), "export class Order {}\n");
+                await writeFixtureFile(
+                    joinPath(tempBasePath, "modules/Billing/Application/Contracts/OrderRepositoryInterface.ts"),
+                    "export interface OrderRepositoryInterface {}\n"
+                );
+                const io = new FakeConsoleIo();
+
+                await runGenerator(RepositoryCreateCommand, { name: "order", module: "Billing", table: "orders", aggregate: true }, io);
+
+                expect(io.commandHints).toEqual([
+                    "Map each row to its root and back in toDomain() and toRow(), where the generated file's TODOs say",
+                    "Bind the contract to the repository in the module's service provider: container.bind('OrderRepositoryInterface', OrderRepository)",
+                    "Inject the contract where its roots are loaded and changed: constructor(private readonly repository: OrderRepositoryInterface)",
                     "Stage what changes with stage() or remove(), then write it with this.commit()",
                 ]);
             });
@@ -1423,7 +1446,10 @@ describe("create:* generator commands", () => {
                     "Create the root it maps rows to, which does not exist yet: modules/Billing/Domain/Entities/Order.ts, " +
                         "where Order extends AggregateRoot from '@shared/Domain/AggregateRoot'",
                     "Map each row to its root and back in toDomain() and toRow(), where the generated file's TODOs say",
-                    "Inject it where its roots are read or written: constructor(private readonly repository: OrderRepository)",
+                    "Declare the contract its handlers inject, which does not exist yet: modules/Billing/Application/Contracts/OrderRepositoryInterface.ts, " +
+                        "where OrderRepositoryInterface extends AggregateRepositoryContract<Order> from 'voltis/application', and OrderRepository implements it",
+                    "Bind the contract to the repository in the module's service provider: container.bind('OrderRepositoryInterface', OrderRepository)",
+                    "Inject the contract where its roots are loaded and changed: constructor(private readonly repository: OrderRepositoryInterface)",
                     "Stage what changes with stage() or remove(), then write it with this.commit()",
                 ]);
             });

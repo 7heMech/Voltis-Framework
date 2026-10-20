@@ -42,15 +42,16 @@ Most JavaScript and PHP frameworks use MVC with Active Record — the model is b
 Voltis takes a different approach: **MVC on the outside, DDD on the inside**.
 
 - The **Interface layer** (controllers, routes, middleware) is the familiar MVC surface.
-- The **Application layer** (commands, queries, handlers) orchestrates work.
+- The **Application layer** (actions, queries, handlers, and the contracts they depend on) orchestrates work.
 - The **Domain layer** (entities, value objects, events) holds pure business logic with no knowledge of the database.
 - The **Infrastructure layer** (repositories, services) handles persistence and external APIs.
 
-The key rule is that **dependencies only ever point inward**:
+The key rule is that **dependencies point inward**, toward the domain:
 
 ```
 Interface → Application → Domain
-Infrastructure ↔ Domain  (via Repository bridge only)
+Infrastructure → Application, Domain  (implements Application's contracts; maps rows to and from domain objects)
+Interface → Infrastructure            (the tier-1 path only: a table repository, or a table declaration)
 ```
 
 Domain never knows about HTTP or the database. You can test your business rules without starting a server or touching a database.
@@ -147,7 +148,7 @@ modules/Calendar/
 │   └── Services/
 │       └── CalendarEventConflictChecker.ts   Pure domain logic that doesn't belong on an entity
 │
-├── Application/              Orchestration layer. Coordinates domain and infrastructure.
+├── Application/              Orchestration layer. Coordinates the domain, through contracts Infrastructure implements.
 │   ├── Actions/
 │   │   └── CreateEvent/
 │   │       ├── CreateEventAction.ts    Data object carrying the intent to create an event
@@ -156,6 +157,10 @@ modules/Calendar/
 │   │   └── GetEvents/
 │   │       ├── GetEventsQuery.ts       Data object carrying read parameters
 │   │       └── GetEventsHandler.ts     Reads events as DTOs from the read model
+│   ├── Contracts/
+│   │   ├── CalendarEventReadModelInterface.ts   The read side the query depends on
+│   │   ├── CalendarEventRepositoryInterface.ts  The repository contract the action depends on
+│   │   └── CalendarSyncServiceInterface.ts      The sync service the job will depend on
 │   ├── Jobs/
 │   │   └── SyncCalendarJob.ts         Queued background job for async calendar work
 │   └── DTOs/
@@ -163,19 +168,14 @@ modules/Calendar/
 │
 ├── Infrastructure/           Database, external services, and persistence details.
 │   ├── Persistence/
-│   │   ├── Contracts/
-│   │   │   ├── CalendarEventReadModelInterface.ts   The read side the query depends on
-│   │   │   └── CalendarEventRepositoryInterface.ts  The repository contract the action depends on
 │   │   ├── Schema/
 │   │   │   └── CalendarEventsTable.ts     table() declaration — the row type is InferRow<typeof calendarEvents>
 │   │   ├── CalendarEventRepository.ts         The tier-2 repository: maps each row to a CalendarEvent and back
 │   │   └── InMemoryCalendarEventReadModel.ts  The read model, in memory: two fixed events, so the build smoke needs no database
 │   ├── Providers/
-│   │   └── CalendarServiceProvider.ts  Composition root: one binding per contract the Application layer depends on
+│   │   └── CalendarServiceProvider.ts  Composition root: binds each Application contract to the class that implements it
 │   └── Services/
-│       ├── Contracts/
-│       │   └── CalendarSyncServiceInterface.ts  Interface for the sync service
-│       ├── GoogleCalendarAdapter.ts    Adapts the Google Calendar API to our service interface
+│       ├── GoogleCalendarAdapter.ts    Implements CalendarSyncServiceInterface over the Google Calendar API
 │       └── IcsFileExporter.ts         Exports calendar data as ICS files
 │
 └── Interface/                HTTP and CLI surface — the MVC part of the hybrid.
@@ -288,7 +288,7 @@ A `TableRepository` hands back a table's rows as tracked objects in the declared
 
 Aggregates always belong to a module: the shared tree holds the bases they extend, never a root of its own. An aggregate several modules need gets a module of its own, and the others refer to it by id — see [Modules — aggregates belong to a module](../../packages/voltis-framework/docs/core-concepts/modules.md#aggregates-belong-to-a-module).
 
-Calendar reads through a separate contract, `CalendarEventReadModelInterface`, bound to `InMemoryCalendarEventReadModel`: two fixed events, so the e2e build smoke drives the module with no database. Its writes go through the real `CalendarEventRepository`. The DatabaseDemo module shows the other tier live: `DemoUserRepository`, a `TableRepository` with each user's team as a `belongsTo()` relation, injected straight into `DemoUserController` with no interface between.
+Calendar's handlers depend on contracts in its `Application/Contracts/`, which Infrastructure implements and `CalendarServiceProvider` binds — see [Modules — contracts belong to the Application layer](../../packages/voltis-framework/docs/core-concepts/modules.md#contracts-belong-to-the-application-layer). Calendar reads through a separate contract, `CalendarEventReadModelInterface`, bound to `InMemoryCalendarEventReadModel`: two fixed events, so the e2e build smoke drives the module with no database. Its writes go through the real `CalendarEventRepository`. The DatabaseDemo module shows the other tier live: `DemoUserRepository`, a `TableRepository` with each user's team as a `belongsTo()` relation, injected straight into `DemoUserController` with no interface between.
 
 ### Declaring tables
 
@@ -327,7 +327,7 @@ Never use `@voltis/*` in userland — that alias is for internal framework code 
 
 | What                            | Convention                          | Example                                  |
 | ------------------------------- | ----------------------------------- | ---------------------------------------- |
-| Domain interfaces               | `Interface` suffix                  | `CalendarEventRepositoryInterface`       |
+| Contracts (`Application/Contracts/`) | `Interface` suffix             | `CalendarEventRepositoryInterface`       |
 | Tables                          | `<Name>Table.ts`, camelCase export  | `CalendarEventsTable.ts` → `calendarEvents` |
 | Repositories                    | Named after what they persist       | `CalendarEventRepository`                |
 | In-memory implementations       | `InMemory` prefix                   | `InMemoryCalendarEventReadModel`         |

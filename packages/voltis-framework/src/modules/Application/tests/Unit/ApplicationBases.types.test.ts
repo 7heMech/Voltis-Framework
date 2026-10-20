@@ -4,7 +4,9 @@ import { Handler, Service } from "@voltis/modules/Application/main";
 import { Command } from "@voltis/modules/Console/Command";
 import { Controller } from "@voltis/modules/Http/Controllers/Controller";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
-import type { TransactionalOptions } from "@voltis/modules/Application/main";
+import type { AggregateRepositoryContract, TransactionalOptions } from "@voltis/modules/Application/main";
+import type { AggregateRepositoryContract as DeclaredContract } from "@voltis/modules/Database/Orm/Contracts/AggregateRepositoryContract";
+import type { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
 import type { Context } from "@voltis/modules/Http/Context";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
@@ -14,7 +16,9 @@ import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/Middl
  * so a class commits its own use case and nothing outside it can call
  * `commit()` on it; and `transactional()` carries what its work returns
  * into its result and into its `afterCommit` option. The barrel exports
- * the two bases and the options type.
+ * the two bases, the options type, and the contract a module's
+ * aggregate repository contract extends — the Database module's own
+ * declaration, so every aggregate repository satisfies it.
  *
  * The teeth are in `bun run typecheck`: the runtime test at the bottom
  * only proves the file loaded.
@@ -113,10 +117,25 @@ function optionsShape(): void
     void optionsTyped;
 }
 
+type Ledger = AggregateRoot<number>;
+
+function contractShape(): void
+{
+    type _Contract = [
+        Expect<Equal<AggregateRepositoryContract<Ledger>, DeclaredContract<Ledger>>>,
+        Expect<Equal<Parameters<AggregateRepositoryContract<Ledger>["find"]>[0], number>>,
+        Expect<Equal<ReturnType<AggregateRepositoryContract<Ledger>["find"]>, Promise<Ledger | null>>>,
+    ];
+
+    const contractTyped: _Contract = [true, true, true];
+
+    void contractTyped;
+}
+
 describe("the application bases' typing", () => {
     test("every compile-time pin above is enforced by the type checker, not by this runtime pass", () => {
         // Bun erases types, so this case only proves the module loaded.
         // `bun run typecheck` is what enforces the pins.
-        expect([typeof protectedOutside, typeof optionsShape, typeof ReportService]).toEqual(["function", "function", "function"]);
+        expect([typeof protectedOutside, typeof optionsShape, typeof contractShape, typeof ReportService]).toEqual(["function", "function", "function", "function"]);
     });
 });
