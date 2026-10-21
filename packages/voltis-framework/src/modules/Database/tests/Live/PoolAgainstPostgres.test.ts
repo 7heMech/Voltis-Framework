@@ -8,6 +8,7 @@ import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/L
 import { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { backendCount, waitForValue, waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import type { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
 import type { ResolvedPoolConfig } from "@voltis/modules/Database/Types/ResolvedPoolConfig";
 
@@ -23,7 +24,7 @@ import type { ResolvedPoolConfig } from "@voltis/modules/Database/Types/Resolved
  */
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "pool" });
 
 const BASE_POOL_CONFIG: ResolvedPoolConfig = {
     min: 0,
@@ -59,33 +60,6 @@ function buildLivePool(
     );
 
     return { pool, maintenanceFailures };
-}
-
-async function backendCount(applicationName: string): Promise<number>
-{
-    const result = await harness.adminExecute(
-        "select count(*) as session_count from pg_stat_activity where application_name = $1",
-        [applicationName]
-    );
-
-    return Number(result.rows[0]?.["session_count"]);
-}
-
-async function waitUntil(hasHappened: () => boolean | Promise<boolean>, description: string): Promise<void>
-{
-    const deadline = performance.now() + 3_000;
-
-    while (performance.now() < deadline)
-    {
-        if (await hasHappened())
-        {
-            return;
-        }
-
-        await Bun.sleep(10);
-    }
-
-    throw new Error(`Timed out waiting until ${description}.`);
 }
 
 beforeAll(async () => {
@@ -124,7 +98,7 @@ describe("ConnectionPool against voltis_test", () => {
         const midLoadSample = (async (): Promise<void> =>
         {
             await Bun.sleep(120);
-            midLoadBackends = await backendCount("voltis-live-pool-cap");
+            midLoadBackends = await backendCount(harness, "voltis-live-pool-cap");
         })();
 
         await Promise.all([...callers, midLoadSample]);
@@ -268,7 +242,13 @@ describe("ConnectionPool against voltis_test", () => {
         await waitUntil(() => pool.stats().size === 1, "the reaper has retired the surplus idles");
 
         expect(pool.stats()).toMatchObject({ size: 1, idle: 1, evictedTotal: 2 });
-        expect(await backendCount("voltis-live-pool-reap-idle")).toBe(1);
+        // The server lets a reaped backend go a moment after the pool
+        // closes its socket, so its count is waited for.
+        expect(await waitForValue(
+            () => backendCount(harness, "voltis-live-pool-reap-idle"),
+            (count) => count === 1,
+            "the server has let the reaped backends go"
+        )).toBe(1);
         expect(maintenanceFailures).toEqual([]);
 
         await pool.drain(1_000);
@@ -365,7 +345,7 @@ describe("ConnectionPool against voltis_test", () => {
 
         await pool.release(heldForeverConnection);
         await waitUntil(
-            async () => (await backendCount("voltis-live-pool-drain")) === 0,
+            async () => (await backendCount(harness, "voltis-live-pool-drain")) === 0,
             "every pool backend has left pg_stat_activity"
         );
     });

@@ -61,7 +61,7 @@ import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefin
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "schema_declarations" });
 
 const APPLICATION_NAME = "voltis-live-schema-declarations";
 

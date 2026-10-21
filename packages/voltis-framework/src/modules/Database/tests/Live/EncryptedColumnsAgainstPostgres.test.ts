@@ -34,7 +34,8 @@ import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Int
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "encrypted" });
+const TENANT_SCHEMA = harness.extraSchemaName("tenant");
 
 const APPLICATION_NAME = "voltis-live-qb-encrypted";
 
@@ -55,7 +56,7 @@ const tenantMembers = table(
         id: serial().primaryKey(),
         journal: text().encrypted().nullable(),
     },
-    { schema: "voltis_live_tenant" }
+    { schema: TENANT_SCHEMA }
 );
 
 async function withConnection<ReturnType>(
@@ -71,7 +72,7 @@ async function withConnection<ReturnType>(
 }
 
 /** The column exactly as the server holds it, read through a session that knows nothing about encryption. */
-async function storedValue(columnName: string, tableName: string = "public.voltis_live_qb_encrypted_members"): Promise<unknown>
+async function storedValue(columnName: string, tableName: string = `${harness.schemaName}.voltis_live_qb_encrypted_members`): Promise<unknown>
 {
     const result = await harness.adminExecute(`select ${columnName} as stored from ${tableName} order by id limit 1`);
 
@@ -87,7 +88,7 @@ beforeAll(async () => {
     await harness.start();
     await harness.adminExecuteRaw("set lock_timeout = '3s'");
     await harness.adminExecuteRaw(`
-        create schema voltis_live_tenant;
+        create schema ${TENANT_SCHEMA};
         create table voltis_live_qb_encrypted_members (
             id serial primary key,
             email text not null,
@@ -96,7 +97,7 @@ beforeAll(async () => {
             -- whatever shape the plaintext has.
             profile text null
         );
-        create table voltis_live_tenant.voltis_live_qb_encrypted_members (
+        create table ${TENANT_SCHEMA}.voltis_live_qb_encrypted_members (
             id serial primary key,
             journal text null
         );
@@ -111,7 +112,7 @@ beforeEach(async () => {
 
     await harness.adminExecuteRaw(`
         truncate voltis_live_qb_encrypted_members restart identity;
-        truncate voltis_live_tenant.voltis_live_qb_encrypted_members restart identity;
+        truncate ${TENANT_SCHEMA}.voltis_live_qb_encrypted_members restart identity;
     `);
 });
 
@@ -120,7 +121,7 @@ afterAll(async () => {
     {
         await harness.adminExecuteRaw(`
             drop table if exists voltis_live_qb_encrypted_members;
-            drop schema if exists voltis_live_tenant cascade;
+            drop schema if exists ${TENANT_SCHEMA} cascade;
         `);
     }
 
@@ -309,7 +310,7 @@ describe("encrypted columns at rest", () => {
                 await connection.insert(tenantMembers).values({ journal: "tenant a's entry" }).execute();
             });
 
-            const tenantToken = await storedValue("journal", "voltis_live_tenant.voltis_live_qb_encrypted_members");
+            const tenantToken = await storedValue("journal", `${TENANT_SCHEMA}.voltis_live_qb_encrypted_members`);
 
             // The same application, the same keys, the other table.
             await harness.adminExecute(

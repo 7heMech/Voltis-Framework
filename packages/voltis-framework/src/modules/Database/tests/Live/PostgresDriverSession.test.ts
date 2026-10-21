@@ -6,6 +6,7 @@ import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecut
 import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
 import { SslMode } from "@voltis/modules/Database/Types/SslMode";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { waitForValue } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import type { ConnectionSideConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
 
@@ -22,7 +23,7 @@ import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverCo
  */
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "driver_session" });
 
 beforeAll(async () => {
     if (liveDatabaseTestsEnabled() === false)
@@ -114,7 +115,9 @@ describe("PostgresDriver session establishment against voltis_test", () => {
     });
 
     liveTest("the startup packet pins client_encoding UTF8 and the configured application_name; timeout and search_path stay server-default when unconfigured", async () => {
-        await withSession({ applicationName: "voltis-live-session-pin" }, async (connection) =>
+        // A null searchPath opts out of the harness's own, so the
+        // connection configures none.
+        await withSession({ applicationName: "voltis-live-session-pin", searchPath: null }, async (connection) =>
         {
             expect(await currentSetting(connection, "client_encoding")).toBe("UTF8");
             expect(await currentSetting(connection, "application_name")).toBe("voltis-live-session-pin");
@@ -128,16 +131,22 @@ describe("PostgresDriver session establishment against voltis_test", () => {
     liveTest("an unset applicationName falls back to the app-name default, visible to ops in pg_stat_activity", async () => {
         await withSession({}, async (connection) =>
         {
-            expect(await currentSetting(connection, "application_name")).toBe("voltis-live-tests");
+            expect(await currentSetting(connection, "application_name")).toBe(harness.fallbackApplicationName);
 
-            const visibleToOps = await harness.adminExecute(
-                "select count(*) as session_count from pg_stat_activity where application_name = $1",
-                ["voltis-live-tests"]
-            );
-
+            // An earlier case's session under the same default may
+            // still be leaving the server, so the count is waited for.
             // count(*) is int8 — it arrives as a STRING by the pinned
             // type map, precision-honest even for counters.
-            expect(visibleToOps.rows[0]?.["session_count"]).toBe("1");
+            const visibleToOps = await waitForValue(
+                async () => (await harness.adminExecute(
+                    "select count(*) as session_count from pg_stat_activity where application_name = $1",
+                    [harness.fallbackApplicationName]
+                )).rows[0]?.["session_count"],
+                (sessionCount) => sessionCount === "1",
+                "the server lists exactly this one session under the default name"
+            );
+
+            expect(visibleToOps).toBe("1");
         });
     });
 
@@ -198,14 +207,16 @@ describe("PostgresDriver session establishment against voltis_test", () => {
     });
 
     liveTest("search_path applies with per-schema quoting — a schema named weird\"schema resolves first", async () => {
-        await harness.adminExecuteRaw('create schema "weird""schema"');
+        const weirdSchema = harness.extraSchemaName('weird"schema');
 
-        await withSession({ searchPath: ['weird"schema', "public"] }, async (connection) =>
+        await harness.adminExecuteRaw(`create schema "${weirdSchema.replaceAll('"', '""')}"`);
+
+        await withSession({ searchPath: [weirdSchema, "public"] }, async (connection) =>
         {
             expect(String((await connection.execute({
                 text: "select current_schema() as schema_name",
                 parameters: [],
-            })).rows[0]?.["schema_name"])).toBe('weird"schema');
+            })).rows[0]?.["schema_name"])).toBe(weirdSchema);
 
             // Unqualified DDL lands in the first search_path schema —
             // the functional proof the SET took effect.
@@ -215,7 +226,7 @@ describe("PostgresDriver session establishment against voltis_test", () => {
                 "select table_schema from information_schema.tables where table_name = $1",
                 ["voltis_live_search_probe"]
             );
-            expect(placedIn.rows[0]?.["table_schema"]).toBe('weird"schema');
+            expect(placedIn.rows[0]?.["table_schema"]).toBe(weirdSchema);
         });
     });
 

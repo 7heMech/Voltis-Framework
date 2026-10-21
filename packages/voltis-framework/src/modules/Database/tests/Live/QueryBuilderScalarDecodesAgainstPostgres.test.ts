@@ -45,7 +45,7 @@ import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "qb_scalar_decodes" });
 
 const APPLICATION_NAME = "voltis-live-qb-scalars";
 

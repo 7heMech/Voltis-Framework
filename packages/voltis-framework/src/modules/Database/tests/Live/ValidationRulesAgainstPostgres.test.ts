@@ -67,7 +67,7 @@ import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefin
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "validation_rules" });
 
 const composer = new FixtureComposer({
     fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
@@ -417,7 +417,7 @@ beforeAll(async () => {
     await harness.start();
     // The harness's reset drops `public` and every extension installed
     // in it, so citext is created afresh after each start.
-    await harness.adminExecuteRaw("create extension if not exists citext");
+    await harness.adminExecuteRaw("create extension if not exists citext schema public");
     await harness.adminExecuteRaw("set lock_timeout = '3s'");
     await harness.adminExecuteRaw(`
         create table voltis_live_validation_teams (

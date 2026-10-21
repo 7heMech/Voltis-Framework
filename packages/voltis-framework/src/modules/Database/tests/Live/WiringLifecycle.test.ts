@@ -13,6 +13,7 @@ import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/Log
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { backendCount, waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
@@ -31,7 +32,7 @@ import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/Databa
  */
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "wiring" });
 
 const composer = new FixtureComposer({
     fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
@@ -101,33 +102,6 @@ async function bootComposedApplication(databaseConfig: DatabaseConfigShape): Pro
     await application.boot();
 
     return application;
-}
-
-async function backendCountFor(applicationName: string): Promise<number>
-{
-    const result = await harness.adminExecute(
-        "select count(*) as session_count from pg_stat_activity where application_name = $1",
-        [applicationName]
-    );
-
-    return Number(result.rows[0]?.["session_count"]);
-}
-
-async function waitUntil(hasHappened: () => boolean | Promise<boolean>, description: string): Promise<void>
-{
-    const deadline = performance.now() + 3_000;
-
-    while (performance.now() < deadline)
-    {
-        if (await hasHappened())
-        {
-            return;
-        }
-
-        await Bun.sleep(10);
-    }
-
-    throw new Error(`Timed out waiting until ${description}.`);
 }
 
 beforeAll(async () => {
@@ -416,8 +390,8 @@ describe("boot-wired database lifecycle against voltis_test", () => {
             // server holds exactly those two sessions.
             expect(await db().scalar(APPLICATION_NAME_SQL)).toBe("voltis-live-drain-read");
             expect(await db().write.scalar(APPLICATION_NAME_SQL)).toBe("voltis-live-drain-write");
-            expect(await backendCountFor("voltis-live-drain-read")).toBe(1);
-            expect(await backendCountFor("voltis-live-drain-write")).toBe(1);
+            expect(await backendCount(harness, "voltis-live-drain-read")).toBe(1);
+            expect(await backendCount(harness, "voltis-live-drain-write")).toBe(1);
 
             const manager = await application.container.resolve(DatabaseManager);
             await application.shutdown();
@@ -429,8 +403,8 @@ describe("boot-wired database lifecycle against voltis_test", () => {
             });
 
             await waitUntil(
-                async () => await backendCountFor("voltis-live-drain-read") === 0
-                    && await backendCountFor("voltis-live-drain-write") === 0,
+                async () => await backendCount(harness, "voltis-live-drain-read") === 0
+                    && await backendCount(harness, "voltis-live-drain-write") === 0,
                 "the server drops both drained pools' sessions"
             );
         });

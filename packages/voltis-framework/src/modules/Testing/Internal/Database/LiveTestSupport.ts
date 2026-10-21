@@ -103,6 +103,38 @@ export async function waitUntil(
     throw new Error(`Timed out after ${ceilingMs}ms waiting until ${description}.`);
 }
 
+/**
+ * Polls `read` until `isSettled` accepts what it returns, and hands
+ * that value back; fails naming what never happened and the last value
+ * read. For the server's own bookkeeping, which trails the client: a
+ * backend leaves `pg_stat_activity` a moment after its client closes
+ * the socket, so a single read taken just after a close races it.
+ * Not for a ceiling sampled under load — a wait would pass it at zero.
+ */
+export async function waitForValue<ValueType>(
+    read: () => ValueType | Promise<ValueType>,
+    isSettled: (value: ValueType) => boolean,
+    description: string,
+    ceilingMs: number = 3_000
+): Promise<ValueType>
+{
+    const deadline = performance.now() + ceilingMs;
+    let lastValue = await read();
+
+    while (isSettled(lastValue) === false)
+    {
+        if (performance.now() >= deadline)
+        {
+            throw new Error(`Timed out after ${ceilingMs}ms waiting until ${description}; the last value read was ${Bun.inspect(lastValue)}.`);
+        }
+
+        await Bun.sleep(10);
+        lastValue = await read();
+    }
+
+    return lastValue;
+}
+
 export type BackendState = {
     readonly pid: number;
     readonly state: string;

@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import {
     keepLiveDatabaseState,
     liveDatabaseTestsEnabled,
@@ -8,30 +10,35 @@ import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverCo
 
 /**
  * The live tier's foundation file: proves the harness mechanics every
- * other live file will lean on — connectivity through the module's own
- * driver, the runtime database-ownership guard, the schema-level reset
- * (tables AND schemas, catalogue-verified), that `public` comes back
- * usable after a reset, and the keep-flag/self-heal pair: kept state
- * survives `stop()`, and the next `start()` pre-cleans it without
- * failing.
+ * other live file leans on — connectivity through the module's own
+ * driver, the runtime database-ownership guard, the schema each file
+ * keeps to (its tables and its extra schemas cleared, catalogue-
+ * verified, and nothing of another file's touched), the search path
+ * every connection it hands out carries, the bounded drop that names a
+ * leaked lock's holder, and the keep-flag/self-heal pair: kept state
+ * survives `stop()`, and the next `start()` clears it without failing.
  *
  * Runs only under the open gate (`bun run test:database:live`); under
  * `test:all` every case skips and the hooks return before any socket.
  */
 
-const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+// The manager `withLiveManager` builds logs its shutdown.
+ensureTestLoggerBootstrapped();
 
-const TABLE_EXISTS_SQL =
+const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
+const harness = new LiveDatabaseHarness({ fileTag: "harness" });
+
+const TABLE_IN_SCHEMA_SQL =
     "select exists(select 1 from information_schema.tables "
-    + "where table_schema = 'public' and table_name = $1) as does_exist";
+    + "where table_schema = $1 and table_name = $2) as does_exist";
 const SCHEMA_EXISTS_SQL =
     "select exists(select 1 from information_schema.schemata "
     + "where schema_name = $1) as does_exist";
+const EFFECTIVE_SEARCH_PATH_SQL = "select array_to_string(current_schemas(false), ',') as search_path";
 
-async function tableExists(tableName: string): Promise<boolean>
+async function tableExistsIn(schemaName: string, tableName: string): Promise<boolean>
 {
-    const result = await harness.adminExecute(TABLE_EXISTS_SQL, [tableName]);
+    const result = await harness.adminExecute(TABLE_IN_SCHEMA_SQL, [schemaName, tableName]);
 
     return result.rows[0]?.["does_exist"] === true;
 }
@@ -43,11 +50,18 @@ async function schemaExists(schemaName: string): Promise<boolean>
     return result.rows[0]?.["does_exist"] === true;
 }
 
-async function tableExistsVia(connection: DriverConnection, tableName: string): Promise<boolean>
+async function tableExistsVia(connection: DriverConnection, schemaName: string, tableName: string): Promise<boolean>
 {
-    const result = await connection.execute({ text: TABLE_EXISTS_SQL, parameters: [tableName] });
+    const result = await connection.execute({ text: TABLE_IN_SCHEMA_SQL, parameters: [schemaName, tableName] });
 
     return result.rows[0]?.["does_exist"] === true;
+}
+
+async function effectiveSearchPathOf(connection: DriverConnection): Promise<string>
+{
+    const result = await connection.execute({ text: EFFECTIVE_SEARCH_PATH_SQL, parameters: [] });
+
+    return String(result.rows[0]?.["search_path"]);
 }
 
 beforeAll(async () => {
@@ -73,38 +87,152 @@ describe("LiveDatabaseHarness against voltis_test", () => {
         expect(String(identity.rows[0]?.["server_version"])).toContain("PostgreSQL");
     });
 
-    liveTest("resetDatabase() clears BOTH leftover tables and leftover schemas — catalogue-verified either side", async () => {
-        await harness.adminExecuteRaw(
-            "create table voltis_live_reset_probe (id serial primary key); "
-            + "create schema voltis_live_scratch_schema; "
-            + "create table voltis_live_scratch_schema.inner_probe (id serial primary key);"
+    liveTest("public holds no suite objects: every file writes into its own schema, so one here escaped its file and would outlive every run", async () => {
+        // Nothing drops `public` any more, so a write that reached it —
+        // a connection that lost the file's search path — would stay,
+        // and a later unqualified read could find it there.
+        const escaped = await harness.adminExecute(
+            "select relation.relname from pg_class relation join pg_namespace schema on schema.oid = relation.relnamespace "
+            + "where schema.nspname = 'public' and relation.relname like 'voltis\\_live\\_%' escape '\\' order by relation.relname"
         );
-        expect(await tableExists("voltis_live_reset_probe")).toBe(true);
-        expect(await schemaExists("voltis_live_scratch_schema")).toBe(true);
 
-        await harness.resetDatabase();
-
-        expect(await tableExists("voltis_live_reset_probe")).toBe(false);
-        expect(await schemaExists("voltis_live_scratch_schema")).toBe(false);
+        expect(escaped.rows.map((row) => row["relname"])).toEqual([]);
     });
 
-    liveTest("public comes back usable after a reset — the recreated schema accepts DDL and DML from the same role", async () => {
-        await harness.resetDatabase();
+    liveTest("resetFileSchemas() clears the file's tables and its extra schemas, and leaves its own schema empty and usable", async () => {
+        const scratchSchema = harness.extraSchemaName("scratch");
 
         await harness.adminExecuteRaw(
-            "create table voltis_live_after_reset (label text not null)"
+            "create table voltis_live_reset_probe (id serial primary key); "
+            + `create schema ${scratchSchema}; `
+            + `create table ${scratchSchema}.inner_probe (id serial primary key);`
         );
+        expect(await tableExistsIn(harness.schemaName, "voltis_live_reset_probe")).toBe(true);
+        expect(await schemaExists(scratchSchema)).toBe(true);
+
+        await harness.resetFileSchemas();
+
+        expect(await tableExistsIn(harness.schemaName, "voltis_live_reset_probe")).toBe(false);
+        expect(await schemaExists(scratchSchema)).toBe(false);
+        expect(await schemaExists(harness.schemaName)).toBe(true);
+
+        await harness.adminExecuteRaw("create table voltis_live_after_reset (label text not null)");
         await harness.adminExecute(
             "insert into voltis_live_after_reset (label) values ($1)",
-            ["the schema recreation preserved ownership"]
+            ["the recreated schema accepts DDL and DML from the same role"]
         );
 
         const readBack = await harness.adminExecute("select label from voltis_live_after_reset");
 
-        expect(readBack.rows[0]?.["label"]).toBe("the schema recreation preserved ownership");
+        expect(readBack.rows[0]?.["label"]).toBe("the recreated schema accepts DDL and DML from the same role");
     });
 
-    liveTest("keep-mode preserves state across stop(), and the next start() self-heals by pre-cleaning it", async () => {
+    liveTest("two harnesses keep apart: each has its own schema, and neither's reset or stop reaches the other's, even when one tag begins the other", async () => {
+        // This file's tag, `harness`, begins the neighbour's: the reset
+        // must tell `voltis_live_harness_neighbour` from this file's own
+        // extra schemas, `voltis_live_harness__…`.
+        const neighbour = new LiveDatabaseHarness({ fileTag: "harness_neighbour" });
+
+        await neighbour.start();
+
+        try
+        {
+            await harness.adminExecuteRaw("create table voltis_live_shared_name (owner text); insert into voltis_live_shared_name values ('this file')");
+            await neighbour.adminExecuteRaw("create table voltis_live_shared_name (owner text); insert into voltis_live_shared_name values ('the neighbour')");
+
+            expect((await harness.adminExecute("select owner from voltis_live_shared_name")).rows).toEqual([{ owner: "this file" }]);
+            expect((await neighbour.adminExecute("select owner from voltis_live_shared_name")).rows).toEqual([{ owner: "the neighbour" }]);
+
+            await harness.resetFileSchemas();
+
+            expect(await tableExistsIn(harness.schemaName, "voltis_live_shared_name")).toBe(false);
+            expect(await tableExistsIn(neighbour.schemaName, "voltis_live_shared_name")).toBe(true);
+
+            await harness.adminExecuteRaw("create table voltis_live_shared_name (owner text); insert into voltis_live_shared_name values ('this file')");
+            await neighbour.resetFileSchemas();
+
+            expect(await tableExistsIn(neighbour.schemaName, "voltis_live_shared_name")).toBe(false);
+            expect(await tableExistsIn(harness.schemaName, "voltis_live_shared_name")).toBe(true);
+        }
+        finally
+        {
+            await neighbour.stop();
+        }
+
+        expect(await schemaExists(neighbour.schemaName)).toBe(false);
+        expect((await harness.adminExecute("select owner from voltis_live_shared_name")).rows).toEqual([{ owner: "this file" }]);
+    });
+
+    liveTest("every connection the harness hands out carries the file's schema first, then public", async () => {
+        expect(String((await harness.adminExecute(EFFECTIVE_SEARCH_PATH_SQL)).rows[0]?.["search_path"]))
+            .toBe(`${harness.schemaName},public`);
+        expect(harness.connectionTarget().searchPath).toEqual([harness.schemaName, "public"]);
+        expect(harness.connectionConfigEntry().searchPath).toEqual([harness.schemaName, "public"]);
+
+        const opened = await harness.openConnection({ applicationName: "voltis-live-harness-search-path" });
+
+        try
+        {
+            expect(await effectiveSearchPathOf(opened)).toBe(`${harness.schemaName},public`);
+
+            // The functional proof: unqualified DDL lands in the file's schema.
+            await opened.executeRaw("create table voltis_live_search_path_probe (id int)");
+            expect(await tableExistsIn(harness.schemaName, "voltis_live_search_path_probe")).toBe(true);
+            expect(await tableExistsIn("public", "voltis_live_search_path_probe")).toBe(false);
+        }
+        finally
+        {
+            await opened.close();
+        }
+
+        const managedSearchPath = await withLiveManager(
+            harness,
+            { applicationName: "voltis-live-harness-managed-path", withEncryption: false },
+            async (connection) => await connection.scalar<string>(EFFECTIVE_SEARCH_PATH_SQL)
+        );
+
+        expect(managedSearchPath).toBe(`${harness.schemaName},public`);
+    });
+
+    liveTest("a drop blocked past its lock timeout fails within it, naming the session that holds the lock", async () => {
+        const blocked = new LiveDatabaseHarness({ fileTag: "harness_blocked" });
+
+        await blocked.start();
+        await blocked.adminExecuteRaw("create table voltis_live_locked_probe (id int)");
+
+        const holder = await blocked.openConnection({ applicationName: "voltis-live-harness-lock-holder" });
+
+        try
+        {
+            await holder.execute({ text: "begin", parameters: [] });
+            await holder.execute({ text: "select count(*) from voltis_live_locked_probe", parameters: [] });
+
+            const holderPid = await blocked.backendPidOf(holder);
+            const stopStartedAt = performance.now();
+            const failure = await captureRejection(() => blocked.stop());
+            const stopTookMs = performance.now() - stopStartedAt;
+
+            expect(failure).toBeInstanceOf(Error);
+            expect((failure as Error).message).toContain(`could not drop schema '${blocked.schemaName}' within its ${LiveDatabaseHarness.DROP_LOCK_TIMEOUT_MS}ms lock timeout`);
+            expect((failure as Error).message).toContain(`pid ${holderPid} ('voltis-live-harness-lock-holder', idle in transaction)`);
+            expect(stopTookMs).toBeGreaterThanOrEqual(LiveDatabaseHarness.DROP_LOCK_TIMEOUT_MS - 50);
+            expect(stopTookMs).toBeLessThan(LiveDatabaseHarness.DROP_LOCK_TIMEOUT_MS + 2_000);
+        }
+        finally
+        {
+            await holder.close();
+        }
+
+        // The failed stop() still closed its admin connection; a fresh
+        // start() clears the leftover schema, and the stop after it
+        // drops it, with the holder gone.
+        await blocked.start();
+        await blocked.stop();
+
+        expect(await schemaExists(blocked.schemaName)).toBe(false);
+    }, 15_000);
+
+    liveTest("keep-mode preserves the file's schema across stop(), and the next start() clears it", async () => {
         const savedKeepValue = process.env["VOLTIS_TEST_DATABASE_KEEP"];
 
         try
@@ -121,7 +249,7 @@ describe("LiveDatabaseHarness against voltis_test", () => {
 
             try
             {
-                expect(await tableExistsVia(inspection, "voltis_live_keepme")).toBe(true);
+                expect(await tableExistsVia(inspection, harness.schemaName, "voltis_live_keepme")).toBe(true);
             }
             finally
             {
@@ -140,10 +268,10 @@ describe("LiveDatabaseHarness against voltis_test", () => {
             }
         }
 
-        // The self-heal: a fresh start() pre-cleans whatever the kept
-        // run left behind — a later run can never fail on leftovers.
+        // The self-heal: a fresh start() clears whatever the kept run
+        // left behind — a later run can never fail on leftovers.
         await harness.start();
-        expect(await tableExists("voltis_live_keepme")).toBe(false);
+        expect(await tableExistsIn(harness.schemaName, "voltis_live_keepme")).toBe(false);
 
         // Left deliberately: under `test:database:live:keep` this is
         // the inspectable artefact the run leaves in voltis_test; a

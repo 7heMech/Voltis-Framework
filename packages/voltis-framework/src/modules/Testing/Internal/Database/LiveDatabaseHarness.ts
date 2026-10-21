@@ -1,4 +1,5 @@
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import { LockNotAvailableError } from "@voltis/modules/Database/Errors/LockNotAvailableError";
 import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
 import { keepLiveDatabaseState } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import type { ConnectionSideConfig, DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
@@ -9,37 +10,65 @@ import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/Re
 
 export type LiveDatabaseHarnessOptions = {
     /**
-     * The one database name this harness is allowed to touch. The
-     * harness resets its target wholesale, so both guards (static
-     * target check and post-connect `current_database()` check) refuse
-     * anything else. Defaults to the suite-owned `voltis_test`;
-     * overridable so the reset machinery can one day back a userland
-     * `refreshDatabase()` helper guarding that app's own test database.
+     * A short tag naming the live file, unique across the tier: the
+     * file's schema is `voltis_live_<tag>`. Lowercase letters and
+     * digits, in words joined by single underscores, at most
+     * {@link LiveDatabaseHarness.MAX_FILE_TAG_BYTES} bytes.
+     */
+    readonly fileTag: string;
+
+    /**
+     * The one database name this harness is allowed to touch. Both
+     * guards (static target check and post-connect `current_database()`
+     * check) refuse anything else. Defaults to the suite-owned
+     * `voltis_test`; overridable so the machinery can one day back a
+     * userland `refreshDatabase()` helper guarding that app's own test
+     * database.
      */
     readonly guardedDatabaseName?: string;
 };
 
 /**
- * The live tier's connection to the suite-owned `voltis_test`
- * database: one admin connection for catalogue queries and backend
- * control, plus the reset machinery that keeps the database
- * self-healing between runs.
+ * One live file's connection to the suite-owned `voltis_test`
+ * database: an admin connection for catalogue queries and backend
+ * control, and a schema of the file's own, `voltis_live_<tag>`.
  *
- * Ownership contract: `voltis_test` belongs to this suite. Every
- * `start()` PRE-CLEANS it (so a previous run's leftovers — including
- * a run kept for inspection, or a crashed run — can never fail the
- * next one), and every `stop()` cleans up again unless the keep flag
- * is set. The reset works at SCHEMA level — `voltis_test` itself is
- * never dropped. Suite tables use a `voltis_live_*` naming convention
- * so leftovers are self-describing; cleanup does not depend on it.
+ * - **Each file keeps to its own schema.** Every connection the
+ *   harness hands out or describes — its admin connection,
+ *   `openConnection()`, `connectionTarget()` and
+ *   `connectionConfigEntry()`, and through the last `withLiveManager`
+ *   and the composed apps' generated configs — sets `search_path` to
+ *   the file's schema, then `public`, so a file's unqualified DDL lands
+ *   in its own schema while the extensions installed in `public` still
+ *   resolve. A schema the file creates for itself is named by
+ *   `extraSchemaName()`, under the file's prefix.
+ * - **No file reaches another's.** `start()` drops whatever the file's
+ *   own schemas hold (a kept or crashed earlier run) and creates its
+ *   schema afresh; `stop()` drops them again unless the keep flag is
+ *   set. Neither terminates a session or drops an object outside the
+ *   file's prefix, and `voltis_test` itself is never dropped.
+ * - **A drop never hangs.** A drop waits at most
+ *   {@link LiveDatabaseHarness.DROP_LOCK_TIMEOUT_MS} for any one lock
+ *   on the file's objects — long enough for the backend of a client the
+ *   case terminated to leave — and then fails, naming the sessions
+ *   still holding them, so a case that leaked an open transaction is
+ *   named rather than waited on.
  *
- * Because `bun test` runs files sequentially in one process,
- * keep-mode preserves the LAST file's state — it is a single-file
- * debugging aid, not a snapshot of every file's tables.
+ * Why the isolation: Bun runs the files one after another in one
+ * process, but a hook or test that passes Bun's timeout (5s unless the
+ * file sets its own) is abandoned by the runner while its async code
+ * runs on into the next file. So a slow `afterAll` — a teardown waiting
+ * on a lock or a drain — can reach `stop()` while the next file is
+ * running. A `stop()` that swept the whole database would end that
+ * file's sessions, its admin connection among them; one that keeps to
+ * its own file does no harm beyond it.
  *
- * All server traffic goes through the module's own `PostgresDriver`,
- * so `pg` stays contained to its one adapter and the harness
- * exercises the same code path the suite exists to prove.
+ * Under the keep flag every file's schema survives its run, ready for
+ * inspection; the next run's `start()` clears each file's own
+ * leftovers before touching them. All server traffic goes through the
+ * module's own `PostgresDriver`, so `pg` stays contained to its one
+ * adapter and the harness exercises the code path the suite exists to
+ * prove.
  */
 export class LiveDatabaseHarness
 {
@@ -49,19 +78,58 @@ export class LiveDatabaseHarness
     public static readonly USERNAME: string = "voltis";
     public static readonly PASSWORD: string = "voltis";
 
+    /** Every live file's schema starts with this, then the file's tag. */
+    public static readonly SCHEMA_PREFIX: string = "voltis_live_";
+
+    /** Joins a file's schema name to the suffix of an extra schema of its own. */
+    public static readonly EXTRA_SCHEMA_SEPARATOR: string = "__";
+
+    /** Room for the tag inside a 63-byte identifier, with an extra schema's suffix after it. */
+    public static readonly MAX_FILE_TAG_BYTES: number = 24;
+
+    /**
+     * The longest identifier or `application_name` Postgres keeps, in
+     * bytes: it truncates longer ones without a word, which would make
+     * an exact-match count of a long name vacuously zero.
+     */
+    public static readonly MAX_NAME_BYTES: number = 63;
+
+    /** How long one schema drop waits for the locks on the file's objects. */
+    public static readonly DROP_LOCK_TIMEOUT_MS: number = 3_000;
+
+    private static readonly FILE_TAG_SHAPE: RegExp = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
+
+    /** The file's tag, as given. */
+    public readonly fileTag: string;
+
+    /** The file's own schema, first in every connection's `search_path`. */
+    public readonly schemaName: string;
+
+    /**
+     * The application name a connection that names none takes: the
+     * file's own, so a server-side count can tell the files apart.
+     */
+    public readonly fallbackApplicationName: string;
+
     private readonly driver = new PostgresDriver();
     private readonly guardedDatabaseName: string;
     private adminConnection: DriverConnection | null = null;
     private hasStarted = false;
 
-    public constructor(options: LiveDatabaseHarnessOptions = {})
+    public constructor(options: LiveDatabaseHarnessOptions)
     {
+        LiveDatabaseHarness.requireValidFileTag(options.fileTag);
+
+        this.fileTag = options.fileTag;
+        this.schemaName = `${LiveDatabaseHarness.SCHEMA_PREFIX}${options.fileTag}`;
+        this.fallbackApplicationName = `voltis-live-${options.fileTag}`;
         this.guardedDatabaseName = options.guardedDatabaseName ?? LiveDatabaseHarness.DATABASE_NAME;
     }
 
     /**
      * Opens the admin connection, verifies both database-name guards,
-     * and pre-cleans the database. Idempotent; the only method that
+     * and gives the file a fresh schema, dropping whatever an earlier
+     * run left in the file's schemas. Idempotent; the only method that
      * opens a socket of its own. A failure after connect closes the
      * half-established admin connection before rethrowing.
      */
@@ -75,14 +143,14 @@ export class LiveDatabaseHarness
         this.assertTargetIsGuardedDatabase();
 
         const adminConnection = await this.driver.connect(
-            this.connectionTarget({ applicationName: "voltis-live-harness" })
+            this.connectionTarget({ applicationName: `voltis-live-harness-${this.fileTag}` })
         );
 
         try
         {
             await this.assertServerAgreesOnDatabase(adminConnection);
             this.adminConnection = adminConnection;
-            await this.resetDatabase();
+            await this.resetFileSchemas();
         }
         catch (startError)
         {
@@ -95,9 +163,9 @@ export class LiveDatabaseHarness
     }
 
     /**
-     * Cleans the database (unless the keep flag is set) and closes the
-     * admin connection. A guaranteed no-op when `start()` never ran —
-     * which is what lets live files call this unconditionally from
+     * Drops the file's schemas (unless the keep flag is set) and closes
+     * the admin connection. A guaranteed no-op when `start()` never ran
+     * — which is what lets live files call this unconditionally from
      * `afterAll` while staying inert under the closed gate.
      */
     public async stop(): Promise<void>
@@ -111,7 +179,7 @@ export class LiveDatabaseHarness
         {
             if (keepLiveDatabaseState() === false)
             {
-                await this.resetDatabase();
+                await this.dropFileSchemas();
             }
         }
         finally
@@ -123,59 +191,35 @@ export class LiveDatabaseHarness
     }
 
     /**
-     * Returns `voltis_test` to an empty, usable state. Three steps,
-     * each load-bearing:
-     *
-     * 1. Terminate every OTHER session on the database — a crashed
-     *    previous run (or a test's killed-backend victims) could hold
-     *    locks that would make the schema drops hang.
-     * 2. Drop every non-system schema besides `public` — search-path
-     *    tests create their own schemas, and dropping tables alone
-     *    would leak them.
-     * 3. Drop and recreate `public` — one pair clears tables,
-     *    sequences, views, types and functions. A SCHEMA drop, never a
-     *    database drop: `voltis_test` itself always survives.
+     * Returns the file to an empty schema of its own: every schema
+     * under the file's prefix is dropped — its own and its extra ones,
+     * with everything in them — and its own is created afresh. Nothing
+     * outside the prefix is touched.
      */
-    public async resetDatabase(): Promise<void>
+    public async resetFileSchemas(): Promise<void>
     {
-        const adminConnection = this.requireAdminConnection();
+        await this.dropFileSchemas();
+        await this.requireAdminConnection().executeRaw(`create schema ${LiveDatabaseHarness.quoteSchemaName(this.schemaName)}`);
+    }
 
-        await adminConnection.execute({
-            text: "select pg_terminate_backend(pid) from pg_stat_activity "
-                + "where datname = current_database() and pid <> pg_backend_pid()",
-            parameters: [],
-        });
-
-        const schemaRows = await adminConnection.execute({
-            text: "select schema_name from information_schema.schemata "
-                + "where schema_name not in ('information_schema', 'public') "
-                + "and schema_name not like 'pg\\_%'",
-            parameters: [],
-        });
-
-        for (const schemaRow of schemaRows.rows)
+    /**
+     * The name of an extra schema the file creates for itself — a
+     * tenant schema, a search-path case — kept under the file's prefix
+     * so the harness drops it with the file's own. The caller creates
+     * it.
+     */
+    public extraSchemaName(suffix: string): string
+    {
+        if (suffix.length === 0)
         {
-            const schemaName = schemaRow["schema_name"];
-
-            if (typeof schemaName !== "string")
-            {
-                throw new Error(
-                    "LiveDatabaseHarness.resetDatabase read a non-string schema_name from "
-                    + "information_schema.schemata — refusing to continue with a corrupt catalogue read."
-                );
-            }
-
-            await adminConnection.executeRaw(
-                `drop schema ${LiveDatabaseHarness.quoteSchemaName(schemaName)} cascade`
-            );
+            throw new Error("LiveDatabaseHarness.extraSchemaName needs a suffix to tell the schema apart from the file's own.");
         }
 
-        // `authorization pg_database_owner` restores factory ownership
-        // of the recreated schema (the PostgreSQL 15+ default), so
-        // later runs — and manual psql sessions — see a stock `public`.
-        await adminConnection.executeRaw(
-            "drop schema public cascade; create schema public authorization pg_database_owner;"
-        );
+        const extraSchemaName = `${this.schemaName}${LiveDatabaseHarness.EXTRA_SCHEMA_SEPARATOR}${suffix}`;
+
+        LiveDatabaseHarness.refuseOverlongName("schema name", extraSchemaName);
+
+        return extraSchemaName;
     }
 
     /** Run one parameterised statement on the admin connection. */
@@ -205,14 +249,17 @@ export class LiveDatabaseHarness
     /**
      * The resolved target for the suite database, with optional
      * side-config overrides — the ONE place live coordinates live.
+     * `searchPath: null` opts a connection out of the file's schema.
      */
     public connectionTarget(overrides: ConnectionSideConfig = {}): ResolvedConnectionTarget
     {
+        LiveDatabaseHarness.refuseOverlongApplicationName(overrides);
+
         return this.driver.resolveTarget({
             connectionName: "live-harness",
             side: ConnectionSide.Write,
             configuration: { ...this.baseSideConfiguration(), ...overrides },
-            fallbackApplicationName: "voltis-live-tests",
+            fallbackApplicationName: this.fallbackApplicationName,
         });
     }
 
@@ -223,6 +270,10 @@ export class LiveDatabaseHarness
      */
     public connectionConfigEntry(overrides: Partial<DatabaseConnectionConfig> = {}): DatabaseConnectionConfig
     {
+        LiveDatabaseHarness.refuseOverlongApplicationName(overrides);
+        LiveDatabaseHarness.refuseOverlongApplicationName(overrides.read ?? {});
+        LiveDatabaseHarness.refuseOverlongApplicationName(overrides.write ?? {});
+
         return {
             driver: "postgres",
             ...this.baseSideConfiguration(),
@@ -248,9 +299,9 @@ export class LiveDatabaseHarness
     }
 
     /**
-     * Kill one backend server-side (via the admin connection) — the
-     * inducement for death-semantics and checkout-healing cases. The
-     * caller owns waiting for the client side to observe the death.
+     * Terminate one backend server-side (via the admin connection) —
+     * the inducement for death-semantics and checkout-healing cases.
+     * The caller owns waiting for the client side to observe the death.
      */
     public async terminateBackend(backendPid: number): Promise<void>
     {
@@ -265,7 +316,108 @@ export class LiveDatabaseHarness
             database: LiveDatabaseHarness.DATABASE_NAME,
             username: LiveDatabaseHarness.USERNAME,
             password: LiveDatabaseHarness.PASSWORD,
+            searchPath: [this.schemaName, "public"],
         };
+    }
+
+    /** Drops every schema under the file's prefix, each within the lock timeout. */
+    private async dropFileSchemas(): Promise<void>
+    {
+        for (const ownedSchemaName of await this.ownedSchemaNames())
+        {
+            await this.dropSchemaWithinLockTimeout(ownedSchemaName);
+        }
+    }
+
+    /** The file's own schema and its extra ones, as the catalogue lists them now. */
+    private async ownedSchemaNames(): Promise<readonly string[]>
+    {
+        const extraSchemaPattern = `${this.schemaName}${LiveDatabaseHarness.EXTRA_SCHEMA_SEPARATOR}`
+            .replaceAll("\\", "\\\\")
+            .replaceAll("_", "\\_")
+            .replaceAll("%", "\\%");
+        const result = await this.requireAdminConnection().execute({
+            text: "select nspname from pg_namespace where nspname = $1 or nspname like $2 escape '\\' order by nspname",
+            parameters: [this.schemaName, `${extraSchemaPattern}%`],
+        });
+
+        return result.rows.map((schemaRow) =>
+        {
+            const schemaName = schemaRow["nspname"];
+
+            if (typeof schemaName !== "string")
+            {
+                throw new Error(
+                    "LiveDatabaseHarness read a non-string nspname from pg_namespace — refusing to continue with a corrupt catalogue read."
+                );
+            }
+
+            return schemaName;
+        });
+    }
+
+    /**
+     * Drops one schema with everything in it, waiting at most the lock
+     * timeout for any one lock on its objects. The timeout and the drop
+     * share one implicit transaction, so a failed drop leaves the admin
+     * connection's own setting as it was.
+     */
+    private async dropSchemaWithinLockTimeout(schemaName: string): Promise<void>
+    {
+        try
+        {
+            await this.requireAdminConnection().executeRaw(
+                `set lock_timeout = '${LiveDatabaseHarness.DROP_LOCK_TIMEOUT_MS}ms'; `
+                + `drop schema ${LiveDatabaseHarness.quoteSchemaName(schemaName)} cascade; `
+                + "reset lock_timeout"
+            );
+        }
+        catch (dropError)
+        {
+            if (dropError instanceof LockNotAvailableError)
+            {
+                throw new Error(
+                    `LiveDatabaseHarness could not drop schema '${schemaName}' within its `
+                    + `${LiveDatabaseHarness.DROP_LOCK_TIMEOUT_MS}ms lock timeout: ${await this.describeLockHolders(schemaName)}`,
+                    { cause: dropError }
+                );
+            }
+
+            throw dropError;
+        }
+    }
+
+    /**
+     * Names the sessions holding a lock on the schema or on a relation
+     * in it — the leak a blocked drop points at. Read from `pg_locks`
+     * once the drop has failed: its wait is over by then, so there is
+     * no waiter left for `pg_blocking_pids()` to ask about.
+     */
+    private async describeLockHolders(schemaName: string): Promise<string>
+    {
+        const result = await this.requireAdminConnection().execute({
+            text: "select distinct activity.pid, activity.application_name, activity.state "
+                + "from pg_locks held "
+                + "join pg_stat_activity activity on activity.pid = held.pid "
+                + "left join pg_class relation on held.locktype = 'relation' and relation.oid = held.relation "
+                + "left join pg_namespace relation_schema on relation_schema.oid = relation.relnamespace "
+                + "where held.granted and held.pid <> pg_backend_pid() "
+                + "and (relation_schema.nspname = $1 "
+                + "or (held.locktype = 'object' and held.classid = 'pg_namespace'::regclass and held.objid = to_regnamespace($1)::oid)) "
+                + "order by activity.pid",
+            parameters: [schemaName],
+        });
+
+        if (result.rows.length === 0)
+        {
+            return "the sessions holding its locks had left by the time they were read.";
+        }
+
+        const holders = result.rows.map((holderRow) =>
+            `pid ${String(holderRow["pid"])} ('${String(holderRow["application_name"])}', ${String(holderRow["state"])})`
+        );
+
+        return `held by ${holders.join(", ")} — a case left a transaction open on one of this file's objects.`;
     }
 
     private requireAdminConnection(): DriverConnection
@@ -289,8 +441,7 @@ export class LiveDatabaseHarness
         {
             throw new Error(
                 `LiveDatabaseHarness refuses to run against database '${target.database}' — the live `
-                + `suite owns '${this.guardedDatabaseName}' and resets it wholesale, so any other `
-                + "target is a misconfiguration."
+                + `suite owns '${this.guardedDatabaseName}', so any other target is a misconfiguration.`
             );
         }
     }
@@ -312,7 +463,48 @@ export class LiveDatabaseHarness
         {
             throw new Error(
                 `LiveDatabaseHarness connected to '${String(reportedName)}' but owns only `
-                + `'${this.guardedDatabaseName}' — refusing to reset a database the suite does not own.`
+                + `'${this.guardedDatabaseName}' — refusing to touch a database the suite does not own.`
+            );
+        }
+    }
+
+    private static requireValidFileTag(fileTag: string): void
+    {
+        if (LiveDatabaseHarness.FILE_TAG_SHAPE.test(fileTag) === false)
+        {
+            throw new Error(
+                `LiveDatabaseHarness file tag '${fileTag}' is not lowercase letters and digits in words joined by single `
+                + "underscores; a double underscore is what separates a file's extra schemas from its own."
+            );
+        }
+
+        if (Buffer.byteLength(fileTag, "utf8") > LiveDatabaseHarness.MAX_FILE_TAG_BYTES)
+        {
+            throw new Error(
+                `LiveDatabaseHarness file tag '${fileTag}' is longer than ${LiveDatabaseHarness.MAX_FILE_TAG_BYTES} bytes, `
+                + "which leaves no room for an extra schema's suffix inside a 63-byte schema name."
+            );
+        }
+    }
+
+    /** Refuses an `application_name` Postgres would truncate. */
+    private static refuseOverlongApplicationName(sideConfiguration: ConnectionSideConfig): void
+    {
+        if (typeof sideConfiguration.applicationName === "string")
+        {
+            LiveDatabaseHarness.refuseOverlongName("application_name", sideConfiguration.applicationName);
+        }
+    }
+
+    private static refuseOverlongName(kind: string, name: string): void
+    {
+        const nameBytes = Buffer.byteLength(name, "utf8");
+
+        if (nameBytes > LiveDatabaseHarness.MAX_NAME_BYTES)
+        {
+            throw new Error(
+                `LiveDatabaseHarness refuses the ${kind} '${name}': it is ${nameBytes} bytes, and Postgres keeps only `
+                + `${LiveDatabaseHarness.MAX_NAME_BYTES}, truncating the rest without a word.`
             );
         }
     }

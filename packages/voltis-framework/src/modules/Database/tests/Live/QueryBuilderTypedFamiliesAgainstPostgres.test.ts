@@ -41,7 +41,7 @@ import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnec
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "qb_typed_families" });
 
 const APPLICATION_NAME = "voltis-live-qb-families";
 
@@ -87,7 +87,7 @@ beforeAll(async () => {
 
     // The extension is dropped with the schema on every reset, so it
     // is created here rather than assumed.
-    await harness.adminExecuteRaw("create extension if not exists vector");
+    await harness.adminExecuteRaw("create extension if not exists vector schema public");
     await harness.adminExecuteRaw(`
         create type voltis_live_qb_plan as enum ('free', 'pro');
         create type voltis_live_qb_tier as enum ('pro', 'free');

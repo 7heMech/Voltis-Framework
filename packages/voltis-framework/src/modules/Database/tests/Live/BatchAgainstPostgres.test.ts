@@ -22,7 +22,7 @@ import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/D
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "batch" });
 
 /** One framework connection over the suite database, shut down in `finally`. */
 async function withLiveConnection<ReturnType>(
@@ -96,7 +96,7 @@ describe("batch statements against voltis_test", () => {
                 expect((observedFailure as QueryExecutionError).sql).toContain("1/0");
             });
 
-            const tableLookup = await harness.adminExecute("select to_regclass('public.voltis_live_batch_rollback') as table_oid");
+            const tableLookup = await harness.adminExecute("select to_regclass($1) as table_oid", [`${harness.schemaName}.voltis_live_batch_rollback`]);
             expect(tableLookup.rows[0]?.["table_oid"]).toBeNull();
         });
 

@@ -15,7 +15,7 @@ import { ensureTestLoggerBootstrapped, installCapturingLogger } from "@voltis/mo
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { waitForValue, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
@@ -42,7 +42,7 @@ import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverCo
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "transactions" });
 
 /**
  * The declared table the unique-violation case writes through, so the
@@ -98,32 +98,30 @@ async function rivalExecute(rival: DriverConnection, sqlText: string, parameters
     await rival.execute({ text: sqlText, parameters });
 }
 
-/** How many of an application's backends are currently blocked on a lock. */
-async function lockWaiterCount(applicationName: string): Promise<number>
+/** The margin past `deadlock_timeout` that leaves the deadlock check itself time to finish. */
+const DEADLOCK_CHECK_MARGIN_MS = 250;
+
+/** The server's `deadlock_timeout`, in milliseconds. */
+async function deadlockTimeoutMs(): Promise<number>
 {
     const result = await harness.adminExecute(
-        "select count(*) as waiting_count from pg_stat_activity where application_name = $1 and wait_event_type = 'Lock'",
-        [applicationName]
+        "select (extract(epoch from current_setting('deadlock_timeout')::interval) * 1000)::int as timeout_ms"
     );
 
-    return Number(result.rows[0]?.["waiting_count"]);
+    return Number(result.rows[0]?.["timeout_ms"]);
 }
 
-async function waitUntil(hasHappened: () => boolean | Promise<boolean>, description: string): Promise<void>
+/** How long the application's backend has been blocked on a lock, in milliseconds, or `null` while it is not. */
+async function lockWaitMsOf(applicationName: string): Promise<number | null>
 {
-    const deadline = performance.now() + 5_000;
+    const result = await harness.adminExecute(
+        "select (extract(epoch from clock_timestamp() - query_start) * 1000)::int as waited_ms from pg_stat_activity "
+        + "where application_name = $1 and wait_event_type = 'Lock'",
+        [applicationName]
+    );
+    const waitedMs = result.rows[0]?.["waited_ms"];
 
-    while (performance.now() < deadline)
-    {
-        if (await hasHappened())
-        {
-            return;
-        }
-
-        await Bun.sleep(10);
-    }
-
-    throw new Error(`Timed out waiting until ${description}.`);
+    return typeof waitedMs === "number" ? waitedMs : null;
 }
 
 beforeAll(async () => {
@@ -194,7 +192,7 @@ describe("transactions against voltis_test", () => {
                 expect((observedFailure as Error).message).toBe("discard the DDL");
             });
 
-            const tableLookup = await harness.adminExecute("select to_regclass('public.voltis_live_trx_ddl') as table_oid");
+            const tableLookup = await harness.adminExecute("select to_regclass($1) as table_oid", [`${harness.schemaName}.voltis_live_trx_ddl`]);
             expect(tableLookup.rows[0]?.["table_oid"]).toBeNull();
         });
 
@@ -672,6 +670,7 @@ describe("transactions against voltis_test", () => {
                 "insert into voltis_live_trx_deadlock values (1, 'nobody'), (2, 'nobody');"
             );
             const rival = await openRivalSession("voltis-live-trx-deadlock-rival");
+            const deadlockCheckMs = await deadlockTimeoutMs();
 
             try
             {
@@ -680,24 +679,18 @@ describe("transactions against voltis_test", () => {
 
                 let attemptCount = 0;
                 let firstAttemptFailure: unknown = null;
-                // Once the victim is observed blocked on row 1, the
-                // rival grabs row 2 — closing the cycle. The victim
-                // started waiting first, so ITS deadlock_timeout fires
-                // first and it becomes the 40P01 victim; its abort
-                // releases row 2, the rival completes and commits, and
-                // the victim's retry runs against a free table.
-                const rivalSecondLock = (async (): Promise<"resolved"> =>
-                {
-                    await waitUntil(
-                        async () => (await lockWaiterCount("voltis-live-trx-deadlock")) === 1,
-                        "the victim is blocked on the rival's row"
-                    );
-                    await rivalExecute(rival, "update voltis_live_trx_deadlock set holder = 'rival' where id = 2");
-                    await rivalExecute(rival, "commit");
+                const rivalWork: { secondLock: Promise<"resolved"> | null } = { secondLock: null };
 
-                    return "resolved";
-                })();
-
+                // Postgres checks a lock wait for a deadlock once,
+                // deadlock_timeout after the wait begins, and aborts the
+                // waiter whose check finds the cycle. So the rival blocks
+                // first, on row 2, and the case waits until that one
+                // check has passed and found no cycle; only then does the
+                // framework's statement close the cycle by reaching for
+                // row 1, and its own check, a deadlock_timeout later, is
+                // the one that finds it. Its abort releases row 2, the
+                // rival takes it and commits, and the retry runs once the
+                // rival is done.
                 let victimOutcome: unknown = null;
                 try
                 {
@@ -707,6 +700,24 @@ describe("transactions against voltis_test", () => {
                         {
                             attemptCount += 1;
                             await transaction.update("update voltis_live_trx_deadlock set holder = 'victim' where id = 2");
+
+                            if (attemptCount === 1)
+                            {
+                                rivalWork.secondLock = (async (): Promise<"resolved"> =>
+                                {
+                                    await rivalExecute(rival, "update voltis_live_trx_deadlock set holder = 'rival' where id = 2");
+                                    await rivalExecute(rival, "commit");
+
+                                    return "resolved";
+                                })();
+
+                                await waitForValue(
+                                    () => lockWaitMsOf("voltis-live-trx-deadlock-rival"),
+                                    (waitedMs) => waitedMs !== null && waitedMs > deadlockCheckMs + DEADLOCK_CHECK_MARGIN_MS,
+                                    "the rival has waited past its one deadlock check",
+                                    10_000
+                                );
+                            }
 
                             try
                             {
@@ -732,10 +743,12 @@ describe("transactions against voltis_test", () => {
                 // Observe the rival's outcome BEFORE judging the victim,
                 // so a failed run never leaves the floating rival
                 // promise unhandled.
-                const rivalOutcome = await rivalSecondLock.then(
-                    (resolvedValue) => resolvedValue,
-                    (rejection: unknown) => rejection
-                );
+                const rivalOutcome = rivalWork.secondLock === null
+                    ? "the rival never reached for row 2"
+                    : await rivalWork.secondLock.then(
+                        (resolvedValue) => resolvedValue,
+                        (rejection: unknown) => rejection
+                    );
 
                 expect(victimOutcome).toBeNull();
                 expect(rivalOutcome).toBe("resolved");

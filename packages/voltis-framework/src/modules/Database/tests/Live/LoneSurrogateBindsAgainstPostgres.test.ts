@@ -31,7 +31,7 @@ import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "lone_surrogate" });
 
 const APPLICATION_NAME = "voltis-live-lone-surrogate";
 

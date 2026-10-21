@@ -22,7 +22,7 @@ import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/D
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "session_hygiene" });
 
 /** One framework connection with a max-1 pool, so reuse is guaranteed to hit the same physical session. */
 async function withSingleSessionConnection<ReturnType>(

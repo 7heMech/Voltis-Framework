@@ -40,7 +40,7 @@ import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverCo
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "qb_locks" });
 
 const APPLICATION_NAME = "voltis-live-qb-locks";
 const RIVAL_APPLICATION_NAME = "voltis-live-qb-locks-rival";

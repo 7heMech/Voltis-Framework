@@ -26,7 +26,7 @@ import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpo
  */
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "type_map" });
 
 const taggedCompiler = new TaggedSqlCompiler(new PostgresDialect());
 

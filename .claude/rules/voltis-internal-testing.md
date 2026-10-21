@@ -298,7 +298,7 @@ The Database module has a third module-local test category beside `Unit/` and `I
 
   ```ts
   const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-  const harness = new LiveDatabaseHarness();
+  const harness = new LiveDatabaseHarness({ fileTag: "pool" });   // unique per file: its schema is voltis_live_pool
 
   beforeAll(async () => {
       if (liveDatabaseTestsEnabled() === false) { return; }
@@ -310,7 +310,12 @@ The Database module has a third module-local test category beside `Unit/` and `I
   });
   ```
 
-- **The suite OWNS the `voltis_test` database** (the dev container's second database; `voltis_dev` is the developer's inspection playground and tests never touch it). Ownership means: `LiveDatabaseHarness` (`Testing/Internal/Database/`) pre-cleans the database on every `start()` and cleans again on `stop()` unless the keep flag is set — so a kept (or crashed) run can never fail a later one. The reset is SCHEMA-level (terminate other sessions, drop extra schemas, drop-and-recreate `public`); the database itself is never dropped. Suite tables use a `voltis_live_*` naming convention so leftovers are self-describing.
+- **The suite OWNS the `voltis_test` database** (the dev container's second database; `voltis_dev` is the developer's inspection playground and tests never touch it), and **each live file keeps to a schema of its own**, `voltis_live_<tag>`, named by the unique tag its `LiveDatabaseHarness` (`Testing/Internal/Database/`) is built with:
+  - **Every connection the harness hands out or describes** — the admin connection, `openConnection()`, `connectionTarget()`, `connectionConfigEntry()`, and through it `withLiveManager` and the composed apps' configs — sets `search_path` to the file's schema, then `public`, so unqualified DDL lands in the file's schema. A query that names a schema uses `harness.schemaName`, an extra schema the file creates is named by `harness.extraSchemaName(...)`, and an extension is created `schema public`, where every file's search path reaches it and no file's drop removes it.
+  - **`start()` clears the file's own schemas** (a kept or crashed earlier run's) and creates its schema afresh; **`stop()` drops them** unless the keep flag is set, so a kept run keeps every file's schema for inspection and can never fail a later run. Neither terminates a session or drops anything outside the file's prefix, so no file can end another's sessions or drop its objects — the reason the tier is ready to run its files in parallel. `voltis_test` itself is never dropped.
+  - **A drop waits at most the harness's lock timeout** for any one lock on the file's objects (long enough for a terminated client's backend to leave), then fails naming the sessions still holding them, so a case that leaked an open transaction is named, never waited on. A name Postgres would truncate — an `application_name` or a schema name over 63 bytes — is refused.
+  - **A file is self-sufficient.** It bootstraps whatever process-wide state it reads (a test logger, say) itself, since a run in parallel, or of the file alone, gives it no earlier file to lean on. A hook or test that outlives Bun's timeout is abandoned by the runner while its async code runs on into the next file, which is why no harness call reaches beyond its own file.
+  - Suite tables still use the `voltis_live_*` naming convention, so a leftover is self-describing.
 - **All live traffic goes through the module's own `PostgresDriver`** via the harness (`adminExecute`, `openConnection`, `connectionConfigEntry`, `terminateBackend`, …) — one source of coordinates, and `pg` stays contained to its one adapter.
 - **Live cases that need a whole application boot the composed `live-app` fixture** (`Database/tests/fixtures/live-app`, composed via a module-bound `FixtureComposer`): each scenario's `config/database.ts` is generated from `harness.connectionConfigEntry(...)` so the voltis_test coordinates never fork away from the harness's own. Cases that spawn the fixture as a real OS process use a shared spawn primitive, never a helper class written inside the test file — see *Reuse before building* above. The two `SpawnedLiveApp` copies the live tier carries today are the duplication that rule now forbids, and they are consolidated into `Testing/Internal/` by a tracked follow-up.
 - **No slow-gating inside the live tier** — live cases are inherently socket-bound and only run by explicit invocation; `VOLTIS_TEST_SLOW` never applies there.

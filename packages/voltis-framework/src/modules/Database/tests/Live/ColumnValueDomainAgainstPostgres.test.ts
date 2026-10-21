@@ -25,7 +25,7 @@ import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Datab
  */
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "column_domain" });
 
 const CANONICAL_UUID = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
 
@@ -198,7 +198,7 @@ beforeAll(async () => {
     await harness.start();
     // The harness's reset drops `public` and every object in it, the
     // extension included, so citext is created afresh after each start.
-    await harness.adminExecuteRaw("create extension if not exists citext");
+    await harness.adminExecuteRaw("create extension if not exists citext schema public");
 });
 
 afterAll(async () => {

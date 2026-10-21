@@ -45,7 +45,7 @@ import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnec
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "keyset" });
 
 const events = table("voltis_live_keyset_events", {
     id: serial().primaryKey(),

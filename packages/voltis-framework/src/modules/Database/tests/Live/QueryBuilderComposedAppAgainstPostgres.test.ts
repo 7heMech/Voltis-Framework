@@ -36,7 +36,7 @@ import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/Databa
  */
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "qb_composed_app" });
 
 const composer = new FixtureComposer({
     fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),

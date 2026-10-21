@@ -7,7 +7,7 @@ import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecut
 import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
 import { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamIdleTimeoutError";
 import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
-import { backendStates, captureRejection, waitUntil, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { backendStates, captureRejection, waitForValue, waitUntil, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import { ensureTestLoggerBootstrapped, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
@@ -44,7 +44,7 @@ import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "qb_streams" });
 
 const APPLICATION_NAME = "voltis-live-qb-streams";
 const RIVAL_APPLICATION_NAME = "voltis-live-qb-streams-rival";
@@ -332,12 +332,18 @@ describe("streams against Postgres", () => {
                 expect(connection.stats().write).toMatchObject({ inUse: 0, size: 0, evictedTotal: 1 });
 
                 // The pool heals: the next statement opens a fresh
-                // backend with a new pid.
+                // backend with a new pid. The terminated backend leaves
+                // the server a moment after its socket closes, so the
+                // listing is waited for until only the fresh one is left.
                 expect(await connection.from(events).count()).toBe(20);
 
-                const [healed] = await ownBackends();
+                const healedBackends = await waitForValue(
+                    () => ownBackends(),
+                    (backends) => backends.every((backend) => backend.pid !== held.pid),
+                    "the terminated backend has left the server"
+                );
 
-                expect(healed.pid).not.toBe(held.pid);
+                expect(healedBackends).toHaveLength(1);
             });
         }, 15_000);
 

@@ -12,6 +12,7 @@ import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/R
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
@@ -30,7 +31,7 @@ import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/Databa
  */
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "trx_wiring" });
 
 const composer = new FixtureComposer({
     fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
@@ -116,23 +117,6 @@ function captureBootedLogger(): CapturingTransport
     getGlobalLogger().setLevel(LogLevel.DEBUG);
 
     return capturingTransport;
-}
-
-async function waitUntil(hasHappened: () => boolean | Promise<boolean>, description: string): Promise<void>
-{
-    const deadline = performance.now() + 3_000;
-
-    while (performance.now() < deadline)
-    {
-        if (await hasHappened())
-        {
-            return;
-        }
-
-        await Bun.sleep(10);
-    }
-
-    throw new Error(`Timed out waiting until ${description}.`);
 }
 
 beforeAll(async () => {

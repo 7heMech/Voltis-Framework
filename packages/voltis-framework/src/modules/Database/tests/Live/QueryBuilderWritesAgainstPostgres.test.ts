@@ -41,7 +41,7 @@ import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnec
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "qb_writes" });
 
 const APPLICATION_NAME = "voltis-live-qb-writes";
 const READ_SIDE_APPLICATION_NAME = "voltis-live-qb-writes-read";
