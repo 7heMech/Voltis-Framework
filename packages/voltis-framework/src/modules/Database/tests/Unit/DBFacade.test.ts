@@ -2,51 +2,31 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { DB } from "@voltis/modules/Database/DB";
 import { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 import { IdentifierFragment } from "@voltis/modules/Database/Sql/IdentifierFragment";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { resetGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
-
-const SINGLE_ENTRY_CONFIG: DatabaseConfigShape = {
-    default: "primary",
-    bootCheck: "off",
-    connections: {
-        primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
-    },
-};
 
 type FacadeHarness = {
     readonly manager: DatabaseManager;
-    readonly builtConnections: FakeDriverConnection[];
+    readonly builtConnections: readonly FakeDriverConnection[];
     statements(): readonly string[];
 };
 
 function buildFacadeHarness(): FacadeHarness
 {
-    const builtConnections: FakeDriverConnection[] = [];
-    const driver = new FakeDriver({
-        configureNewConnection: (fakeConnection) =>
-        {
-            fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
-            builtConnections.push(fakeConnection);
-        },
+    const database = FakeDatabase.create({
+        fallbackApplicationName: "fallback-app",
+        defaultResult: { rows: [{ answer: 1 }], affectedCount: 1 },
     });
 
-    const manager = new DatabaseManager(SINGLE_ENTRY_CONFIG, createTestServiceContainer(), "fallback-app", driver, makePaginationSettings());
-
     return {
-        manager,
-        builtConnections,
-        statements: (): readonly string[] =>
-            builtConnections.flatMap(
-                (fakeConnection) => fakeConnection.executedStatements.map((statement) => statement.text)
-            ),
+        manager: database.manager,
+        builtConnections: database.connections,
+        statements: (): readonly string[] => database.statements().map((statement) => statement.text),
     };
 }
 

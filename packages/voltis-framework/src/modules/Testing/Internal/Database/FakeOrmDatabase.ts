@@ -1,26 +1,12 @@
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import {
-    resetGlobalDatabaseManager,
-    setGlobalDatabaseManager,
-} from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import {
-    resetGlobalUnitOfWorkEngine,
-    setGlobalUnitOfWorkEngine,
-} from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
-import { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
-import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import type { DatabaseConfigShape, DatabaseOrmConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import type { DatabaseOrmConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
+import type { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
 
 export type FakeOrmDatabaseOptions = {
     /** Gives the `primary` connection a replica, so a test can see which side a read takes. */
@@ -54,12 +40,6 @@ export type FakeOrmInsertedRow = {
     readonly key: DatabaseValue;
 };
 
-/** A fake connection, with the side it was opened for — never the resolved target, which carries the password. */
-type OpenedConnection = {
-    readonly connection: FakeDriverConnection;
-    readonly side: ConnectionSide;
-};
-
 type ScriptedFailure = {
     readonly textFragment: string;
     readonly error: Error;
@@ -89,7 +69,7 @@ type ProjectedColumn = {
 };
 
 /**
- * A fake-driver database for the ORM suites: a `DatabaseManager` and a
+ * The ORM suites' layer over `FakeDatabase`: a `DatabaseManager` and a
  * unit-of-work engine bound to their global slots, answering the
  * statements a repository sends from the rows the test says each table
  * holds, keyed by column name as the database stores them.
@@ -124,50 +104,27 @@ export class FakeOrmDatabase
     public readonly manager: DatabaseManager;
     public readonly engine: UnitOfWorkEngine;
 
+    private readonly database: FakeDatabase;
     private readonly heldRows: Map<string, DatabaseRow[]> = new Map();
     private readonly insertedRows: FakeOrmInsertedRow[] = [];
     private readonly failures: ScriptedFailure[] = [];
     private readonly emptyAnswers: ScriptedEmptyAnswer[] = [];
-    private readonly openedConnections: OpenedConnection[] = [];
     private lastKey: number;
 
     private constructor(options: FakeOrmDatabaseOptions, firstKey: number)
     {
         this.lastKey = firstKey - 1;
-
-        const driver = new FakeDriver({
-            configureNewConnection: (connection, target) =>
-            {
-                // Every statement contains the empty fragment, so this one
-                // rule answers them all.
-                connection.scriptComputedResultFor("", (statement) => this.answer(statement));
-                this.openedConnections.push({ connection: connection, side: target.side });
-            },
+        this.database = FakeDatabase.bind({
+            ...(options.withReadReplica === undefined ? {} : { withReadReplica: options.withReadReplica }),
+            ...(options.orm === undefined ? {} : { databaseConfig: { orm: options.orm } }),
+            ...(options.encryptionManager === undefined ? {} : { encryptionManager: options.encryptionManager }),
+            ...(options.isProductionEnvironment === undefined ? {} : { isProductionEnvironment: options.isProductionEnvironment }),
+            fallbackApplicationName: "voltis-orm-tests",
+            withUnitOfWork: true,
         });
-        const container = createTestServiceContainer();
-
-        container.registerFrameworkRequestScopedFactory(
-            DatabaseRequestState,
-            () => new DatabaseRequestState(),
-            "DatabaseRequestState"
-        );
-
-        if (options.encryptionManager !== undefined)
-        {
-            container.registerFrameworkSingleton(EncryptionManager as never, options.encryptionManager as never, "EncryptionManager");
-        }
-
-        this.manager = new DatabaseManager(
-            FakeOrmDatabase.buildConfig(options),
-            container,
-            "voltis-orm-tests",
-            driver,
-            makePaginationSettings()
-        );
-        this.engine = new UnitOfWorkEngine(
-            UnitOfWorkSettings.fromConfig(options.orm, undefined, options.isProductionEnvironment ?? false),
-            container
-        );
+        this.database.answerUnmatchedStatementsWith((statement) => this.answer(statement));
+        this.manager = this.database.manager;
+        this.engine = this.database.engine;
     }
 
     /**
@@ -178,22 +135,13 @@ export class FakeOrmDatabase
      */
     public static bind(options: FakeOrmDatabaseOptions = {}, firstKey: number = 101): FakeOrmDatabase
     {
-        ensureTestLoggerBootstrapped();
-
-        const database = new FakeOrmDatabase(options, firstKey);
-
-        setGlobalDatabaseManager(database.manager);
-        setGlobalUnitOfWorkEngine(database.engine);
-
-        return database;
+        return new FakeOrmDatabase(options, firstKey);
     }
 
     /** Shuts the manager down, idempotently, and clears both global slots. */
     public async release(): Promise<void>
     {
-        await this.manager.shutdown();
-        resetGlobalUnitOfWorkEngine();
-        resetGlobalDatabaseManager();
+        await this.database.release();
     }
 
     /** The rows `tableName` holds, beside any it already holds, keyed by column name. */
@@ -249,11 +197,11 @@ export class FakeOrmDatabase
     /** Every statement run on any connection, grouped by connection in the order they opened. */
     public statements(): readonly FakeOrmStatement[]
     {
-        return this.openedConnections.flatMap((opened) => opened.connection.executedStatements.map((statement) => ({
-            side: opened.side,
+        return this.database.statements().map((statement) => ({
+            side: statement.side,
             text: statement.text,
             parameters: statement.parameters,
-        })));
+        }));
     }
 
     /** The INSERT, UPDATE and DELETE statements alone, by their text. */
@@ -442,22 +390,5 @@ export class FakeOrmDatabase
     private static project(row: DatabaseRow, projectedColumns: readonly ProjectedColumn[]): DatabaseRow
     {
         return Object.fromEntries(projectedColumns.map(({ column, alias }) => [alias, row[column] ?? null]));
-    }
-
-    private static buildConfig(options: FakeOrmDatabaseOptions): DatabaseConfigShape
-    {
-        return {
-            default: "primary",
-            bootCheck: "off",
-            connections: {
-                primary: {
-                    driver: "postgres",
-                    host: "primary.internal",
-                    database: "app_db",
-                    username: "app_user",
-                    ...(options.withReadReplica === true ? { read: { host: "replica.internal" } } : {}),
-                },
-            },
-        };
     }
 }

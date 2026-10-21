@@ -1,19 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { BatchOptions } from "@voltis/modules/Database/Types/BatchOptions";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
@@ -22,65 +19,33 @@ ensureTestLoggerBootstrapped();
 type BatchHarness = {
     readonly manager: DatabaseManager;
     readonly connection: DatabaseConnection;
-    readonly openedConnections: FakeDriverConnection[];
+    readonly openedConnections: readonly FakeDriverConnection[];
     allTexts(): readonly string[];
 };
 
 /**
  * The pool builds connections lazily, so any scripting a case needs
  * (a failure, a null count) must land at connection BUILD time — the
- * `scriptConnection` seam runs inside the driver's
- * `configureNewConnection` before the default result is applied only
- * when the case supplies nothing.
+ * `scriptConnection` seam prepares each connection as it opens, and
+ * the default result is applied only when the case supplies nothing.
  */
 function buildHarness(scriptConnection?: (fakeConnection: FakeDriverConnection) => void): BatchHarness
 {
-    const openedConnections: FakeDriverConnection[] = [];
-    const driver = new FakeDriver({
-        configureNewConnection: (fakeConnection) =>
-        {
-            if (scriptConnection === undefined)
-            {
-                fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
-            }
-            else
-            {
-                scriptConnection(fakeConnection);
-            }
-
-            openedConnections.push(fakeConnection);
-        },
+    const database = FakeDatabase.create({
+        fallbackApplicationName: "fallback-app",
+        ...(scriptConnection === undefined ? { defaultResult: { rows: [{ answer: 1 }], affectedCount: 1 } } : {}),
     });
 
-    const container = createTestServiceContainer();
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(
-        {
-            default: "primary",
-            bootCheck: "off",
-            connections: {
-                primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
-            },
-        },
-        container,
-        "fallback-app",
-        driver,
-        makePaginationSettings()
-    );
+    if (scriptConnection !== undefined)
+    {
+        database.prepareEachConnection((fakeConnection) => scriptConnection(fakeConnection));
+    }
 
     return {
-        manager,
-        connection: manager.connection(),
-        openedConnections,
-        allTexts: (): readonly string[] =>
-            openedConnections.flatMap(
-                (fakeConnection) => fakeConnection.executedStatements.map((statement) => statement.text)
-            ),
+        manager: database.manager,
+        connection: database.manager.connection(),
+        openedConnections: database.connections,
+        allTexts: (): readonly string[] => database.statements().map((statement) => statement.text),
     };
 }
 

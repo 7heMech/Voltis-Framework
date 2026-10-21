@@ -1,14 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 
@@ -35,35 +31,11 @@ async function withLiveConnection<ReturnType>(
     entryOverrides: Partial<DatabaseConnectionConfig> = {}
 ): Promise<ReturnType>
 {
-    const container = createTestServiceContainer();
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
+    return withLiveManager(
+        harness,
+        { applicationName: applicationName, withEncryption: false, connectionOverrides: entryOverrides },
+        (connection) => work(connection)
     );
-
-    const manager = new DatabaseManager(
-        {
-            default: "primary",
-            bootCheck: "off",
-            connections: {
-                primary: harness.connectionConfigEntry({ applicationName, ...entryOverrides }),
-            },
-        },
-        container,
-        "voltis-live-tests",
-        new PostgresDriver(),
-        makePaginationSettings()
-    );
-
-    try
-    {
-        return await work(manager.connection());
-    }
-    finally
-    {
-        await manager.shutdown();
-    }
 }
 
 beforeAll(async () => {

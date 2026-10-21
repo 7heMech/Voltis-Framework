@@ -1,15 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
 import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
@@ -29,48 +25,27 @@ ensureTestLoggerBootstrapped();
 
 type ScopeHarness = {
     readonly connection: DatabaseConnection;
-    readonly openedConnections: FakeDriverConnection[];
+    readonly openedConnections: readonly FakeDriverConnection[];
     texts(): readonly string[];
 };
 
 function buildHarness(configure?: (fakeConnection: FakeDriverConnection) => void): ScopeHarness
 {
-    const openedConnections: FakeDriverConnection[] = [];
-    const driver = new FakeDriver({
-        configureNewConnection: (fakeConnection) =>
-        {
-            fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
-            configure?.(fakeConnection);
-            openedConnections.push(fakeConnection);
-        },
+    const database = FakeDatabase.create({
+        fallbackApplicationName: "fallback-app",
+        defaultResult: { rows: [{ answer: 1 }], affectedCount: 1 },
     });
 
-    const container = createTestServiceContainer();
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(
-        {
-            default: "primary",
-            bootCheck: "off",
-            connections: {
-                primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
-            },
-        },
-        container,
-        "fallback-app",
-        driver,
-        makePaginationSettings()
-    );
+    if (configure !== undefined)
+    {
+        database.prepareEachConnection((fakeConnection) => configure(fakeConnection));
+    }
 
     return {
-        connection: manager.connection(),
-        openedConnections,
+        connection: database.manager.connection(),
+        openedConnections: database.connections,
         texts: (): readonly string[] =>
-            (openedConnections[0]?.executedStatements ?? []).map((statement) => statement.text),
+            (database.connections[0]?.executedStatements ?? []).map((statement) => statement.text),
     };
 }
 

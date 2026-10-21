@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { Clock } from "@voltis/modules/DateTime/Clock";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
@@ -10,14 +9,11 @@ import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { timestamps } from "@voltis/modules/Database/Schema/Helpers/timestamps";
 import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
 import { archive, teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped, flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
@@ -27,6 +23,7 @@ import { ValidationException } from "@voltis/modules/Validation/Exceptions/Valid
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 /**
@@ -48,7 +45,7 @@ const ARCHIVE_ID_FRAGMENT = "\"archive\".\"id\" as \"c0\"";
 
 type WiringHarness = {
     readonly connection: DatabaseConnection;
-    readonly connections: FakeDriverConnection[];
+    readonly connections: readonly FakeDriverConnection[];
     executedTexts(): readonly string[];
 };
 
@@ -58,57 +55,29 @@ function buildHarness(
     paginationSettings: PaginationSettings = makePaginationSettings()
 ): WiringHarness
 {
-    const connections: FakeDriverConnection[] = [];
-
-    const driver = new FakeDriver({
-        configureNewConnection: (fakeConnection) =>
-        {
-            fakeConnection.scriptDefaultResult({ rows: [], affectedCount: 0, columnNames: [] });
-            // `c1` is the hidden keyset cell a page's own projection
-            // adds; a plain select simply ignores the extra column.
-            fakeConnection.scriptResultFor(ARCHIVE_ID_FRAGMENT, {
-                rows: [{ c0: 1, c1: 1 }, { c0: 2, c1: 2 }],
-                affectedCount: 2,
-                columnNames: ["c0", "c1"],
-            });
-
-            connections.push(fakeConnection);
-        },
+    const database = FakeDatabase.create({
+        databaseConfig: treePatch,
+        fallbackApplicationName: "shop",
+        defaultResult: { rows: [], affectedCount: 0, columnNames: [] },
+        paginationSettings: paginationSettings,
+        ...(encryptionManager === null ? {} : { encryptionManager: encryptionManager }),
     });
 
-    const container = createTestServiceContainer();
-
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    if (encryptionManager !== null)
+    // `c1` is the hidden keyset cell a page's own projection adds; a
+    // plain select simply ignores the extra column.
+    database.prepareEachConnection((fakeConnection) =>
     {
-        container.registerFrameworkSingleton(EncryptionManager as never, encryptionManager as never, "EncryptionManager");
-    }
-
-    const manager = new DatabaseManager(
-        {
-            default: "primary",
-            bootCheck: "off",
-            connections: {
-                primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
-            },
-            ...treePatch,
-        },
-        container,
-        "shop",
-        driver,
-        paginationSettings
-    );
+        fakeConnection.scriptResultFor(ARCHIVE_ID_FRAGMENT, {
+            rows: [{ c0: 1, c1: 1 }, { c0: 2, c1: 2 }],
+            affectedCount: 2,
+            columnNames: ["c0", "c1"],
+        });
+    });
 
     return {
-        connection: manager.connection(),
-        connections,
-        executedTexts: (): readonly string[] =>
-            connections.flatMap((fakeConnection) => fakeConnection.executedStatements.map((statement) => statement.text)),
+        connection: database.manager.connection(),
+        connections: database.connections,
+        executedTexts: (): readonly string[] => database.statements().map((statement) => statement.text),
     };
 }
 

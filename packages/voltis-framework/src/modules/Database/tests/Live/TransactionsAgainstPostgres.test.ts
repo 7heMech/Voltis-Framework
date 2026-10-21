@@ -1,12 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
 import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
@@ -14,16 +10,17 @@ import { SerializationFailureError } from "@voltis/modules/Database/Errors/Seria
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { ensureTestLoggerBootstrapped, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
@@ -83,35 +80,11 @@ async function withLiveConnection<ReturnType>(
     entryOverrides: Partial<DatabaseConnectionConfig> = {}
 ): Promise<ReturnType>
 {
-    const container = createTestServiceContainer();
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
+    return withLiveManager(
+        harness,
+        { applicationName: applicationName, withEncryption: false, connectionOverrides: entryOverrides },
+        work
     );
-
-    const manager = new DatabaseManager(
-        {
-            default: "primary",
-            bootCheck: "off",
-            connections: {
-                primary: harness.connectionConfigEntry({ applicationName, ...entryOverrides }),
-            },
-        },
-        container,
-        "voltis-live-tests",
-        new PostgresDriver(),
-        makePaginationSettings()
-    );
-
-    try
-    {
-        return await work(manager.connection(), manager);
-    }
-    finally
-    {
-        await manager.shutdown();
-    }
 }
 
 /** A raw driver session for the rival side of lock choreography. */

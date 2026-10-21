@@ -12,12 +12,7 @@ import { time } from "@voltis/modules/Database/Schema/Helpers/time";
 import { timestamp } from "@voltis/modules/Database/Schema/Helpers/timestamp";
 import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
@@ -93,34 +88,7 @@ function requireCursor(cursor: Cursor | null, description: string): Cursor
 
 async function withLiveConnection<ReturnType>(work: (connection: DatabaseConnection) => Promise<ReturnType>): Promise<ReturnType>
 {
-    const container = createTestServiceContainer();
-
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(
-        {
-            default: "primary",
-            bootCheck: "off",
-            connections: { primary: harness.connectionConfigEntry({ applicationName: "voltis-live-keyset" }) },
-        },
-        container,
-        "voltis-live-tests",
-        new PostgresDriver(),
-        makePaginationSettings()
-    );
-
-    try
-    {
-        return await work(manager.connection());
-    }
-    finally
-    {
-        await manager.shutdown();
-    }
+    return withLiveManager(harness, { applicationName: "voltis-live-keyset", withEncryption: false }, (connection) => work(connection));
 }
 
 /** Every id a forward keyset walk visits, page by page, until the walk says there is nothing ahead. */

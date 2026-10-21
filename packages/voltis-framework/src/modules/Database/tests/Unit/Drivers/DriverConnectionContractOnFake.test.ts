@@ -182,6 +182,58 @@ describe("FakeDriverConnection — scripting and recording", () => {
             expect(result.rows[0]).toEqual({ fallback: true });
         });
 
+        test("a fallback answers what no rule matches, and a rule beats it whichever was scripted first", async () => {
+            const fallbackScriptedFirst = new FakeDriverConnection()
+                .scriptFallbackResult(() => ({ rows: [{ source: "fallback" }], affectedCount: 1 }))
+                .scriptResultFor("from users", { rows: [{ source: "rule" }], affectedCount: 1 });
+            const ruleScriptedFirst = new FakeDriverConnection()
+                .scriptResultFor("from users", { rows: [{ source: "rule" }], affectedCount: 1 })
+                .scriptFallbackResult(() => ({ rows: [{ source: "fallback" }], affectedCount: 1 }));
+
+            for (const connection of [fallbackScriptedFirst, ruleScriptedFirst])
+            {
+                expect((await connection.execute({ text: "select * from users", parameters: [] })).rows).toEqual([{ source: "rule" }]);
+                expect((await connection.execute({ text: "select * from teams", parameters: [] })).rows).toEqual([{ source: "fallback" }]);
+            }
+        });
+
+        test("the fallback is computed from each statement, and its null leaves the statement to the default result", async () => {
+            const connection = new FakeDriverConnection()
+                .scriptDefaultResult({ rows: [{ source: "default" }], affectedCount: 1 })
+                .scriptFallbackResult((statement) =>
+                    (statement.parameters.length > 0 ? { rows: [{ echoed: statement.parameters[0] }], affectedCount: 1 } : null));
+
+            expect((await connection.execute({ text: "select $1", parameters: ["bound"] })).rows).toEqual([{ echoed: "bound" }]);
+            expect((await connection.execute({ text: "select nothing bound", parameters: [] })).rows).toEqual([{ source: "default" }]);
+        });
+
+        test("a fallback that throws rejects the statement with that error", async () => {
+            const fallbackFailure = new Error("the fallback refused");
+            const connection = new FakeDriverConnection().scriptFallbackResult(() =>
+            {
+                throw fallbackFailure;
+            });
+
+            await expect(connection.execute({ text: "select anything", parameters: [] })).rejects.toBe(fallbackFailure);
+        });
+
+        test("a cursor serves the fallback's rows when no rule matches", async () => {
+            const connection = new FakeDriverConnection()
+                .scriptFallbackResult(() => ({ rows: [{ probe_value: 1 }, { probe_value: 2 }], affectedCount: 2 }));
+
+            const cursor = await connection.openCursor({ text: "select the fallback's rows", parameters: [] }, 10);
+
+            expect((await cursor.read()).rows).toEqual([{ probe_value: 1 }, { probe_value: 2 }]);
+        });
+
+        test("scripting a second fallback replaces the first", async () => {
+            const connection = new FakeDriverConnection()
+                .scriptFallbackResult(() => ({ rows: [{ source: "first" }], affectedCount: 1 }))
+                .scriptFallbackResult(() => ({ rows: [{ source: "second" }], affectedCount: 1 }));
+
+            expect((await connection.execute({ text: "select anything", parameters: [] })).rows).toEqual([{ source: "second" }]);
+        });
+
         test("a scripted failure rejects with the exact error instance", async () => {
             const scriptedError = new QueryExecutionError("boom", { sqlState: null, sql: "x", parameterCount: 0 });
             const connection = new FakeDriverConnection().scriptFailureFor("explode", scriptedError);

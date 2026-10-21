@@ -104,7 +104,7 @@ A family subclass that pins `code` with `as const` cannot be subclassed with a n
 
 ## 23. Test-support docblocks that name config blocks
 
-`Testing/Internal/**` helpers (`LiveTestSupport.ts`, `QueryBuilderTestServices.ts`) document which config blocks they merge or override. Moving a block between namespaces stales those docblocks and no test catches it — grep the helpers for the block name in the same change.
+`Testing/Internal/**` helpers (`LiveTestSupport.ts`, `QueryBuilderTestServices.ts`, `FakeDatabase.ts`, `DatabaseManagerTestWiring.ts`) document which config blocks they merge or override. Moving a block between namespaces stales those docblocks and no test catches it — grep the helpers for the block name in the same change.
 
 ## 24. Helper defaults and "shipped default" titles (surface 15 extension)
 
@@ -204,7 +204,7 @@ The engine (`Database/Orm/UnitOfWork/UnitOfWorkEngine`) is one process-wide inst
 
 ## 48. The ORM suites' fake reads the grammar's statement text
 
-`Testing/Internal/Database/FakeOrmDatabase` answers repository statements by reading their text as the Postgres grammar writes it: a select by its leading `select "<table>".` and its `"<table>"."<column>" as "<alias>"` projection, the first `"<table>"."<column>" = $n` or `= any($n)` comparison after `where`, and an INSERT by its `insert into "<table>" (<columns>)` list and its RETURNING aliases. Check: a grammar change to how a builder writes a projection, a key comparison, an IN list or an INSERT … RETURNING is run against the ORM suites (`AggregateRepositoryCommits`, `AggregateRepositoryRefusals`, `TableRepositoryRelationLoading`, `RelationDeclarationRefusals`) and the fake's own test, and the fake follows the new text. Why it bites: a fake that stops recognising a statement answers it with no rows, or with every row its table holds, so the ORM suites fail, or pass, for reasons that are not the ORM's.
+`Testing/Internal/Database/FakeOrmDatabase`, the ORM layer over the shared `FakeDatabase` (its answering layer, which a test's own scripts beat), answers repository statements by reading their text as the Postgres grammar writes it: a select by its leading `select "<table>".` and its `"<table>"."<column>" as "<alias>"` projection, the first `"<table>"."<column>" = $n` or `= any($n)` comparison after `where`, and an INSERT by its `insert into "<table>" (<columns>)` list and its RETURNING aliases. Check: a grammar change to how a builder writes a projection, a key comparison, an IN list or an INSERT … RETURNING is run against the ORM suites (`AggregateRepositoryCommits`, `AggregateRepositoryRefusals`, `TableRepositoryRelationLoading`, `RelationDeclarationRefusals`) and the fake's own test, and the fake follows the new text. Why it bites: a fake that stops recognising a statement answers it with no rows, or with every row its table holds, so the ORM suites fail, or pass, for reasons that are not the ORM's.
 
 ## 49. Relations find their keys in the schema and share the row binding's identity slot
 
@@ -282,6 +282,10 @@ The live tier tells backends apart by exact `application_name` matches against `
 ## 67. The live tier's composed-app helpers are per-file copies
 
 `databaseConfigSource`, `bootComposedApplication`, `captureBootedLogger`, `composeLiveApp` and the `applicationsAwaitingTeardown` sets are written into five live files (`WiringLifecycle`, `TransactionWiringLifecycle`, `QueryBuilderComposedAppAgainstPostgres`, `ServeAndCommandChannels`, `ValidationRulesAgainstPostgres`), beside local `waitUntil` and `backendCount` copies that shadow `LiveTestSupport`'s. Check: a new live file that boots the `live-app` fixture uses one shared helper in `Testing/Internal/Database/` — promoted first, with its own test, if it does not exist yet — never a sixth copy. Why it bites: the testing rules forbid copying a helper into a second file, and the copies drift (one shadow `waitUntil` reports no observed value).
+
+## 68. The fake database answers from a test's scripts, then its one layer, then the default
+
+`Testing/Internal/Database/FakeDatabase` answers a statement from the first rule scripted on the fake connection (a test's, through `prepareEachConnection()`), then from its one answering layer (`FakeDriverConnection.scriptFallbackResult`, which `FakeRuleDatabase` and `FakeOrmDatabase` install through `answerUnmatchedStatementsWith()`), then from the default result. Check: a change that turns a layer's answer back into a scripted rule, or lets a second layer stack, is run against `FakeDatabase.test` and both layers' suites. Why it bites: a layer installed as a rule when a connection opens shadows every script a test adds afterwards, so a test that scripts a failure gets the layer's rows instead, and passes or fails for reasons that are not the code's.
 
 ---
 

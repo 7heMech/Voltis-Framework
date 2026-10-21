@@ -1,19 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
 import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { now } from "@voltis/modules/Database/Query/Helpers/now";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import { teams, tenantUsers, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 /**
@@ -57,17 +52,9 @@ const REQUIRED_USER_VALUES = {
     active: true,
 };
 
-const SINGLE_ENTRY_CONFIG: DatabaseConfigShape = {
-    default: "primary",
-    bootCheck: "off",
-    connections: {
-        primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
-    },
-};
-
 type EncryptedHarness = {
     readonly connection: DatabaseConnection;
-    readonly connections: FakeDriverConnection[];
+    readonly connections: readonly FakeDriverConnection[];
     /** Scripts the next statement matching the fragment with one row. */
     scriptRow(textFragment: string, row: DatabaseRow, columnNames: readonly string[]): void;
     executedTexts(): readonly string[];
@@ -76,58 +63,24 @@ type EncryptedHarness = {
 
 function buildHarness(encryptionManager: EncryptionManager | null): EncryptedHarness
 {
-    const connections: FakeDriverConnection[] = [];
-    const scripts: { fragment: string; row: DatabaseRow; columnNames: readonly string[] }[] = [];
-
-    const driver = new FakeDriver({
-        configureNewConnection: (fakeConnection) =>
-        {
-            fakeConnection.scriptDefaultResult({ rows: [], affectedCount: 0, columnNames: [] });
-
-            for (const script of scripts)
-            {
-                fakeConnection.scriptResultFor(script.fragment, {
-                    rows: [script.row],
-                    affectedCount: 1,
-                    columnNames: script.columnNames,
-                });
-            }
-
-            connections.push(fakeConnection);
-        },
+    const database = FakeDatabase.create({
+        fallbackApplicationName: "fallback-app",
+        defaultResult: { rows: [], affectedCount: 0, columnNames: [] },
+        ...(encryptionManager === null ? {} : { encryptionManager: encryptionManager }),
     });
 
-    const container = createTestServiceContainer();
-
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    if (encryptionManager !== null)
-    {
-        container.registerFrameworkSingleton(EncryptionManager as never, encryptionManager as never, "EncryptionManager");
-    }
-
-    const manager = new DatabaseManager(SINGLE_ENTRY_CONFIG, container, "fallback-app", driver, makePaginationSettings());
-
     return {
-        connection: manager.connection(),
-        connections,
+        connection: database.manager.connection(),
+        connections: database.connections,
         scriptRow: (textFragment, row, columnNames): void =>
         {
-            scripts.push({ fragment: textFragment, row, columnNames });
-
-            for (const fakeConnection of connections)
+            database.prepareEachConnection((fakeConnection) =>
             {
                 fakeConnection.scriptResultFor(textFragment, { rows: [row], affectedCount: 1, columnNames });
-            }
+            });
         },
-        executedTexts: (): readonly string[] =>
-            connections.flatMap((fakeConnection) => fakeConnection.executedStatements.map((statement) => statement.text)),
-        boundParameters: (): readonly unknown[][] =>
-            connections.flatMap((fakeConnection) => fakeConnection.executedStatements.map((statement) => [...statement.parameters])),
+        executedTexts: (): readonly string[] => database.statements().map((statement) => statement.text),
+        boundParameters: (): readonly unknown[][] => database.statements().map((statement) => [...statement.parameters]),
     };
 }
 

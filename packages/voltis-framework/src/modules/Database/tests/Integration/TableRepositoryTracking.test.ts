@@ -1,25 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import { resetGlobalUnitOfWorkEngine, setGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
-import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { log } from "@voltis/modules/Logging/Helpers/log";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
@@ -28,19 +18,6 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
  * map without a query, and a loaded row's snapshot shares nothing with
  * the row, so an edit made inside one of its cells is seen.
  */
-
-const DATABASE_CONFIG: DatabaseConfigShape = {
-    default: "primary",
-    bootCheck: "off",
-    connections: {
-        primary: {
-            driver: "postgres",
-            host: "primary.internal",
-            database: "app_db",
-            username: "app_user",
-        },
-    },
-};
 
 const documents = table("documents", {
     id: serial().primaryKey(),
@@ -60,7 +37,7 @@ type TrackingHarness = {
     selectParameters(): readonly (readonly unknown[])[];
 };
 
-const openManagers: DatabaseManager[] = [];
+const boundDatabases: FakeDatabase[] = [];
 const loggerRestorers: (() => void)[] = [];
 
 function buildHarness(): TrackingHarness
@@ -71,48 +48,27 @@ function buildHarness(): TrackingHarness
 
     loggerRestorers.push(restore);
 
-    const fakeConnections: FakeDriverConnection[] = [];
+    const database = FakeDatabase.bind({ withUnitOfWork: true, fallbackApplicationName: "test-app" });
 
-    const driver = new FakeDriver({
-        configureNewConnection: (fakeConnection) =>
-        {
-            // Fresh row objects on every execution, as a real server
-            // sends: a cell edited after one read never leaks into the
-            // next.
-            fakeConnection.scriptComputedResultFor('from "documents"', () => ({
-                rows: [{ c0: 1, c1: "Draft", c2: { labels: ["draft"] } }],
-                affectedCount: 1,
-                columnNames: ["c0", "c1", "c2"],
-            }));
-            fakeConnections.push(fakeConnection);
-        },
+    boundDatabases.push(database);
+    database.prepareEachConnection((fakeConnection) =>
+    {
+        // Fresh row objects on every execution, as a real server sends:
+        // a cell edited after one read never leaks into the next.
+        fakeConnection.scriptComputedResultFor('from "documents"', () => ({
+            rows: [{ c0: 1, c1: "Draft", c2: { labels: ["draft"] } }],
+            affectedCount: 1,
+            columnNames: ["c0", "c1", "c2"],
+        }));
     });
 
-    const container = createTestServiceContainer();
-
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(DATABASE_CONFIG, container, "test-app", driver, makePaginationSettings());
-
-    openManagers.push(manager);
-    setGlobalDatabaseManager(manager);
-    setGlobalUnitOfWorkEngine(new UnitOfWorkEngine(UnitOfWorkSettings.fromConfig(undefined, undefined, false), container));
+    const documentSelects = () => database.statements().filter((statement) => statement.text.includes('from "documents"'));
 
     return {
         repository: new DocumentRepository(),
         transport: transport,
-        selectsSent: (): number => fakeConnections
-            .flatMap((fakeConnection) => fakeConnection.executedStatements)
-            .filter((statement) => statement.text.includes('from "documents"'))
-            .length,
-        selectParameters: (): readonly (readonly unknown[])[] => fakeConnections
-            .flatMap((fakeConnection) => fakeConnection.executedStatements)
-            .filter((statement) => statement.text.includes('from "documents"'))
-            .map((statement) => statement.parameters),
+        selectsSent: (): number => documentSelects().length,
+        selectParameters: (): readonly (readonly unknown[])[] => documentSelects().map((statement) => statement.parameters),
     };
 }
 
@@ -126,18 +82,15 @@ function changedButUnstagedReports(transport: CapturingTransport): readonly unkn
 
 afterEach(async () =>
 {
-    for (const manager of openManagers.splice(0))
+    for (const database of boundDatabases.splice(0))
     {
-        await manager.shutdown();
+        await database.release();
     }
 
     for (const restoreLogger of loggerRestorers.splice(0))
     {
         restoreLogger();
     }
-
-    resetGlobalUnitOfWorkEngine();
-    resetGlobalDatabaseManager();
 });
 
 describe("table repository tracking", () => {

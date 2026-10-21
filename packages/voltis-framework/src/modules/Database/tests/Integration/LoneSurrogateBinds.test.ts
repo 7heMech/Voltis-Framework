@@ -1,16 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 /**
  * Regression: a string holding a lone surrogate — half of a UTF-16
@@ -40,36 +35,17 @@ type Harness = {
 
 function buildHarness(): Harness
 {
-    const openedConnections: FakeDriverConnection[] = [];
-    const driver = new FakeDriver({
-        configureNewConnection: (fakeConnection) =>
-        {
-            fakeConnection.scriptDefaultResult({ rows: [], affectedCount: 0, columnNames: [] });
-            openedConnections.push(fakeConnection);
-        },
+    const database = FakeDatabase.create({
+        fallbackApplicationName: "voltis-lone-surrogate-tests",
+        defaultResult: { rows: [], affectedCount: 0, columnNames: [] },
     });
-    const container = createTestServiceContainer();
-
-    container.registerFrameworkRequestScopedFactory(DatabaseRequestState, () => new DatabaseRequestState(), "DatabaseRequestState");
-
-    const manager = new DatabaseManager(
-        {
-            default: "primary",
-            bootCheck: "off",
-            connections: { primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" } },
-        },
-        container,
-        "voltis-lone-surrogate-tests",
-        driver,
-        makePaginationSettings()
-    );
 
     return {
-        connection: manager.connection(),
-        sentStatements: () => openedConnections.flatMap((fakeConnection) => fakeConnection.executedStatements.map((statement) => ({
+        connection: database.manager.connection(),
+        sentStatements: () => database.statements().map((statement) => ({
             text: statement.text,
             parameters: statement.parameters,
-        }))),
+        })),
     };
 }
 

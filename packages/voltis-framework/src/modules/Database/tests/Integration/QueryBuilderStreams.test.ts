@@ -1,23 +1,20 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamIdleTimeoutError";
 import { archive, notes, teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped, flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { ResultStream } from "@voltis/modules/Database/Query/Execution/ResultStream";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
@@ -40,20 +37,6 @@ import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Data
 
 ensureTestLoggerBootstrapped();
 
-const SPLIT_ENTRY_CONFIG: DatabaseConfigShape = {
-    default: "primary",
-    bootCheck: "off",
-    connections: {
-        primary: {
-            driver: "postgres",
-            host: "primary.internal",
-            database: "app_db",
-            username: "app_user",
-            read: { host: "replica.internal" },
-        },
-    },
-};
-
 /** The streamed projection, scripted so a pull has rows to hold its connection with. */
 const STREAM_TEXT_FRAGMENT = "\"archive\".\"id\" as \"c0\"";
 
@@ -63,67 +46,45 @@ const FAILING_STREAM_TEXT_FRAGMENT = "\"notes\".\"body\" as \"c0\"";
 type StreamHarness = {
     readonly connection: DatabaseConnection;
     readonly manager: DatabaseManager;
-    readonly readConnections: FakeDriverConnection[];
-    readonly writeConnections: FakeDriverConnection[];
+    readonly readConnections: readonly FakeDriverConnection[];
+    readonly writeConnections: readonly FakeDriverConnection[];
     cursorsOpenedOn(side: "read" | "write"): number;
 };
 
 function buildHarness(overrides: Partial<DatabaseConfigShape> = {}): StreamHarness
 {
-    const readConnections: FakeDriverConnection[] = [];
-    const writeConnections: FakeDriverConnection[] = [];
-
-    const driver = new FakeDriver({
-        configureNewConnection: (fakeConnection, target) =>
-        {
-            fakeConnection.scriptDefaultResult({ rows: [], affectedCount: 0, columnNames: [] });
-            fakeConnection.scriptResultFor(STREAM_TEXT_FRAGMENT, {
-                rows: [{ c0: 1 }, { c0: 2 }, { c0: 3 }],
-                affectedCount: 3,
-                columnNames: ["c0"],
-            });
-            // A row-level server failure part way through the set — the
-            // shape only a cursor can meet, scripted on its own text so
-            // the ordinary stream cases are untouched.
-            fakeConnection.scriptCursorFailureAfterRowsFor(
-                FAILING_STREAM_TEXT_FRAGMENT,
-                { rows: [{ c0: 1 }, { c0: 2 }], affectedCount: 2, columnNames: ["c0"] },
-                1,
-                new QueryExecutionError("division by zero", { sqlState: "22012", sql: "select …", parameterCount: 0 })
-            );
-
-            if (target.side === "read")
-            {
-                readConnections.push(fakeConnection);
-            }
-            else
-            {
-                writeConnections.push(fakeConnection);
-            }
-        },
+    const database = FakeDatabase.create({
+        withReadReplica: true,
+        databaseConfig: overrides,
+        fallbackApplicationName: "fallback-app",
+        defaultResult: { rows: [], affectedCount: 0, columnNames: [] },
     });
 
-    const container = createTestServiceContainer();
-
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager({ ...SPLIT_ENTRY_CONFIG, ...overrides }, container, "fallback-app", driver, makePaginationSettings());
+    database.prepareEachConnection((fakeConnection) =>
+    {
+        fakeConnection.scriptResultFor(STREAM_TEXT_FRAGMENT, {
+            rows: [{ c0: 1 }, { c0: 2 }, { c0: 3 }],
+            affectedCount: 3,
+            columnNames: ["c0"],
+        });
+        // A row-level server failure part way through the set — the
+        // shape only a cursor can meet, scripted on its own text so the
+        // ordinary stream cases are untouched.
+        fakeConnection.scriptCursorFailureAfterRowsFor(
+            FAILING_STREAM_TEXT_FRAGMENT,
+            { rows: [{ c0: 1 }, { c0: 2 }], affectedCount: 2, columnNames: ["c0"] },
+            1,
+            new QueryExecutionError("division by zero", { sqlState: "22012", sql: "select …", parameterCount: 0 })
+        );
+    });
 
     return {
-        connection: manager.connection(),
-        manager,
-        readConnections,
-        writeConnections,
+        connection: database.manager.connection(),
+        manager: database.manager,
+        readConnections: database.connectionsOn("read"),
+        writeConnections: database.connectionsOn("write"),
         cursorsOpenedOn: (side: "read" | "write"): number =>
-        {
-            const sideConnections = side === "read" ? readConnections : writeConnections;
-
-            return sideConnections.reduce((total, fakeConnection) => total + fakeConnection.openedCursors.length, 0);
-        },
+            database.connectionsOn(side).reduce((total, fakeConnection) => total + fakeConnection.openedCursors.length, 0),
     };
 }
 

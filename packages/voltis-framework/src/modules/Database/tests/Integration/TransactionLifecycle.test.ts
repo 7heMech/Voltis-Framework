@@ -1,12 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import {
     CapturingTransport,
     ensureTestLoggerBootstrapped,
@@ -15,6 +11,7 @@ import {
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 import type { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 
@@ -24,59 +21,26 @@ ensureTestLoggerBootstrapped();
 
 type LifecycleHarness = {
     readonly manager: DatabaseManager;
-    readonly writeConnections: FakeDriverConnection[];
-    readonly readConnections: FakeDriverConnection[];
+    readonly writeConnections: readonly FakeDriverConnection[];
+    readonly readConnections: readonly FakeDriverConnection[];
     writeTexts(): readonly string[];
 };
 
 function buildHarness(databaseConfig?: DatabaseConfigShape): LifecycleHarness
 {
-    const writeConnections: FakeDriverConnection[] = [];
-    const readConnections: FakeDriverConnection[] = [];
-    const driver = new FakeDriver({
-        configureNewConnection: (fakeConnection, target) =>
-        {
-            fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
-
-            if (target.side === "read")
-            {
-                readConnections.push(fakeConnection);
-            }
-            else
-            {
-                writeConnections.push(fakeConnection);
-            }
-        },
+    const database = FakeDatabase.create({
+        ...(databaseConfig === undefined
+            ? { extraConnections: { analytics: { driver: "postgres", host: "analytics.internal", database: "metrics_db", username: "app_user" } } }
+            : { databaseConfig: databaseConfig }),
+        fallbackApplicationName: "fallback-app",
+        defaultResult: { rows: [{ answer: 1 }], affectedCount: 1 },
     });
 
-    const container = createTestServiceContainer();
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(
-        databaseConfig ?? {
-            default: "primary",
-            bootCheck: "off",
-            connections: {
-                primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
-                analytics: { driver: "postgres", host: "analytics.internal", database: "metrics_db", username: "app_user" },
-            },
-        },
-        container,
-        "fallback-app",
-        driver,
-        makePaginationSettings()
-    );
-
     return {
-        manager,
-        writeConnections,
-        readConnections,
-        writeTexts: (): readonly string[] =>
-            writeConnections.flatMap((fakeConnection) => fakeConnection.executedStatements.map((statement) => statement.text)),
+        manager: database.manager,
+        writeConnections: database.connectionsOn("write"),
+        readConnections: database.connectionsOn("read"),
+        writeTexts: (): readonly string[] => database.statements({ side: "write" }).map((statement) => statement.text),
     };
 }
 

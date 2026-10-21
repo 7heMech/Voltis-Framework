@@ -1,13 +1,10 @@
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
+import { DatabaseManagerTestWiring } from "@voltis/modules/Testing/Internal/Database/DatabaseManagerTestWiring";
 import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
-import type { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import type { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
 import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 
@@ -16,7 +13,8 @@ import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Int
  * its own scenario rather than its own wiring.
  *
  * The manager is built the way an application builds it — a real
- * `PostgresDriver` over the harness's own coordinates — and is always
+ * `PostgresDriver` over the harness's own coordinates, wired by
+ * `DatabaseManagerTestWiring` as the fake database is — and is always
  * shut down, because a live file that leaked a pool would leave
  * backends on the server for the next file to trip over.
  */
@@ -51,25 +49,8 @@ export async function withLiveManager<ReturnType>(
     work: (connection: DatabaseConnection, manager: DatabaseManager) => Promise<ReturnType>
 ): Promise<ReturnType>
 {
-    const container = createTestServiceContainer();
-
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    if (options.withEncryption !== false)
-    {
-        container.registerFrameworkSingleton(
-            EncryptionManager as never,
-            makeEncryptionManager(options.encryptionOverrides ?? {}) as never,
-            "EncryptionManager"
-        );
-    }
-
-    const manager = new DatabaseManager(
-        {
+    const { manager } = DatabaseManagerTestWiring.build({
+        databaseConfig: {
             default: "primary",
             bootCheck: "off",
             connections: {
@@ -80,11 +61,11 @@ export async function withLiveManager<ReturnType>(
             },
             ...options.databaseConfig,
         },
-        container,
-        "voltis-live-tests",
-        new PostgresDriver(),
-        options.paginationSettings ?? makePaginationSettings()
-    );
+        driver: new PostgresDriver(),
+        fallbackApplicationName: "voltis-live-tests",
+        ...(options.withEncryption === false ? {} : { encryptionManager: makeEncryptionManager(options.encryptionOverrides ?? {}) }),
+        ...(options.paginationSettings === undefined ? {} : { paginationSettings: options.paginationSettings }),
+    });
 
     try
     {

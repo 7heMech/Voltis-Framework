@@ -1,18 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
-import { resetGlobalUnitOfWorkEngine, setGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
-import { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
-import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
 
 /**
  * A callback queued with the unit of work's `afterCommit()` inside a
@@ -24,20 +16,7 @@ import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/Databa
  * transaction around it, or runs them at once outside one.
  */
 
-const DATABASE_CONFIG: DatabaseConfigShape = {
-    default: "primary",
-    bootCheck: "off",
-    connections: {
-        primary: {
-            driver: "postgres",
-            host: "primary.internal",
-            database: "app_db",
-            username: "app_user",
-        },
-    },
-};
-
-const openManagers: DatabaseManager[] = [];
+const boundDatabases: FakeDatabase[] = [];
 const loggerRestorers: (() => void)[] = [];
 
 function buildEngine(): UnitOfWorkEngine
@@ -47,22 +26,11 @@ function buildEngine(): UnitOfWorkEngine
 
     loggerRestorers.push(restore);
 
-    const container = createTestServiceContainer();
+    const database = FakeDatabase.bind({ withUnitOfWork: true, fallbackApplicationName: "test-app" });
 
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
+    boundDatabases.push(database);
 
-    const manager = new DatabaseManager(DATABASE_CONFIG, container, "test-app", new FakeDriver(), makePaginationSettings());
-    const engine = new UnitOfWorkEngine(UnitOfWorkSettings.fromConfig(undefined, undefined, false), container);
-
-    openManagers.push(manager);
-    setGlobalDatabaseManager(manager);
-    setGlobalUnitOfWorkEngine(engine);
-
-    return engine;
+    return database.engine;
 }
 
 async function failureOf(work: Promise<unknown>): Promise<unknown>
@@ -72,18 +40,15 @@ async function failureOf(work: Promise<unknown>): Promise<unknown>
 
 afterEach(async () =>
 {
-    for (const manager of openManagers.splice(0))
+    for (const database of boundDatabases.splice(0))
     {
-        await manager.shutdown();
+        await database.release();
     }
 
     for (const restoreLogger of loggerRestorers.splice(0))
     {
         restoreLogger();
     }
-
-    resetGlobalUnitOfWorkEngine();
-    resetGlobalDatabaseManager();
 });
 
 describe("unit-of-work afterCommit() callbacks follow the transaction work that queued them", () => {
@@ -140,7 +105,7 @@ describe("unit-of-work afterCommit() callbacks follow the transaction work that 
                 });
 
                 const scopeFailure = await failureOf(
-                    openManagers[0]!.connection().transaction(async () =>
+                    boundDatabases[0]!.manager.connection().transaction(async () =>
                     {
                         engine.afterCommit(() =>
                         {

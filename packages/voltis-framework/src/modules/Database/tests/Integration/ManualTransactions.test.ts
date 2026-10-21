@@ -1,16 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { archive } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import {
     CapturingTransport,
     ensureTestLoggerBootstrapped,
@@ -19,6 +16,7 @@ import {
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 ensureTestLoggerBootstrapped();
@@ -29,7 +27,7 @@ const STREAM_PROJECTION_TEXT = "\"archive\".\"id\" as \"c0\"";
 type ManualHarness = {
     readonly manager: DatabaseManager;
     readonly connection: DatabaseConnection;
-    readonly openedConnections: FakeDriverConnection[];
+    readonly openedConnections: readonly FakeDriverConnection[];
     textsOf(connectionIndex: number): readonly string[];
 };
 
@@ -39,44 +37,24 @@ function buildHarness(
     executeLatencyMs?: number
 ): ManualHarness
 {
-    const openedConnections: FakeDriverConnection[] = [];
-    const driver = new FakeDriver({
+    const database = FakeDatabase.create({
+        fallbackApplicationName: "fallback-app",
+        defaultResult: { rows: [{ answer: 1 }], affectedCount: 1 },
         ...(executeLatencyMs === undefined ? {} : { connectionOptions: { executeLatencyMs } }),
-        configureNewConnection: (fakeConnection) =>
-        {
-            fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
-            scriptConnection?.(fakeConnection);
-            openedConnections.push(fakeConnection);
-        },
+        ...(requestStateFactory === undefined ? {} : { requestStateFactory: requestStateFactory }),
     });
 
-    const container = createTestServiceContainer();
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        requestStateFactory ?? (() => new DatabaseRequestState()),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(
-        {
-            default: "primary",
-            bootCheck: "off",
-            connections: {
-                primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
-            },
-        },
-        container,
-        "fallback-app",
-        driver,
-        makePaginationSettings()
-    );
+    if (scriptConnection !== undefined)
+    {
+        database.prepareEachConnection((fakeConnection) => scriptConnection(fakeConnection));
+    }
 
     return {
-        manager,
-        connection: manager.connection(),
-        openedConnections,
+        manager: database.manager,
+        connection: database.manager.connection(),
+        openedConnections: database.connections,
         textsOf: (connectionIndex: number): readonly string[] =>
-            (openedConnections[connectionIndex]?.executedStatements ?? []).map((statement) => statement.text),
+            (database.connections[connectionIndex]?.executedStatements ?? []).map((statement) => statement.text),
     };
 }
 
