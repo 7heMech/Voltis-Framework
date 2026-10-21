@@ -5,7 +5,8 @@ import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/L
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
-import { backendStates, captureRejection, waitUntil, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { backendStates, waitUntil, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
 import { count } from "@voltis/modules/Database/Query/Helpers/count";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -155,7 +156,7 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
             // The refusal aborts the transaction, so it propagates out of
             // the callback (rolling the transaction back) and is caught here.
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.transaction(
                         async (transaction) => await transaction.from(events).groupBy(events.value).select(events.value, count().as("n")).lockForUpdate().get()
                     )
@@ -167,7 +168,7 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
 
         liveTest("a row lock beside a window function is refused the same way", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.transaction(
                         async (transaction) => await transaction.from(events).select(events.id, rowNumber().over({ orderBy: [events.id.asc()] }).as("n")).lockForUpdate().get()
                     )
@@ -191,7 +192,7 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
 
         liveTest("`of` naming an OUTER query's table inside a correlated subquery compiles, and the server refuses it as 42P01", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.transaction(async (transaction) => {
                         const matching = transaction.from(events)
                             .where(events.id.eq(accounts.id))
@@ -233,7 +234,7 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
             `);
 
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.merge(accounts)
                         .using(incoming, accounts.email.eq(incoming.email))
                         .whenMatched().thenUpdate({ score: 200 })
@@ -254,7 +255,7 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
             `);
 
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.merge(accounts)
                         .using(incoming, accounts.email.eq(incoming.email))
                         .whenMatched().thenUpdate({ score: incoming.score })
@@ -283,7 +284,7 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
 
         liveTest("the arbiter is inferred over EXACTLY the listed columns — a subset of a composite unique index is refused as 42P10", async () => {
             const { partial, whole } = await withConnection(async (connection) => ({
-                partial: await captureRejection(
+                partial: await FailureCapture.rejection(
                     () => connection.insert(accounts).values({ email: "ada@example.com", teamId: 1 }).onConflict(accounts.email).doNothing().execute()
                 ),
                 whole: await connection.insert(accounts).values({ email: "ada@example.com", teamId: 1 }).onConflict(accounts.email, accounts.teamId).doNothing().execute(),
@@ -377,7 +378,7 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
             const refusal = await withConnection(async (connection) => {
                 const stamp = connection.insert(audit).values({ note: "batch" }).returning(audit.id).as("stamp");
 
-                return await captureRejection(async () =>
+                return await FailureCapture.rejection(async () =>
                     await connection.with(stamp).from(events).chunk(2, async (): Promise<void> => undefined)
                 );
             });
@@ -435,8 +436,8 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
             const missingColumn = table("voltis_live_qb_docs_events", { id: serial().primaryKey(), nope: integer() });
 
             const { tableRejection, columnRejection } = await withConnection(async (connection) => ({
-                tableRejection: await captureRejection(() => connection.from(missingTable).get()),
-                columnRejection: await captureRejection(() => connection.from(missingColumn).select(missingColumn.nope).get()),
+                tableRejection: await FailureCapture.rejection(() => connection.from(missingTable).get()),
+                columnRejection: await FailureCapture.rejection(() => connection.from(missingColumn).select(missingColumn.nope).get()),
             }));
 
             expect(sqlStateOf(tableRejection)).toBe("42P01");
@@ -460,9 +461,9 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
             const decoded = table("voltis_live_qb_docs_audit", { id: serial().primaryKey(), note: bigint().asNumber() });
             const sealed = table("voltis_live_qb_docs_audit", { id: serial().primaryKey(), note: text().encrypted() });
 
-            const decodeRejection = await withConnection(async (connection) => await captureRejection(() => connection.from(decoded).select(decoded.note).first()));
+            const decodeRejection = await withConnection(async (connection) => await FailureCapture.rejection(() => connection.from(decoded).select(decoded.note).first()));
             const decryptRejection = await withConnection(
-                async (connection) => await captureRejection(() => connection.from(sealed).select(sealed.note).first()),
+                async (connection) => await FailureCapture.rejection(() => connection.from(sealed).select(sealed.note).first()),
                 { withEncryption: true }
             );
 

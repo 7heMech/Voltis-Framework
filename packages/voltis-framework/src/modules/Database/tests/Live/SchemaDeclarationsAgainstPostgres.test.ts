@@ -6,7 +6,8 @@ import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecut
 import { SchemaDefinitionError } from "@voltis/modules/Database/Errors/SchemaDefinitionError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { check } from "@voltis/modules/Database/Schema/Helpers/check";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
@@ -390,7 +391,7 @@ describe("schema declarations against Postgres", () => {
 
         liveTest("a raw insert naming the generated-always key is refused by the SERVER as 428C9 — the truth behind the builder's values() refusal", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.statement(
                         "insert into voltis_live_schema_articles (article_id, title) values ($1, $2)",
                         [5, BOUND_SENTINEL]
@@ -409,7 +410,7 @@ describe("schema declarations against Postgres", () => {
     describe("generated columns", () => {
         liveTest("a raw insert naming the stored generated column is refused by the SERVER as 428C9", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.statement(
                         "insert into voltis_live_schema_articles (title, slug) values ($1, $2)",
                         [BOUND_SENTINEL, "hand-written"]
@@ -446,7 +447,7 @@ describe("schema declarations against Postgres", () => {
                 await connection.insert(invites).values({ code: null }).execute();
 
                 return {
-                    rejection: await captureRejection(() => connection.insert(invites).values({ code: null }).execute()),
+                    rejection: await FailureCapture.rejection(() => connection.insert(invites).values({ code: null }).execute()),
                     stillUsable: await connection.from(invites).count(),
                 };
             });
@@ -515,7 +516,7 @@ describe("schema declarations against Postgres", () => {
     describe("check constraints", () => {
         liveTest("a row breaking the declared check is refused as 23514, naming the declared constraint", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.insert(articles).values({ title: BOUND_SENTINEL, amount: "-1" }).execute()
                 )
             );
@@ -529,7 +530,7 @@ describe("schema declarations against Postgres", () => {
     describe("length and precision", () => {
         liveTest("varchar(5) refuses a six-character value as 22001", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.insert(articles).values({ title: BOUND_SENTINEL, code: "abcdef" }).execute()
                 )
             );
@@ -551,7 +552,7 @@ describe("schema declarations against Postgres", () => {
 
         liveTest("numeric(5, 2) refuses a value needing more than three integer digits as 22003", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.insert(articles).values({ title: BOUND_SENTINEL, amount: "1000.00" }).execute()
                 )
             );

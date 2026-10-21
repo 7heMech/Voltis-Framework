@@ -163,18 +163,3 @@ export async function backendCount(harness: LiveDatabaseHarness, applicationName
 {
     return (await backendStates(harness, applicationName)).length;
 }
-
-/** Runs work expecting a rejection, and hands back what was thrown. */
-export async function captureRejection(work: () => Promise<unknown>): Promise<unknown>
-{
-    try
-    {
-        await work();
-    }
-    catch (thrown)
-    {
-        return thrown;
-    }
-
-    throw new Error("expected the call to reject, but it resolved");
-}

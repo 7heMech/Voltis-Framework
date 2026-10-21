@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { captureRejection, waitForValue, waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { waitForValue, waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 
 /**
  * The waits the live tier synchronises on the server with, which need
@@ -43,7 +44,7 @@ describe("waitForValue", () => {
 
     test("fails within its ceiling, naming what never happened and the last value read", async () => {
         const startedAt = performance.now();
-        const failure = await captureRejection(() => waitForValue(() => 2, (count) => count === 1, "the reaped backends have gone", 100));
+        const failure = await FailureCapture.rejection(() => waitForValue(() => 2, (count) => count === 1, "the reaped backends have gone", 100));
         const tookMs = performance.now() - startedAt;
 
         expect(failure).toBeInstanceOf(Error);
@@ -55,7 +56,7 @@ describe("waitForValue", () => {
     });
 
     test("names a structured last value readably, not as an object placeholder", async () => {
-        const failure = await captureRejection(() => waitForValue(
+        const failure = await FailureCapture.rejection(() => waitForValue(
             () => [{ pid: 41, state: "active" }],
             (backends) => backends.length === 0,
             "every backend has left",
@@ -69,7 +70,7 @@ describe("waitForValue", () => {
     test("a read that throws fails the wait with that error, never a timeout", async () => {
         const readFailure = new Error("the admin connection was lost");
 
-        const failure = await captureRejection(() => waitForValue(() =>
+        const failure = await FailureCapture.rejection(() => waitForValue(() =>
         {
             throw readFailure;
         }, () => true, "anything"));
@@ -93,7 +94,7 @@ describe("waitUntil", () => {
     });
 
     test("fails within its ceiling, naming what never happened", async () => {
-        const failure = await captureRejection(() => waitUntil(() => false, "the lock was released", 50));
+        const failure = await FailureCapture.rejection(() => waitUntil(() => false, "the lock was released", 50));
 
         expect((failure as Error).message).toBe("Timed out after 50ms waiting until the lock was released.");
     });

@@ -3,7 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
@@ -98,11 +99,11 @@ describe("lone surrogates against Postgres", () => {
 
             return {
                 builderRefusal,
-                rawRefusal: await captureRejection(() => connection.statement(
+                rawRefusal: await FailureCapture.rejection(() => connection.statement(
                     "insert into voltis_live_lone_surrogate_notes (body, meta) values ($1, '{}')",
                     ["a\uD800b"]
                 )),
-                templateRefusal: await captureRejection(async () =>
+                templateRefusal: await FailureCapture.rejection(async () =>
                     await connection.sql`insert into voltis_live_lone_surrogate_notes (body, meta) values (${"trailing \uD800"}, '{}')`.affected()
                 ),
             };
@@ -122,7 +123,7 @@ describe("lone surrogates against Postgres", () => {
 
                 // A JSON key binds without the operand funnel; the grammar
                 // refuses it while the statement compiles.
-                const refusedLookup = await captureRejection(
+                const refusedLookup = await FailureCapture.rejection(
                     () => transaction.from(notes).select(notes.id).where(notes.meta.hasKey("key \uDC00")).get()
                 );
 

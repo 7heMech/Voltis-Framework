@@ -4,7 +4,8 @@ import type { IdentityAssignment } from "@voltis/modules/Domain/Types/IdentityAs
 
 /**
  * Any object implementing the identity protocol: an `Entity` from any
- * bundle copy, recognised by the two methods rather than by class.
+ * bundle copy, recognised by its three protocol methods rather than by
+ * class.
  */
 export type EntityIdentityCarrier = {
     [EntityIdentityProtocol.ASSIGN](id: EntityKey): void;

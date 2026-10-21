@@ -6,7 +6,9 @@
  * - Primitives by `===`, except that `NaN` equals `NaN`, so every value
  *   equals itself.
  * - `Uint8Array`s byte by byte.
- * - Arrays element by element.
+ * - Arrays element by element. A hole reads as `undefined`, as any
+ *   element read does, so `[1, , 3]` equals `[1, undefined, 3]`;
+ *   `JSON.stringify` writes both as `null`.
  * - Objects with an `equals()` method (value objects and the datetime
  *   primitives) by that method, when both are the same class.
  * - Plain objects, the shape JSON decodes to, by key set and recursion.

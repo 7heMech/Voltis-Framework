@@ -3,7 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
@@ -319,7 +320,7 @@ describe("encrypted columns at rest", () => {
             );
 
             const rejection = await withConnection(
-                async (connection) => await captureRejection(() => connection.from(members).value(members.journal))
+                async (connection) => await FailureCapture.rejection(() => connection.from(members).value(members.journal))
             );
 
             expect(rejection).toBeInstanceOf(ColumnDecryptionError);
@@ -338,7 +339,7 @@ describe("encrypted columns at rest", () => {
             await harness.adminExecute("update voltis_live_qb_encrypted_members set journal = $1", [tampered]);
 
             const rejection = await withConnection(
-                async (connection) => await captureRejection(() => connection.from(members).value(members.journal))
+                async (connection) => await FailureCapture.rejection(() => connection.from(members).value(members.journal))
             );
 
             expect(rejection).toBeInstanceOf(ColumnDecryptionError);
@@ -393,7 +394,7 @@ describe("encrypted columns at rest", () => {
             );
 
             const rejection = await withConnection(
-                async (connection) => await captureRejection(() => connection.from(members).value(members.journal)),
+                async (connection) => await FailureCapture.rejection(() => connection.from(members).value(members.journal)),
                 { appKey: CURRENT_KEY }
             );
 
@@ -441,7 +442,7 @@ describe("encrypted columns at rest", () => {
             const rejection = await withLiveManager(
                 harness,
                 { applicationName: APPLICATION_NAME, withEncryption: false },
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.insert(members).values({ email: "a", journal: "the entry" }).execute()
                 )
             );

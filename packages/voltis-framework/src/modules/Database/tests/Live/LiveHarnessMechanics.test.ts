@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import {
     keepLiveDatabaseState,
@@ -209,7 +210,7 @@ describe("LiveDatabaseHarness against voltis_test", () => {
 
             const holderPid = await blocked.backendPidOf(holder);
             const stopStartedAt = performance.now();
-            const failure = await captureRejection(() => blocked.stop());
+            const failure = await FailureCapture.rejection(() => blocked.stop());
             const stopTookMs = performance.now() - stopStartedAt;
 
             expect(failure).toBeInstanceOf(Error);

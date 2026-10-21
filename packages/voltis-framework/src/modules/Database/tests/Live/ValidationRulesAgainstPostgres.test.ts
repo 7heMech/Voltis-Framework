@@ -7,7 +7,8 @@ import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/L
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
-import { backendStates, captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { backendStates, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
 import { citext } from "@voltis/modules/Database/Schema/Helpers/citext";
 import { db } from "@voltis/modules/Database/Helpers/db";
@@ -596,7 +597,7 @@ describe("database validation rules against Postgres", () => {
 
                 // …and a second live "ada" is refused by the index under
                 // its own name — the answer the scoped rule now gives.
-                const duplicateInsert = await captureRejection(
+                const duplicateInsert = await FailureCapture.rejection(
                     () => connection.insert(accounts).values({ username: "ada" }).execute()
                 );
 
@@ -634,7 +635,7 @@ describe("database validation rules against Postgres", () => {
             const outcomes = await withBoundManager(async (connection) => ({
                 uniqueLowerCase: await fieldErrorsOf({ handle: "adalovelace" }, { handle: v.string().unique(members.handle) }),
                 existsUpperCase: await fieldErrorsOf({ handle: "ADALOVELACE" }, { handle: v.string().exists(members.handle) }),
-                insertLowerCase: await captureRejection(
+                insertLowerCase: await FailureCapture.rejection(
                     () => connection.insert(members).values({ email: "other@example.com", handle: "adalovelace", teamId: LIVE_TEAM_ID }).execute()
                 ),
             }));
@@ -818,7 +819,7 @@ describe("database validation rules against Postgres", () => {
         ])("%s, compared the way a check would ask, is refused by the server itself as %s", async (_label, sqlState, compare) => {
             // The premise of the value check: each of these, sent, would
             // fail the statement — and inside a transaction, doom it.
-            const rejection = await withBoundManager(async (connection) => await captureRejection(() => compare(connection)));
+            const rejection = await withBoundManager(async (connection) => await FailureCapture.rejection(() => compare(connection)));
 
             expect(rejection).toBeInstanceOf(QueryExecutionError);
             expect((rejection as QueryExecutionError).sqlState).toBe(sqlState);

@@ -5,7 +5,8 @@ import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/L
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { UnrestrictedWriteError } from "@voltis/modules/Database/Errors/UnrestrictedWriteError";
-import { backendStates, captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { backendStates, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
@@ -185,7 +186,7 @@ describe("query-builder writes against Postgres", () => {
             await harness.adminExecute("insert into voltis_live_qb_writes_members (email) values ($1)", [BOUND_SENTINEL]);
 
             const { rejection, stillUsable } = await withConnection(async (connection) => ({
-                rejection: await captureRejection(() => connection.insert(members).values({ email: BOUND_SENTINEL }).execute()),
+                rejection: await FailureCapture.rejection(() => connection.insert(members).values({ email: BOUND_SENTINEL }).execute()),
                 stillUsable: await connection.from(members).count(),
             }));
 
@@ -217,7 +218,7 @@ describe("query-builder writes against Postgres", () => {
             await harness.adminExecute("insert into voltis_live_qb_writes_members (email) values ($1)", [BOUND_SENTINEL]);
 
             const { rejection, stillUsable } = await withConnection(async (connection) => ({
-                rejection: await captureRejection(
+                rejection: await FailureCapture.rejection(
                     () => connection.insert(members).values({ email: "orphan@example.com", teamId: 9_999 }).execute()
                 ),
                 stillUsable: await connection.from(members).count(),
@@ -236,7 +237,7 @@ describe("query-builder writes against Postgres", () => {
             await harness.adminExecute("insert into voltis_live_qb_writes_members (email) values ($1)", ["ada@example.com"]);
 
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.update(members).set({ email: null as never }).allowUnrestricted().execute()
                 )
             );
@@ -248,7 +249,7 @@ describe("query-builder writes against Postgres", () => {
 
         liveTest("a where-less update is refused by the BUILDER, before the server is asked to rewrite the table", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.update(members).set({ score: 0 }).execute()
                 )
             );

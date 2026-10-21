@@ -13,9 +13,9 @@ import type { IdentityAssignment } from "@voltis/modules/Domain/Types/IdentityAs
  * `Symbol.for` keys deliberately: the framework bundle and a
  * dynamically-imported workspace copy must agree on one key, which is
  * also why `isCarriedBy` checks for the methods rather than using
- * `instanceof`. A symbol-keyed method cannot arrive in data, and
- * neither symbol is exported from `voltis/domain`, so only the
- * framework calls them.
+ * `instanceof`. A symbol-keyed method cannot arrive in data, and none
+ * of the three symbols is exported from `voltis/domain`: they are the
+ * framework's to call.
  */
 export class EntityIdentityProtocol
 {

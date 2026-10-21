@@ -4,7 +4,8 @@ import { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
 import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
 import { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { date } from "@voltis/modules/Database/Schema/Helpers/date";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
@@ -394,7 +395,7 @@ describe("the pagination surface at large", () => {
             await withProtectedConnection(async (connection) => {
                 const first = await connection.from(members).orderBy(members.id.asc())
                     .paginate({ size: 2, cursor: CursorProtection.Plain });
-                const rejection = await captureRejection(
+                const rejection = await FailureCapture.rejection(
                     () => connection.from(members).orderBy(members.id.asc()).paginate({
                         size: 2,
                         cursor: CursorProtection.Plain,
@@ -433,7 +434,7 @@ describe("the pagination surface at large", () => {
             await withProtectedConnection(async (connection) => {
                 const first = await connection.from(members).where(members.id.gt(0)).orderBy(members.id.asc())
                     .paginate({ size: 2, cursor: CursorProtection.Plain });
-                const rejection = await captureRejection(
+                const rejection = await FailureCapture.rejection(
                     () => connection.from(members).where(members.name.ne("nobody")).orderBy(members.id.asc()).paginate({
                         size: 2,
                         cursor: CursorProtection.Plain,
@@ -452,7 +453,7 @@ describe("the pagination surface at large", () => {
             await withProtectedConnection(async (connection) => {
                 const first = await connection.from(members).orderBy(members.id.asc())
                     .paginate({ size: 2, cursor: CursorProtection.Plain, scope: "tenant-a" });
-                const rejection = await captureRejection(
+                const rejection = await FailureCapture.rejection(
                     () => connection.from(members).orderBy(members.id.asc()).paginate({
                         size: 2,
                         cursor: CursorProtection.Plain,
@@ -494,7 +495,7 @@ describe("the pagination surface at large", () => {
             );
 
             const rejection = await withProtectedConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.from(members).orderBy(members.id.asc()).paginate({
                         size: 2,
                         cursor: CursorProtection.Encrypted,
@@ -555,7 +556,7 @@ describe("the pagination surface at large", () => {
 
         liveTest("a LEFT join whose on() does not pin the joined key is refused, naming what it cannot verify", async () => {
             await withProtectedConnection(async (connection) => {
-                const rejection = await captureRejection(
+                const rejection = await FailureCapture.rejection(
                     () => connection
                         .from(members)
                         .leftJoin(posts, posts.memberId.eq(members.id as never))
@@ -576,7 +577,7 @@ describe("the pagination surface at large", () => {
             // why the keyset walk refuses it; an offset walk needs only
             // determinism, so the same ordering is fine there.
             await withProtectedConnection(async (connection) => {
-                const rejection = await captureRejection(
+                const rejection = await FailureCapture.rejection(
                     () => connection.from(members).orderBy(members.nullableScore.asc())
                         .paginate({ size: 2, cursor: CursorProtection.Plain })
                 );

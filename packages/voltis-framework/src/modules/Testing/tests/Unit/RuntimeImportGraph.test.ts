@@ -71,6 +71,21 @@ describe("RuntimeImportGraph", () => {
 
             expect(new RuntimeImportGraph(frameworkRoot).runtimeSpecifiersOf(moduleFile("A/Start.ts"))).toEqual(["@voltis/modules/B/Mixed"]);
         });
+
+        test("a dynamic import() is no statement the graph reads, so no boundary scan can vouch for a file loaded that way", async () => {
+            // The blind spot is the graph's, by design: it reads static
+            // statements only. A seam that loads a module lazily needs
+            // its own guard.
+            await writeFixtureFile("src/modules/A/Start.ts", [
+                'const lateModule = await import("@voltis/modules/B/Late");',
+                'export const loadLazily = () => import("./Lazy");',
+            ].join("\n"));
+
+            const graph = new RuntimeImportGraph(frameworkRoot);
+
+            expect(graph.importsOf(moduleFile("A/Start.ts"))).toEqual([]);
+            expect(graph.runtimeClosureOf(moduleFile("A/Start.ts"))).toEqual(["A/Start.ts"]);
+        });
     });
 
     describe("resolving a specifier", () => {

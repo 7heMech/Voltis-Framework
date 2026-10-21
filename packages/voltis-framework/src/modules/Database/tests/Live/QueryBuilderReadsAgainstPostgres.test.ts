@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { boolean } from "@voltis/modules/Database/Schema/Helpers/boolean";
-import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { count } from "@voltis/modules/Database/Query/Helpers/count";
 import { boolAnd } from "@voltis/modules/Database/Query/Helpers/boolAnd";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -436,7 +437,7 @@ describe("query-builder reads against Postgres", () => {
 
         liveTest("a statement the server refuses comes back REDACTED — its text with placeholders, a count, and no value", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.select(
                         "select * from voltis_live_qb_reads_absent_table where email = $1",
                         [BOUND_SENTINEL]

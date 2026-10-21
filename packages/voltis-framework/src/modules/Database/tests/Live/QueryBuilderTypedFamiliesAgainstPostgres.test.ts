@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { cast } from "@voltis/modules/Database/Query/Helpers/cast";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
@@ -260,7 +261,7 @@ describe("typed column families against Postgres", () => {
 
         liveTest("the server has NO equality operator for json — which is why the column's own surface refuses it", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.select("select id from voltis_live_qb_families where doc = doc")
                 )
             );
@@ -296,7 +297,7 @@ describe("typed column families against Postgres", () => {
 
         liveTest("a label the type does not declare is refused by the SERVER as invalid input", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.select("select id from voltis_live_qb_families where plan = $1", ["enterprise"])
                 )
             );
@@ -373,7 +374,7 @@ describe("typed column families against Postgres", () => {
 
         liveTest("the STRICT parser refuses the same garbage — the server's own syntax error", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.from(documents).where(documents.search.matches(tsQuery("english", "& | !"))).count()
                 )
             );
@@ -384,7 +385,7 @@ describe("typed column families against Postgres", () => {
 
         liveTest("a configuration the server does not know is refused by name", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.from(documents).where(documents.search.matches(webSearchTsQuery("klingon", "run"))).count()
                 )
             );
@@ -425,7 +426,7 @@ describe("typed column families against Postgres", () => {
             ["an infinite component", "select '[1,Infinity,0]'::vector", "infinite value not allowed"],
         ])("%s is refused by the SERVER as a data exception — the builder's own refusals mirror what the extension enforces", async (_label, sql, phrase) => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(() => connection.select(sql))
+                async (connection) => await FailureCapture.rejection(() => connection.select(sql))
             );
 
             expect(rejection).toBeInstanceOf(QueryExecutionError);

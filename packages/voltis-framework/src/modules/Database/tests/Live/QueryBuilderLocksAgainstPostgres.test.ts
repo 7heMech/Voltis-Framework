@@ -4,7 +4,8 @@ import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/L
 import { LockNotAvailableError } from "@voltis/modules/Database/Errors/LockNotAvailableError";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
-import { captureRejection, waitUntil, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { waitUntil, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
@@ -184,7 +185,7 @@ describe("row locks against Postgres", () => {
 
                         await rivalExecute(rival, "begin");
 
-                        const heldFailure = await captureRejection(
+                        const heldFailure = await FailureCapture.rejection(
                             () => rival.execute({
                                 text: "select id from voltis_live_qb_locks_rows where id = 1 for update nowait",
                                 parameters: [],
@@ -255,7 +256,7 @@ describe("row locks against Postgres", () => {
 
                             if (conflicts === true)
                             {
-                                expect(await captureRejection(take)).toBeInstanceOf(LockNotAvailableError);
+                                expect(await FailureCapture.rejection(take)).toBeInstanceOf(LockNotAvailableError);
 
                                 return;
                             }
@@ -276,7 +277,7 @@ describe("row locks against Postgres", () => {
                 async () => {
                     await withConnection(async (connection) => {
                         const startedAt = performance.now();
-                        const rejection = await captureRejection(
+                        const rejection = await FailureCapture.rejection(
                             () => connection.transaction(async (): Promise<void> => {
                                 await connection.from(rows).where(rows.id.eq(1)).lockForUpdate({ noWait: true }).get();
                             })
@@ -316,7 +317,7 @@ describe("row locks against Postgres", () => {
                 async () => {
                     await withConnection(async (connection) => {
                         const startedAt = performance.now();
-                        const rejection = await captureRejection(
+                        const rejection = await FailureCapture.rejection(
                             () => connection.transaction(
                                 async (): Promise<void> => {
                                     await connection.from(rows).where(rows.id.eq(1)).lockForUpdate().get();
@@ -342,7 +343,7 @@ describe("row locks against Postgres", () => {
                 "select id from voltis_live_qb_locks_rows where id = 1 for update",
                 async () => {
                     await withConnection(async (connection) => {
-                        const rejection = await captureRejection(
+                        const rejection = await FailureCapture.rejection(
                             () => connection.transaction(
                                 async (): Promise<void> => {
                                     await connection.from(rows).where(rows.id.eq(1)).lockForUpdate().get();
@@ -409,7 +410,7 @@ describe("row locks against Postgres", () => {
                             parameters: [],
                         });
 
-                        const heldFailure = await captureRejection(
+                        const heldFailure = await FailureCapture.rejection(
                             () => rival.execute({
                                 text: "select id from voltis_live_qb_locks_rows where id = 1 for update nowait",
                                 parameters: [],
@@ -460,7 +461,7 @@ describe("row locks against Postgres", () => {
     describe("a read-only transaction", () => {
         liveTest("refuses a locking select — the server's own read-only rule, reached through the builder", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.transaction(
                         async (): Promise<void> => {
                             await connection.from(rows).where(rows.id.eq(1)).lockForUpdate().get();

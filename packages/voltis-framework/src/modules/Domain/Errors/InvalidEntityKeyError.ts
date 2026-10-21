@@ -14,9 +14,9 @@ export class InvalidEntityKeyError extends DomainModelError
     public override readonly code = "domain-invalid-entity-key" as const;
     public readonly reason: InvalidEntityKeyReason;
 
-    public constructor(reason: InvalidEntityKeyReason)
+    public constructor(reason: InvalidEntityKeyReason, options?: { cause?: unknown })
     {
-        super(InvalidEntityKeyError.messageFor(reason));
+        super(InvalidEntityKeyError.messageFor(reason), options);
         this.name = "InvalidEntityKeyError";
         this.reason = reason;
     }

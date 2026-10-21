@@ -4,7 +4,8 @@ import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/L
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
 import { StatementAnnotator } from "@voltis/modules/Database/Query/Execution/StatementAnnotator";
-import { captureRejection, waitUntil, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { waitUntil, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
@@ -225,7 +226,7 @@ describe("statement annotations on the wire", () => {
     describe("a failure carries the annotation with it", () => {
         liveTest("the error's own sql field holds the annotated text, beside the server's message", async () => {
             const rejection = await withAnnotatedConnection(
-                async (connection) => await captureRejection(() => connection.from(absent).get())
+                async (connection) => await FailureCapture.rejection(() => connection.from(absent).get())
             );
 
             expect(rejection).toBeInstanceOf(QueryExecutionError);

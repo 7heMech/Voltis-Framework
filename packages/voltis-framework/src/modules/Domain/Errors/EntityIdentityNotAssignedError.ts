@@ -14,12 +14,13 @@ export class EntityIdentityNotAssignedError extends DomainModelError
     /** The entity's class, read minification-safely. */
     public readonly entityName: string;
 
-    public constructor(entityName: string)
+    public constructor(entityName: string, options?: { cause?: unknown })
     {
         super(
             `${entityName}'s id is not assigned yet: it was created with Identity.pending(), so the database ` +
             "assigns the id when the entity is first committed. Commit before reading the id, inside " +
-            "transactional() if it is needed mid-operation."
+            "transactional() if it is needed mid-operation.",
+            options
         );
         this.name = "EntityIdentityNotAssignedError";
         this.entityName = entityName;
