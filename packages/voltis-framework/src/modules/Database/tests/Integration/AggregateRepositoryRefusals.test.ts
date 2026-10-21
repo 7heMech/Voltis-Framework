@@ -27,8 +27,10 @@ import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/Ref
  * What an aggregate repository refuses with `RepositoryDefinitionError`,
  * naming the fix, before any SQL: part declarations the commit could not
  * rely on and duplicate translations that could never fire, when the
- * repository is first used; and new entities the database could not
- * hand a key to, at the commit. Without each refusal the declaration
+ * repository is first used; new entities the database could not hand
+ * a key to, at the commit; and a `toRow()` returning a property its
+ * table does not declare, whenever the unit of work reads the mapping.
+ * Without each refusal the declaration
  * would fail later and less clearly — at the database, at the next
  * commit — or, for a translation, never fire at all.
  */
@@ -405,6 +407,103 @@ class ProductRepository extends AggregateRepository<typeof products, Product>
     }
 }
 
+// The two mappings below return a property `orders` does not declare.
+// The type checker refuses that in an object literal, so each reaches
+// the mapping the way such a property does in an app: through a cast,
+// as from a spread of a wider object or data typed `any`.
+
+/** An order repository whose `toRow()` misspells `reference` as `refrence`. */
+class MisspeltColumnRepository extends AggregateRepository<typeof orders, Order>
+{
+    protected readonly table = orders;
+
+    protected toDomain(row: InferRow<typeof orders>): Order
+    {
+        return Order.reconstitute(row.id, row.reference, []);
+    }
+
+    protected toRow(order: Order): InferInsert<typeof orders>
+    {
+        return { refrence: order.getReference(), note: "" } as never;
+    }
+}
+
+/** An order repository whose lines' `toRow()` returns a `colour` the line table does not declare. */
+class UndeclaredPartColumnRepository extends LinesOrderRepository
+{
+    protected override readonly parts = parts(orders, {
+        lines: ownsMany(orderLines, {
+            via: orderLines.orderId,
+            children: (order: Order) => order.getLines(),
+            toDomain: (row) => OrderLine.reconstitute(row.id, row.sku),
+            toRow: (line) => ({ sku: line.getSku(), quantity: 1, colour: "SENTINEL-COLOUR-4471" }) as never,
+        }),
+    });
+}
+
+/**
+ * A composite key holding a generated column: staging a new note reads
+ * its key from the mapping, to refuse one that already carries a key
+ * the database generates.
+ */
+const tenantNotes = table(
+    "tenant_notes",
+    { tenantId: integer(), id: integer().identity(), body: text() },
+    { primaryKey: ["tenantId", "id"] }
+);
+
+class TenantNote extends AggregateRoot<string>
+{
+    public readonly tenantId: number;
+    public readonly body: string;
+
+    private constructor(identity: Identity<string>, tenantId: number, body: string)
+    {
+        super(identity);
+        this.tenantId = tenantId;
+        this.body = body;
+    }
+
+    public static create(tenantId: number, body: string): TenantNote
+    {
+        return new TenantNote(Identity.pending(), tenantId, body);
+    }
+}
+
+/** A tenant-note repository whose `toRow()` returns a `colour` `tenant_notes` does not declare. */
+class UndeclaredCompositeColumnRepository extends AggregateRepository<typeof tenantNotes, TenantNote>
+{
+    protected readonly table = tenantNotes;
+
+    protected toDomain(row: InferRow<typeof tenantNotes>): TenantNote
+    {
+        return TenantNote.create(row.tenantId, row.body);
+    }
+
+    protected toRow(note: TenantNote): InferInsert<typeof tenantNotes>
+    {
+        return { tenantId: note.tenantId, body: note.body, colour: "red" } as never;
+    }
+}
+
+/** What `read` raises inside a request scope; `null` when it succeeds. */
+async function readRefusalOf(read: () => Promise<unknown>): Promise<unknown>
+{
+    return await runInTestRequestScope(async () =>
+    {
+        try
+        {
+            await read();
+
+            return null;
+        }
+        catch (refusal)
+        {
+            return refusal;
+        }
+    });
+}
+
 /** A repository the case stages through, and the object it stages. */
 type RefusalCase = {
     readonly repository: { stage(stagedObject: never): void };
@@ -545,5 +644,86 @@ describe("new entities the database could not hand a key to are refused at the c
         expect(refusal).toBeInstanceOf(RepositoryDefinitionError);
         expect((refusal as Error).message).toContain(expectedPhrase);
         expect(database.statements()).toEqual([]);
+    });
+});
+
+describe("a toRow() returning a property its table does not declare is refused at the mapping", () => {
+    test("a new root's mapping is refused at its first commit, naming the repository and the property, before any SQL", async () => {
+        const database = bindDatabase();
+        const refusal = await refusalOf({ repository: new MisspeltColumnRepository(), stagedObject: Order.create("R-SENTINEL-9182") }, database);
+
+        expect(refusal).toBeInstanceOf(RepositoryDefinitionError);
+        expect((refusal as RepositoryDefinitionError).repositoryName).toBe("MisspeltColumnRepository");
+        expect((refusal as Error).message).toContain("returns 'refrence', which its table does not declare as a column");
+        expect((refusal as Error).message).toContain("an entity of class 'Order' (table 'orders')");
+        expect((refusal as Error).message).not.toContain("R-SENTINEL-9182");
+        expect(database.statements()).toEqual([]);
+    });
+
+    // Regression: the builder refused such a property only when a
+    // statement sent it, so a loaded root whose mapping returned one
+    // committed cleanly while the property's value stayed the same, and
+    // the misspelling surfaced only once that value changed.
+    test("a loaded root's mapping is refused as the row is read, so the property never rides along unseen", async () => {
+        const database = bindDatabase().hold("orders", [{ id: 1, reference: "R-1", note: "" }]);
+        const refusal = await readRefusalOf(async () => await new MisspeltColumnRepository().find(1));
+
+        expect(refusal).toBeInstanceOf(RepositoryDefinitionError);
+        expect((refusal as Error).message).toContain("returns 'refrence'");
+        expect(database.writeStatements()).toEqual([]);
+    });
+
+    test("a part's mapping is refused as its row is read, naming the part's class and table, never the value", async () => {
+        const database = bindDatabase()
+            .hold("orders", [{ id: 1, reference: "R-1", note: "" }])
+            .hold("order_lines", [{ id: 11, order_id: 1, sku: "A", quantity: 1 }]);
+        const refusal = await readRefusalOf(async () => await new UndeclaredPartColumnRepository().find(1));
+
+        expect(refusal).toBeInstanceOf(RepositoryDefinitionError);
+        expect((refusal as RepositoryDefinitionError).repositoryName).toBe("UndeclaredPartColumnRepository");
+        expect((refusal as Error).message).toContain("an entity of class 'OrderLine' (table 'order_lines')");
+        expect((refusal as Error).message).toContain("returns 'colour', which its table does not declare as a column");
+        expect((refusal as Error).message).not.toContain("SENTINEL-COLOUR-4471");
+        expect(database.writeStatements()).toEqual([]);
+    });
+
+    test("over a composite key with a generated column, whose key staging reads from the mapping, the refusal fires at stage()", async () => {
+        const database = bindDatabase();
+
+        const refusal = await runInTestRequestScope(() =>
+        {
+            try
+            {
+                new UndeclaredCompositeColumnRepository().stage(TenantNote.create(7, "b"));
+
+                return null;
+            }
+            catch (stagingRefusal)
+            {
+                return stagingRefusal;
+            }
+        });
+
+        expect(refusal).toBeInstanceOf(RepositoryDefinitionError);
+        expect((refusal as Error).message).toContain("returns 'colour'");
+        expect(database.statements()).toEqual([]);
+    });
+
+    test("a mapping that returns only declared columns is untouched: the order and its line load and commit as before", async () => {
+        const database = bindDatabase()
+            .hold("orders", [{ id: 1, reference: "R-1", note: "" }])
+            .hold("order_lines", [{ id: 11, order_id: 1, sku: "A", quantity: 1 }]);
+        const repository = new PrimaryKeyTranslationRepository();
+
+        const loadedReference = await runInTestRequestScope(async () =>
+        {
+            const order = await repository.findOrFail(1);
+            await database.engine.commit();
+
+            return order.getReference();
+        });
+
+        expect(loadedReference).toBe("R-1");
+        expect(database.writeStatements()).toEqual([]);
     });
 });

@@ -9,19 +9,23 @@ import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifet
  * command invocation, or out-of-band frame, never shared across
  * concurrent work.
  *
- * It carries three concerns. The sticky read-your-writes flags: once an
- * invocation performs a write-routed query on a connection, that
- * connection's name is flagged here and the invocation's later
- * read-routed queries stay on the write side, so replication lag can
- * never lose the caller's own writes. The open-manual-transaction
+ * It carries three concerns. The sticky read-your-writes flags: once a
+ * request performs a write-routed query on a connection, that
+ * connection's name is flagged in the state of the request's outermost
+ * frame, and the request's later read-routed queries — a command's it
+ * calls in-process included — stay on the write side, so replication
+ * lag can never lose the caller's own writes. The open-manual-transaction
  * registry: every `beginTransaction()` handle opened inside a live
- * frame registers here, so a handle still open when the request
- * settles is rolled back, its connection returned to the pool, and
- * the leak named in a warning. And the open-stream registry, the same
- * net for the other object that holds a connection across awaits: a
- * stream outside any transaction that nobody finished iterating is
- * closed when the request settles — a stream inside a transaction is
- * that transaction's to close, at its settlement, and never registers.
+ * frame registers in that frame's state, so a handle still open when
+ * the invocation that opened it settles is rolled back, its connection
+ * returned to the pool, and the leak named in a warning; the unit of
+ * work refuses a commit beside a handle open anywhere in the request. 
+ * And the open-stream registry, the same net for the other object that 
+ * holds a connection across awaits: a stream outside any transaction that 
+ * nobody finished iterating is closed when the request settles — a stream 
+ * inside a transaction is that transaction's to close, at its settlement, 
+ * and never registers.
+ * 
  * All three ride a request-scoped SERVICE rather than a channel
  * context deliberately — the instance store exists in every frame
  * kind, so they behave identically for HTTP, console, and out-of-band

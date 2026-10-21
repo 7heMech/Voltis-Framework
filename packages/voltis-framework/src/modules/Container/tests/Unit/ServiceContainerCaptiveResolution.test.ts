@@ -83,6 +83,7 @@ function createRequestFrame(container: ServiceContainer): RequestScopeFrame
         requestScopedInstanceStore: container.createRequestScopedInstanceStore(),
         channel: RequestScopeChannel.TEST,
         channelContext: {},
+        parentFrame: null,
     };
 }
 

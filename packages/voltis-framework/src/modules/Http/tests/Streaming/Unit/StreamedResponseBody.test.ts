@@ -1995,11 +1995,13 @@ describe("StreamedResponseBody", () =>
                 requestScopedInstanceStore: new RequestScopedInstanceStore(),
                 channel: RequestScopeChannel.TEST,
                 channelContext: {},
+                parentFrame: null,
             };
             const consumeFrame: RequestScopeFrame = {
                 requestScopedInstanceStore: new RequestScopedInstanceStore(),
                 channel: RequestScopeChannel.TEST,
                 channelContext: {},
+                parentFrame: null,
             };
 
             const observedFrames: Array<RequestScopeFrame | null> = [];

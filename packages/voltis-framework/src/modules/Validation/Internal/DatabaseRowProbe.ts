@@ -1,8 +1,8 @@
 import { ColumnOwnership } from "@voltis/modules/Database/Schema/ColumnOwnership";
+import { ColumnValueDomain } from "@voltis/modules/Database/Schema/ColumnValueDomain";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { db } from "@voltis/modules/Database/Helpers/db";
-import { ColumnValueDomain } from "@voltis/modules/Validation/Internal/ColumnValueDomain";
 import type { DatabaseCheckTarget } from "@voltis/modules/Validation/Types/DatabaseCheckTarget";
 import type { ResolvedColumn } from "@voltis/modules/Database/Schema/Types/ResolvedColumn";
 
@@ -29,7 +29,9 @@ type ComparableColumn = Expression<unknown, string, boolean, string>;
  *
  * It resolves a `.unique()` / `.exists()` check when the chain is
  * built, refusing with `QueryBuildError` a column or option the rule
- * cannot check, and runs the check's one query. The query reaches the
+ * cannot check; judges a value against the checked column's domain,
+ * through the Database module's `ColumnValueDomain`; and runs the
+ * check's one query. The query reaches the
  * database through the public `db()` helper: the rules are values
  * userland chains build and no DI-wired code ever constructs, and the
  * only DI route — `.rule()` through the `RuleResolver` — starts from a
@@ -70,6 +72,16 @@ export class DatabaseRowProbe
             // counts them; a retired row is gone, so `.exists()` does not.
             includesRetiredRows: ruleName === "unique",
         };
+    }
+
+    /**
+     * Whether the checked column's SQL type can hold the value, judged
+     * before the check queries: a value outside the column's domain
+     * would fail the statement, and no row could hold it.
+     */
+    public static fitsColumn(value: unknown, target: DatabaseCheckTarget): boolean
+    {
+        return ColumnValueDomain.accepts(value, target.sqlType, target.decode);
     }
 
     /**

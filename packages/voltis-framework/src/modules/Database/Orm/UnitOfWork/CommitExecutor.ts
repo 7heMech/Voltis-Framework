@@ -899,21 +899,23 @@ export class CommitExecutor
         }
     }
 
+    /**
+     * Refuses a commit beside a `beginTransaction()` handle still open on
+     * its connection anywhere in the request: in this invocation's frame,
+     * or in a frame it was opened in, such as the HTTP handler that
+     * called this command in-process. The commit's writes would not be
+     * part of that transaction.
+     */
     private async requireNoOpenManualTransaction(connectionName: string): Promise<void>
     {
-        const frame = RequestScope.currentFrame();
-
-        // commit() runs only inside a live request scope.
-        if (frame === null)
+        for (const frame of RequestScope.liveFrameChain())
         {
-            return;
-        }
+            const requestState = await this.container.resolve(DatabaseRequestState, frame.requestScopedInstanceStore);
 
-        const requestState = await this.container.resolve(DatabaseRequestState, frame.requestScopedInstanceStore);
-
-        if (requestState.hasOpenManualTransactionOn(connectionName))
-        {
-            throw new ManualTransactionOpenError(connectionName);
+            if (requestState.hasOpenManualTransactionOn(connectionName))
+            {
+                throw new ManualTransactionOpenError(connectionName);
+            }
         }
     }
 }

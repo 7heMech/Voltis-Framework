@@ -7,6 +7,7 @@ import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey
 import { and } from "@voltis/modules/Database/Query/Helpers/and";
 import { or } from "@voltis/modules/Database/Query/Helpers/or";
 import type { BooleanExpression, Expression, OrderExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { ColumnValueDomain } from "@voltis/modules/Database/Schema/ColumnValueDomain";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 
 /**
@@ -14,7 +15,9 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  * object holds, turning a finder's key argument into the same form, and
  * building the conditions and ordering that select rows by key. Keys
  * are normalised to strings, so a key read as a string — a plain
- * `bigint()` — meets the same key read as a number.
+ * `bigint()` — meets the same key read as a number. It also judges
+ * whether the server can read a finder's key at all, so a key no row
+ * can hold is reported missing without a query.
  */
 export class PrimaryKeyMatcher
 {
@@ -31,6 +34,9 @@ export class PrimaryKeyMatcher
 
     private readonly table: AnyTable;
     private readonly repositoryName: string;
+
+    /** Each key column with its SQL type, in key order, which the key judge reads a finder's key against. */
+    private readonly keyColumnTypes: readonly { readonly propertyName: string; readonly sqlType: string }[];
 
     public constructor(table: AnyTable, repositoryName: string)
     {
@@ -52,6 +58,10 @@ export class PrimaryKeyMatcher
         this.isDatabaseGenerated = definition.columns.some(
             (column) => definition.primaryKey.includes(column.propertyName) && column.definition.isGenerated
         );
+        this.keyColumnTypes = definition.primaryKey.map((keyPropertyName) => ({
+            propertyName: keyPropertyName,
+            sqlType: definition.column(keyPropertyName).definition.sqlType,
+        }));
     }
 
     /**
@@ -169,6 +179,22 @@ export class PrimaryKeyMatcher
         }
 
         return recordedKey;
+    }
+
+    /**
+     * Whether the server can read every cell of a finder's key as input
+     * for its column. A cell it cannot — an integer out of its type's
+     * range, or not an integer; a malformed uuid; text holding a NUL or
+     * a lone surrogate — is one no row holds, and a lookup sent with it
+     * would fail rather than find nothing. A cell is judged as written,
+     * never rewritten, and one whose column type the judge does not
+     * model counts as readable, so the server decides.
+     */
+    public isReadableKey(key: RecordedKey): boolean
+    {
+        return this.keyColumnTypes.every(
+            (keyColumn) => ColumnValueDomain.judgeKeyInput(key.cells[keyColumn.propertyName], keyColumn.sqlType) !== "unreadable"
+        );
     }
 
     /** The condition that selects the row with this key. */

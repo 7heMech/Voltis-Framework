@@ -32,6 +32,7 @@ const SEAM_DATABASE_IMPORTS = [
     "@voltis/modules/Database/Helpers/db",
     "@voltis/modules/Database/Query/Expressions/Expression",
     "@voltis/modules/Database/Schema/ColumnOwnership",
+    "@voltis/modules/Database/Schema/ColumnValueDomain",
 ];
 
 /** The shortest runtime import chain from `startFile` into the Validation module, or `null` when there is none. */

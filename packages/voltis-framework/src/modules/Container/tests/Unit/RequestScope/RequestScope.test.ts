@@ -12,8 +12,10 @@ import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/Requ
  * Unit coverage for the ambient frame carrier itself: run/read
  * semantics, the fail-loud require path, the AsyncLocalStorage
  * propagation contract the kernels rely on, nesting (the
- * console-command-inside-an-HTTP-handler shape), concurrency isolation,
- * and the cross-bundle Symbol.for storage key as a drift guard.
+ * console-command-inside-an-HTTP-handler shape) and the parent links a
+ * nested frame of one request carries, running outside any frame,
+ * concurrency isolation, and the cross-bundle Symbol.for storage key as
+ * a drift guard.
  *
  * No container is involved — resolution through a frame's store is the
  * RequestScopedServiceSlot integration suite's territory.
@@ -25,7 +27,14 @@ function createTestFrame(channel: RequestScopeChannel = RequestScopeChannel.TEST
         requestScopedInstanceStore: new RequestScopedInstanceStore(),
         channel: channel,
         channelContext: {},
+        parentFrame: null,
     };
+}
+
+/** A frame opened in `parentFrame` as part of one request, as an in-process command's is. */
+function createChildFrame(parentFrame: RequestScopeFrame): RequestScopeFrame
+{
+    return { ...createTestFrame(RequestScopeChannel.CONSOLE), parentFrame: parentFrame };
 }
 
 function waitMilliseconds(milliseconds: number): Promise<void>
@@ -132,8 +141,9 @@ describe("RequestScope (ambient per-invocation frame carrier)", () => {
                 "RequestScope.requireFrame() was called outside an active request scope"
             );
             // The remedy is part of the contract: out-of-band callers are
-            // pointed at opening their own frame.
-            expect(scopeError.message).toContain("RequestScope.run(...)");
+            // pointed at the runner that opens a scope of their own and
+            // ends it when their work settles.
+            expect(scopeError.message).toContain("container.runInScope(...)");
             expect(scopeError.name).toBe("NoActiveRequestScopeError");
             expect(NoActiveRequestScopeError.displayName).toBe("NoActiveRequestScopeError");
         });
@@ -238,6 +248,112 @@ describe("RequestScope (ambient per-invocation frame carrier)", () => {
                 expect(restoredFrame).toBe(httpFrame);
                 expect(restoredFrame.channel).toBe(RequestScopeChannel.HTTP);
                 expect(restoredFrame.requestScopedInstanceStore).toBe(httpFrame.requestScopedInstanceStore);
+            });
+        });
+    });
+
+    describe("runOutside — work with no frame, though its caller has one", () => {
+        test("the callback sees no frame, across an await and a timer, and the caller's frame is restored afterwards", async () => {
+            const outerFrame = createTestFrame();
+
+            await RequestScope.run(outerFrame, async () => {
+                const observedInside = await RequestScope.runOutside(async () => {
+                    const before = RequestScope.currentFrame();
+                    await Promise.resolve();
+                    const afterAwait = RequestScope.currentFrame();
+                    await waitMilliseconds(1);
+
+                    return [before, afterAwait, RequestScope.currentFrame(), RequestScope.hasActiveFrame(), RequestScope.liveFrameChain()];
+                });
+
+                expect(observedInside).toEqual([null, null, null, false, []]);
+                expect(RequestScope.currentFrame()).toBe(outerFrame);
+            });
+        });
+
+        test("the callback's value and its throw pass through unchanged", async () => {
+            const thrown = new Error("from outside the frame");
+
+            expect(RequestScope.run(createTestFrame(), () => RequestScope.runOutside(() => "value"))).toBe("value");
+            expect(() => RequestScope.run(createTestFrame(), () => RequestScope.runOutside(() =>
+            {
+                throw thrown;
+            }))).toThrow(thrown);
+        });
+
+        test("a frame opened inside it starts a request of its own: the caller's frame is no part of its chain", () => {
+            const outerFrame = createTestFrame();
+            const independentFrame = createTestFrame(RequestScopeChannel.OUT_OF_BAND);
+
+            const chainInside = RequestScope.run(outerFrame, () =>
+                RequestScope.runOutside(() => RequestScope.run(independentFrame, () => RequestScope.liveFrameChain()))
+            );
+
+            expect(chainInside).toEqual([independentFrame]);
+        });
+    });
+
+    describe("liveFrameChain and outermostLiveFrame — the request a frame belongs to", () => {
+        test("outside any frame the chain is empty and there is no outermost frame", () => {
+            expect(RequestScope.liveFrameChain()).toEqual([]);
+            expect(RequestScope.outermostLiveFrame()).toBeNull();
+        });
+
+        test("a frame with no parent is a chain of one, and its own outermost frame", () => {
+            const frame = createTestFrame();
+
+            RequestScope.run(frame, () => {
+                expect(RequestScope.liveFrameChain()).toEqual([frame]);
+                expect(RequestScope.outermostLiveFrame()).toBe(frame);
+            });
+        });
+
+        test("the chain runs innermost first, through every parent, to the outermost frame", () => {
+            const requestFrame = createTestFrame(RequestScopeChannel.HTTP);
+            const commandFrame = createChildFrame(requestFrame);
+            const nestedCommandFrame = createChildFrame(commandFrame);
+
+            RequestScope.run(requestFrame, () => RequestScope.run(commandFrame, () => RequestScope.run(nestedCommandFrame, () => {
+                const chain = RequestScope.liveFrameChain();
+
+                expect(chain.length).toBe(3);
+                expect(chain[0]).toBe(nestedCommandFrame);
+                expect(chain[1]).toBe(commandFrame);
+                expect(chain[2]).toBe(requestFrame);
+                expect(RequestScope.outermostLiveFrame()).toBe(requestFrame);
+            })));
+        });
+
+        test("a nested frame without a parent link shadows the outer frame and starts its own chain", () => {
+            const outerFrame = createTestFrame();
+            const unlinkedFrame = createTestFrame();
+
+            RequestScope.run(outerFrame, () => RequestScope.run(unlinkedFrame, () => {
+                expect(RequestScope.liveFrameChain()).toEqual([unlinkedFrame]);
+            }));
+        });
+
+        test("the chain stops before a parent whose scope has ended, so a command that outlives its caller reads its own frame", () => {
+            const requestFrame = createTestFrame(RequestScopeChannel.HTTP);
+            const commandFrame = createChildFrame(requestFrame);
+
+            requestFrame.requestScopedInstanceStore.dispose({ outcome: "completed" });
+
+            RequestScope.run(commandFrame, () => {
+                expect(RequestScope.liveFrameChain()).toEqual([commandFrame]);
+                expect(RequestScope.outermostLiveFrame()).toBe(commandFrame);
+            });
+        });
+
+        test("a current frame whose own scope has ended has no live chain at all", () => {
+            const requestFrame = createTestFrame(RequestScopeChannel.HTTP);
+            const commandFrame = createChildFrame(requestFrame);
+
+            commandFrame.requestScopedInstanceStore.dispose({ outcome: "completed" });
+
+            RequestScope.run(commandFrame, () => {
+                expect(RequestScope.liveFrameChain()).toEqual([]);
+                expect(RequestScope.outermostLiveFrame()).toBeNull();
             });
         });
     });

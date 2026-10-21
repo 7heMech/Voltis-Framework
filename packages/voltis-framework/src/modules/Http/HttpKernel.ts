@@ -167,6 +167,7 @@ export class HttpKernel
                 requestScopedInstanceStore: requestScopedInstanceStore,
                 channel: RequestScopeChannel.HTTP,
                 channelContext: context,
+                parentFrame: null,
             },
             () => this.dispatchWithinRequestScope(context, requestScopedInstanceStore, scopeOutcomeRecorder)
         );

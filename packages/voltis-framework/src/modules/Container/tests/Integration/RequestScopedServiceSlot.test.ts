@@ -512,7 +512,7 @@ describe("RequestScopedServiceSlot (request-scoped facade primitive)", () => {
             expect(scopeError.accessDescription).toBe("Cart.*");
             expect(scopeError.message).toContain("Cart.* was called outside an active request scope");
             // The remedy for out-of-band callers is part of the contract.
-            expect(scopeError.message).toContain("RequestScope.run(...)");
+            expect(scopeError.message).toContain("container.runInScope(...)");
         });
 
         test("a bound slot read inside a frame whose store is disposed fails with RequestScopeEndedError naming the settled scope", async () => {
@@ -533,6 +533,7 @@ describe("RequestScopedServiceSlot (request-scoped facade primitive)", () => {
                         requestScopedInstanceStore: frameStore,
                         channel: RequestScopeChannel.TEST,
                         channelContext: {},
+                        parentFrame: null,
                     },
                     async () => {
                         frameStore.dispose({ outcome: "completed" });

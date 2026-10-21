@@ -38,7 +38,7 @@ export class UnitOfWorkUnavailableError extends DatabaseError
 
         return `${operation} needs the unit of work, which lives in a request scope, and no scope is active: this ` +
             `code runs outside any HTTP request or console command (a module's boot(), the serve process, or a ` +
-            `command declaring runsInRequestScope = false). For work outside a request, open a scope with ` +
-            `RequestScope.run(...) and dispose its store when the work ends.`;
+            `command declaring runsInRequestScope = false). Run work outside a request through ` +
+            `container.runInScope(...), which opens a scope of its own and ends it when the work settles.`;
     }
 }

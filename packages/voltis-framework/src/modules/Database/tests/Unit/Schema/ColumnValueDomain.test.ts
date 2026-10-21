@@ -1,20 +1,25 @@
 import { describe, expect, test } from "bun:test";
 
-import { ColumnValueDomain } from "@voltis/modules/Validation/Internal/ColumnValueDomain";
+import { ColumnValueDomain } from "@voltis/modules/Database/Schema/ColumnValueDomain";
 
 /**
- * The value check `.unique()` and `.exists()` run before they query:
- * a value the checked column's SQL type cannot hold fails the field
- * and never reaches the server. The server would refuse such a value
- * with an error, and inside a transaction that error aborts the
- * caller's whole transaction — so every value this check accepts must
- * be one the server reads without complaint, and every value it
- * refuses must be one no row could hold.
+ * The judge of a value against a column's SQL type, run before any SQL.
+ * The server would refuse a value outside the column's domain with an
+ * error, and inside a transaction that error aborts the caller's whole
+ * transaction — so every value the judge lets through must be one the
+ * server reads without complaint, and every value it refuses must be
+ * one no row could hold.
  *
- * The domains follow PostgreSQL's own input rules, tightened where the
- * driver would bend a value on its way out (a lone surrogate becomes
- * U+FFFD) and where the field checks a canonical form (an int8 read as
- * a string is decimal digits only).
+ * `accepts()` is the value check `.unique()` and `.exists()` run before
+ * they query. Its domains follow PostgreSQL's own input rules, tightened
+ * where the driver would bend a value on its way out (a lone surrogate
+ * becomes U+FFFD) and where the field checks a canonical form (an int8
+ * read as a string is decimal digits only).
+ *
+ * `judgeKeyInput()` is the check a repository's finders run on a key:
+ * every spelling the server reads is readable, with no canonical form,
+ * so a key is never reported missing because of how it was written.
+ * The live tier runs the same spellings past the server itself.
  */
 
 const INT8_MAXIMUM_TEXT = "9223372036854775807";
@@ -22,7 +27,7 @@ const INT8_MINIMUM_TEXT = "-9223372036854775808";
 
 const CANONICAL_UUID = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
 
-describe("ColumnValueDomain", () => {
+describe("ColumnValueDomain.accepts() — the value a database validation rule checks", () => {
     describe("text, varchar and citext — any well-formed string without NUL", () => {
         const textTypes: string[] = ["text", "varchar", "citext"];
 
@@ -295,6 +300,186 @@ describe("ColumnValueDomain", () => {
             for (const value of ["1", 1, 1n, true])
             {
                 expect(ColumnValueDomain.accepts(value, sqlType, "none")).toBe(false);
+            }
+        });
+    });
+});
+
+describe("ColumnValueDomain.judgeKeyInput() — a finder's key cell, as the server reads it", () => {
+    const integerTypes: string[] = ["int2", "int4", "serial", "int8", "bigserial"];
+    const textTypes: string[] = ["text", "varchar", "citext"];
+
+    describe("integer keys — PostgreSQL's integer input rules", () => {
+        test.each(integerTypes)("%s reads every spelling the server reads, with no canonical form", (sqlType: string) => {
+            const readableCells: unknown[] = [
+                "1",
+                "01",                   // leading zeros
+                "+1",                   // a plus sign
+                "-1",
+                "-0",
+                "0",
+                " 1",                   // whitespace before
+                "1 ",                   // and after
+                "\t\n\v\f\r 7 \r\n",    // every character C's isspace() reads as whitespace
+                "0x1F",                 // hexadecimal, either case
+                "0X1f",
+                "0o17",                 // octal
+                "0b101",                // binary
+                "1_000",                // an underscore between digits
+                "0x_1F",                // after a prefix, an underscore may come first
+                "-0x10",
+                1,
+                -0,                     // String(-0) is "0"
+                7n,
+            ];
+
+            expect("\v".charCodeAt(0)).toBe(0x0B);
+            expect("\f".charCodeAt(0)).toBe(0x0C);
+
+            for (const cell of readableCells)
+            {
+                expect(ColumnValueDomain.judgeKeyInput(cell, sqlType)).toBe("readable");
+            }
+        });
+
+        test.each(integerTypes)("%s refuses what the server refuses: no digits, fractions, exponents, stray characters and misplaced underscores", (sqlType: string) => {
+            const unreadableCells: unknown[] = [
+                "",
+                "   ",
+                "-",
+                "+",
+                "+-1",
+                "- 1",                  // whitespace between the sign and the digits
+                "1 2",                  // whitespace between digits
+                "1.0",
+                "1.5",
+                "1e3",
+                "abc",
+                "12abc",
+                "_1",                   // an underscore before the first decimal digit
+                "1_",                   // and one with no digit after it
+                "1__0",
+                "0x",                   // a prefix with no digits
+                "0x1_",
+                "0x__1",
+                "0b2",
+                "0o8",
+                "0xg",
+                "00x10",                // a prefix must open the number
+                "١٢",                   // Arabic-Indic digits are not ASCII digits
+                "1 ",                   // a no-break space is not whitespace to the server
+                "1\u0000",              // NUL
+                "\uD800",               // a lone surrogate
+                1.5,
+                Number.NaN,             // String() gives "NaN"
+                Number.POSITIVE_INFINITY,
+                1e21,                   // String() gives "1e+21"
+                0.1 + 0.2,
+                true,
+                false,
+            ];
+
+            expect(" ".codePointAt(0)).toBe(0xA0);
+            expect(String(1e21)).toBe("1e+21");
+
+            for (const cell of unreadableCells)
+            {
+                expect(ColumnValueDomain.judgeKeyInput(cell, sqlType)).toBe("unreadable");
+            }
+        });
+
+        test("int2 reads its own range only: both bounds, but not one past either", () => {
+            expect(ColumnValueDomain.judgeKeyInput("-32768", "int2")).toBe("readable");
+            expect(ColumnValueDomain.judgeKeyInput(32_767, "int2")).toBe("readable");
+            expect(ColumnValueDomain.judgeKeyInput("0x7FFF", "int2")).toBe("readable");
+            expect(ColumnValueDomain.judgeKeyInput("32768", "int2")).toBe("unreadable");
+            expect(ColumnValueDomain.judgeKeyInput(-32_769, "int2")).toBe("unreadable");
+            expect(ColumnValueDomain.judgeKeyInput("0x8000", "int2")).toBe("unreadable");
+        });
+
+        test.each(["int4", "serial"])("%s reads its own range only, and a number past 2^53 overflows it", (sqlType: string) => {
+            expect(ColumnValueDomain.judgeKeyInput("-2147483648", sqlType)).toBe("readable");
+            expect(ColumnValueDomain.judgeKeyInput("2147483647", sqlType)).toBe("readable");
+            expect(ColumnValueDomain.judgeKeyInput("-0x80000000", sqlType)).toBe("readable");
+            expect(ColumnValueDomain.judgeKeyInput("2147483648", sqlType)).toBe("unreadable");
+            expect(ColumnValueDomain.judgeKeyInput("0x80000000", sqlType)).toBe("unreadable");
+            expect(ColumnValueDomain.judgeKeyInput(2 ** 53, sqlType)).toBe("unreadable");
+        });
+
+        test.each(["int8", "bigserial"])("%s reads its own range only, in every base, compared as bigints", (sqlType: string) => {
+            const twoToThe63InBinary = `0b1${"0".repeat(63)}`;
+
+            expect(ColumnValueDomain.judgeKeyInput("9223372036854775807", sqlType)).toBe("readable");
+            expect(ColumnValueDomain.judgeKeyInput("-9223372036854775808", sqlType)).toBe("readable");
+            expect(ColumnValueDomain.judgeKeyInput(9_223_372_036_854_775_807n, sqlType)).toBe("readable");
+            expect(ColumnValueDomain.judgeKeyInput("-0x8000000000000000", sqlType)).toBe("readable");
+            expect(ColumnValueDomain.judgeKeyInput(`-${twoToThe63InBinary}`, sqlType)).toBe("readable");
+            expect(ColumnValueDomain.judgeKeyInput("-0o1000000000000000000000", sqlType)).toBe("readable");
+            // 2^53 has lost no precision as a number, and the server reads its text.
+            expect(ColumnValueDomain.judgeKeyInput(2 ** 53, sqlType)).toBe("readable");
+
+            expect(ColumnValueDomain.judgeKeyInput("9223372036854775808", sqlType)).toBe("unreadable");
+            expect(ColumnValueDomain.judgeKeyInput("-9223372036854775809", sqlType)).toBe("unreadable");
+            expect(ColumnValueDomain.judgeKeyInput(9_223_372_036_854_775_808n, sqlType)).toBe("unreadable");
+            expect(ColumnValueDomain.judgeKeyInput("0x8000000000000000", sqlType)).toBe("unreadable");
+            expect(ColumnValueDomain.judgeKeyInput(twoToThe63InBinary, sqlType)).toBe("unreadable");
+            expect(ColumnValueDomain.judgeKeyInput("0o1000000000000000000000", sqlType)).toBe("unreadable");
+        });
+
+        test.each(integerTypes)("%s reads past a million leading zeros and refuses a million digits, in one pass each", (sqlType: string) => {
+            const millionZeros = "0".repeat(1_000_000);
+
+            expect(ColumnValueDomain.judgeKeyInput(`${millionZeros}7`, sqlType)).toBe("readable");
+            expect(ColumnValueDomain.judgeKeyInput(`0x${millionZeros}7`, sqlType)).toBe("readable");
+            expect(ColumnValueDomain.judgeKeyInput("9".repeat(1_000_000), sqlType)).toBe("unreadable");
+            expect(ColumnValueDomain.judgeKeyInput(`${"1_".repeat(500_000)}1`, sqlType)).toBe("unreadable");
+        });
+    });
+
+    describe("uuid keys — the uuid_in grammar", () => {
+        test("reads every spelling the server reads: case, braces, and hyphens after any group of four", () => {
+            for (const cell of [CANONICAL_UUID, CANONICAL_UUID.toUpperCase(), `{${CANONICAL_UUID}}`, "a0eebc999c0b4ef8bb6d6bb9bd380a11", "a0ee-bc99-9c0b-4ef8-bb6d-6bb9-bd38-0a11"])
+            {
+                expect(ColumnValueDomain.judgeKeyInput(cell, "uuid")).toBe("readable");
+            }
+        });
+
+        test("refuses anything else: a number, surrounding whitespace, unmatched braces, NUL and a lone surrogate", () => {
+            for (const cell of [5, 5n, "", ` ${CANONICAL_UUID}`, `{${CANONICAL_UUID}`, CANONICAL_UUID.slice(0, -1), `${CANONICAL_UUID}\u0000`, `${CANONICAL_UUID.slice(0, -1)}\uD800`, "not-a-uuid"])
+            {
+                expect(ColumnValueDomain.judgeKeyInput(cell, "uuid")).toBe("unreadable");
+            }
+        });
+    });
+
+    describe("text keys — matched as written, refused only for what no text column can store", () => {
+        test.each(textTypes)("%s reads any string, number or boolean as the text the driver sends", (sqlType: string) => {
+            for (const cell of ["", "01", " 1", "\u{1F642}", "é", "x".repeat(1_000_000), 5, -0, 5n, true])
+            {
+                expect(ColumnValueDomain.judgeKeyInput(cell, sqlType)).toBe("readable");
+            }
+        });
+
+        test.each(textTypes)("%s refuses NUL and a lone surrogate", (sqlType: string) => {
+            for (const cell of ["a\u0000b", "\u0000", "\uD800", "cut \uD83D", "\uDC00\uD800"])
+            {
+                expect(ColumnValueDomain.judgeKeyInput(cell, sqlType)).toBe("unreadable");
+            }
+        });
+    });
+
+    describe("what the judge does not model is unjudged, so the server decides", () => {
+        test.each(["numeric", "timestamptz", "bytea", "bool", "bpchar", "jsonb", ""])("a key column of type '%s'", (sqlType: string) => {
+            for (const cell of ["1", "abc", 1, 1.5, 1n, true])
+            {
+                expect(ColumnValueDomain.judgeKeyInput(cell, sqlType)).toBe("unjudged");
+            }
+        });
+
+        test.each([...integerTypes, ...textTypes, "uuid"])("a cell of a kind the driver does not send as plain text, for %s", (sqlType: string) => {
+            for (const cell of [null, undefined, new Date(0), new Uint8Array([1]), { id: 1 }, [1], Symbol("key")])
+            {
+                expect(ColumnValueDomain.judgeKeyInput(cell, sqlType)).toBe("unjudged");
             }
         });
     });

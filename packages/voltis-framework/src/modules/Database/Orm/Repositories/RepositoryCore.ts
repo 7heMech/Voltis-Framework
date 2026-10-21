@@ -18,6 +18,7 @@ import type { FindOrFailOptions } from "@voltis/modules/Database/Orm/Types/FindO
 import type { KeyFinderOperation } from "@voltis/modules/Database/Orm/Types/KeyFinderOperation";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
+import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { RepositoryKey } from "@voltis/modules/Database/Orm/Types/RepositoryKey";
 import type { ObjectBinding } from "@voltis/modules/Database/Orm/Types/ObjectBinding";
 import type { RepositoryQueryState } from "@voltis/modules/Database/Orm/Types/RepositoryQueryState";
@@ -145,6 +146,9 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      * the request's identity map first, when the request already holds
      * the row — on a table with the `softDeletes` option, unless the
      * object it holds is retired and this view leaves retired rows out.
+     * A key the server cannot read as its column's type — an integer out
+     * of range, a malformed uuid — is one no row has, so it is `null`
+     * without a query; every key the server reads is sent as written.
      */
     public async find(key: RepositoryKey<TableType>): Promise<EntityType | null>
     {
@@ -156,7 +160,9 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     /**
      * The object for this key, or the error for none: the per-call
      * `notFound` first, then the repository's `notFoundError()`, whose
-     * default is `EntityNotFoundError`.
+     * default is `EntityNotFoundError`. A key the server cannot read as
+     * its column's type is one no row has, so the error is thrown
+     * without a query.
      */
     public async findOrFail(key: RepositoryKey<TableType>, options: FindOrFailOptions = {}): Promise<EntityType>
     {
@@ -172,7 +178,8 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
 
     /**
      * The objects for these keys in one query, ordered by key. Keys no row
-     * has are skipped.
+     * has are skipped, keys the server cannot read as their column's type
+     * among them, which are left out of the query.
      */
     public async findMany(keys: readonly RepositoryKey<TableType>[]): Promise<readonly EntityType[]>
     {
@@ -183,9 +190,17 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
             return [];
         }
 
-        const recordedKeys = keys.map((key) => this.keyMatcher.keyFromArgument(key, "findMany()"));
+        const readableKeys = keys
+            .map((key) => this.keyMatcher.keyFromArgument(key, "findMany()"))
+            .filter((recordedKey) => this.keyMatcher.isReadableKey(recordedKey));
+
+        if (readableKeys.length === 0)
+        {
+            return [];
+        }
+
         const rows = await this.selectRows()
-            .where(this.keyMatcher.whereAnyKey(recordedKeys))
+            .where(this.keyMatcher.whereAnyKey(readableKeys))
             .orderBy(...this.keyMatcher.orderByKey())
             .get();
 
@@ -496,6 +511,15 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     {
         const recordedKey = this.keyMatcher.keyFromArgument(key, operation);
         const state = getGlobalUnitOfWorkEngine().stateForReading(operation);
+
+        if (this.keyMatcher.isReadableKey(recordedKey) === false)
+        {
+            // No row holds a key the server cannot read, and sending one
+            // would fail the statement — inside a transaction, the whole
+            // transaction — so the lookup ends here, having sent nothing.
+            return { outcome: "missing", statementText: this.lookupStatementText(recordedKey) };
+        }
+
         const heldEntry = state?.identityMap.findEntry(this.binding, recordedKey.normalised) ?? null;
 
         if (heldEntry !== null && this.readsRowRetired(heldEntry.record.isRetired))
@@ -519,6 +543,25 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
         const [entity] = await reader.hydrate([row], operation);
 
         return { outcome: "found", entity: entity as EntityType };
+    }
+
+    /**
+     * The text of the statement a lookup by `key` sends, for the
+     * not-found error of a lookup that sent none. The text holds the
+     * key's placeholder, never its value, so a lone surrogate, which the
+     * builder refuses to bind, is made well-formed for the text alone.
+     */
+    private lookupStatementText(key: RecordedKey): string
+    {
+        const textOnlyCells = Object.fromEntries(
+            Object.entries(key.cells).map(([keyPropertyName, cell]) => [keyPropertyName, typeof cell === "string" ? cell.toWellFormed() : cell])
+        );
+
+        return this.selectRows()
+            .where(this.keyMatcher.whereKey({ cells: textOnlyCells, normalised: key.normalised }))
+            .limit(1)
+            .toSql()
+            .text;
     }
 
     /**

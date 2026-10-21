@@ -45,8 +45,10 @@ export class EntityIdentityProtocol
     }
 
     /**
-     * Assigns `id` to a carrier whose identity is pending. A numeric id
-     * that is not a safe integer throws `InvalidEntityKeyError`.
+     * Assigns `id` to a carrier whose identity is pending. An id
+     * `Identity.of()` refuses, a numeric one that is not a safe integer
+     * or a string holding a lone surrogate, throws
+     * `InvalidEntityKeyError`.
      */
     public static assign(carrier: EntityIdentityCarrier, id: EntityKey): void
     {

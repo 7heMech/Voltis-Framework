@@ -286,6 +286,7 @@ await RequestScope.run(
         requestScopedInstanceStore: container.createRequestScopedInstanceStore(),
         channel: RequestScopeChannel.OUT_OF_BAND,
         channelContext: {},
+        parentFrame: null,
     },
     async () => {
         // Visit.current() resolves against this frame's store; two reads
@@ -403,6 +404,7 @@ test('the visit token is stable within one scope', async () => {
             requestScopedInstanceStore: container.createRequestScopedInstanceStore(),
             channel: RequestScopeChannel.TEST,
             channelContext: {},
+            parentFrame: null,
         },
         async () => {
             expect(await Visit.token()).toBe(await Visit.token());

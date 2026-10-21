@@ -71,7 +71,7 @@ function httpContextWithRoute(routeName: string | null): Context
 function inFrame<ReturnType>(channel: RequestScopeChannel, channelContext: object, work: () => ReturnType): ReturnType
 {
     return RequestScope.run(
-        { requestScopedInstanceStore: new RequestScopedInstanceStore(), channel, channelContext },
+        { requestScopedInstanceStore: new RequestScopedInstanceStore(), channel, channelContext, parentFrame: null },
         work
     );
 }

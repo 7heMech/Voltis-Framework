@@ -17,8 +17,10 @@ export { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/Sl
 
 // The request-scope layer sits beside it: RequestScopedServiceSlot is the
 // per-request facade primitive (bound a token + container recipe, resolved
-// through the active frame), and RequestScope.run(...) is how tests and
-// out-of-band work (queue jobs, scheduled tasks) open a frame of their own.
+// through the active frame); container.runInScope(...) is how out-of-band
+// work (scripts, scheduled tasks, warm-ups) runs in a scope of its own,
+// ended with the work's outcome; and RequestScope.run(...) is the low-level
+// primitive tests open a frame with, leaving the store's disposal to them.
 // RequestScopedInstanceStore is exported as a TYPE only —
 // container.createRequestScopedInstanceStore() is the sanctioned way to
 // obtain one.

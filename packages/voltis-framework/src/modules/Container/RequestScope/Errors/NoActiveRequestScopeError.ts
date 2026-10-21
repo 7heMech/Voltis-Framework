@@ -17,9 +17,9 @@ export class NoActiveRequestScopeError extends Error
         super(
             `${options.accessDescription} was called outside an active request scope. ` +
             "Request-scoped services are only reachable while a request or console command is being " +
-            "handled — the kernel opens the scope and ends it when the request settles. From tests, " +
-            "queue jobs, or other out-of-band work, wrap the call in RequestScope.run(...) with a fresh " +
-            "store from container.createRequestScopedInstanceStore()."
+            "handled — the kernel opens the scope and ends it when the request settles. Run out-of-band " +
+            "work — a script, a scheduled task, a warm-up — through container.runInScope(...), which opens " +
+            "a scope of its own and ends it when the work settles."
         );
         this.name = "NoActiveRequestScopeError";
         this.accessDescription = options.accessDescription;

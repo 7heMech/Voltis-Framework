@@ -24,13 +24,19 @@ export class Identity<IdType extends EntityKey>
 
     /**
      * An identity whose id is known now. A numeric id must be a safe
-     * integer, else {@link InvalidEntityKeyError}.
+     * integer, and a string id well-formed UTF-16, with no lone
+     * surrogate; else {@link InvalidEntityKeyError}.
      */
     public static of<IdType extends EntityKey>(id: IdType): Identity<IdType>
     {
         if (typeof id === "number" && Number.isSafeInteger(id) === false)
         {
-            throw new InvalidEntityKeyError();
+            throw new InvalidEntityKeyError("unsafe-integer");
+        }
+
+        if (typeof id === "string" && id.isWellFormed() === false)
+        {
+            throw new InvalidEntityKeyError("lone-surrogate");
         }
 
         return new Identity<IdType>({ state: "assigned", id });

@@ -277,23 +277,28 @@ export class ConsoleKernel
 
         // No store means no scope, for either reason — the bootless tier
         // has no container, and a command declaring runsInRequestScope
-        // false opts out. The invocation runs frameless, and
-        // request-scoped reads inside it fail loud with their
-        // no-active-scope error.
+        // false opts out. The invocation runs frameless, outside any
+        // frame it inherited — an HTTP handler or a command calling it
+        // in-process runs in one — and request-scoped reads inside it
+        // fail loud with their no-active-scope error.
         if (requestScopedInstanceStore === null)
         {
-            return await this.invokeWithinRequestScope(resolvedCommand, input, context, null);
+            return await RequestScope.runOutside(() => this.invokeWithinRequestScope(resolvedCommand, input, context, null));
         }
 
         // One command invocation is the console channel's "request": the
         // frame spans the command handler and its exception chain, so both
         // can reach the per-invocation store and this CommandContext
-        // ambiently, exactly as HTTP handlers reach theirs.
+        // ambiently, exactly as HTTP handlers reach theirs. Called
+        // in-process, the command belongs to its caller's request, so its
+        // frame names the caller's as its parent; from the command line
+        // there is none.
         return await RequestScope.run(
             {
                 requestScopedInstanceStore: requestScopedInstanceStore,
                 channel: RequestScopeChannel.CONSOLE,
                 channelContext: context,
+                parentFrame: RequestScope.currentFrame(),
             },
             () => this.invokeWithinRequestScope(resolvedCommand, input, context, requestScopedInstanceStore)
         );

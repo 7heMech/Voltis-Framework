@@ -1,6 +1,7 @@
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 
 export type TestRequestScopeOptions = {
     /** Stands in for the channel context; defaults to an empty object. */
@@ -12,6 +13,13 @@ export type TestRequestScopeOptions = {
      * fresh store per call.
      */
     readonly store?: RequestScopedInstanceStore;
+
+    /**
+     * The frame this one is opened in, as part of one request, as an
+     * in-process command's frame names its caller's; defaults to `null`,
+     * a frame that starts a request of its own.
+     */
+    readonly parentFrame?: RequestScopeFrame | null;
 };
 
 /**
@@ -32,6 +40,7 @@ export function runInTestRequestScope<ReturnType>(
             requestScopedInstanceStore: options.store ?? new RequestScopedInstanceStore(),
             channel: RequestScopeChannel.TEST,
             channelContext: options.channelContext ?? {},
+            parentFrame: options.parentFrame ?? null,
         },
         callback
     );

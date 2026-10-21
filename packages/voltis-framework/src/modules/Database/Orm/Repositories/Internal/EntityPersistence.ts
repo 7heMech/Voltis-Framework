@@ -38,7 +38,11 @@ type ObjectIdentity =
  * after its INSERT.
  *
  * - Its write shape is what its mapping (`toRow()`) returns, with its id
- *   in the key column of a one-column key.
+ *   in the key column of a one-column key. A mapping that returns a
+ *   property its table does not declare is refused whenever the unit
+ *   of work reads the shape: when a loaded entity is tracked, and at
+ *   every commit that plans it. So a misspelt column fails on the
+ *   mapping's first use, rather than only when its value changes.
  * - Its key is its id for a one-column key, or, for a composite key, the
  *   key cells its mapping returns.
  * - A new entity whose id is pending is inserted without one, and takes
@@ -63,6 +67,7 @@ export class EntityPersistence
     private readonly repositoryName: string;
     private readonly mappedWriteShapeOf: (entity: object) => WriteShape;
     private readonly idColumn: IdColumn;
+    private readonly declaredPropertyNames: ReadonlySet<string>;
 
     public constructor(
         table: AnyTable,
@@ -82,12 +87,13 @@ export class EntityPersistence
         this.idColumn = onlyKeyPropertyName !== undefined && laterKeyPropertyNames.length === 0
             ? { kind: "single", propertyName: onlyKeyPropertyName }
             : { kind: "composite" };
+        this.declaredPropertyNames = new Set(table.$definition.columns.map((column) => column.propertyName));
     }
 
     /** What the entity's mapping returns, with its id in a one-column key. */
     public readWriteShape(entity: object): WriteShape
     {
-        const writeShape: Record<string, DatabaseValue> = { ...this.mappedWriteShapeOf(entity) };
+        const writeShape: Record<string, DatabaseValue> = { ...this.declaredMappedWriteShape(entity) };
         const identity = this.identityOf(entity);
 
         if (this.idColumn.kind === "single" && identity.state === "assigned")
@@ -114,7 +120,7 @@ export class EntityPersistence
                 : null;
         }
 
-        return this.keyMatcher.readKey(this.mappedWriteShapeOf(entity));
+        return this.keyMatcher.readKey(this.declaredMappedWriteShape(entity));
     }
 
     /** The key columns whose value the entity no longer holds as loaded. */
@@ -248,6 +254,33 @@ export class EntityPersistence
             undo: () => undefined,
             storedWriteShape: plannedWriteShape,
         };
+    }
+
+    /**
+     * What the entity's mapping returns, refused when it holds a property
+     * the table does not declare as a column. Such a property would
+     * otherwise ride along unseen while its value stayed the same, and
+     * fail only when an INSERT or a changed value sent it. The refusal
+     * names the property, which is code, never a value.
+     */
+    private declaredMappedWriteShape(entity: object): WriteShape
+    {
+        const mappedWriteShape = this.mappedWriteShapeOf(entity);
+
+        for (const propertyName of Object.keys(mappedWriteShape))
+        {
+            if (this.declaredPropertyNames.has(propertyName) === false)
+            {
+                throw new RepositoryDefinitionError(
+                    this.repositoryName,
+                    `the mapping of ${this.describe(entity)} returns '${propertyName}', which its table does not ` +
+                    `declare as a column. Return only the table's declared columns from toRow(), by the property ` +
+                    `names the table declares them under.`
+                );
+            }
+        }
+
+        return mappedWriteShape;
     }
 
     private identityOf(entity: object): ObjectIdentity

@@ -8,6 +8,7 @@ import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamIdleTimeoutError";
 import { archive, notes, teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
@@ -373,6 +374,31 @@ describe("pooled streams through the wired connection", () => {
             )).toBe(true);
             expect(harness.readConnections[0].openedCursors[0].isClosed).toBe(true);
             expect(harness.connection.stats().read).toMatchObject({ inUse: 0, idle: 1 });
+        });
+
+        test("a stream a command called in-process leaves open is closed when the command's scope ends, while its caller's runs on", async () => {
+            captureLogs();
+            const harness = buildHarness();
+            const commandStore = new RequestScopedInstanceStore();
+
+            await runInTestRequestScope(async () => {
+                // The command's frame names its caller's as its parent, as
+                // the console kernel's does for an in-process call.
+                await runInTestRequestScope(
+                    async () => {
+                        await streamOver(harness.connection).next();
+                    },
+                    { store: commandStore, parentFrame: RequestScope.currentFrame() }
+                );
+
+                commandStore.dispose({ outcome: "completed" });
+                await Promise.resolve();
+                await Promise.resolve();
+
+                expect(harness.readConnections[0].openedCursors[0].isClosed).toBe(true);
+                expect(harness.connection.stats().read).toMatchObject({ inUse: 0, idle: 1 });
+                expect(RequestScope.hasActiveFrame()).toBe(true);
+            });
         });
     });
 

@@ -171,6 +171,30 @@ class ExplodingScopedCommand extends Command
     }
 }
 
+/** An opted-out command that throws, called in-process to see where its failure goes. */
+class ExplodingOptedOutCommand extends Command
+{
+    public static readonly signature = defineSignature("scope:explode-opted-out");
+
+    public static override readonly runsInRequestScope: boolean = false;
+
+    public handle(): void
+    {
+        throw new OptedOutProbeError("opted-out probe boom");
+    }
+}
+
+class OptedOutProbeError extends Error
+{
+    public static readonly displayName: string = "OptedOutProbeError";
+
+    public constructor(message: string)
+    {
+        super(message);
+        this.name = "OptedOutProbeError";
+    }
+}
+
 let frameSeenByExceptionHandler: RequestScopeFrame | null = null;
 let scopeWasLiveInExceptionHandler: boolean | null = null;
 const sessionsSeenByExceptionHandler: ScopedSession[] = [];
@@ -521,6 +545,7 @@ describe("ConsoleKernel request scope (integration)", () => {
             requestScopedInstanceStore: container.createRequestScopedInstanceStore(),
             channel: RequestScopeChannel.HTTP,
             channelContext: {},
+            parentFrame: null,
         };
 
         const captured = CapturedConsoleStreams.create();
@@ -540,5 +565,97 @@ describe("ConsoleKernel request scope (integration)", () => {
             expect(restoredFrame).toBe(outerFrame);
             expect(restoredFrame.requestScopedInstanceStore).toBe(outerFrame.requestScopedInstanceStore);
         });
+    });
+
+    test("a command called in-process opens a frame of its own, with its own store, whose parent is its caller's frame", async () => {
+        // One request: the command keeps its own store, and so its own
+        // unit of work, while what the request shares reads the chain.
+        const container = createTestServiceContainer();
+        const outerFrame: RequestScopeFrame = {
+            requestScopedInstanceStore: container.createRequestScopedInstanceStore(),
+            channel: RequestScopeChannel.HTTP,
+            channelContext: {},
+            parentFrame: null,
+        };
+
+        const captured = CapturedConsoleStreams.create();
+        const kernel = createKernelWith(captured.streams, {
+            serviceContainer: container,
+            explicitCommands: [ScopeProbeCommand],
+        });
+
+        await RequestScope.run(outerFrame, async () => {
+            expect(await kernel.handle(["scope:probe"])).toBe(0);
+        });
+
+        const frameSeenByCommand = ScopeProbeCommand.observedFrames[0] ?? null;
+
+        expect(frameSeenByCommand?.parentFrame).toBe(outerFrame);
+        expect(frameSeenByCommand?.requestScopedInstanceStore).not.toBe(outerFrame.requestScopedInstanceStore);
+    });
+
+    test("a command run with no frame around it starts a request of its own: its frame has no parent", async () => {
+        const container = createTestServiceContainer();
+        const captured = CapturedConsoleStreams.create();
+        const kernel = createKernelWith(captured.streams, {
+            serviceContainer: container,
+            explicitCommands: [ScopeProbeCommand],
+        });
+
+        expect(await kernel.handle(["scope:probe"])).toBe(0);
+        expect(ScopeProbeCommand.observedFrames[0]?.parentFrame).toBeNull();
+    });
+
+    // Regression: a command declaring runsInRequestScope = false opened no
+    // frame of its own, so called in-process it ran in its caller's frame
+    // and could stage into the caller's unit of work.
+    test("a runsInRequestScope = false command called in-process runs outside any frame, its caller's included", async () => {
+        const container = createTestServiceContainer();
+        const outerFrame: RequestScopeFrame = {
+            requestScopedInstanceStore: container.createRequestScopedInstanceStore(),
+            channel: RequestScopeChannel.HTTP,
+            channelContext: {},
+            parentFrame: null,
+        };
+
+        const captured = CapturedConsoleStreams.create();
+        const kernel = createKernelWith(captured.streams, {
+            serviceContainer: container,
+            explicitCommands: [LongRunningProbeCommand],
+        });
+
+        await RequestScope.run(outerFrame, async () => {
+            expect(await kernel.handle(["scope:long-running"])).toBe(0);
+            // The caller's frame is its own again once the command returns.
+            expect(RequestScope.currentFrame()).toBe(outerFrame);
+        });
+
+        expect(LongRunningProbeCommand.observedFrames).toEqual([null]);
+        expect(LongRunningProbeCommand.observedLiveScopes).toEqual([false]);
+    });
+
+    test("a runsInRequestScope = false command that throws, called in-process, comes back as an exit code, never as a throw into its caller", async () => {
+        const container = createTestServiceContainer();
+        const outerFrame: RequestScopeFrame = {
+            requestScopedInstanceStore: container.createRequestScopedInstanceStore(),
+            channel: RequestScopeChannel.HTTP,
+            channelContext: {},
+            parentFrame: null,
+        };
+
+        const captured = CapturedConsoleStreams.create();
+        const kernel = createKernelWith(captured.streams, {
+            serviceContainer: container,
+            explicitCommands: [ExplodingOptedOutCommand],
+        });
+
+        const exitCode = await RequestScope.run(outerFrame, async () => await kernel.handle(["scope:explode-opted-out"]));
+
+        // With no store of its own, the command's failure meets the
+        // framework's default rendering, which reports it and returns 1.
+        expect(exitCode).toBe(1);
+        expect(captured.stderr()).toContain("opted-out probe boom");
+        // The caller's store is untouched: its outcome is its own to record.
+        expect(outerFrame.requestScopedInstanceStore.isDisposed).toBe(false);
     });
 });
