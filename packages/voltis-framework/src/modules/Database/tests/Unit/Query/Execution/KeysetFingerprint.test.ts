@@ -3,7 +3,11 @@ import { describe, expect, test } from "bun:test";
 import { KeysetFingerprint } from "@voltis/modules/Database/Query/Execution/Internal/KeysetFingerprint";
 import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
 import { alias } from "@voltis/modules/Database/Schema/Helpers/alias";
-import { archive, teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
+import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
+import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
+import { table } from "@voltis/modules/Database/Schema/Helpers/table";
+import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { archive, authors, teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
 import type { OrderItemNode } from "@voltis/modules/Database/Query/Ast/ProjectionNode";
 import type { SelectStatementNode, SetOperationNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
@@ -98,6 +102,28 @@ describe("KeysetFingerprint", () => {
 
             expect(tenantA).not.toBe(tenantB);
             expect(tenantA).not.toBe(unscoped);
+        });
+
+        test("adopting the softDeletes option, so a table's cursors stop resuming once its retired rows are hidden", () => {
+            // The same table and columns, declared before the option was
+            // set: its walk read the retired rows its cursors point past.
+            const authorsBeforeTheOption = table("authors", { id: serial().primaryKey(), name: text(), ...softDeletes() });
+
+            const before = fingerprintOf(builders.from(authorsBeforeTheOption).node, [authorsBeforeTheOption.id.asc().node]);
+            const after = fingerprintOf(builders.from(authors).node, [authors.id.asc().node]);
+
+            expect(before).not.toBe(after);
+        });
+
+        test("withTrashed() and onlyTrashed(), each reading other rows than the filtered walk", () => {
+            const ordering: readonly OrderItemNode[] = [authors.id.asc().node];
+            const fingerprints = [
+                builders.from(authors).node,
+                builders.from(authors).withTrashed().node,
+                builders.from(authors).onlyTrashed().node,
+            ].map((node) => fingerprintOf(node, ordering));
+
+            expect(new Set(fingerprints).size).toBe(3);
         });
 
         test("Regression: another TABLE under the same alias — the alias alone never identified the source", () => {

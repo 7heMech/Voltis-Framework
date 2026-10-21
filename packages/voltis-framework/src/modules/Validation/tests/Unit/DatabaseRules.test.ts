@@ -23,6 +23,7 @@ import {
     badges,
     ledgerEntries,
     reports,
+    subscribers,
     teams,
     warehouseRows,
 } from "@voltis/modules/Testing/Internal/Database/ValidationRuleTestSchema";
@@ -215,6 +216,49 @@ describe("the database validation rules", () => {
                 "select exists (select \"accounts\".\"email\" as \"email\" from \"accounts\" " +
                 "where \"accounts\".\"email\" = $1 and \"accounts\".\"deleted_at\" is null) as \"c0\""
             );
+        });
+
+        test("unique() over a table with the softDeletes option counts its retired rows too, as the table's unique index does", async () => {
+            const database = bindDatabase();
+
+            await v.schema({ email: v.string().unique(subscribers.email) }).validateWithoutThrow({ email: FREE_EMAIL });
+
+            expect(database.checks().map((check) => check.text)).toEqual([
+                "select exists (select \"subscribers\".\"email\" as \"email\" from \"subscribers\" where \"subscribers\".\"email\" = $1) as \"c0\"",
+            ]);
+        });
+
+        test("exists() over the same table keeps the read filter: a retired row is gone, so it names nothing that exists", async () => {
+            const database = bindDatabase();
+
+            await v.schema({ email: v.string().exists(subscribers.email) }).validateWithoutThrow({ email: FREE_EMAIL });
+
+            expect(database.checks().map((check) => check.text)).toEqual([
+                "select exists (select \"subscribers\".\"email\" as \"email\" from \"subscribers\" " +
+                "where \"subscribers\".\"email\" = $1 and \"subscribers\".\"deleted_at\" is null) as \"c0\"",
+            ]);
+        });
+
+        test("a rule's where narrows either check, and the read filter still follows the rule", async () => {
+            const database = bindDatabase();
+
+            await v.schema({
+                taken: v.string().unique(subscribers.email, { where: subscribers.status.eq("active") }),
+                known: v.string().exists(subscribers.email, { where: subscribers.status.eq("active") }),
+            }).validateWithoutThrow({ taken: FREE_EMAIL, known: FREE_EMAIL });
+
+            expect(database.checks().map((check) => [check.text, check.parameters])).toEqual([
+                [
+                    "select exists (select \"subscribers\".\"email\" as \"email\" from \"subscribers\" " +
+                    "where \"subscribers\".\"email\" = $1 and \"subscribers\".\"status\" = $2) as \"c0\"",
+                    [FREE_EMAIL, "active"],
+                ],
+                [
+                    "select exists (select \"subscribers\".\"email\" as \"email\" from \"subscribers\" " +
+                    "where \"subscribers\".\"email\" = $1 and \"subscribers\".\"status\" = $2 and \"subscribers\".\"deleted_at\" is null) as \"c0\"",
+                    [FREE_EMAIL, "active"],
+                ],
+            ]);
         });
 
         test("a correlated subquery over the checked table passes the where check, reporting only its outer alias", async () => {
