@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { runInNewContext } from "node:vm";
 
 import { JsonCycleLocator } from "@voltis/modules/Http/Json/JsonCycleLocator";
 import type { JsonCycle } from "@voltis/modules/Http/Json/Types/JsonCycle";
@@ -330,6 +331,35 @@ describe("JsonCycleLocator", () => {
             expect(JsonCycleLocator.findCycle(root)).toBeNull();
         });
 
+        test.each([
+            ["Number", Number.prototype],
+            ["String", String.prototype],
+            ["Boolean", Boolean.prototype],
+            ["BigInt", BigInt.prototype],
+        ] as const)("an object that only inherits %s's prototype holds no primitive, so it is walked as the object it is and a cycle through it is named", (_, wrapperPrototype) => {
+            const lookalike = Object.create(wrapperPrototype) as Node;
+            lookalike["self"] = lookalike;
+
+            expect(stringifyRefuses({ lookalike })).toBe(true);
+            expect(cycleIn({ lookalike })).toEqual({ path: "$.lookalike.self", referencedPath: "$.lookalike" });
+        });
+
+        test.each([
+            ["number", "new Number(5)", false],
+            ["string, whose indices are keys of its own", "new String('ab')", false],
+            ["boolean", "new Boolean(true)", false],
+            ["BigInt, which the serialisation then refuses", "Object(5n)", true],
+        ] as const)("a boxed %s made in another realm is unwrapped as the serialisation unwraps it, so a property hung on it is never walked", (_, boxedSource, serialisationRefuses) => {
+            const root: Node = {};
+            const foreignBox = Object.assign(runInNewContext(boxedSource) as object, { back: root });
+            root["box"] = foreignBox;
+
+            // Another realm's objects inherit another realm's Object.prototype.
+            expect(foreignBox instanceof Object).toBe(false);
+            expect(stringifyRefuses(root)).toBe(serialisationRefuses);
+            expect(JsonCycleLocator.findCycle(root)).toBeNull();
+        });
+
         test("a Map or a Set is written as {}, so a cycle inside one is never walked", () => {
             const root: Node = {};
             root["lookup"] = new Map([["self", root]]);
@@ -497,8 +527,9 @@ describe("JsonCycleLocator", () => {
 
             // Regression: a walk that copies the whole path into each
             // frame is quadratic in the depth, seconds and gigabytes at
-            // this one; one segment per frame takes milliseconds, so the
-            // bound leaves a wide margin for a loaded machine.
+            // this one; one segment per frame takes a tenth of a second
+            // or less, so the bound leaves a wide margin for a loaded
+            // machine.
             expect(performance.now() - startedAt).toBeLessThan(1_000);
             expect(path).toBe(`$${".n".repeat(12)}\u2026${".n".repeat(11)}.back`);
             expect(referencedPath).toBe("$");

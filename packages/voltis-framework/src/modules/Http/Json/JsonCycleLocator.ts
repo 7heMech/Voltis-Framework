@@ -8,9 +8,10 @@ import type { JsonCycleFrame } from "@voltis/modules/Http/Json/Types/JsonCycleFr
  * It takes the serialisation's own steps, in its order: each property
  * read once; `toJSON(key)` called on any object, function or BigInt
  * that has one; an object's own enumerable string keys listed, or an
- * array's indices counted to its length; a boxed number or string
- * coerced as the serialisation coerces it, and a boxed boolean read as
- * its value; functions, symbols and `undefined` dropped. And it stops
+ * array's indices counted to its length; a boxed primitive told by the
+ * primitive it holds, never by its prototype, a number or string then
+ * coerced as the serialisation coerces it and a boolean read as its
+ * value; functions, symbols and `undefined` dropped. And it stops
  * where the serialisation stopped: at a reference back to an enclosing
  * value, which it reports, or at a BigInt, which `JSON.stringify`
  * refused before meeting any cycle, so it reports none. So for a value
@@ -144,27 +145,61 @@ export class JsonCycleLocator
      * string through the same coercion, so its own `valueOf()` or
      * `toString()` runs as it ran there, and a boolean or a BigInt read
      * as its value.
+     *
+     * A boxed primitive is told by the primitive it holds, as the
+     * serialisation tells it, never by its prototype: an object that
+     * only inherits a wrapper's prototype is walked as an object, and a
+     * boxed primitive made in another realm is unwrapped. An array never
+     * holds one, so it is passed over without a check.
      */
     private static unboxed(value: unknown): unknown
     {
-        if (value instanceof Number)
+        if (typeof value !== "object" || value === null || Array.isArray(value))
+        {
+            return value;
+        }
+
+        if (JsonCycleLocator.holdsPrimitive(Number.prototype.valueOf, value))
         {
             return Number(value);
         }
-        else if (value instanceof String)
+        else if (JsonCycleLocator.holdsPrimitive(String.prototype.valueOf, value))
         {
             return String(value);
         }
-        else if (value instanceof Boolean)
+        else if (JsonCycleLocator.holdsPrimitive(Boolean.prototype.valueOf, value))
         {
             return Boolean.prototype.valueOf.call(value);
         }
-        else if (value instanceof BigInt)
+        else if (JsonCycleLocator.holdsPrimitive(BigInt.prototype.valueOf, value))
         {
             return BigInt.prototype.valueOf.call(value);
         }
 
         return value;
+    }
+
+    /**
+     * Whether `value` holds the primitive a wrapper's own `valueOf` reads.
+     * That `valueOf` reads it from the object itself, runs no code of the
+     * value's, and refuses an object that holds none with a `TypeError`.
+     */
+    private static holdsPrimitive(wrapperValueOf: () => unknown, value: object): boolean
+    {
+        try
+        {
+            Reflect.apply(wrapperValueOf, value, []);
+            return true;
+        }
+        catch (brandCheckError)
+        {
+            if (brandCheckError instanceof TypeError)
+            {
+                return false;
+            }
+
+            throw brandCheckError;
+        }
     }
 
     /** Whether `JSON.stringify` descends into the value: any object, once a boxed primitive is unwrapped. */
