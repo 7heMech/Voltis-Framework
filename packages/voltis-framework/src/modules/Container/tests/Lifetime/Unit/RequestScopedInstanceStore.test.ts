@@ -143,6 +143,23 @@ describe("RequestScopedInstanceStore", () => {
             expect(receivedOutcomes).toEqual([COMPLETED_OUTCOME]);
         });
 
+        test("a dispose that re-enters from inside a listener changes nothing: every listener still sees the first outcome, once", () => {
+            const store = new RequestScopedInstanceStore();
+            const receivedOutcomes: ScopeOutcome[] = [];
+
+            store.onDispose((outcome) => {
+                receivedOutcomes.push(outcome);
+                store.dispose(THREW_OUTCOME);
+            });
+            store.onDispose((outcome) => {
+                receivedOutcomes.push(outcome);
+            });
+
+            store.dispose(COMPLETED_OUTCOME);
+
+            expect(receivedOutcomes).toEqual([COMPLETED_OUTCOME, COMPLETED_OUTCOME]);
+        });
+
         test("registering on an already-disposed store fails with the store's own refusal", () => {
             const store = new RequestScopedInstanceStore();
             store.dispose(COMPLETED_OUTCOME);

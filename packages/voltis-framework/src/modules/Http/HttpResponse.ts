@@ -17,7 +17,10 @@ import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Con
 import { InvalidHeartbeatIntervalError } from "@voltis/modules/Http/Streaming/Errors/InvalidHeartbeatIntervalError";
 import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { JsonCycleLocator } from "@voltis/modules/Http/Json/JsonCycleLocator";
+import type { EmptyJsonValueKind } from "@voltis/modules/Http/Json/Types/EmptyJsonValueKind";
+import type { JsonCycle } from "@voltis/modules/Http/Json/Types/JsonCycle";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { EmptyJsonResponseError } from "@voltis/modules/Http/Errors/EmptyJsonResponseError";
 import { ResponseCycleError } from "@voltis/modules/Http/Errors/ResponseCycleError";
 
 /**
@@ -340,11 +343,13 @@ export class HttpResponse
     /**
      * Send a JSON response.
      *
-     * A value that refers back to itself has no JSON form: it throws
+     * A value with no JSON form is refused before the status, body or
+     * headers change. One that refers back to itself throws
      * {@link ResponseCycleError}, naming the property that closes the
-     * cycle, before the status, body or headers change. Loaded objects
-     * returned as they are are the usual cause; shape them with a
-     * `Resource` first.
+     * cycle: loaded objects returned as they are are the usual cause,
+     * so shape them with a `Resource` first. `undefined`, a function or
+     * a symbol, which `JSON.stringify` writes as nothing, throws
+     * {@link EmptyJsonResponseError} rather than sending an empty body.
      */
     public json(data: unknown, status: HttpStatus = HttpStatus.OK): this
     {
@@ -966,32 +971,86 @@ export class HttpResponse
     }
 
     /**
-     * `JSON.stringify`, with a cycle reported by the property path that
-     * closes it. A `TypeError` is the only failure a cycle produces, and
-     * the locator walks the value only then, so a value that serialises
-     * pays nothing; a `TypeError` with no cycle behind it (a `BigInt`)
-     * is rethrown as it was.
+     * `JSON.stringify`, refusing a value it cannot write: a failure is
+     * explained by {@link explainSerialisationFailure}, and a value
+     * written as nothing is refused rather than sent as an empty body
+     * under a JSON content type.
      */
     private static serialiseJson(data: unknown): string
     {
+        // JSON.stringify returns undefined for a value it writes as
+        // nothing, which its declared return type does not show.
+        let serialisedBody: string | undefined;
+
         try
         {
-            return JSON.stringify(data);
+            serialisedBody = JSON.stringify(data);
         }
         catch (serialisationError)
         {
-            if (serialisationError instanceof TypeError)
-            {
-                const cycle = JsonCycleLocator.findCycle(data);
-
-                if (cycle !== null)
-                {
-                    throw new ResponseCycleError(cycle.path, cycle.referencedPath, serialisationError);
-                }
-            }
-
-            throw serialisationError;
+            throw HttpResponse.explainSerialisationFailure(data, serialisationError);
         }
+
+        if (serialisedBody === undefined)
+        {
+            throw new EmptyJsonResponseError(HttpResponse.emptyJsonValueKindOf(data));
+        }
+
+        return serialisedBody;
+    }
+
+    /**
+     * The error `json()` throws when `JSON.stringify` fails: a
+     * `ResponseCycleError` when the failure was a cycle, naming the path
+     * that closes it, and the failure as it was otherwise (a BigInt, a
+     * `toJSON()` or getter that threw). A `TypeError` is the only
+     * failure a cycle produces, so the locator walks the value only
+     * then, and a value that serialises pays nothing.
+     */
+    private static explainSerialisationFailure(data: unknown, serialisationError: unknown): unknown
+    {
+        if ((serialisationError instanceof TypeError) === false)
+        {
+            return serialisationError;
+        }
+
+        let cycle: JsonCycle | null;
+
+        try
+        {
+            cycle = JsonCycleLocator.findCycle(data);
+        }
+        catch
+        {
+            // The walk re-runs the toJSON() methods, getters and
+            // coercions the serialisation ran, so one that threw there
+            // throws here again: the serialisation's failure is the one
+            // to report, as it was.
+            return serialisationError;
+        }
+
+        return cycle === null
+            ? serialisationError
+            : new ResponseCycleError(cycle.path, cycle.referencedPath, serialisationError);
+    }
+
+    /** Which kind of value `JSON.stringify` wrote as nothing, read from the value `json()` was given. */
+    private static emptyJsonValueKindOf(data: unknown): EmptyJsonValueKind
+    {
+        if (data === undefined)
+        {
+            return "undefined";
+        }
+        else if (typeof data === "function")
+        {
+            return "function";
+        }
+        else if (typeof data === "symbol")
+        {
+            return "symbol";
+        }
+
+        return "to-json-result";
     }
 
     // The streaming helpers need a broker even on hand-built responses

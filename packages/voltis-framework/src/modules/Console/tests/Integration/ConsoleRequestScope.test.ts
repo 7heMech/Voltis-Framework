@@ -19,6 +19,7 @@ import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/Requ
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
+import { StoreDisposalRecorder } from "@voltis/modules/Testing/Internal/Container/StoreDisposalRecorder";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
@@ -192,6 +193,39 @@ class OptedOutProbeError extends Error
     {
         super(message);
         this.name = "OptedOutProbeError";
+    }
+}
+
+/** A command that finishes without a failure and asks for exit code 3. */
+class NonZeroExitCommand extends Command
+{
+    public static readonly signature = defineSignature("scope:exit-three");
+
+    public handle(): number
+    {
+        return 3;
+    }
+}
+
+/** Reports a throw and passes it on: render() returns null, so the kernel's own chain answers it. */
+class PassingOnConsoleHandler extends ConsoleExceptionHandler
+{
+    public override report(): ExceptionReport
+    {
+        return ExceptionReport.suppress();
+    }
+}
+
+/** A command that throws, with a handler of its own that passes the throw on. */
+class PassedOnExplodingCommand extends Command
+{
+    public static readonly signature = defineSignature("scope:explode-passed-on");
+
+    public static override readonly exceptionHandler = PassingOnConsoleHandler;
+
+    public handle(): void
+    {
+        throw new ScopeChainProbeError("passed on");
     }
 }
 
@@ -657,5 +691,58 @@ describe("ConsoleKernel request scope (integration)", () => {
         expect(captured.stderr()).toContain("opted-out probe boom");
         // The caller's store is untouched: its outcome is its own to record.
         expect(outerFrame.requestScopedInstanceStore.isDisposed).toBe(false);
+    });
+
+    describe("the outcome an invocation's store is disposed with", () => {
+        test("a command that finishes completed", async () => {
+            const container = createTestServiceContainer();
+            const recorder = new StoreDisposalRecorder(container);
+            const kernel = createKernelWith(CapturedConsoleStreams.create().streams, {
+                serviceContainer: container,
+                explicitCommands: [ScopeProbeCommand],
+            });
+
+            expect(await kernel.handle(["scope:probe"])).toBe(0);
+            expect(recorder.disposedOutcomes).toEqual([{ outcome: "completed" }]);
+        });
+
+        test("a non-zero exit code is the command's answer, not a failure: the invocation completed", async () => {
+            const container = createTestServiceContainer();
+            const recorder = new StoreDisposalRecorder(container);
+            const kernel = createKernelWith(CapturedConsoleStreams.create().streams, {
+                serviceContainer: container,
+                explicitCommands: [NonZeroExitCommand],
+            });
+
+            expect(await kernel.handle(["scope:exit-three"])).toBe(3);
+            expect(recorder.disposedOutcomes).toEqual([{ outcome: "completed" }]);
+        });
+
+        test("a throw no handler of the command's own answers is caught by the kernel, and the invocation failed because it threw", async () => {
+            const container = createTestServiceContainer();
+            const recorder = new StoreDisposalRecorder(container);
+            const captured = CapturedConsoleStreams.create();
+            const kernel = createKernelWith(captured.streams, {
+                serviceContainer: container,
+                explicitCommands: [ExplodingScopedCommand],
+            });
+
+            expect(await kernel.handle(["scope:explode"])).toBe(1);
+            expect(captured.stderr()).toContain("scope chain probe boom");
+            expect(recorder.disposedOutcomes).toEqual([{ outcome: "failed", reason: "threw" }]);
+        });
+
+        test("a throw the command's own handler passes on reaches the kernel's catch, and still ends as threw", async () => {
+            const container = createTestServiceContainer();
+            container.registerFrameworkSingleton(PassingOnConsoleHandler, new PassingOnConsoleHandler());
+            const recorder = new StoreDisposalRecorder(container);
+            const kernel = createKernelWith(CapturedConsoleStreams.create().streams, {
+                serviceContainer: container,
+                explicitCommands: [PassedOnExplodingCommand],
+            });
+
+            expect(await kernel.handle(["scope:explode-passed-on"])).toBe(1);
+            expect(recorder.disposedOutcomes).toEqual([{ outcome: "failed", reason: "threw" }]);
+        });
     });
 });

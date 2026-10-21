@@ -6,11 +6,15 @@ import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/E
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { Context } from "@voltis/modules/Http/Context";
+import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
+import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import { Router } from "@voltis/modules/Http/Routing/Router";
+import { StoreDisposalRecorder } from "@voltis/modules/Testing/Internal/Container/StoreDisposalRecorder";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
@@ -84,6 +88,27 @@ function deferred<ValueType = void>(): Deferred<ValueType>
 function waitMilliseconds(milliseconds: number): Promise<void>
 {
     return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+/** Answers a throw from the rest of the request with an event stream of its own, which completes. */
+class StreamingRecoveryMiddleware extends Middleware
+{
+    public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    {
+        try
+        {
+            return await next();
+        }
+        catch (handlerError)
+        {
+            context.set("recoveredFrom", handlerError);
+
+            return context.response.eventStream(async (stream) =>
+            {
+                await stream.send({ recovered: true });
+            }, { heartbeatIntervalMs: 0 });
+        }
+    }
 }
 
 function requireCapturedStore(capturedStore: RequestScopedInstanceStore | null): RequestScopedInstanceStore
@@ -550,28 +575,7 @@ describe("Streamed responses and the request scope (integration)", () =>
         const container = createContainerWithScopedSession();
         sessionSlot.bind(ScopedSession, container);
 
-        let disposeCallCount = 0;
-        const disposedOutcomes: ScopeOutcome[] = [];
-        let storesCreated = 0;
-        const realCreateStore = container.createRequestScopedInstanceStore.bind(container);
-
-        container.createRequestScopedInstanceStore = function(): RequestScopedInstanceStore
-        {
-            storesCreated += 1;
-
-            const store = realCreateStore();
-            const realDispose = store.dispose.bind(store);
-
-            store.dispose = function(outcome: ScopeOutcome): void
-            {
-                disposeCallCount += 1;
-                disposedOutcomes.push(outcome);
-                realDispose(outcome);
-            };
-
-            return store;
-        };
-
+        const recorder = new StoreDisposalRecorder(container);
         const router = new Router();
 
         router.get("/counted", (context) =>
@@ -592,15 +596,15 @@ describe("Streamed responses and the request scope (integration)", () =>
 
         // The handler returned with the stream pending: the kernel must have
         // taken the deferred branch, so no disposal has happened yet.
-        expect(storesCreated).toBe(1);
-        expect(disposeCallCount).toBe(0);
+        expect(recorder.storesCreated).toBe(1);
+        expect(recorder.disposeCallCount).toBe(0);
 
         await response.text();
 
         // The producer completed, so the stream's settlement reports the
         // request completed.
-        expect(disposeCallCount).toBe(1);
-        expect(disposedOutcomes).toEqual([{ outcome: "completed" }]);
+        expect(recorder.disposeCallCount).toBe(1);
+        expect(recorder.disposedOutcomes).toEqual([{ outcome: "completed" }]);
     });
 
     test("a settled stream leaves its request-scoped instances collectable — no framework reference outlives the disposed store", async () =>
@@ -679,5 +683,67 @@ describe("Streamed responses and the request scope (integration)", () =>
 
         expect(response.status).toBe(HttpStatus.OK);
         expect(requireCapturedStore(capturedStore).isDisposed).toBe(true);
+    });
+
+    test("a producer failure after the headers were sent ends the request failed with producer-failed", async () =>
+    {
+        const container = createContainerWithScopedSession();
+        const recorder = new StoreDisposalRecorder(container);
+        const router = new Router();
+
+        router.get("/flaky", (context) =>
+        {
+            return context.response.eventStream(async (stream) =>
+            {
+                await stream.send({ tick: 1 });
+                throw new Error("Producer exploded mid-stream.");
+            }, { heartbeatIntervalMs: 0 });
+        });
+        router.compile(container);
+
+        const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
+            serviceContainer: container,
+        });
+
+        const { restore: restoreLogger } = installCapturingLogger();
+
+        try
+        {
+            const response = await kernel.handle(createRequestContext("/flaky", { method: "GET" }));
+
+            await expect(response.text()).rejects.toThrow("Producer exploded mid-stream.");
+            expect(recorder.disposedOutcomes).toEqual([{ outcome: "failed", reason: "producer-failed" }]);
+        }
+        finally
+        {
+            restoreLogger();
+        }
+    });
+
+    test("a failure recorded before the stream settles wins: a throw a middleware answered with a stream ends the request threw, though the stream completed", async () =>
+    {
+        const container = createContainerWithScopedSession();
+        const recorder = new StoreDisposalRecorder(container);
+        const router = new Router();
+        const middlewareGlobalRegistry = new MiddlewareGlobalRegistry().registerBeforeMiddleware(StreamingRecoveryMiddleware);
+
+        const handlerFailure = new Error("handler blew up");
+
+        router.get("/recovered", () =>
+        {
+            throw handlerFailure;
+        });
+        router.compile(container);
+
+        const kernel = createTestHttpKernel(router, middlewareGlobalRegistry, null, {
+            serviceContainer: container,
+        });
+
+        const context = createRequestContext("/recovered", { method: "GET" });
+        const response = await kernel.handle(context);
+
+        expect(await response.text()).toContain("data: {\"recovered\":true}");
+        expect(context.get<unknown>("recoveredFrom")).toBe(handlerFailure);
+        expect(recorder.disposedOutcomes).toEqual([{ outcome: "failed", reason: "threw" }]);
     });
 });

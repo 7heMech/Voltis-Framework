@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import { Resource } from "@voltis/modules/Http/main";
+import type { LinkedOffsetPage } from "@voltis/modules/Pagination/LinkedOffsetPage";
+import type { LinkedPage } from "@voltis/modules/Pagination/LinkedPage";
+import type { OffsetPage } from "@voltis/modules/Pagination/OffsetPage";
+import type { Page } from "@voltis/modules/Pagination/Page";
+import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
 
 /**
  * The compile-time refusal of an async `toJson()`: `make()`,
@@ -16,6 +21,7 @@ import { Resource } from "@voltis/modules/Http/main";
 
 type Post = { readonly id: number; readonly title: string; readonly author: Author };
 type Author = { readonly name: string };
+type BarePost = { readonly id: number; readonly title: string };
 
 type PostPage = {
     readonly through: <Mapped>(mapper: (item: Post, index: number) => Mapped) => { data: Mapped[] };
@@ -115,10 +121,48 @@ function acceptedAtCompileTime(post: Post, page: PostPage): void
     void [shaped, listed, paged, nested, parsed, opaque];
 }
 
+/**
+ * The real page classes through `page()`: each comes back as the same
+ * class over `unknown` rows, since the Http module may not name the
+ * Pagination module's row types, and a page whose rows are not the
+ * resource's input is refused: rows of another type, and bare rows
+ * through a resource typed to a loaded shape.
+ */
+function realPagesAtCompileTime(
+    keysetPage: Page<Post>,
+    linkedPage: LinkedPage<Post>,
+    offsetPage: OffsetPage<Post>,
+    linkedOffsetPage: LinkedOffsetPage<Post>,
+    pageOfAuthors: Page<Author>,
+    pageOfBarePosts: Page<BarePost>
+): void
+{
+    const shapedKeyset = PostResource.page(keysetPage);
+    const shapedLinked = PostResource.page(linkedPage);
+    const shapedOffset = PostResource.page(offsetPage);
+    const shapedLinkedOffset = PostResource.page(linkedOffsetPage);
+
+    type _Pins = [
+        Expect<Equal<typeof shapedKeyset, Page<unknown>>>,
+        Expect<Equal<typeof shapedLinked, LinkedPage<unknown>>>,
+        Expect<Equal<typeof shapedOffset, OffsetPage<unknown>>>,
+        Expect<Equal<typeof shapedLinkedOffset, LinkedOffsetPage<unknown>>>,
+    ];
+
+    const pinned: _Pins | null = null;
+
+    // @ts-expect-error — a page of authors is no page of posts
+    PostResource.page(pageOfAuthors);
+    // @ts-expect-error — nor is a page of bare rows a page of loaded ones: they lack the author a loaded post carries
+    PostResource.page(pageOfBarePosts);
+
+    void pinned;
+}
+
 describe("the compile-time refusal of an async toJson()", () => {
     test("every compile-time pin above is enforced by the type checker, not by this runtime pass", () => {
         // Bun erases types, so this case only proves the module loaded.
         // `bun run typecheck` is what enforces the pins.
-        expect([typeof refusedAtCompileTime, typeof acceptedAtCompileTime]).toEqual(["function", "function"]);
+        expect([typeof refusedAtCompileTime, typeof acceptedAtCompileTime, typeof realPagesAtCompileTime]).toEqual(["function", "function", "function"]);
     });
 });

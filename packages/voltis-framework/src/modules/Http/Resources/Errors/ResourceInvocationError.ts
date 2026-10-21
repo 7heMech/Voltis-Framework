@@ -16,13 +16,14 @@ export class ResourceInvocationError extends ResourceError
 
     public override readonly code = "http-resource-invocation" as const;
 
-    public constructor()
+    public constructor(options?: { cause?: unknown })
     {
         super(
             "A resource's make(), collection() or page() ran without its class: call it on the class, as " +
             "UserResource.make(user). Passing make as a callback, as in items.map(UserResource.make), " +
             "detaches it from its class; use UserResource.collection(items) for a list, or " +
-            "UserResource.page(page) for a page."
+            "UserResource.page(page) for a page.",
+            options
         );
         this.name = "ResourceInvocationError";
     }

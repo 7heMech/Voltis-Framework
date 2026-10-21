@@ -20,12 +20,13 @@ export class AsyncResourceOutputError extends ResourceError
     /** The resource whose `toJson()` returned the promise, as its class is named. */
     public readonly resourceName: string;
 
-    public constructor(resourceName: string)
+    public constructor(resourceName: string, options?: { cause?: unknown })
     {
         super(
             `${resourceName}.toJson() returned a promise, which a response would send as {}. A resource ` +
             "shapes values it already holds: resolve anything asynchronous, such as a signed URL or a lookup, " +
-            "before calling make(), collection() or page(), and pass it in with the input."
+            "before calling make(), collection() or page(), and pass it in with the input.",
+            options
         );
         this.name = "AsyncResourceOutputError";
         this.resourceName = resourceName;

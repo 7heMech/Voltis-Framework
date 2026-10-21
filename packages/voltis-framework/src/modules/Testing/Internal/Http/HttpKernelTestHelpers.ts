@@ -5,6 +5,7 @@ import { HttpKernel } from "@voltis/modules/Http/HttpKernel";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import type { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import type { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
+import type { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 import type { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { Router } from "@voltis/modules/Http/Routing/Router";
 import type { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
@@ -24,6 +25,9 @@ export type TestHttpKernelOverrides = {
     // that throws on an oversized cookie, driving the finalisation failure
     // path). Omitted (the default) leaves the kernel's plaintext fallback.
     readonly cookieManager?: CookieManager;
+    // The global input transforms, as a kernel definition's `inputTransforms`
+    // field collects them. Omitted (the default) leaves the kernel with none.
+    readonly inputTransformGlobalRegistry?: InputTransformGlobalRegistry;
 };
 
 export function createTestHttpKernel(
@@ -55,6 +59,9 @@ export function createTestHttpKernel(
             : {}),
         ...(overrides.cookieManager !== undefined
             ? { cookieManager: overrides.cookieManager }
+            : {}),
+        ...(overrides.inputTransformGlobalRegistry !== undefined
+            ? { inputTransformGlobalRegistry: overrides.inputTransformGlobalRegistry }
             : {}),
     });
 }

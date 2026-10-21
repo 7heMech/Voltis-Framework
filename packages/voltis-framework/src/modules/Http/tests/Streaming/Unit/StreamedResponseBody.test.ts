@@ -1137,21 +1137,67 @@ describe("StreamedResponseBody", () =>
                 restore();
             }
         });
+
+        test("an upstream whose cancel rejects, cancelled before the relay ever started, is logged at debug and the request still settles", async () =>
+        {
+            const { transport, restore } = installCapturingLogger();
+            log().setLevel(LogLevel.DEBUG);
+
+            try
+            {
+                const broker = RequestAbortBroker.fromNativeRequest(new Request("https://voltis.test/relay", { method: "GET" }));
+                const settledOutcomes: ScopeOutcome[] = [];
+                const cancelFailure = new Error("upstream refused the cancel");
+
+                const source = new ReadableStream<Uint8Array | string>({
+                    cancel: function(): never
+                    {
+                        throw cancelFailure;
+                    },
+                });
+
+                const engine = StreamedResponseBody.forSource(source, broker);
+                engine.onRequestSettled((streamOutcome) =>
+                {
+                    settledOutcomes.push(streamOutcome);
+                });
+
+                // Nothing has read the body, so the relay loop never started
+                // and the source is cancelled directly.
+                engine.endForServerShutdown();
+
+                // The cancel's rejection is handled a turn later.
+                await sleepMs(0);
+                await flushTestLogger();
+
+                expect(settledOutcomes).toEqual([{ outcome: "failed", reason: "shutdown" }]);
+
+                const debugRecords = httpRecordsAtLevel(transport, LogLevel.DEBUG);
+                expect(debugRecords).toHaveLength(1);
+                expect(debugRecords[0]?.message).toBe("Cancelling a relayed upstream source failed — the response stream has ended either way.");
+                expect(debugRecords[0]?.context).toEqual({ method: "GET", url: "https://voltis.test/relay", error: "upstream refused the cancel" });
+            }
+            finally
+            {
+                restore();
+            }
+        });
     });
 
     describe("heartbeat", () =>
     {
-        // Accepted limitation, recorded deliberately: the heartbeat
-        // ENQUEUE-failure branch (writeHeartbeatFrame's catch →
-        // abortForHeartbeatFailure) is reachable only via a dead
+        // The heartbeat ENQUEUE-failure branch (writeHeartbeatFrame's
+        // catch → abortForHeartbeatFailure) is reachable only via a dead
         // native-socket controller whose enqueue throws while the stream
         // is otherwise live. In-process WHATWG streams cannot produce
         // that state — every in-process termination (close, cancel,
         // error) sets `ended` first, so the guard at the top of
         // writeHeartbeatFrame returns early before any enqueue can
-        // throw. The broker-side abortForHeartbeatFailure semantics are
-        // pinned in RequestAbortBroker.test.ts; the branch itself stays
-        // untested here by decision, not oversight.
+        // throw. The onRequestSettled cases reach the branch by putting
+        // a controller whose enqueue throws in place of the stream's own,
+        // as a dead socket's does; the broker-side
+        // abortForHeartbeatFailure semantics are pinned in
+        // RequestAbortBroker.test.ts.
         test("heartbeat comment frames flow while the producer writes nothing", async () =>
         {
             const broker = RequestAbortBroker.standalone();
@@ -2121,6 +2167,169 @@ describe("StreamedResponseBody", () =>
             // request, so it has no failure of its own to report.
             broker.release();
             expect(settledOutcomes).toEqual([{ outcome: "completed" }]);
+        });
+
+        test("an explicit writer close settles the request completed", async () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+            const settledOutcomes: ScopeOutcome[] = [];
+
+            const engine = StreamedResponseBody.forCallback(async (stream) =>
+            {
+                await stream.write("partial");
+                stream.close();
+            }, broker);
+
+            engine.onRequestSettled((streamOutcome) =>
+            {
+                settledOutcomes.push(streamOutcome);
+            });
+
+            await drainToCompletion(engine.readable.getReader());
+
+            expect(settledOutcomes).toEqual([{ outcome: "completed" }]);
+        });
+
+        test("a producer failure while the request is live settles it failed with producer-failed", async () =>
+        {
+            const { restore } = installCapturingLogger();
+
+            try
+            {
+                const broker = RequestAbortBroker.standalone();
+                const settledOutcomes: ScopeOutcome[] = [];
+
+                const engine = StreamedResponseBody.forCallback(async () =>
+                {
+                    throw new Error("producer exploded");
+                }, broker);
+
+                engine.onRequestSettled((streamOutcome) =>
+                {
+                    settledOutcomes.push(streamOutcome);
+                });
+
+                await engine.readable.getReader().read().catch((readError: unknown) => readError);
+
+                expect(settledOutcomes).toEqual([{ outcome: "failed", reason: "producer-failed" }]);
+            }
+            finally
+            {
+                restore();
+            }
+        });
+
+        test.each([
+            ["the client leaving", (broker: RequestAbortBroker) => broker.abortForClientDisconnect(), "disconnected"],
+            ["the shutdown drain", (broker: RequestAbortBroker) => broker.abortForServerShutdown(), "shutdown"],
+        ] as const)("a producer failing because %s fired the signal reports the abort that caused it, not a failure of its own", async (_, abortRequest, expectedReason) =>
+        {
+            const { restore } = installCapturingLogger();
+
+            try
+            {
+                const broker = RequestAbortBroker.standalone();
+                const settledOutcomes: ScopeOutcome[] = [];
+                const upstreamGate = deferred();
+
+                const engine = StreamedResponseBody.forCallback(async () =>
+                {
+                    await upstreamGate.promise;
+
+                    // An upstream call aborted with the request's signal rejects with its reason.
+                    throw broker.signal.reason;
+                }, broker);
+
+                engine.onRequestSettled((streamOutcome) =>
+                {
+                    settledOutcomes.push(streamOutcome);
+                });
+
+                const pendingRead = engine.readable.getReader().read().catch((readError: unknown) => readError);
+                abortRequest(broker);
+                upstreamGate.resolve();
+                await pendingRead;
+
+                expect(settledOutcomes).toEqual([{ outcome: "failed", reason: expectedReason }]);
+            }
+            finally
+            {
+                restore();
+            }
+        });
+
+        test("a consumer cancellation, the client going away, settles it disconnected", async () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+            const settledOutcomes: ScopeOutcome[] = [];
+            const producerGate = deferred();
+
+            const engine = StreamedResponseBody.forCallback(async (stream) =>
+            {
+                await stream.write("first");
+                await producerGate.promise;
+            }, broker);
+
+            engine.onRequestSettled((streamOutcome) =>
+            {
+                settledOutcomes.push(streamOutcome);
+            });
+
+            const reader = engine.readable.getReader();
+            await reader.read();
+            await reader.cancel(new Error("browser tab closed"));
+            producerGate.resolve();
+
+            expect(settledOutcomes).toEqual([{ outcome: "failed", reason: "disconnected" }]);
+        });
+
+        test("a heartbeat whose write fails, as a dead socket's does, settles it disconnected", async () =>
+        {
+            const { restore } = installCapturingLogger();
+
+            try
+            {
+                const broker = RequestAbortBroker.standalone();
+                const settledOutcomes: ScopeOutcome[] = [];
+                const producerGate = deferred();
+
+                const engine = StreamedResponseBody.forEventStream(async (stream) =>
+                {
+                    await stream.send("tick");
+                    await producerGate.promise;
+                }, broker, 0);
+
+                engine.onRequestSettled((streamOutcome) =>
+                {
+                    settledOutcomes.push(streamOutcome);
+                });
+
+                const reader = engine.readable.getReader();
+                await reader.read();
+
+                // A controller whose enqueue throws stands in for a dead
+                // socket's, the one state no in-process stream can reach.
+                const deadSocketController = {
+                    enqueue: function(): never
+                    {
+                        throw new TypeError("the socket is closed");
+                    },
+                    error: function(): void {},
+                    close: function(): void {},
+                };
+                (engine as unknown as { controller: unknown }).controller = deadSocketController;
+
+                engine.writeHeartbeatFrame();
+
+                expect(settledOutcomes).toEqual([{ outcome: "failed", reason: "disconnected" }]);
+                expect(broker.signal.aborted).toBe(true);
+
+                producerGate.resolve();
+            }
+            finally
+            {
+                restore();
+            }
         });
     });
 });

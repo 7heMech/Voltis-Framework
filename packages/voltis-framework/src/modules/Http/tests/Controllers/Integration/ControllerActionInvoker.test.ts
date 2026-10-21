@@ -19,6 +19,7 @@ import { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandli
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
+import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import {
     installCapturingLogger,
     ensureTestLoggerBootstrapped,
@@ -862,6 +863,57 @@ describe("ControllerActionInvoker integration", () => {
             expect(caughtError).toBeInstanceOf(AlreadyReportedError);
             expect((caughtError as AlreadyReportedError).original).toBeInstanceOf(Error);
             expect(((caughtError as AlreadyReportedError).original as Error).message).toBe("Unexpected system failure.");
+        });
+
+        test.each([
+            ["a client disconnect", (broker: RequestAbortBroker) => broker.abortForClientDisconnect(), "disconnected"],
+            ["the shutdown drain", (broker: RequestAbortBroker) => broker.abortForServerShutdown(), "shutdown"],
+        ] as const)("the unwind of %s that the controller's handler renders is recorded with the abort's reason, never as a throw", async (_, abortRequest, expectedReason) => {
+            const broker = RequestAbortBroker.standalone();
+
+            class AbortRenderingHandler extends ControllerExceptionHandler
+            {
+                public override report(_error: unknown, _context: Context): ExceptionReport
+                {
+                    return ExceptionReport.suppress();
+                }
+
+                public override async render(_error: unknown, context: Context): Promise<HttpResponse | null>
+                {
+                    return context.response.empty(HttpStatus.SERVICE_UNAVAILABLE);
+                }
+            }
+
+            class AbortedController extends Controller
+            {
+                protected static override exceptionHandler = AbortRenderingHandler;
+
+                public async index(context: Context): Promise<HttpResponse>
+                {
+                    abortRequest(broker);
+
+                    // The unwind an aborted upstream call produces: the signal's own reason.
+                    throw context.request.signal.reason;
+                }
+            }
+
+            const methodParameters = new Map([
+                ["index", [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })]],
+            ]);
+            const container = buildContainerWithControllerMetadata(AbortedController, methodParameters);
+            container.registerFrameworkSingleton(AbortedController, new AbortedController());
+            container.registerFrameworkSingleton(AbortRenderingHandler, new AbortRenderingHandler());
+
+            const scopeOutcomeRecorder = new ScopeOutcomeRecorder();
+            const response = await new ControllerActionInvoker(container).invoke(
+                createActionReference(AbortedController, "index"),
+                testContext(new Request("https://voltis.test/events/1"), { abortBroker: broker }),
+                container.createRequestScopedInstanceStore(),
+                scopeOutcomeRecorder
+            );
+
+            expect(response.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+            expect(scopeOutcomeRecorder.outcome).toEqual({ outcome: "failed", reason: expectedReason });
         });
     });
 
