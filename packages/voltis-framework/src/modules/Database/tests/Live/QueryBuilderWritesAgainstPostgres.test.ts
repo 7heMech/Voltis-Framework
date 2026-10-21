@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 
 import { DB } from "@voltis/modules/Database/DB";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { UnrestrictedWriteError } from "@voltis/modules/Database/Errors/UnrestrictedWriteError";
@@ -441,6 +442,52 @@ describe("query-builder writes against Postgres", () => {
             });
 
             expect(moved).toEqual([{ email: "ada@example.com" }] as never);
+            expect(await rowsOf("voltis_live_qb_writes_members")).toHaveLength(1);
+        });
+
+        liveTest("exists() and notExists() over such a select run its write once, its WITH clause lifted to the top, and answer from what it returned", async () => {
+            await harness.adminExecute("insert into voltis_live_qb_writes_members (email, score) values ('ada@example.com', 1), ('grace@example.com', 9)");
+
+            const answers = await withConnection(async (connection) => {
+                const removed = connection.delete(members).where(members.score.lt(2)).returning(members.email).as("removed");
+                const unmatched = connection.delete(members).where(members.score.lt(0)).returning(members.email).as("unmatched");
+
+                return [await connection.with(removed).from(removed).exists(), await connection.with(unmatched).from(unmatched).notExists()];
+            });
+
+            expect(answers).toEqual([true, true]);
+            expect((await rowsOf("voltis_live_qb_writes_members")).map((row) => row["email"])).toEqual(["grace@example.com"]);
+        });
+
+        liveTest("a count() over the whole of such a select, after distinct(), counts what its write returned", async () => {
+            await harness.adminExecute(
+                "insert into voltis_live_qb_writes_members (email, score) values ('ada@example.com', 1), ('alan@example.com', 1), ('grace@example.com', 9)"
+            );
+
+            const distinctScores = await withConnection(async (connection) => {
+                const removed = connection.delete(members).where(members.score.lt(2)).returning(members.score).as("removed");
+
+                return await connection.with(removed).from(removed).distinct().count();
+            });
+
+            // Two rows were removed, both scoring 1: one distinct score.
+            expect(distinctScores).toBe(1);
+            expect(await rowsOf("voltis_live_qb_writes_members")).toHaveLength(1);
+        });
+
+        liveTest("such a select run as a subquery is refused by the BUILDER, so the server never sees what it would refuse", async () => {
+            await harness.adminExecute("insert into voltis_live_qb_writes_members (email, score) values ('ada@example.com', 1)");
+
+            const refusal = await withConnection(async (connection) => {
+                const removed = connection.delete(members).where(members.score.lt(2)).returning(members.email).as("removed");
+
+                return await FailureCapture.rejection(
+                    () => connection.from(connection.with(removed).from(removed).as("outer")).get(),
+                    QueryBuildError
+                );
+            });
+
+            expect(refusal.message).toContain("the named query 'outer' cannot carry a WITH clause that writes");
             expect(await rowsOf("voltis_live_qb_writes_members")).toHaveLength(1);
         });
 

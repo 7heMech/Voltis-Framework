@@ -11,6 +11,7 @@ import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { timestamps } from "@voltis/modules/Database/Schema/Helpers/timestamps";
 import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
+import type { NoSoftDeletesTable } from "@voltis/modules/Database/Schema/Types/NoSoftDeletesTable";
 import type { NoTimestampsTable } from "@voltis/modules/Database/Schema/Types/NoTimestampsTable";
 import type { NoVersionColumnTable } from "@voltis/modules/Database/Schema/Types/NoVersionColumnTable";
 
@@ -20,10 +21,11 @@ import type { NoVersionColumnTable } from "@voltis/modules/Database/Schema/Types
  * only when the table declares the columns it means, a name only when
  * it is a declared column, and the object form of `timestamps` takes
  * exactly `createdAt` and `updatedAt`. A table left without an option
- * carries its mark — `NoTimestampsTable`, `NoVersionColumnTable` —
- * which `alias()` keeps and the calls that need the option read, so
- * `withTimestamps()` on a table with nothing to stamp is a compile
- * error. The runtime twins of each refusal are pinned in
+ * carries its mark — `NoTimestampsTable`, `NoVersionColumnTable`, and
+ * `NoSoftDeletesTable` for the `softDeletes` option — which `alias()`
+ * keeps, an alias of an alias included, and the calls that need the
+ * option read, so `withTimestamps()` on a table with nothing to stamp
+ * is a compile error. The runtime twins of each refusal are pinned in
  * `TableDefinition.test.ts` and the builder and repository suites.
  *
  * The teeth are in `bun run typecheck`: the runtime test at the bottom
@@ -44,9 +46,15 @@ const events = table("events", {
 }, { timestamps: { createdAt: "publishedAt", updatedAt: "editedAt" } });
 const versionedPosts = table("versioned_posts", { id: idPrimaryKey(), version: integer().default(1) }, { versionColumn: true });
 const ledgers = table("ledgers", { id: idPrimaryKey(), revision: integer().default(1) }, { versionColumn: "revision" });
+const retiringPosts = table("retiring_posts", { id: idPrimaryKey(), ...softDeletes() }, { softDeletes: true });
 const plainAlias = alias(plainPosts, "p");
 const stampedAlias = alias(stampedPosts, "s");
 const versionedAlias = alias(versionedPosts, "v");
+const retiringAlias = alias(retiringPosts, "r");
+const plainAliasOfAlias = alias(plainAlias, "pp");
+const stampedAliasOfAlias = alias(stampedAlias, "ss");
+const versionedAliasOfAlias = alias(versionedAlias, "vv");
+const retiringAliasOfAlias = alias(retiringAlias, "rr");
 
 const builders = new QueryBuilderFactory(buildQueryBuilderDependencies());
 
@@ -65,9 +73,23 @@ function marks(): void
         Expect<Equal<Carries<typeof plainAlias, NoVersionColumnTable>, true>>,
         Expect<Equal<Carries<typeof stampedAlias, NoTimestampsTable>, false>>,
         Expect<Equal<Carries<typeof versionedAlias, NoVersionColumnTable>, false>>,
+        Expect<Equal<Carries<typeof plainPosts, NoSoftDeletesTable>, true>>,
+        Expect<Equal<Carries<typeof retiringPosts, NoSoftDeletesTable>, false>>,
+        Expect<Equal<Carries<typeof plainAlias, NoSoftDeletesTable>, true>>,
+        Expect<Equal<Carries<typeof retiringAlias, NoSoftDeletesTable>, false>>,
+        // An alias of an alias keeps every mark, and every mark's absence.
+        Expect<Equal<Carries<typeof plainAliasOfAlias, NoTimestampsTable>, true>>,
+        Expect<Equal<Carries<typeof plainAliasOfAlias, NoVersionColumnTable>, true>>,
+        Expect<Equal<Carries<typeof plainAliasOfAlias, NoSoftDeletesTable>, true>>,
+        Expect<Equal<Carries<typeof stampedAliasOfAlias, NoTimestampsTable>, false>>,
+        Expect<Equal<Carries<typeof versionedAliasOfAlias, NoVersionColumnTable>, false>>,
+        Expect<Equal<Carries<typeof retiringAliasOfAlias, NoSoftDeletesTable>, false>>,
     ];
 
-    const marksHold: _Marks = [true, true, true, true, true, true, true, true, true, true, true, true];
+    const marksHold: _Marks = [
+        true, true, true, true, true, true, true, true, true, true, true, true,
+        true, true, true, true, true, true, true, true, true, true,
+    ];
 
     void marksHold;
 }
@@ -76,6 +98,7 @@ function builderGates(): void
 {
     void builders.update(stampedPosts).set({ title: "t" }).withTimestamps();
     void builders.update(stampedAlias).set({ title: "t" }).withTimestamps();
+    void builders.update(stampedAliasOfAlias).set({ title: "t" }).withTimestamps();
     void builders.update(events).set({ editedAt: now() }).withTimestamps();
 
     // The opt-outs compile on every table, since they change nothing where nothing is managed.
@@ -87,6 +110,8 @@ function builderGates(): void
     void builders.update(plainPosts).set({ title: "t" }).withTimestamps();
     // @ts-expect-error — and on its alias, which keeps the mark
     void builders.update(plainAlias).set({ title: "t" }).withTimestamps();
+    // @ts-expect-error — and on an alias of that alias
+    void builders.update(plainAliasOfAlias).set({ title: "t" }).withTimestamps();
     // @ts-expect-error — and on a table that versions its rows but stamps nothing
     void builders.update(versionedPosts).increment(versionedPosts.version).withTimestamps();
 }

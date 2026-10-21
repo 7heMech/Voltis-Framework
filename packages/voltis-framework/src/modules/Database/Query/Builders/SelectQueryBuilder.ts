@@ -1396,7 +1396,7 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
 
     private async existence(negated: boolean): Promise<boolean>
     {
-        const compiled = this.dependencies.services.grammar.compileExists(this.node, negated);
+        const compiled = this.dependencies.services.grammar.compileExists(this.node, negated, this.compileOptions());
         const result = await this.run(compiled);
 
         return SingleValueExtractor.extract(result, compiled.statement.text) === true;
