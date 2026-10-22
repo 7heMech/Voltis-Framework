@@ -435,6 +435,9 @@ export class UnitOfWorkState
             throw new StagedWritesPendingError(this.stagedSet.size);
         }
 
+        // TODO(VOLT-608): investigate keeping the objects clear() lets go
+        // of in a weakly held index, so a row read again hands back the
+        // object the app kept, and the request-end report still sees it.
         this.identityMap.clear();
     }
 

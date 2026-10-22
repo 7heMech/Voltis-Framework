@@ -2,7 +2,7 @@ import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeData
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import type { DatabaseOrmConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseConnectionConfig, DatabaseOrmConfig, DatabaseTransactionsConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
@@ -14,6 +14,16 @@ export type FakeOrmDatabaseOptions = {
 
     /** The `database.orm` settings the unit of work runs under; the defaults when absent. */
     readonly orm?: DatabaseOrmConfig;
+
+    /**
+     * The `database.transactions` settings: the retries a commit's own
+     * transaction makes, and what a failing after-commit callback does.
+     * The defaults when absent: no retries, and a failure logged.
+     */
+    readonly transactions?: DatabaseTransactionsConfig;
+
+    /** Named connections beside `primary`, for the tables that name one. */
+    readonly extraConnections?: Readonly<Record<string, DatabaseConnectionConfig>>;
 
     /** Whether the unit of work runs as in production; `false` when absent. */
     readonly isProductionEnvironment?: boolean;
@@ -62,10 +72,17 @@ type ScriptedEmptyAnswer = {
     readonly answersOnce: boolean;
 };
 
-type FakeAnswer = {
+/** What the fake answers a statement: its rows, its affected count and the names of its columns. */
+export type FakeOrmAnswer = {
     readonly rows: readonly DatabaseRow[];
     readonly affectedCount: number;
     readonly columnNames: readonly string[];
+};
+
+/** A statement whose answer a test reshapes, from the one the fake would have given. */
+type ScriptedReshape = {
+    readonly textFragment: string;
+    readonly reshape: (answer: FakeOrmAnswer) => FakeOrmAnswer;
 };
 
 /** One `"table"."column" as "alias"` entry of a projection or a RETURNING list. */
@@ -110,6 +127,12 @@ type ProjectedColumn = {
  * - The next statement whose text contains a fragment the test gave an
  *   action runs that action first, while it is answered, then answers as
  *   it would have: a request scope that ends while the statement runs.
+ * - The next statement whose text contains a fragment the test gave a
+ *   reshape answers what the reshape makes of the answer the fake would
+ *   have given: an INSERT's rows out of order, say, or an UPDATE that
+ *   affected two rows.
+ * - Every connection the fake has opened can be made to die, as the
+ *   server ending its sessions would.
  *
  * Tables are the unqualified ones the test schemas declare.
  */
@@ -124,14 +147,21 @@ export class FakeOrmDatabase
     private readonly failures: ScriptedFailure[] = [];
     private readonly emptyAnswers: ScriptedEmptyAnswer[] = [];
     private readonly actions: ScriptedAction[] = [];
+    private readonly reshapes: ScriptedReshape[] = [];
     private lastKey: number;
 
     private constructor(options: FakeOrmDatabaseOptions, firstKey: number)
     {
+        const databaseConfig = {
+            ...(options.orm === undefined ? {} : { orm: options.orm }),
+            ...(options.transactions === undefined ? {} : { transactions: options.transactions }),
+        };
+
         this.lastKey = firstKey - 1;
         this.database = FakeDatabase.bind({
             ...(options.withReadReplica === undefined ? {} : { withReadReplica: options.withReadReplica }),
-            ...(options.orm === undefined ? {} : { databaseConfig: { orm: options.orm } }),
+            ...(Object.keys(databaseConfig).length === 0 ? {} : { databaseConfig: databaseConfig }),
+            ...(options.extraConnections === undefined ? {} : { extraConnections: options.extraConnections }),
             ...(options.encryptionManager === undefined ? {} : { encryptionManager: options.encryptionManager }),
             ...(options.isProductionEnvironment === undefined ? {} : { isProductionEnvironment: options.isProductionEnvironment }),
             fallbackApplicationName: "voltis-orm-tests",
@@ -216,6 +246,35 @@ export class FakeOrmDatabase
         return this;
     }
 
+    /**
+     * Reshapes the answer to the next statement whose text contains
+     * `textFragment`: `reshape` is given what the fake would have
+     * answered and returns what the statement answers instead, such as
+     * an INSERT's rows out of order or holding a key it never sent, or an
+     * UPDATE that affected two rows. What the fake holds is as it would
+     * have been. Spent by that statement.
+     */
+    public reshapeAnswerToNextStatementContaining(textFragment: string, reshape: (answer: FakeOrmAnswer) => FakeOrmAnswer): this
+    {
+        this.reshapes.push({ textFragment: textFragment, reshape: reshape });
+
+        return this;
+    }
+
+    /**
+     * Announces the death of every connection the fake has opened, as
+     * the server ending their sessions would: a statement already running
+     * on one still answers, and the pool takes each as dead from then on,
+     * so a transaction on one is never sent its COMMIT.
+     */
+    public simulateDeathOfOpenConnections(): void
+    {
+        for (const connection of this.database.connections)
+        {
+            connection.simulateDeath();
+        }
+    }
+
     /** Every row the INSERTs sent, in the order the fake answered them. */
     public insertedRowsSoFar(): readonly FakeOrmInsertedRow[]
     {
@@ -240,7 +299,22 @@ export class FakeOrmDatabase
             .filter((statementText) => /^(insert|update|delete)\b/.test(statementText));
     }
 
-    private answer(statement: CompiledStatement): FakeAnswer
+    private answer(statement: CompiledStatement): FakeOrmAnswer
+    {
+        const answer = this.computeAnswer(statement);
+        const scriptedReshape = this.reshapes.find((scripted) => statement.text.includes(scripted.textFragment));
+
+        if (scriptedReshape === undefined)
+        {
+            return answer;
+        }
+
+        this.reshapes.splice(this.reshapes.indexOf(scriptedReshape), 1);
+
+        return scriptedReshape.reshape(answer);
+    }
+
+    private computeAnswer(statement: CompiledStatement): FakeOrmAnswer
     {
         const scriptedAction = this.actions.find((scripted) => statement.text.includes(scripted.textFragment));
 
@@ -341,12 +415,12 @@ export class FakeOrmDatabase
     }
 
     /** A one-row, one-column answer: a count, or an existence test's verdict. */
-    private static singleCell(alias: string, cell: DatabaseValue): FakeAnswer
+    private static singleCell(alias: string, cell: DatabaseValue): FakeOrmAnswer
     {
         return { rows: [{ [alias]: cell }], affectedCount: 1, columnNames: [alias] };
     }
 
-    private answerInsert(statement: CompiledStatement): FakeAnswer
+    private answerInsert(statement: CompiledStatement): FakeOrmAnswer
     {
         const [, tableName = "", columnList = ""] = /^insert into "([^"]+)" \(([^)]*)\)/.exec(statement.text) ?? [];
         const sentColumns = columnList.split(", ").map((quotedColumn) => quotedColumn.replaceAll("\"", ""));
@@ -408,7 +482,7 @@ export class FakeOrmDatabase
         return [...valuesClause.matchAll(/\(([^)]*)\)/g)].map((tuple) => (tuple[1] ?? "").split(", "));
     }
 
-    private static answerSelect(tableName: string, tableRows: readonly DatabaseRow[], statement: CompiledStatement): FakeAnswer
+    private static answerSelect(tableName: string, tableRows: readonly DatabaseRow[], statement: CompiledStatement): FakeOrmAnswer
     {
         const [projection = ""] = statement.text.split(" from ");
         const projectedColumns = FakeOrmDatabase.projectedColumns(projection);

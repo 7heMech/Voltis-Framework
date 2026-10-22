@@ -272,6 +272,27 @@ describe("firstOrCreate()", () => {
         });
     });
 
+    test("a rollback that undoes the upsert of a new row stops tracking the row", async () => {
+        const database = bindStoredRows();
+        const repository = new TagRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            let insertedTag: object | null = null;
+
+            await failureOf(async () => await database.engine.transactional(async () =>
+            {
+                insertedTag = await repository.firstOrCreate({ name: "sport" }, { colour: "blue" });
+
+                expect(database.engine.isTracked(insertedTag)).toBe(true);
+
+                throw new Error("the work after the upsert failed");
+            }));
+
+            expect(database.engine.isTracked(insertedTag as unknown as object)).toBe(false);
+        });
+    });
+
     test("outside any request scope the row comes back untracked", async () => {
         const database = bindStoredRows();
         const repository = new TagRepository();

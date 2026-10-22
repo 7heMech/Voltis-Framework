@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 
@@ -224,5 +227,56 @@ describe("FakeOrmDatabase", () => {
 
         expect(database.statements().map((statement) => statement.side)).toEqual([ConnectionSide.Read, ConnectionSide.Write]);
         expect(database.writeStatements()).toEqual([]);
+    });
+
+    test("a reshaped answer is what the next matching statement answers, made from the answer the fake would have given, which it still holds by, and is spent", async () => {
+        const database = bindDatabase();
+
+        database.reshapeAnswerToNextStatementContaining('insert into "orders"', (answer) => ({ ...answer, rows: answer.rows.toReversed() }));
+
+        const reshaped = await db().insert(orders).values([{ reference: "R-3" }, { reference: "R-4" }]).returning().get();
+        const answeredAsBefore = await db().insert(orders).values([{ reference: "R-5" }, { reference: "R-6" }]).returning().get();
+
+        expect(reshaped.map((row) => row.reference)).toEqual(["R-4", "R-3"]);
+        expect(answeredAsBefore.map((row) => row.reference)).toEqual(["R-5", "R-6"]);
+        expect(await db().from(orders).where(orders.id.in([101, 102])).get()).toHaveLength(2);
+    });
+
+    test("the transactions setting and the extra connections reach the manager: a transaction retries a serialisation failure, and a named connection answers", async () => {
+        const database = FakeOrmDatabase.bind({
+            transactions: { defaultRetries: 1 },
+            extraConnections: { archive: { driver: "postgres", host: "archive.internal", database: "archive_db", username: "app_user" } },
+        }).hold("orders", [{ id: 1, reference: "R-1" }]);
+
+        boundDatabases.push(database);
+        database.failNextStatementContaining(
+            'insert into "orders"',
+            new SerializationFailureError("could not serialize access", { sqlState: "40001", sql: "insert into …", parameterCount: 1 })
+        );
+
+        await db().transaction(async (transaction) =>
+        {
+            await transaction.insert(orders).values({ reference: "R-2" }).execute();
+        });
+
+        expect(database.statements().map((statement) => statement.text).filter((statementText) => statementText === "begin")).toHaveLength(2);
+        expect(await db("archive").from(orders).where(orders.id.eq(1)).get()).toEqual([{ id: 1, reference: "R-1" }]);
+    });
+
+    test("simulateDeathOfOpenConnections() ends every connection the fake opened: a statement running still answers, and the transaction around it is never sent its COMMIT", async () => {
+        const database = bindDatabase();
+
+        database.whileAnsweringNextStatementContaining('insert into "orders"', () =>
+        {
+            database.simulateDeathOfOpenConnections();
+        });
+
+        const failure = await FailureCapture.rejection(async () => await db().transaction(async (transaction) =>
+        {
+            await transaction.insert(orders).values({ reference: "R-3" }).execute();
+        }), ConnectionLostError);
+
+        expect(failure.message).toContain("the fake connection was killed");
+        expect(database.statements().map((statement) => statement.text)).toEqual(["begin", 'insert into "orders" ("reference") values ($1)']);
     });
 });

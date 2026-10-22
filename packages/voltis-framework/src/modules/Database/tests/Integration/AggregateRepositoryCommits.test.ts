@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { duplicateOf } from "@voltis/modules/Database/Orm/Helpers/duplicateOf";
@@ -29,6 +30,7 @@ import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestS
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { FakeOrmDatabaseOptions } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
@@ -545,7 +547,7 @@ const loggerRestorers: (() => void)[] = [];
  * 11 and 12 — line 11 owning adjustment 111 — and shipping address
  * 1001; order 2 owns line 21 and no address.
  */
-function bindStoredOrders(options: { readonly withReadReplica?: boolean } = {}): FakeOrmDatabase
+function bindStoredOrders(options: FakeOrmDatabaseOptions = {}): FakeOrmDatabase
 {
     const database = FakeOrmDatabase.bind(options)
         .hold("orders", [{ id: 1, reference: "R-1" }, { id: 2, reference: "R-2" }])
@@ -653,6 +655,38 @@ describe("writing a new aggregate", () => {
             orderRow?.key, firstLineRow?.key, secondLineRow?.key, adjustmentRow?.key,
         ]);
         expect(database.writeStatements()).toHaveLength(4);
+    });
+
+    test("its parts' INSERTs are built on each attempt from the key that attempt's owner INSERT returned, so a retried commit fills the via cell with the key that stood", async () => {
+        const database = bindStoredOrders({ transactions: { defaultRetries: 1 } });
+        const repository = new OrderRepository();
+        const order = Order.create("R-3");
+        const line = OrderLine.create("d", 2);
+
+        order.addLine(line);
+        database.failNextStatementContaining('insert into "order_lines"', new SerializationFailureError(
+            "could not serialize access",
+            { sqlState: "40001", sql: "insert into …", parameterCount: 3 }
+        ));
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(order);
+            await database.engine.commit();
+        });
+
+        const lineInserts = database.statements().filter((statement) => statement.text.startsWith('insert into "order_lines"'));
+        const sentOwnerKeys = lineInserts.map((statement) =>
+        {
+            const sentColumns = /^insert into "order_lines" \(([^)]*)\)/.exec(statement.text)?.[1]?.split(", ") ?? [];
+
+            return statement.parameters[sentColumns.indexOf('"order_id"')];
+        });
+
+        // The first attempt's owner INSERT returned 101 before its part's
+        // INSERT failed; the attempt that stood returned 102.
+        expect(sentOwnerKeys).toEqual([101, 102]);
+        expect([order.getId(), line.getId()]).toEqual([102, 103]);
     });
 
     test("a commit rolled back with its transaction returns every id it assigned to pending", async () => {

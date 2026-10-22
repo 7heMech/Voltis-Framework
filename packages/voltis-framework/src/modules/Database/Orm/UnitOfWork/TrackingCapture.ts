@@ -86,6 +86,10 @@ export class TrackingCapture
      */
     public release(): void
     {
+        // TODO(VOLT-608): investigate keeping the objects a release lets go
+        // of in a weakly held index, so a row read again after the walk
+        // hands back the object the app kept, and the request-end report
+        // still sees it.
         for (const { identityMap, binding, normalisedKey, entry } of this.capturedEntries.splice(0))
         {
             identityMap.forgetEntry(binding, normalisedKey, entry);

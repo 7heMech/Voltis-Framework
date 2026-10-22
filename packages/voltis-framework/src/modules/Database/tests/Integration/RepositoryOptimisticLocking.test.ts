@@ -425,6 +425,40 @@ describe("a versioned aggregate repository", () => {
         }]);
     });
 
+    test("a commit that renamed the root and added a part, rolled back with its transaction, is written whole by the next one, requiring the version that was loaded", async () => {
+        const database = bindStoredRows();
+        const repository = new CartRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const cart = await repository.findOrFail(5);
+
+            await failureOf(async () => await database.engine.transactional(async () =>
+            {
+                cart.rename("bob");
+                cart.add(CartItem.create("B"));
+                repository.stage(cart);
+                await database.engine.commit();
+
+                throw new Error("the work after the commit fails, so its transaction rolls back");
+            }));
+
+            // The root's one record took both the UPDATE's snapshot and the
+            // new list of parts; the rollback gives back the record it was
+            // loaded with, so both changes are changes again.
+            repository.stage(cart);
+            await database.engine.commit();
+        });
+
+        const ownerUpdate = 'update "carts" set "owner" = $1, "version" = "carts"."version" + $2 where "carts"."id" = $3 and "carts"."version" = $4';
+
+        expect(updatesOf(database)).toEqual([
+            { text: ownerUpdate, parameters: ["bob", 1, 5, 9] },
+            { text: ownerUpdate, parameters: ["bob", 1, 5, 9] },
+        ]);
+        expect(database.insertedRowsSoFar().filter((inserted) => inserted.tableName === "cart_items")).toHaveLength(2);
+    });
+
     test("an unchanged aggregate writes nothing, so its version stays", async () => {
         const database = bindStoredRows();
         const repository = new CartRepository();
