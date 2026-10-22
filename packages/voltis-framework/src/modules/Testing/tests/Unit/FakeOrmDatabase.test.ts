@@ -12,7 +12,8 @@ import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encrypti
 /**
  * The fake the ORM suites run against: it answers a select from a held
  * table with the rows the statement's first key comparison finds, up
- * to its limit — a keyset page's included — an
+ * to its limit — a keyset page's included — a count or an existence
+ * test from the rows such a select finds, an
  * INSERT … RETURNING with the row it sent and the key it gave it, and a
  * failed fragment with the error the test chose — so a suite's
  * assertions rest on answers shaped like the database's.
@@ -103,6 +104,41 @@ describe("FakeOrmDatabase", () => {
 
         expect(firstPage.map((row) => row.id)).toEqual([1, 2]);
         expect(nextPage.map((row) => row.id)).toEqual([3]);
+    });
+
+    test("a count answers how many held rows its first key comparison finds, as the text Postgres sends an int8 as, and a count over a limited statement keeps to the limit", async () => {
+        const database = bindDatabase();
+
+        database.hold("orders", [{ id: 3, reference: "R-3" }]);
+
+        const everyRow = await db().from(orders).count();
+        const byKey = await db().from(orders).where(orders.id.eq(2)).count();
+        const byList = await db().from(orders).where(orders.id.in([1, 3, 9])).count();
+        const byMissingKey = await db().from(orders).where(orders.id.eq(9)).count();
+        // A limit changes what one row of the count is, so the builder
+        // counts the limited statement wrapped as a subquery.
+        const limited = await db().from(orders).limit(2).count();
+        const sentTexts = database.statements().map((statement) => statement.text);
+
+        expect([everyRow, byKey, byList, byMissingKey, limited]).toEqual([3, 1, 2, 0, 2]);
+        expect(sentTexts.filter((statementText) => statementText.startsWith('select count(*) as "c0" from (select '))).toHaveLength(1);
+        expect(await db().from(tags).count()).toBe(0);
+        // Read raw, the cell is what the driver hands back for an int8.
+        expect(await db().select('select count(*) as "c0" from "orders"')).toEqual([{ c0: "3" }]);
+    });
+
+    test("an existence test answers whether its select finds a held row, and its negation the opposite", async () => {
+        bindDatabase();
+
+        const verdicts = [
+            await db().from(orders).where(orders.id.eq(2)).exists(),
+            await db().from(orders).where(orders.id.eq(9)).exists(),
+            await db().from(orders).where(orders.id.eq(2)).notExists(),
+            await db().from(orders).where(orders.id.eq(9)).notExists(),
+            await db().from(tags).exists(),
+        ];
+
+        expect(verdicts).toEqual([true, false, false, true, false]);
     });
 
     test("an emptied fragment answers no rows and no affected row, every time or only the next time", async () => {

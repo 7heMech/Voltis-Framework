@@ -89,6 +89,11 @@ type ProjectedColumn = {
  *   conditions, the soft-delete filter, ordering — so a suite holds its
  *   rows in key order, pins the rest by the statement text, and leaves
  *   to the live tier what Postgres makes of them.
+ * - A `count(*)` answers the number of rows such a select would find —
+ *   by its own first comparison when it counts the table itself, or by
+ *   the statement it wraps, up to that statement's limit — as the text
+ *   Postgres sends an `int8` as; an `exists (…)` or `not exists (…)`
+ *   answers whether its select finds a row, the same way.
  * - An INSERT … RETURNING gives each row the `id` it sent, or else the
  *   next number of the fake's one key sequence, holds the row so a
  *   later select finds it, and returns it the same way; a returned
@@ -274,6 +279,25 @@ export class FakeOrmDatabase
             return this.answerInsert(statement);
         }
 
+        const countedSelect = /^select count\(\*\) as "([^"]+)" from (.*)$/.exec(statement.text);
+
+        if (countedSelect !== null)
+        {
+            const [, alias = "", counted = ""] = countedSelect;
+
+            return FakeOrmDatabase.singleCell(alias, String(this.rowsCountedBy(counted, statement).length));
+        }
+
+        const existenceTest = /^select (not )?exists \((select .*)\) as "([^"]+)"$/.exec(statement.text);
+
+        if (existenceTest !== null)
+        {
+            const [, negation = "", testedSelect = "", alias = ""] = existenceTest;
+            const foundRows = this.rowsSelectedBy({ ...statement, text: testedSelect });
+
+            return FakeOrmDatabase.singleCell(alias, negation === "" ? foundRows.length > 0 : foundRows.length === 0);
+        }
+
         const selectedTable = /^select "([^"]+)"\./.exec(statement.text)?.[1];
         const tableRows = selectedTable === undefined ? undefined : this.heldRows.get(selectedTable);
 
@@ -283,6 +307,43 @@ export class FakeOrmDatabase
         }
 
         return { rows: [], affectedCount: statement.text.startsWith("update ") ? 1 : 0, columnNames: [] };
+    }
+
+    /**
+     * The rows a `count(*)` counts: those a select over the same table
+     * finds by the count's first condition, when the count reads the
+     * table itself, or those the statement it wraps selects, up to that
+     * statement's limit.
+     */
+    private rowsCountedBy(counted: string, statement: CompiledStatement): readonly DatabaseRow[]
+    {
+        const wrappedSelect = /^\((select .*)\) as "[^"]+"$/.exec(counted)?.[1];
+
+        if (wrappedSelect !== undefined)
+        {
+            return this.rowsSelectedBy({ ...statement, text: wrappedSelect });
+        }
+
+        const countedTable = /^"([^"]+)"/.exec(counted)?.[1] ?? "";
+
+        return FakeOrmDatabase.rowsFoundByFirstCondition(countedTable, this.heldRows.get(countedTable) ?? [], statement);
+    }
+
+    /** The rows a select over a held table finds, up to its limit; none from a table the test holds nothing in. */
+    private rowsSelectedBy(statement: CompiledStatement): readonly DatabaseRow[]
+    {
+        const selectedTable = /^select "([^"]+)"\./.exec(statement.text)?.[1] ?? "";
+
+        return FakeOrmDatabase.withinLimit(
+            FakeOrmDatabase.rowsFoundByFirstCondition(selectedTable, this.heldRows.get(selectedTable) ?? [], statement),
+            statement
+        );
+    }
+
+    /** A one-row, one-column answer: a count, or an existence test's verdict. */
+    private static singleCell(alias: string, cell: DatabaseValue): FakeAnswer
+    {
+        return { rows: [{ [alias]: cell }], affectedCount: 1, columnNames: [alias] };
     }
 
     private answerInsert(statement: CompiledStatement): FakeAnswer
