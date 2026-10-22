@@ -1132,4 +1132,37 @@ describe("the request-end report", () => {
         // only the commit it never had is reported.
         expect(reports()).toEqual([[null, { orders: 1 }]]);
     });
+
+    test("a changed part of a part is written with its staged aggregate, so it is not reported, and is reported under its own table when the aggregate is not staged", async () => {
+        const transport = captureLogs();
+        bindStoredOrders();
+        const repository = new OrderRepository();
+        const reports = (): readonly (readonly [unknown, unknown])[] => transport.records()
+            .filter((record) => "changedObjectCount" in record.context || "stagedWriteCount" in record.context)
+            .map((record) => [record.context["changedObjectsByTable"] ?? null, record.context["stagedWritesByTable"] ?? null] as const);
+        const changeAdjustment = (order: Order): void =>
+        {
+            // Order 1's line 11 owns adjustment 111: two levels below the root.
+            (order.getLines()[0]?.getAdjustments()[0] as Adjustment).setAmount(-7);
+        };
+
+        await inCompletedScope(async () =>
+        {
+            const order = await repository.findOrFail(1);
+
+            changeAdjustment(order);
+            repository.stage(order);
+        });
+
+        expect(reports()).toEqual([[null, { orders: 1 }]]);
+
+        transport.clear();
+
+        await inCompletedScope(async () =>
+        {
+            changeAdjustment(await repository.findOrFail(1));
+        });
+
+        expect(reports()).toEqual([[{ line_adjustments: 1 }, null]]);
+    });
 });

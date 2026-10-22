@@ -9,8 +9,9 @@ import type { HandleLoads } from "@voltis/modules/Database/Orm/Types/HandleLoads
 import type { RelationHandleFrom } from "@voltis/modules/Database/Orm/Types/RelationHandleFrom";
 import type { RepositoryQueryState } from "@voltis/modules/Database/Orm/Types/RepositoryQueryState";
 import type { RepositoryReader } from "@voltis/modules/Database/Orm/Types/RepositoryReader";
-import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 import type { WithRelations } from "@voltis/modules/Database/Orm/Types/WithRelations";
+import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import type { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
 import { TrackingCapture } from "@voltis/modules/Database/Orm/UnitOfWork/TrackingCapture";
 import { QueryOptionValidator } from "@voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
 import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
@@ -255,15 +256,18 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
 
     public async get(): Promise<readonly EntityType[]>
     {
-        return await this.reader.hydrate(await this.builder.get(), "get()");
+        const read = getGlobalUnitOfWorkEngine().beginRead("get()");
+
+        return await this.reader.hydrate(await this.builder.get(), read);
     }
 
     /** The first row, or `null` when none matches. */
     public async first(): Promise<EntityType | null>
     {
+        const read = getGlobalUnitOfWorkEngine().beginRead("first()");
         const row = await this.builder.first();
 
-        return row === null ? null : await this.hydrateOne(row, "first()");
+        return row === null ? null : await this.hydrateOne(row, read);
     }
 
     /**
@@ -273,6 +277,7 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      */
     public async firstOrFail(options: FindOrFailOptions = {}): Promise<EntityType>
     {
+        const read = getGlobalUnitOfWorkEngine().beginRead("firstOrFail()");
         const row = await this.builder.first();
 
         if (row === null)
@@ -280,7 +285,7 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
             throw options.notFound?.() ?? new EntityNotFoundError(PersistedSubject.tableNameOf(this.table.$definition), this.builder.limit(1).toSql().text);
         }
 
-        return await this.hydrateOne(row, "firstOrFail()");
+        return await this.hydrateOne(row, read);
     }
 
     public async count(): Promise<number>
@@ -306,11 +311,12 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
         requestOptions: RequestPaginateOptions = {}
     ): Promise<Page<EntityType>>
     {
+        const read = getGlobalUnitOfWorkEngine().beginRead("paginate()");
         const page = PaginationRequestReader.isHttpRequest(requestOrOptions)
             ? await this.builder.paginate(requestOrOptions, requestOptions)
             : await this.builder.paginate(requestOrOptions);
 
-        return await this.mapKeysetPage(page, "paginate()");
+        return await this.mapKeysetPage(page, read);
     }
 
     /**
@@ -324,11 +330,12 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
         requestOptions: OffsetPageRequestOptions = {}
     ): Promise<OffsetPage<EntityType>>
     {
+        const read = getGlobalUnitOfWorkEngine().beginRead("paginateByOffset()");
         const page = PaginationRequestReader.isHttpRequest(requestOrOptions)
             ? await this.builder.paginateByOffset(requestOrOptions, requestOptions)
             : await this.builder.paginateByOffset(requestOrOptions);
 
-        return await this.mapOffsetPage(page, "paginateByOffset()");
+        return await this.mapOffsetPage(page, read);
     }
 
     /**
@@ -358,33 +365,48 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
     {
         if (typeof callbackOrOptions === "function")
         {
-            return this.builder.chunk(
-                size,
-                async (batch) =>
-                {
-                    const { result: hydratedBatch, capture } = await this.hydrateBatch(batch);
-                    const callbackOutcome = await callbackOrOptions(hydratedBatch);
-
-                    // The callback is done with the batch, and the walk reads
-                    // the next one only once it returns.
-                    capture.release();
-
-                    return callbackOutcome;
-                },
-                trailingOptions
-            );
+            return this.walkBatches(size, callbackOrOptions, trailingOptions);
         }
 
         return this.hydratedBatches(this.builder.chunk(size, callbackOrOptions));
     }
 
+    /** `chunk()`'s callback form: the read begun before the first batch's SQL, each batch handed to `callback`. */
+    private async walkBatches(
+        size: number,
+        callback: (batch: readonly EntityType[]) => Promise<boolean | void> | boolean | void,
+        options: ChunkOptions<RepositoryQueryState> | undefined
+    ): Promise<void>
+    {
+        const read = getGlobalUnitOfWorkEngine().beginRead("chunk()");
+
+        await this.builder.chunk(
+            size,
+            async (batch) =>
+            {
+                const { result: hydratedBatch, capture } = await this.hydrateBatch(batch, read);
+                const callbackOutcome = await callback(hydratedBatch);
+
+                // The callback is done with the batch, and the walk reads
+                // the next one only once it returns.
+                capture.release();
+
+                return callbackOutcome;
+            },
+            options
+        );
+    }
+
+    /** `chunk()`'s generator form, whose read begins at its first pull, before the first batch's SQL. */
     private async *hydratedBatches(
         batches: AsyncGenerator<readonly DatabaseRow[], void, undefined>
     ): AsyncGenerator<readonly EntityType[], void, undefined>
     {
+        const read = getGlobalUnitOfWorkEngine().beginRead("chunk()");
+
         for await (const batch of batches)
         {
-            const { result: hydratedBatch, capture } = await this.hydrateBatch(batch);
+            const { result: hydratedBatch, capture } = await this.hydrateBatch(batch, read);
 
             yield hydratedBatch;
 
@@ -395,14 +417,14 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
     }
 
     /** A batch's rows handed out, with every object their hydration started tracking captured. */
-    private async hydrateBatch(batch: readonly DatabaseRow[]): Promise<{ readonly result: readonly EntityType[]; readonly capture: TrackingCapture }>
+    private async hydrateBatch(batch: readonly DatabaseRow[], read: TrackedRead): Promise<{ readonly result: readonly EntityType[]; readonly capture: TrackingCapture }>
     {
-        return await TrackingCapture.around(async () => await this.reader.hydrate(batch, "chunk()"));
+        return await TrackingCapture.around(async () => await this.reader.hydrate(batch, read));
     }
 
-    private async hydrateOne(row: DatabaseRow, operation: RepositoryReadOperation): Promise<EntityType>
+    private async hydrateOne(row: DatabaseRow, read: TrackedRead): Promise<EntityType>
     {
-        const [hydrated] = await this.reader.hydrate([row], operation);
+        const [hydrated] = await this.reader.hydrate([row], read);
 
         return hydrated as EntityType;
     }
@@ -413,17 +435,17 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      * batch, then the page maps each row to its result by position; a
      * linked page's own `through()` keeps it linked.
      */
-    private async mapKeysetPage(page: Page<DatabaseRow>, operation: RepositoryReadOperation): Promise<Page<EntityType>>
+    private async mapKeysetPage(page: Page<DatabaseRow>, read: TrackedRead): Promise<Page<EntityType>>
     {
-        const hydrated = await this.reader.hydrate(page.items, operation);
+        const hydrated = await this.reader.hydrate(page.items, read);
 
         return page.through((_row, index) => hydrated[index] as EntityType);
     }
 
     /** The offset twin of `mapKeysetPage()`. */
-    private async mapOffsetPage(page: OffsetPage<DatabaseRow>, operation: RepositoryReadOperation): Promise<OffsetPage<EntityType>>
+    private async mapOffsetPage(page: OffsetPage<DatabaseRow>, read: TrackedRead): Promise<OffsetPage<EntityType>>
     {
-        const hydrated = await this.reader.hydrate(page.items, operation);
+        const hydrated = await this.reader.hydrate(page.items, read);
 
         return page.through((_row, index) => hydrated[index] as EntityType);
     }

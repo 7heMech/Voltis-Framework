@@ -2,6 +2,7 @@ import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/R
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
 
 export type TestRequestScopeOptions = {
     /** Stands in for the channel context; defaults to an empty object. */
@@ -44,4 +45,32 @@ export function runInTestRequestScope<ReturnType>(
         },
         callback
     );
+}
+
+/**
+ * Runs `work` in a `RequestScopeChannel.TEST` frame over a store of its
+ * own, then ends the scope as a kernel ends a request: the store is
+ * disposed with the `outcome` the test states, so its disposal
+ * listeners — the unit of work's request-end report, the database's
+ * leak nets — run as they do when a request ends that way. The store is
+ * disposed with that outcome whether `work` returns or throws, and a
+ * throw then propagates. The store is handed to `work` for a test that
+ * resolves through it.
+ */
+export async function runInEndingTestRequestScope<ResultType>(
+    work: (store: RequestScopedInstanceStore) => Promise<ResultType> | ResultType,
+    outcome: ScopeOutcome = { outcome: "completed" },
+    options: Omit<TestRequestScopeOptions, "store"> = {}
+): Promise<ResultType>
+{
+    const store = new RequestScopedInstanceStore();
+
+    try
+    {
+        return await runInTestRequestScope(async () => await work(store), { ...options, store });
+    }
+    finally
+    {
+        store.dispose(outcome);
+    }
 }

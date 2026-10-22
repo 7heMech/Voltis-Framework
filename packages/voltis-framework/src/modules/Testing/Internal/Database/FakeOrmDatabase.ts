@@ -48,6 +48,12 @@ type ScriptedFailure = {
     readonly rejectsOnce: boolean;
 };
 
+/** Something a test does while one statement is answered, before its rows are handed back. */
+type ScriptedAction = {
+    readonly textFragment: string;
+    readonly action: () => void;
+};
+
 /** Statements a test made answer no rows, as a stale UPDATE or a row gone before its select does. */
 type ScriptedEmptyAnswer = {
     readonly textFragment: string;
@@ -96,6 +102,9 @@ type ProjectedColumn = {
  *   with that error instead, and one containing a fragment the test
  *   emptied answers no rows and no affected row — every such statement,
  *   or only the next.
+ * - The next statement whose text contains a fragment the test gave an
+ *   action runs that action first, while it is answered, then answers as
+ *   it would have: a request scope that ends while the statement runs.
  *
  * Tables are the unqualified ones the test schemas declare.
  */
@@ -109,6 +118,7 @@ export class FakeOrmDatabase
     private readonly insertedRows: FakeOrmInsertedRow[] = [];
     private readonly failures: ScriptedFailure[] = [];
     private readonly emptyAnswers: ScriptedEmptyAnswer[] = [];
+    private readonly actions: ScriptedAction[] = [];
     private lastKey: number;
 
     private constructor(options: FakeOrmDatabaseOptions, firstKey: number)
@@ -188,6 +198,19 @@ export class FakeOrmDatabase
         return this;
     }
 
+    /**
+     * Runs `action` while the next statement whose text contains
+     * `textFragment` is answered, before its rows are handed back — a
+     * request scope ended while the statement runs, say. Spent by that
+     * statement, which then answers as it would have.
+     */
+    public whileAnsweringNextStatementContaining(textFragment: string, action: () => void): this
+    {
+        this.actions.push({ textFragment: textFragment, action: action });
+
+        return this;
+    }
+
     /** Every row the INSERTs sent, in the order the fake answered them. */
     public insertedRowsSoFar(): readonly FakeOrmInsertedRow[]
     {
@@ -214,6 +237,14 @@ export class FakeOrmDatabase
 
     private answer(statement: CompiledStatement): FakeAnswer
     {
+        const scriptedAction = this.actions.find((scripted) => statement.text.includes(scripted.textFragment));
+
+        if (scriptedAction !== undefined)
+        {
+            this.actions.splice(this.actions.indexOf(scriptedAction), 1);
+            scriptedAction.action();
+        }
+
         const failure = this.failures.find((scripted) => statement.text.includes(scripted.textFragment));
 
         if (failure !== undefined)

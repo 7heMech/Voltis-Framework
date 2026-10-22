@@ -23,8 +23,8 @@ import type { RepositoryKey } from "@voltis/modules/Database/Orm/Types/Repositor
 import type { ObjectBinding } from "@voltis/modules/Database/Orm/Types/ObjectBinding";
 import type { RepositoryQueryState } from "@voltis/modules/Database/Orm/Types/RepositoryQueryState";
 import type { RepositoryReader } from "@voltis/modules/Database/Orm/Types/RepositoryReader";
-import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 import type { RetiredRowSelection } from "@voltis/modules/Database/Orm/Types/RetiredRowSelection";
+import type { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
 import type { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { SelectQueryBuilder } from "@voltis/modules/Database/Query/Builders/SelectQueryBuilder";
 import type { NoSoftDeletesTable } from "@voltis/modules/Database/Schema/Types/NoSoftDeletesTable";
@@ -184,6 +184,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     public async findMany(keys: readonly RepositoryKey<TableType>[]): Promise<readonly EntityType[]>
     {
         const reader = this.prepareRead();
+        const read = getGlobalUnitOfWorkEngine().beginRead("findMany()");
 
         if (keys.length === 0)
         {
@@ -204,16 +205,17 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
             .orderBy(...this.keyMatcher.orderByKey())
             .get();
 
-        return await reader.hydrate(rows, "findMany()");
+        return await reader.hydrate(rows, read);
     }
 
     /** Every row of the table, ordered by key. */
     public async all(): Promise<readonly EntityType[]>
     {
         const reader = this.prepareRead();
+        const read = getGlobalUnitOfWorkEngine().beginRead("all()");
         const rows = await this.selectRows().orderBy(...this.keyMatcher.orderByKey()).get();
 
-        return await reader.hydrate(rows, "all()");
+        return await reader.hydrate(rows, read);
     }
 
     /** A query over the table that hands back what the finders do. */
@@ -402,13 +404,14 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     protected abstract buildObjectBinding(): ObjectBinding;
 
     /**
-     * What the repository hands out for loaded rows: tracked by the
-     * calling request's unit of work when a scope is live, so a row the
-     * request already holds comes back as the object it holds, or
-     * untracked outside any scope. The scope is resolved once every read
-     * has returned, so a read that outlives its request is refused.
+     * What the repository hands out for loaded rows: tracked through
+     * `read` by the calling request's unit of work when a scope is live,
+     * so a row the request already holds comes back as the object it
+     * holds, or untracked outside any scope. `read` refuses once the
+     * scope it began in has ended, so a read that outlives its request
+     * is refused rather than tracked.
      */
-    protected abstract hydrateRows(rows: readonly DatabaseRow[], operation: RepositoryReadOperation): Promise<readonly EntityType[]>;
+    protected abstract hydrateRows(rows: readonly DatabaseRow[], read: TrackedRead): Promise<readonly EntityType[]>;
 
     /**
      * How one read hands out what it finds, prepared before it sends any
@@ -419,7 +422,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     protected reader(): RepositoryReader<EntityType>
     {
         return {
-            hydrate: async (rows, operation) => await this.hydrateRows(rows, operation),
+            hydrate: async (rows, read) => await this.hydrateRows(rows, read),
             complete: (objects) => Promise.resolve(objects),
             withRelations: null,
         };
@@ -510,7 +513,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     ): Promise<KeyLookup<EntityType>>
     {
         const recordedKey = this.keyMatcher.keyFromArgument(key, operation);
-        const state = getGlobalUnitOfWorkEngine().stateForReading(operation);
+        const read = getGlobalUnitOfWorkEngine().beginRead(operation);
 
         if (this.keyMatcher.isReadableKey(recordedKey) === false)
         {
@@ -520,14 +523,14 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
             return { outcome: "missing", statementText: this.lookupStatementText(recordedKey) };
         }
 
-        const heldEntry = state?.identityMap.findEntry(this.binding, recordedKey.normalised) ?? null;
+        const heldEntry = read.liveState()?.identityMap.findEntry(this.binding, recordedKey.normalised) ?? null;
 
         if (heldEntry !== null && this.readsRowRetired(heldEntry.record.isRetired))
         {
             // Held under this repository's own binding, as hydrateRow()
             // explains. The reader still loads its relations onto it, so
             // they are as fresh as on a row read now.
-            const [completedObject] = await reader.complete([heldEntry.trackedObject as EntityType], operation);
+            const [completedObject] = await reader.complete([heldEntry.trackedObject as EntityType], read);
 
             return { outcome: "found", entity: completedObject as EntityType };
         }
@@ -540,7 +543,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
             return { outcome: "missing", statementText: statement.limit(1).toSql().text };
         }
 
-        const [entity] = await reader.hydrate([row], operation);
+        const [entity] = await reader.hydrate([row], read);
 
         return { outcome: "found", entity: entity as EntityType };
     }

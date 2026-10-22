@@ -1,5 +1,4 @@
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import type { AggregateRepositoryContract } from "@voltis/modules/Database/Orm/Contracts/AggregateRepositoryContract";
 import { PartBindings } from "@voltis/modules/Database/Orm/Parts/PartBindings";
 import { PartLoader } from "@voltis/modules/Database/Orm/Parts/PartLoader";
@@ -11,8 +10,8 @@ import type { OwnedPartBinding } from "@voltis/modules/Database/Orm/Types/OwnedP
 import type { AggregateRepositoryClass, PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
 import type { ObjectBinding } from "@voltis/modules/Database/Orm/Types/ObjectBinding";
 import type { RepositoryKey } from "@voltis/modules/Database/Orm/Types/RepositoryKey";
-import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
+import type { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
@@ -119,13 +118,12 @@ export abstract class AggregateRepository<
      * root is built — or, when the request already holds it, handed back
      * as held, parts and all.
      */
-    protected override async hydrateRows(
-        rows: readonly DatabaseRow[],
-        operation: RepositoryReadOperation
-    ): Promise<readonly RootType[]>
+    protected override async hydrateRows(rows: readonly DatabaseRow[], read: TrackedRead): Promise<readonly RootType[]>
     {
         const loadedParts = await PartLoader.load(this.binding.ownedParts, rows, this.keyMatcher, this.connection);
-        const state = getGlobalUnitOfWorkEngine().stateForReading(operation);
+        // Asked once every part row is back, so a read whose scope ended
+        // while they were read tracks nothing.
+        const state = read.liveState();
 
         return rows.map((row) => this.hydrateRow(row, state, () =>
             this.toDomain(

@@ -1,6 +1,5 @@
 import { RelationIntegrityError } from "@voltis/modules/Database/Errors/RelationIntegrityError";
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
@@ -343,9 +342,9 @@ export class RelationLoader
      */
     private trackRelatedRows(resolution: RelationResolution, rows: readonly DatabaseRow[]): readonly object[]
     {
-        // Resolved once the rows are back, so a load that outlives its
+        // Asked once the rows are back, so a load that outlives its
         // request is refused rather than tracked into an ended scope.
-        const state = getGlobalUnitOfWorkEngine().stateForReading(this.context.operation);
+        const state = this.context.read.liveState();
 
         if (state === null)
         {

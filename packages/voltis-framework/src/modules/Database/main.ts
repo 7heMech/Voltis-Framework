@@ -315,6 +315,7 @@ export type {
     DatabaseTransactionsConfig,
     DatabaseAnnotationsConfig,
     DatabaseStreamingConfig,
+    DatabaseOrmConfig,
 } from "@voltis/modules/Database/Config/DatabaseConfig";
 
 // The query builder's type-only surface — userland names what

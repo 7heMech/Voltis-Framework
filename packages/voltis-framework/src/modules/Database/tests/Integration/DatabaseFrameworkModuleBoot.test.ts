@@ -13,13 +13,23 @@ import { DatabaseRequestState } from "@voltis/modules/Database/Internal/Database
 import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { hasGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { getGlobalUnitOfWorkEngine, hasGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
+import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
+import { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
+import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "@voltis/modules/Database/Schema/Helpers/table";
+import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { runInEndingTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
 } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { archive } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { withEncryption } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
 import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
@@ -28,12 +38,13 @@ import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 // The boot checker reports through the Database log channel; without
 // a bound logger every boot() case would fail on the missing global.
 // A capturing logger (re-installed per case — the afterEach globals
 // sweep resets it) keeps that reporting off the runner's output.
-let capturedLogs: { restore: () => void };
+let capturedLogs: { readonly transport: CapturingTransport; readonly restore: () => void };
 
 beforeEach(() =>
 {
@@ -164,6 +175,45 @@ function paginatingDriver(): FakeDriver
             });
         },
     });
+}
+
+const notes = table("notes", { id: serial().primaryKey(), body: text() });
+
+class NoteRepository extends TableRepository<typeof notes>
+{
+    protected readonly table = notes;
+}
+
+/** A server whose every statement answers the same two notes, so a read through the unit of work tracks two objects. */
+function twoNotesDriver(): FakeDriver
+{
+    return new FakeDriver({
+        configureNewConnection: (fakeConnection) =>
+        {
+            fakeConnection.scriptDefaultResult({
+                rows: [{ c0: 1, c1: "first" }, { c0: 2, c1: "second" }],
+                affectedCount: 2,
+                columnNames: ["c0", "c1"],
+            });
+        },
+    });
+}
+
+/** Registers the module over the two-notes server, with `app.environment` set as given. */
+function registeredOverTwoNotes(databaseConfig: DatabaseConfigShape, environment: string): void
+{
+    installConfigTrees(databaseConfig).set("app", { environment: environment });
+    new ScriptedDriverDatabaseFrameworkModule(twoNotesDriver()).register(createTestServiceContainer());
+}
+
+/** The contexts of the warnings written on the Database channel, after the logger has drained. */
+async function databaseWarningContexts(): Promise<readonly Readonly<Record<string, unknown>>[]>
+{
+    await flushTestLogger();
+
+    return capturedLogs.transport.records()
+        .filter((record) => record.channel === "Database" && record.level === LogLevel.WARN)
+        .map((record) => record.context);
 }
 
 function registeredModule(databaseConfig: DatabaseConfigShape): {
@@ -315,6 +365,88 @@ describe("DatabaseFrameworkModule integration", () => {
 
             expect(repeatInstance).toBe(firstInstance);
             expect(otherFrameInstance).not.toBe(firstInstance);
+        });
+    });
+
+    describe("register() — the unit-of-work engine", () => {
+        test("success binds the engine's slot, and the engine is never registered on the container, which only the framework names", () => {
+            const { container } = registeredModule(NO_DATABASE_CONFIG);
+
+            expect(hasGlobalUnitOfWorkEngine()).toBe(true);
+            expect(getGlobalUnitOfWorkEngine()).toBeInstanceOf(UnitOfWorkEngine);
+            expect(container.has(UnitOfWorkEngine)).toBe(false);
+            expect(container.has("UnitOfWorkEngine")).toBe(false);
+            // The control: the module's registrations are visible this way.
+            expect(container.has(DatabaseManager)).toBe(true);
+        });
+
+        test("an invalid orm block fails register() before either slot is bound", () => {
+            const error = captureRegisterError({ ...NO_DATABASE_CONFIG, orm: { trackedObjectWarningThreshold: 0 } });
+
+            expect(error).toBeInstanceOf(DatabaseConfigInvalidError);
+            expect((error as DatabaseConfigInvalidError).configKeyPath).toBe("database.orm.trackedObjectWarningThreshold");
+            expect(hasGlobalUnitOfWorkEngine()).toBe(false);
+            expect(hasGlobalDatabaseManager()).toBe(false);
+        });
+
+        test("the engine warns at the orm block's tracking threshold", async () => {
+            registeredOverTwoNotes({ ...SCRIPTED_SERVER_CONFIG, bootCheck: "off", orm: { trackedObjectWarningThreshold: 1 } }, "local");
+
+            await runInEndingTestRequestScope(async () =>
+            {
+                await new NoteRepository().all();
+            });
+
+            expect((await databaseWarningContexts()).filter((context) => "trackedObjectCount" in context))
+                .toEqual([{ trackedObjectCount: 2, threshold: 1 }]);
+        });
+
+        test.each([
+            ["production", false, false],
+            ["production", true, true],
+            ["local", false, true],
+        ] as const)("app.environment %s with warnUnstagedChangesInProduction %p reports an unstaged change at the scope's end: %p", async (environment, warnUnstagedChangesInProduction, isReported) => {
+            registeredOverTwoNotes({ ...SCRIPTED_SERVER_CONFIG, bootCheck: "off", orm: { warnUnstagedChangesInProduction } }, environment);
+
+            await runInEndingTestRequestScope(async () =>
+            {
+                const [firstNote] = await new NoteRepository().all();
+
+                firstNote!.body = "edited";
+            });
+
+            const unstagedReports = (await databaseWarningContexts()).filter((context) => "changedObjectCount" in context);
+
+            expect(unstagedReports).toEqual(isReported ? [{ changedObjectCount: 1, changedObjectsByTable: { notes: 1 } }] : []);
+        });
+
+        test.each([
+            ["absent, so its callbacks log a failure", undefined, false],
+            ["throw", AfterCommitHookFailureMode.Throw, true],
+        ] as const)("the engine's own callbacks follow database.transactions.afterCommitHookFailure — %s", async (_, afterCommitHookFailure, rejects) => {
+            const failure = new Error("The callback failed.");
+
+            registeredModule({ ...NO_DATABASE_CONFIG, ...(afterCommitHookFailure === undefined ? {} : { transactions: { afterCommitHookFailure } }) });
+
+            const commitFailure = await runInEndingTestRequestScope(async () =>
+            {
+                getGlobalUnitOfWorkEngine().afterCommit(() =>
+                {
+                    throw failure;
+                });
+
+                return await getGlobalUnitOfWorkEngine().commit().then(() => null, (thrown: unknown) => thrown);
+            });
+
+            if (rejects)
+            {
+                expect(commitFailure).toBeInstanceOf(AfterCommitHookError);
+                expect((commitFailure as AfterCommitHookError).cause).toBe(failure);
+            }
+            else
+            {
+                expect(commitFailure).toBeNull();
+            }
         });
     });
 

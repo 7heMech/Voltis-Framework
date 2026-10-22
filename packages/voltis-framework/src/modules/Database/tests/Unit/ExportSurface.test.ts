@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import * as databaseBarrel from "@voltis/modules/Database/main";
 import { DB } from "@voltis/modules/Database/DB";
@@ -15,6 +17,155 @@ import type {
 } from "@voltis/modules/Database/main";
 // @ts-expect-error — voltis/application is the aggregate repository contract's one import path
 import type { AggregateRepositoryContract as ContractOnTheDatabaseBarrel } from "@voltis/modules/Database/main";
+
+/**
+ * Every name the barrel exports type-only, read from its source: each
+ * `export type { … }` list, and any entry of a value list marked
+ * `type`, by the name it is exported under.
+ */
+function typeOnlyExportNames(): readonly string[]
+{
+    const barrelSource = readFileSync(fileURLToPath(new URL("../../main.ts", import.meta.url)), "utf-8");
+    const exportedNamesOf = (exportList: string): string[] => exportList
+        .split(",")
+        .map((exportEntry) => exportEntry.replace(/\/\/.*$/gm, "").trim())
+        .filter((exportEntry) => exportEntry.length > 0)
+        .map((exportEntry) => exportEntry.split(/\s+as\s+/).at(-1) ?? exportEntry);
+
+    const typeListNames = [...barrelSource.matchAll(/export type \{([^}]*)\}\s*from/g)]
+        .flatMap((typeExport) => exportedNamesOf(typeExport[1] ?? ""));
+    const markedEntryNames = [...barrelSource.matchAll(/export \{([^}]*)\}\s*from/g)]
+        .flatMap((valueExport) => exportedNamesOf(valueExport[1] ?? ""))
+        .filter((exportedName) => exportedName.startsWith("type "))
+        .map((exportedName) => exportedName.slice("type ".length).trim());
+
+    return [...typeListNames, ...markedEntryNames];
+}
+
+// The barrel's type-only surface, which no runtime check can see: the
+// names userland annotates with, never constructs.
+const TYPE_ONLY_EXPORTS: readonly string[] = [
+    "AnyTable",
+    "BatchOptions",
+    "BatchStatement",
+    "BatchStatementResult",
+    "BooleanExpression",
+    "BootCheckFailureReason",
+    "BootCheckOutcome",
+    "BootCheckReport",
+    "BootCheckStatus",
+    "CertificateSource",
+    "CheckConstraintDefinition",
+    "ChunkOptions",
+    "CommitSpansConnectionsReason",
+    "CompiledStatement",
+    "ConnectionPoolStats",
+    "ConnectionSideConfig",
+    "DatabaseAnnotationsConfig",
+    "DatabaseConfigShape",
+    "DatabaseConnectionConfig",
+    "DatabaseLoggingConfig",
+    "DatabaseOrmConfig",
+    "DatabasePoolConfig",
+    "DatabaseQueryBuildCode",
+    "DatabaseQueryFailureCode",
+    "DatabaseRecordNotFoundCode",
+    "DatabaseRow",
+    "DatabaseShutdownReport",
+    "DatabaseSslConfig",
+    "DatabaseStreamingConfig",
+    "DatabaseTransaction",
+    "DatabaseTransactionsConfig",
+    "DatabaseValue",
+    "DeleteQueryBuilder",
+    "EncryptedColumnOptions",
+    "ExplainOptions",
+    "ExplainPlan",
+    "Expression",
+    "FindOrFailOptions",
+    "ForeignKeyDefinition",
+    "GeneratedColumnOptions",
+    "GeneratedExpression",
+    "HandleLoads",
+    "IdentifierFragment",
+    "IdentityColumnOptions",
+    "ImmutableColumnKind",
+    "IndexDefinition",
+    "InferInsert",
+    "InferRow",
+    "InferUpdate",
+    "InsertQueryBuilder",
+    "LockOptions",
+    "ManualDatabaseTransaction",
+    "ManualTransactionOptions",
+    "MergeQueryBuilder",
+    "MutableRow",
+    "NamedQueryParameters",
+    "NewRow",
+    "OffsetPaginateOptions",
+    "OrderExpression",
+    "PaginateOptions",
+    "PendingQuery",
+    "PlanNode",
+    "PoolStats",
+    "QueryParameters",
+    "QueryState",
+    "ReadConnectionSideConfig",
+    "ReferenceOptions",
+    "ReferencedColumn",
+    "RelationHandleFrom",
+    "RepositoryQuery",
+    "RequestPaginateOptions",
+    "ResultStream",
+    "ReturningQuery",
+    "SavepointScopeConflict",
+    "SelectQueryBuilder",
+    "SoftDeleteColumns",
+    "SqlInterpolation",
+    "StaleEntityReason",
+    "StreamOptions",
+    "TableReference",
+    "TimestampColumns",
+    "TransactionOptions",
+    "TruncateOptions",
+    "UniqueConstraintDefinition",
+    "UnitOfWorkOperation",
+    "UnitOfWorkUnavailableReason",
+    "UntrackedRowReason",
+    "UpdateQueryBuilder",
+    "UpsertOperation",
+    "WithRelations",
+];
+
+/**
+ * The unit of work's machinery, each with why it stays out of the
+ * barrel: userland reaches all of it through the repositories and the
+ * base classes' commit methods, never by name.
+ */
+const UNIT_OF_WORK_INTERNALS: readonly (readonly [string, string])[] = [
+    ["UnitOfWorkEngine", "repositories and the base classes reach the one engine through its slot"],
+    ["setGlobalUnitOfWorkEngine", "the Database module binds the slot in register(), from the validated settings"],
+    ["getGlobalUnitOfWorkEngine", "only the repositories, their loaders and the gateway read the slot"],
+    ["hasGlobalUnitOfWorkEngine", "the accessor family's has… member, for the framework alone"],
+    ["resetGlobalUnitOfWorkEngine", "only the framework's test infrastructure clears the slot"],
+    ["UnitOfWorkGateway", "the base classes' one route to the engine: userland calls their commit methods"],
+    ["UnitOfWorkState", "one per request scope, created by the engine inside the scope's store"],
+    ["IdentityMap", "a scope's tracked objects, reached through its state"],
+    ["PersistenceRegistry", "the engine's process-wide record of what it tracks"],
+    ["StagedSet", "a scope's staged writes, staged through the repositories"],
+    ["ScopeEndReporter", "run by the scope's end, never called"],
+    ["UnitOfWorkSettings", "read from database.orm when the Database module boots"],
+    ["CommitPlanner", "plans each commit() from what is staged"],
+    ["CommitExecutor", "runs each commit()'s plan in its transaction shape"],
+    ["CommitApplier", "applies each commit()'s results once its writes stand"],
+    ["WriteOrder", "orders a commit's writes by their foreign keys"],
+    ["RollbackJournal", "undoes a commit's changes to memory when a transaction rolls back"],
+    ["SnapshotDiff", "finds what a commit writes from an object's snapshot"],
+    ["WriteShapeSnapshot", "copies the snapshots a commit compares against"],
+    ["TrackingCapture", "lets chunk() release each batch it tracked"],
+    ["RelationLoader", "loads the relations with() and load() name"],
+    ["PartLoader", "loads an aggregate's parts with its root"],
+];
 
 describe("voltis/database export surface", () => {
     test("the runtime surface is EXACTLY the deliberate public API — additions and leaks both fail here", () => {
@@ -319,6 +470,20 @@ describe("voltis/database export surface", () => {
 
         // Runtime half: an interface carries no runtime key either way.
         expect("AggregateRepositoryContract" in databaseBarrel).toBe(false);
+    });
+
+    test("the type-only surface is EXACTLY the deliberate list, read from the barrel's source — a type added or dropped fails here, as a value does above", () => {
+        expect([...typeOnlyExportNames()].sort()).toEqual([...TYPE_ONLY_EXPORTS].sort());
+
+        // Type-only: none of them is a runtime key.
+        for (const typeOnlyName of TYPE_ONLY_EXPORTS)
+        {
+            expect(typeOnlyName in databaseBarrel).toBe(false);
+        }
+    });
+
+    test.each([...UNIT_OF_WORK_INTERNALS])("the unit of work's %s stays internal: %s", (internalName) => {
+        expect(internalName in databaseBarrel).toBe(false);
     });
 
     test("internals stay internal — drivers, pools, compilers, the accessor and the framework module never leak", () => {

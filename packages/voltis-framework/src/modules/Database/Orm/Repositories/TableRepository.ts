@@ -19,12 +19,12 @@ import type { ObjectBinding } from "@voltis/modules/Database/Orm/Types/ObjectBin
 import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
 import type { RelationHandleFrom } from "@voltis/modules/Database/Orm/Types/RelationHandleFrom";
 import type { RepositoryReader } from "@voltis/modules/Database/Orm/Types/RepositoryReader";
-import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 import type { RequestedRelation } from "@voltis/modules/Database/Orm/Types/RequestedRelation";
 import type { StageableRow } from "@voltis/modules/Database/Orm/Types/StageableRow";
 import type { UpsertValuesArgument } from "@voltis/modules/Database/Orm/Types/UpsertValuesArgument";
 import type { WithRelations } from "@voltis/modules/Database/Orm/Types/WithRelations";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
+import type { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 
@@ -239,7 +239,9 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
         );
         const rows: readonly object[] = Array.isArray(rowOrRows) ? rowOrRows : [rowOrRows];
 
-        await this.loadRelations(rows, requested, "load()");
+        const read = getGlobalUnitOfWorkEngine().beginRead("load()");
+
+        await this.loadRelations(rows, requested, read);
 
         return rowOrRows;
     }
@@ -260,12 +262,9 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
         return "row";
     }
 
-    protected override async hydrateRows(
-        rows: readonly DatabaseRow[],
-        operation: RepositoryReadOperation
-    ): Promise<readonly RowType[]>
+    protected override async hydrateRows(rows: readonly DatabaseRow[], read: TrackedRead): Promise<readonly RowType[]>
     {
-        const state = getGlobalUnitOfWorkEngine().stateForReading(operation);
+        const state = read.liveState();
 
         // The builder builds each row afresh and keeps no reference to it,
         // so the repository adopts it as the row it hands out. The
@@ -299,18 +298,18 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
         const requested = this.relationRequestFor(requestedRelations);
 
         return {
-            hydrate: async (rows, operation) =>
+            hydrate: async (rows, read) =>
             {
-                const hydratedRows = await this.hydrateRows(rows, operation);
+                const hydratedRows = await this.hydrateRows(rows, read);
 
-                await this.loadRelations(hydratedRows, requested, operation);
+                await this.loadRelations(hydratedRows, requested, read);
 
                 // The rows now carry the relations the reader's type names.
                 return hydratedRows as unknown as readonly ReaderRowType[];
             },
-            complete: async (objects, operation) =>
+            complete: async (objects, read) =>
             {
-                await this.loadRelations(objects, requested, operation);
+                await this.loadRelations(objects, requested, read);
 
                 return objects;
             },
@@ -337,7 +336,7 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
     private async loadRelations(
         rows: readonly object[],
         requested: readonly RequestedRelation[],
-        operation: RepositoryReadOperation
+        read: TrackedRead
     ): Promise<void>
     {
         if (requested.length === 0 || rows.length === 0)
@@ -347,7 +346,7 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
 
         await new RelationLoader({
             repositoryName: this.repositoryName,
-            operation: operation,
+            read: read,
             connectionFor: (table) => this.connectionFor(table),
         }).load(rows, requested);
     }

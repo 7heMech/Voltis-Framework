@@ -1,0 +1,419 @@
+import { describe, expect, test } from "bun:test";
+
+import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
+import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
+import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
+import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
+import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
+import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
+import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
+import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
+import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
+import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
+import { table } from "@voltis/modules/Database/Schema/Helpers/table";
+import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+
+/**
+ * One request scope's unit of work: created on the scope's first use
+ * and ended with it, and the judge of what a staging or removal call
+ * may write — refusing an object another request loaded, one this
+ * request holds somewhere else, and an untracked object holding a key
+ * only the database could have given it, each before anything is
+ * staged.
+ */
+
+const notes = table("notes", { id: serial().primaryKey(), body: text() });
+const labels = table("labels", { id: serial().primaryKey(), name: text() });
+const accounts = table("accounts", { id: idPrimaryKey(), email: text() });
+
+class NoteRepository extends TableRepository<typeof notes>
+{
+    protected readonly table = notes;
+
+    public trackingBinding(): PersistenceBinding
+    {
+        return this.binding;
+    }
+}
+
+class LabelRepository extends TableRepository<typeof labels>
+{
+    protected readonly table = labels;
+
+    public trackingBinding(): PersistenceBinding
+    {
+        return this.binding;
+    }
+}
+
+class AccountRepository extends TableRepository<typeof accounts>
+{
+    protected readonly table = accounts;
+
+    public trackingBinding(): PersistenceBinding
+    {
+        return this.binding;
+    }
+}
+
+/** Stands in for an aggregate repository class, which keys what an entity over the same table is tracked as. */
+class NoteEntityMapping {}
+
+/** An entity the stand-in mapping tracks, named as an error names it. */
+class Note
+{
+    public static readonly displayName: string = "Note";
+
+    public id: number;
+    public body: string;
+
+    public constructor(id: number, body: string)
+    {
+        this.id = id;
+        this.body = body;
+    }
+}
+
+const noteRows = new NoteRepository().trackingBinding();
+const labelRows = new LabelRepository().trackingBinding();
+const accountRows = new AccountRepository().trackingBinding();
+const noteEntities: PersistenceBinding = { ...noteRows, mapping: NoteEntityMapping };
+
+const settings = UnitOfWorkSettings.fromConfig(undefined, undefined, false);
+
+type RemovalVerb = "remove" | "hardDelete" | "restore";
+type ClassifyingVerb = "stage" | RemovalVerb;
+
+const CLASSIFYING_VERBS: readonly ClassifyingVerb[] = ["stage", "remove", "hardDelete", "restore"];
+
+/** A report taken when a scope ends: the outcome, and what the state still held at that moment. */
+type TakenReport = {
+    readonly outcome: ScopeOutcome;
+    readonly trackedObjectCount: number;
+    readonly stagedWriteCount: number;
+};
+
+/** A reporter that records each report it is asked for, in place of the warnings. */
+class RecordingScopeEndReporter extends ScopeEndReporter
+{
+    public readonly takenReports: TakenReport[] = [];
+
+    public constructor()
+    {
+        super(settings);
+    }
+
+    public override report(state: UnitOfWorkState, outcome: ScopeOutcome): void
+    {
+        this.takenReports.push({ outcome: outcome, trackedObjectCount: state.identityMap.size, stagedWriteCount: state.stagedSet.size });
+    }
+}
+
+/** A reporter whose report fails, as a broken log transport would make it. */
+class FailingScopeEndReporter extends ScopeEndReporter
+{
+    public readonly failure: Error = new Error("The request-end report could not be written.");
+
+    public constructor()
+    {
+        super(settings);
+    }
+
+    public override report(): void
+    {
+        throw this.failure;
+    }
+}
+
+/** A fresh scope's state over `registry`, which states of other scopes may share, as every request shares the engine's. */
+function stateOf(registry: PersistenceRegistry = new PersistenceRegistry(), reporter: ScopeEndReporter = new RecordingScopeEndReporter()): UnitOfWorkState
+{
+    return UnitOfWorkState.forStore(new RequestScopedInstanceStore(), registry, reporter, settings);
+}
+
+/** Tracks `storedRow` in `state` as a read through `binding` would, with a copy as the object handed out. */
+function load(state: UnitOfWorkState, binding: PersistenceBinding, storedRow: DatabaseRow, materialise: () => object = () => ({ ...storedRow })): object
+{
+    const key = binding.readKey(storedRow);
+
+    if (key === null)
+    {
+        throw new Error("A stored row in this suite always holds its key.");
+    }
+
+    return state.trackLoaded(binding, key, storedRow, materialise);
+}
+
+/** Calls a classifying verb on `state`. */
+function callVerb(state: UnitOfWorkState, verb: ClassifyingVerb, persistedObject: object, binding: PersistenceBinding): void
+{
+    state[verb](persistedObject, binding);
+}
+
+describe("UnitOfWorkState.forStore(): one state per scope", () => {
+    test("the first use creates the state and stores it under its framework key, and every later use in the scope gets that one", () => {
+        const store = new RequestScopedInstanceStore();
+        const registry = new PersistenceRegistry();
+        const reporter = new RecordingScopeEndReporter();
+
+        const firstUse = UnitOfWorkState.forStore(store, registry, reporter, settings);
+        const laterUse = UnitOfWorkState.forStore(store, registry, reporter, settings);
+
+        expect(laterUse).toBe(firstUse);
+        expect(store.get(UnitOfWorkState.STORE_KEY)).toBe(firstUse);
+        expect(firstUse.isEnded).toBe(false);
+    });
+
+    test("two first uses started together in one scope share one state", async () => {
+        const store = new RequestScopedInstanceStore();
+        const registry = new PersistenceRegistry();
+        const reporter = new RecordingScopeEndReporter();
+        const firstUseLater = async (): Promise<UnitOfWorkState> =>
+        {
+            await Promise.resolve();
+
+            return UnitOfWorkState.forStore(store, registry, reporter, settings);
+        };
+
+        const [oneUse, otherUse] = await Promise.all([firstUseLater(), firstUseLater()]);
+
+        expect(otherUse).toBe(oneUse);
+    });
+
+    test("each scope's store gets a state of its own", () => {
+        const registry = new PersistenceRegistry();
+
+        expect(stateOf(registry)).not.toBe(stateOf(registry));
+    });
+
+    test("the scope's end reports once with its outcome, however often the scope used its state", () => {
+        const store = new RequestScopedInstanceStore();
+        const registry = new PersistenceRegistry();
+        const reporter = new RecordingScopeEndReporter();
+
+        for (let use = 0; use < 3; use += 1)
+        {
+            UnitOfWorkState.forStore(store, registry, reporter, settings);
+        }
+
+        store.dispose({ outcome: "failed", reason: "disconnected" });
+
+        expect(reporter.takenReports.map((takenReport) => takenReport.outcome)).toEqual([{ outcome: "failed", reason: "disconnected" }]);
+    });
+
+    test("the scope's end ends the state it created, though the store has dropped its instances by the time it runs", () => {
+        const store = new RequestScopedInstanceStore();
+        const state = UnitOfWorkState.forStore(store, new PersistenceRegistry(), new RecordingScopeEndReporter(), settings);
+
+        load(state, noteRows, { id: 1, body: "first" });
+        store.dispose({ outcome: "completed" });
+
+        expect(state.isEnded).toBe(true);
+        expect(state.identityMap.size).toBe(0);
+    });
+});
+
+describe("UnitOfWorkState.end()", () => {
+    test("reports with the outcome first, then drops the tracked objects, the staged writes and the waiting callbacks, and is ended", () => {
+        const reporter = new RecordingScopeEndReporter();
+        const state = stateOf(new PersistenceRegistry(), reporter);
+        const loadedNote = load(state, noteRows, { id: 1, body: "first" });
+
+        state.stage(loadedNote, noteRows);
+        state.queueAfterCommit(() => undefined, null);
+        state.end({ outcome: "completed" });
+
+        expect(reporter.takenReports).toEqual([{ outcome: { outcome: "completed" }, trackedObjectCount: 1, stagedWriteCount: 1 }]);
+        expect(state.identityMap.size).toBe(0);
+        expect(state.stagedSet.size).toBe(0);
+        expect(state.takeAfterCommitCallbacks()).toEqual([]);
+        expect(state.isEnded).toBe(true);
+    });
+
+    test("drops everything and is ended even when the report throws, and lets the report's failure through", () => {
+        const reporter = new FailingScopeEndReporter();
+        const state = stateOf(new PersistenceRegistry(), reporter);
+        const loadedNote = load(state, noteRows, { id: 1, body: "first" });
+
+        state.stage(loadedNote, noteRows);
+
+        const thrown = FailureCapture.thrown(() => state.end({ outcome: "completed" }), Error);
+
+        expect(thrown).toBe(reporter.failure);
+        expect(state.identityMap.size).toBe(0);
+        expect(state.stagedSet.size).toBe(0);
+        expect(state.isEnded).toBe(true);
+    });
+});
+
+describe("UnitOfWorkState classification: what staging and removal may write", () => {
+    test("classify() hands back the entry this scope holds for a tracked object, and 'new' for an object it has never seen", () => {
+        const registry = new PersistenceRegistry();
+        const state = stateOf(registry);
+        const loadedNote = load(state, noteRows, { id: 1, body: "first" });
+
+        expect(state.classify(loadedNote, noteRows)).toEqual({ persistence: "tracked", entry: registry.entryFor(loadedNote)! });
+        expect(state.classify({ body: "unsaved" }, noteRows)).toEqual({ persistence: "new" });
+    });
+
+    test.each([...CLASSIFYING_VERBS])("%s() of a row another request's unit of work loaded is refused with CrossRequestEntityError, naming its table, and stages nothing", (verb) => {
+        const registry = new PersistenceRegistry();
+        const loadingRequest = stateOf(registry);
+        const otherRequest = stateOf(registry);
+        const loadedNote = load(loadingRequest, noteRows, { id: 1, body: "first" });
+
+        const refusal = FailureCapture.thrown(() => callVerb(otherRequest, verb, loadedNote, noteRows), CrossRequestEntityError);
+
+        expect(refusal.tableName).toBe("notes");
+        expect(refusal.entityName).toBeNull();
+        expect(refusal.message).toContain("a row of table 'notes' that another request's unit of work loaded");
+        expect(otherRequest.stagedSet.size).toBe(0);
+        expect(loadingRequest.stagedSet.size).toBe(0);
+    });
+
+    test("an entity another request loaded is refused naming its class, read from its displayName", () => {
+        const registry = new PersistenceRegistry();
+        const loadingRequest = stateOf(registry);
+        const otherRequest = stateOf(registry);
+        const loadedNote = load(loadingRequest, noteEntities, { id: 1, body: "first" }, () => new Note(1, "first"));
+
+        const refusal = FailureCapture.thrown(() => otherRequest.stage(loadedNote, noteEntities), CrossRequestEntityError);
+
+        expect(refusal.entityName).toBe("Note");
+        expect(refusal.message).toContain("an entity of class 'Note' (table 'notes')");
+    });
+
+    test.each([...CLASSIFYING_VERBS])("%s() of a row this request tracks through another table is refused as tracked-elsewhere, naming the table asked for", (verb) => {
+        const state = stateOf();
+        const loadedNote = load(state, noteRows, { id: 1, body: "first" });
+
+        const refusal = FailureCapture.thrown(() => callVerb(state, verb, loadedNote, labelRows), UntrackedRowError);
+
+        expect(refusal.reason).toBe("tracked-elsewhere");
+        expect(refusal.tableName).toBe("labels");
+        expect(refusal.message).toContain("already holds the object through another repository or table");
+        expect(state.stagedSet.size).toBe(0);
+    });
+
+    test.each([...CLASSIFYING_VERBS])("%s() of a row this request tracks as a row, asked for through an entity mapping over the same table, is refused as tracked-elsewhere", (verb) => {
+        const state = stateOf();
+        const loadedNote = load(state, noteRows, { id: 1, body: "first" });
+
+        const refusal = FailureCapture.thrown(() => callVerb(state, verb, loadedNote, noteEntities), UntrackedRowError);
+
+        expect(refusal.reason).toBe("tracked-elsewhere");
+        expect(refusal.tableName).toBe("notes");
+        expect(state.stagedSet.size).toBe(0);
+    });
+
+    test.each([...CLASSIFYING_VERBS])("%s() of a new object already staged through another table is refused as tracked-elsewhere, and its staged save stays as it was", (verb) => {
+        const state = stateOf();
+        const unsavedNote = { body: "unsaved" };
+
+        state.stage(unsavedNote, noteRows);
+
+        const refusal = FailureCapture.thrown(() => callVerb(state, verb, unsavedNote, labelRows), UntrackedRowError);
+
+        expect(refusal.reason).toBe("tracked-elsewhere");
+        expect(state.stagedSet.operationFor(unsavedNote)).toBe("save");
+        expect(state.stagedSet.bindingFor(unsavedNote)).toBe(noteRows);
+    });
+
+    test.each([...CLASSIFYING_VERBS])("%s() of an untracked object holding a key the database generates is refused as carries-generated-key, and stages nothing", (verb) => {
+        const state = stateOf();
+        const copiedAccount = { id: 5, email: "copied@example.test" };
+
+        const refusal = FailureCapture.thrown(() => callVerb(state, verb, copiedAccount, accountRows), UntrackedRowError);
+
+        expect(refusal.reason).toBe("carries-generated-key");
+        expect(refusal.tableName).toBe("accounts");
+        expect(refusal.entityName).toBeNull();
+        expect(refusal.message).toContain("carries a database-generated key but was not loaded by this request");
+        expect(state.stagedSet.size).toBe(0);
+    });
+
+    test("an untracked object is staged as new when its key is one the database fills only when none is given, or when it holds no key yet", () => {
+        const state = stateOf();
+        const noteWithChosenKey = { id: 5, body: "chosen key" };
+        const accountWithoutKey = { email: "new@example.test" };
+
+        state.stage(noteWithChosenKey, noteRows);
+        state.stage(accountWithoutKey, accountRows);
+
+        expect(state.stagedSet.operationFor(noteWithChosenKey)).toBe("save");
+        expect(state.stagedSet.operationFor(accountWithoutKey)).toBe("save");
+        expect(state.classify(noteWithChosenKey, noteRows).persistence).toBe("new");
+        expect(state.classify(accountWithoutKey, accountRows).persistence).toBe("new");
+    });
+});
+
+describe("UnitOfWorkState.unstage()", () => {
+    test("takes an object out of the next commit and leaves it tracked, and unstaging an object never staged does nothing", () => {
+        const registry = new PersistenceRegistry();
+        const state = stateOf(registry);
+        const loadedNote = load(state, noteRows, { id: 1, body: "first" });
+
+        state.stage(loadedNote, noteRows);
+        state.unstage(loadedNote);
+        state.unstage({ body: "never staged" });
+
+        expect(state.stagedSet.size).toBe(0);
+        expect(state.identityMap.findEntry(noteRows, "1")?.trackedObject).toBe(loadedNote);
+        expect(state.classify(loadedNote, noteRows).persistence).toBe("tracked");
+    });
+});
+
+describe("UnitOfWorkState.discard() and clear()", () => {
+    test("discard() drops the staged writes and the waiting callbacks, and leaves every object tracked with the changes made to it", () => {
+        const state = stateOf();
+        const loadedNote = load(state, noteRows, { id: 1, body: "first" }) as { body: string };
+
+        loadedNote.body = "edited";
+        state.stage(loadedNote, noteRows);
+        state.queueAfterCommit(() => undefined, null);
+        state.discard();
+
+        expect(state.stagedSet.size).toBe(0);
+        expect(state.takeAfterCommitCallbacks()).toEqual([]);
+        expect(state.identityMap.findEntry(noteRows, "1")?.trackedObject).toBe(loadedNote);
+        expect(loadedNote.body).toBe("edited");
+        expect(state.classify(loadedNote, noteRows).persistence).toBe("tracked");
+    });
+
+    test.each([
+        [1, "1 staged write has not been committed"],
+        [2, "2 staged writes have not been committed"],
+    ] as const)("clear() with %d staged is refused with StagedWritesPendingError naming the count, and drops nothing", (stagedCount, countPhrase) => {
+        const state = stateOf();
+        const loadedNotes = [load(state, noteRows, { id: 1, body: "first" }), load(state, noteRows, { id: 2, body: "second" })];
+
+        for (const loadedNote of loadedNotes.slice(0, stagedCount))
+        {
+            state.stage(loadedNote, noteRows);
+        }
+
+        const refusal = FailureCapture.thrown(() => state.clear(), StagedWritesPendingError);
+
+        expect(refusal.stagedWriteCount).toBe(stagedCount);
+        expect(refusal.message).toContain(countPhrase);
+        expect(refusal.message).toContain("Call commit() or discard() first.");
+        expect(state.identityMap.size).toBe(2);
+        expect(state.stagedSet.size).toBe(stagedCount);
+    });
+
+    test("clear() with nothing staged stops tracking every object, so the next read of a row builds a new object", () => {
+        const state = stateOf();
+        const loadedNote = load(state, noteRows, { id: 1, body: "first" });
+
+        state.clear();
+
+        expect(state.identityMap.size).toBe(0);
+        expect(load(state, noteRows, { id: 1, body: "first" })).not.toBe(loadedNote);
+        expect(state.identityMap.size).toBe(1);
+    });
+});

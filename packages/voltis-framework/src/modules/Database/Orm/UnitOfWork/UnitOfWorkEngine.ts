@@ -11,6 +11,7 @@ import { CommitExecutor } from "@voltis/modules/Database/Orm/UnitOfWork/CommitEx
 import { CommitPlanner } from "@voltis/modules/Database/Orm/UnitOfWork/CommitPlanner";
 import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
+import { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
 import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { WriteOrder } from "@voltis/modules/Database/Orm/UnitOfWork/WriteOrder";
@@ -78,22 +79,27 @@ export class UnitOfWorkEngine
     }
 
     /**
-     * The state that tracks what a read returns, or `null` outside any
-     * request scope, where reads return untracked objects. Refused once
-     * the calling code's scope has ended.
+     * Begins a tracked read — a repository read, or an upsert — before it
+     * sends any SQL: the calling code's scope is resolved once, here, so
+     * a read that starts after its scope has ended is refused at once
+     * (`scope-ended`), and a late upsert writes nothing. Outside any
+     * scope the read tracks nothing. What the read loads is tracked
+     * through the `TrackedRead` handed back, which refuses once the scope
+     * ends, so one whose scope ends while a statement runs is refused
+     * when its rows are back; an upsert's write stands by then.
      */
-    public stateForReading(operation: RepositoryReadOperation): UnitOfWorkState | null
+    public beginRead(operation: RepositoryReadOperation): TrackedRead
     {
         const scope = this.resolveScope();
 
         switch (scope.status)
         {
             case "live":
-                return scope.state;
+                return new TrackedRead(operation, scope.state);
             case "ended":
                 throw new UnitOfWorkUnavailableError("scope-ended", operation);
             case "frameless":
-                return null;
+                return new TrackedRead(operation, null);
         }
     }
 

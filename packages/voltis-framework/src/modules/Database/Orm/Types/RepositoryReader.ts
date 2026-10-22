@@ -1,4 +1,4 @@
-import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
+import type { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 
 /**
@@ -13,11 +13,12 @@ import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
  * - `withRelations` gives a reader that also loads the relations
  *   handed to it, or is `null` where the repository loads none.
  *
- * `operation` names the read for the refusal a call after the request
- * ended gets.
+ * `read` is the tracked read the call began before its SQL, which
+ * everything the reader loads is tracked through, and which refuses
+ * once the request's scope has ended.
  */
 export type RepositoryReader<EntityType extends object> = {
-    readonly hydrate: (rows: readonly DatabaseRow[], operation: RepositoryReadOperation) => Promise<readonly EntityType[]>;
-    readonly complete: (objects: readonly EntityType[], operation: RepositoryReadOperation) => Promise<readonly EntityType[]>;
+    readonly hydrate: (rows: readonly DatabaseRow[], read: TrackedRead) => Promise<readonly EntityType[]>;
+    readonly complete: (objects: readonly EntityType[], read: TrackedRead) => Promise<readonly EntityType[]>;
     readonly withRelations: ((handles: readonly unknown[]) => RepositoryReader<object>) | null;
 };

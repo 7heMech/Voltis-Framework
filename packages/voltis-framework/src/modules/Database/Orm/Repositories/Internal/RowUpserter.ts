@@ -10,6 +10,7 @@ import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 import { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
+import type { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
 import type { OnConflictArmBuilder } from "@voltis/modules/Database/Query/Builders/OnConflictArmBuilder";
 import type { ReturningQuery } from "@voltis/modules/Database/Query/Builders/ReturningQuery";
 import type { BooleanExpression, Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
@@ -198,6 +199,10 @@ export class RowUpserter
         call: UpsertOperation
     ): Promise<object>
     {
+        // Begun before the upsert, so a call made after its scope ended
+        // writes nothing.
+        const read = getGlobalUnitOfWorkEngine().beginRead(call);
+
         const existingRowQuery = this.connection.from(this.table)
             .withTrashed()
             .where(this.matchCondition(match, matchColumnNames));
@@ -208,14 +213,14 @@ export class RowUpserter
 
             if (storedRow !== undefined)
             {
-                return this.track(storedRow, call);
+                return this.track(storedRow, read);
             }
 
             const existingRow = (await existingRowQuery.first()) as DatabaseRow | null;
 
             if (existingRow !== null)
             {
-                return this.track(existingRow, call);
+                return this.track(existingRow, read);
             }
         }
 
@@ -407,9 +412,9 @@ export class RowUpserter
      * row's key, with the change journalled when the upsert ran inside a
      * transaction; untracked outside any request scope.
      */
-    private track(storedRow: DatabaseRow, call: UpsertOperation): object
+    private track(storedRow: DatabaseRow, read: TrackedRead): object
     {
-        const state = getGlobalUnitOfWorkEngine().stateForReading(call);
+        const state = read.liveState();
 
         if (state === null)
         {

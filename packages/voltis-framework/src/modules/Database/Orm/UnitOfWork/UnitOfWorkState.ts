@@ -392,7 +392,8 @@ export class UnitOfWorkState
     /**
      * Stops tracking every object, for a long loop that loads and commits
      * in batches. Refused while writes are staged: they belong to the
-     * objects being dropped.
+     * objects being dropped. The callbacks waiting for the next commit
+     * stay queued for it; `discard()` is what drops them.
      */
     public clear(): void
     {

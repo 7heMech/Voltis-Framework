@@ -123,6 +123,28 @@ describe("FakeOrmDatabase", () => {
         expect(await db().from(orders).get()).toHaveLength(2);
     });
 
+    test("an action set for the next statement containing a fragment runs while that statement is answered, before its rows come back, and once", async () => {
+        const database = bindDatabase();
+        const actionsSeen: (readonly [string, number])[] = [];
+        const progress = { rowsBack: false };
+
+        database.whileAnsweringNextStatementContaining('from "orders"', () =>
+        {
+            actionsSeen.push([progress.rowsBack ? "after the rows" : "while answering", database.statements().length]);
+        });
+
+        const firstRead = await db().from(orders).get();
+
+        progress.rowsBack = true;
+
+        const secondRead = await db().from(orders).get();
+
+        // Recorded before the action ran, so the statement it ran inside is the first.
+        expect(actionsSeen).toEqual([["while answering", 1]]);
+        expect(firstRead).toHaveLength(2);
+        expect(secondRead).toHaveLength(2);
+    });
+
     test("an INSERT … ON CONFLICT skips a row whose conflict columns a held row matches: do nothing returns nothing, do update the held row", async () => {
         const database = bindDatabase();
 
