@@ -55,6 +55,30 @@ describe("UnitOfWorkEngine.beginRead() and the TrackedRead it hands back", () =>
         expect([refusal.reason, refusal.operation]).toEqual(["scope-ended", "get()"]);
     });
 
+    test("asked inside another live scope, it hands back the state of the scope it began in, and refuses once that scope ends, though the other is live", () => {
+        const engine = createEngine();
+        const beganInStore = new RequestScopedInstanceStore();
+        const otherStore = new RequestScopedInstanceStore();
+        const read = runInTestRequestScope(() => engine.beginRead("first()"), { store: beganInStore });
+        const beganInState = beganInStore.get(UnitOfWorkState.STORE_KEY);
+
+        const askedInOtherScope = runInTestRequestScope(() =>
+        {
+            const otherState = engine.beginRead("first()").liveState();
+
+            return { stateHandedBack: read.liveState(), otherState: otherState };
+        }, { store: otherStore });
+
+        expect(askedInOtherScope.stateHandedBack).toBe(beganInState as UnitOfWorkState);
+        expect(askedInOtherScope.otherState).not.toBe(askedInOtherScope.stateHandedBack);
+
+        beganInStore.dispose({ outcome: "completed" });
+
+        const refusal = runInTestRequestScope(() => FailureCapture.thrown(() => read.liveState(), UnitOfWorkUnavailableError), { store: otherStore });
+
+        expect([refusal.reason, refusal.operation]).toEqual(["scope-ended", "first()"]);
+    });
+
     test("once its scope ends after it began, the next ask for the state is refused, naming the read, wherever the ask runs", () => {
         const engine = createEngine();
         const store = new RequestScopedInstanceStore();

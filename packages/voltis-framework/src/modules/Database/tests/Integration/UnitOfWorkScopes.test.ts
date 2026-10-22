@@ -679,6 +679,89 @@ describe("after the scope a call belongs to has ended", () => {
         expect([refusal.reason, refusal.operation]).toEqual(["scope-ended", "findOrFail()"]);
     });
 
+    test("a load() whose scope ends while its relation's statement runs is refused once those rows are back, and attaches nothing", async () => {
+        const { database } = bindTicketDesk();
+        const repository = new TicketRepository();
+        const store = new RequestScopedInstanceStore();
+
+        const refusal = await runInTestRequestScope(async () =>
+        {
+            const ticket = await repository.findOrFail(1);
+
+            database.whileAnsweringNextStatementContaining('from "agents"', () =>
+            {
+                store.dispose({ outcome: "completed" });
+            });
+
+            const loadRefusal = await FailureCapture.rejection(async () => await repository.load(ticket, repository.relations.agent), UnitOfWorkUnavailableError);
+
+            expect(Object.hasOwn(ticket, "agent")).toBe(false);
+
+            return loadRefusal;
+        }, { store: store });
+
+        expect([refusal.reason, refusal.operation]).toEqual(["scope-ended", "load()"]);
+        expect(database.statements().filter((statement) => statement.text.includes('from "agents"'))).toHaveLength(1);
+    });
+
+    test("a read loading a relation with with(), whose scope ends while the relation's statement runs, is refused once those rows are back, naming the read", async () => {
+        const { database } = bindTicketDesk();
+        const repository = new TicketRepository();
+        const store = new RequestScopedInstanceStore();
+
+        database.whileAnsweringNextStatementContaining('from "agents"', () =>
+        {
+            store.dispose({ outcome: "completed" });
+        });
+
+        const refusal = await runInTestRequestScope(
+            async () => await FailureCapture.rejection(async () => await repository.with(repository.relations.agent).findOrFail(1), UnitOfWorkUnavailableError),
+            { store: store }
+        );
+
+        expect([refusal.reason, refusal.operation]).toEqual(["scope-ended", "findOrFail()"]);
+    });
+
+    test.each([
+        ["its generator form", async (repository: TicketRepository, handOut: (batch: readonly TicketRow[]) => void): Promise<void> =>
+        {
+            for await (const batch of repository.query().chunk(1))
+            {
+                handOut(batch);
+            }
+        }],
+        ["its callback form", async (repository: TicketRepository, handOut: (batch: readonly TicketRow[]) => void): Promise<void> =>
+        {
+            await repository.query().chunk(1, (batch) =>
+            {
+                handOut(batch);
+            });
+        }],
+    ] as const)("a chunk() walk, in %s, whose scope ends while a later batch is read is refused at that batch, after handing out the ones before it", async (_, walk) => {
+        const { database } = bindTicketDesk();
+        const repository = new TicketRepository();
+        const store = new RequestScopedInstanceStore();
+        const batchesHandedOut: (readonly number[])[] = [];
+
+        database.hold("tickets", [{ id: 2, code: "PRN-2", subject: "Toner", agent_id: 7, version: 1, deleted_at: null }]);
+        // The second batch's statement is the first to read past a bound key.
+        database.whileAnsweringNextStatementContaining('"tickets"."id" > $', () =>
+        {
+            store.dispose({ outcome: "completed" });
+        });
+
+        const refusal = await runInTestRequestScope(
+            async () => await FailureCapture.rejection(async () => await walk(repository, (batch) =>
+            {
+                batchesHandedOut.push(batch.map((ticket) => ticket.id));
+            }), UnitOfWorkUnavailableError),
+            { store: store }
+        );
+
+        expect([refusal.reason, refusal.operation]).toEqual(["scope-ended", "chunk()"]);
+        expect(batchesHandedOut).toEqual([[1]]);
+    });
+
     test("an upsert whose scope ends while its statement runs has written its row by then, and is refused once the row is back", async () => {
         const { database } = bindTicketDesk();
         const repository = new TicketRepository();

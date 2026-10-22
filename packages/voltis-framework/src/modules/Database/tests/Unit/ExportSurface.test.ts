@@ -150,6 +150,7 @@ const UNIT_OF_WORK_INTERNALS: readonly (readonly [string, string])[] = [
     ["resetGlobalUnitOfWorkEngine", "only the framework's test infrastructure clears the slot"],
     ["UnitOfWorkGateway", "the base classes' one route to the engine: userland calls their commit methods"],
     ["UnitOfWorkState", "one per request scope, created by the engine inside the scope's store"],
+    ["TrackedRead", "begun by the engine for each read, which tracks through it; userland never holds one"],
     ["IdentityMap", "a scope's tracked objects, reached through its state"],
     ["PersistenceRegistry", "the engine's process-wide record of what it tracks"],
     ["StagedSet", "a scope's staged writes, staged through the repositories"],
