@@ -53,7 +53,10 @@ export class WriteShapeSnapshot
 
         if (cell instanceof Uint8Array)
         {
-            return new Uint8Array(cell);
+            const bytesCopy = new Uint8Array(cell);
+            copiesMade.set(cell, bytesCopy);
+
+            return bytesCopy;
         }
 
         if (WriteShapeSnapshot.isArrayCell(cell))

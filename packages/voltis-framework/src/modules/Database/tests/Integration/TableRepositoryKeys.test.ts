@@ -269,6 +269,7 @@ describe("a key the server cannot read is one no row holds: not found, with no s
 
         expect(unreadableRefusal).toBeInstanceOf(EntityNotFoundError);
         expect((unreadableRefusal as EntityNotFoundError).code).toBe("database-entity-not-found");
+        expect((unreadableRefusal as EntityNotFoundError).operation).toBe("findOrFail()");
         expect((unreadableRefusal as EntityNotFoundError).tableName).toBe("accounts");
         expect((unreadableRefusal as EntityNotFoundError).sql).toBe((readableRefusal as EntityNotFoundError).sql);
         expect((unreadableRefusal as EntityNotFoundError).message).toContain("No row of table 'accounts' matched");

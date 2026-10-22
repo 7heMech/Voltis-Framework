@@ -338,20 +338,23 @@ export class RelationLoader
     /**
      * `rows`, read from the related table, tracked as that table's rows
      * inside a request scope — each the request's own object for its row
-     * — and handed back as they are outside one.
+     * — and handed back as they are outside one. A row with no value in
+     * a key column is refused either way, as a repository's own read
+     * refuses one.
      */
     private trackRelatedRows(resolution: RelationResolution, rows: readonly DatabaseRow[]): readonly object[]
     {
         // Asked once the rows are back, so a load that outlives its
         // request is refused rather than tracked into an ended scope.
         const state = this.context.read.liveState();
+        const keyedRows = rows.map((row) => ({ row: row, key: resolution.targetKeyMatcher.requireStoredRowKey(row) }));
 
         if (state === null)
         {
             return rows;
         }
 
-        return rows.map((row) => state.trackLoaded(resolution.targetBinding, resolution.targetKeyMatcher.requireStoredRowKey(row), row, () => row));
+        return keyedRows.map(({ row, key }) => state.trackLoaded(resolution.targetBinding, key, row, () => row));
     }
 
     /**

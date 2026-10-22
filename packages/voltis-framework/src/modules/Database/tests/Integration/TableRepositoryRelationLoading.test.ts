@@ -766,6 +766,31 @@ describe("load() and query().with()", () => {
 });
 
 describe("relation-loaded rows and the unit of work", () => {
+    // A row with no value in its key column means the table in the
+    // database lacks the key its declaration names, however the row is
+    // read, so a load refuses it as a repository's own read does.
+    test("a related row with no value in its key column is refused, inside a request scope and outside one, naming the loading repository and the related table", async () => {
+        const database = bindStoredPosts().hold("comments", [
+            { id: null, post_id: 2, author_id: 1, body: "stored without its key", approved: true, deleted_at: null },
+        ]);
+        const repository = new PostRepository();
+        const loadComments = async (): Promise<unknown> => await repository.with(repository.relations.comments).findOrFail(2);
+
+        const refusals = [
+            await failureOf(loadComments()),
+            await runInTestRequestScope(async () => await failureOf(loadComments())),
+        ];
+
+        for (const refusal of refusals)
+        {
+            expect(refusal).toBeInstanceOf(RepositoryDefinitionError);
+            expect((refusal as RepositoryDefinitionError).repositoryName).toBe("PostRepository");
+            expect((refusal as Error).message).toContain("a row read from table 'comments' has no value in its primary-key column 'id'");
+        }
+
+        expect(selectedTables(database.statements()).filter((tableName) => tableName === "comments")).toHaveLength(2);
+    });
+
     test("outside any request scope relations load untracked", async () => {
         const database = bindStoredPosts();
         const repository = new PostRepository();

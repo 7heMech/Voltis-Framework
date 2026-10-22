@@ -22,6 +22,7 @@ import type { PartSet } from "@voltis/modules/Database/Orm/Parts/PartSet";
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 
 /**
  * What an aggregate repository refuses with `RepositoryDefinitionError`,
@@ -250,6 +251,12 @@ abstract class LinesOrderRepository extends AggregateRepository<typeof orders, O
     {
         return { reference: order.getReference(), note: "" };
     }
+}
+
+/** The order aggregate as declared to work: its lines owned through their NOT NULL order key. */
+class OrderRepository extends LinesOrderRepository
+{
+    protected override readonly parts = linesOver(orderLines, orderLines.orderId);
 }
 
 // The variant tables declare the same columns differently, so they pass
@@ -628,6 +635,37 @@ describe("when the declaration checks run", () => {
         bindDatabase();
 
         expect(() => new UndeclaredKeyTranslationRepository().query()).toThrow(RepositoryDefinitionError);
+    });
+});
+
+describe("a stored row with no value in its key column is refused, however it is read", () => {
+    // Such a row means the table in the database lacks the key its
+    // declaration names; the read refuses it whether or not the request
+    // tracks what it loads.
+    test.each<[string, readonly [string, DatabaseRow][]]>([
+        ["a root's row", [["orders", { id: null, reference: "R-1", note: "" }]]],
+        ["a part's row", [["orders", { id: 1, reference: "R-1", note: "" }], ["order_lines", { id: null, order_id: 1, sku: "SKU-1", quantity: 1 }]]],
+    ])("%s, inside a request scope and outside one, naming the table and the empty column", async (_description, storedRows) => {
+        const database = bindDatabase();
+
+        for (const [tableName, storedRow] of storedRows)
+        {
+            database.hold(tableName, [storedRow]);
+        }
+
+        const repository = new OrderRepository();
+        const readAll = async (): Promise<unknown> => await repository.all();
+        const refusals = [
+            await readAll().then(() => null, (refusal: unknown) => refusal),
+            await readRefusalOf(readAll),
+        ];
+        const tableName = storedRows.at(-1)?.[0];
+
+        for (const refusal of refusals)
+        {
+            expect(refusal).toBeInstanceOf(RepositoryDefinitionError);
+            expect((refusal as Error).message).toContain(`a row read from table '${tableName}' has no value in its primary-key column 'id'`);
+        }
     });
 });
 

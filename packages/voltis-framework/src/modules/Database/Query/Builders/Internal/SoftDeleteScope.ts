@@ -11,7 +11,9 @@ import type { SoftDeleteTable } from "@voltis/modules/Database/Query/Builders/Ty
  * Named tables are checked in two places: here, at the call, that the
  * table declares the option at all, and by the assembler, when the
  * statement is built, that the statement reads it — a source joined
- * after the call still counts.
+ * after the call still counts. An `onlyTrashed()` naming no table is
+ * checked by the assembler too, when the statement is built, that the
+ * statement reads a table declaring the option.
  */
 export class SoftDeleteScope
 {
@@ -50,6 +52,15 @@ export class SoftDeleteScope
         }
 
         return new SoftDeleteScope(this.modeForUnnamedSources, modesByAlias);
+    }
+
+    /**
+     * Whether the last call naming no table was `onlyTrashed()`, asking
+     * for only the retired rows of every source.
+     */
+    public asksOnlyRetiredRowsOfEverySource(): boolean
+    {
+        return this.modeForUnnamedSources === SoftDeleteMode.OnlyTrashed;
     }
 
     /** The mode for the source under `alias`. */

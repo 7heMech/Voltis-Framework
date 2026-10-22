@@ -264,6 +264,17 @@ describe("a key finder when no row matches", () => {
         expect(ownErrorRepository.notFoundRequests).toHaveLength(1);
     });
 
+    test("EntityNotFoundError names findOrFail() as its call and advises the key finders' own verbs", async () => {
+        bindDatabase();
+
+        const refusal = await runInTestRequestScope(async () => await FailureCapture.rejection(async () => await new AccountRowRepository().findOrFail(404), EntityNotFoundError));
+
+        expect(refusal.operation).toBe("findOrFail()");
+        expect(refusal.message).toEndWith(
+            "Use find() for lookups that may legitimately match nothing, or pass notFound to findOrFail() to throw an error of your own."
+        );
+    });
+
     test("notFoundError() is handed the key as the call gave it and the statement that matched nothing, which EntityNotFoundError names in its place", async () => {
         bindDatabase();
         const ownErrorRepository = new OwnErrorAccountRepository();
@@ -503,7 +514,7 @@ describe("refusals before a read hands out rows", () => {
         ["a one-column key", "accounts", { id: null, email: "PLANTED" }, "primary-key column 'id'"],
         ["one column of a composite key", "memberships", { team_id: 7, user_id: null, role: "PLANTED" }, "primary-key column 'userId'"],
         ["both columns of a composite key", "memberships", { team_id: null, user_id: null, role: "PLANTED" }, "primary-key columns 'teamId', 'userId'"],
-    ])("a stored row with no value in %s is refused when the request tracks it, naming only the empty columns", async (_description, tableName, storedRow, namedColumns) => {
+    ])("a stored row with no value in %s is refused, inside a request scope and outside one, naming only the empty columns", async (_description, tableName, storedRow, namedColumns) => {
         const sentinels = new RedactionSentinels();
         const plantedCell = sentinels.plant("a stored row's other cell");
         const database = FakeOrmDatabase.bind().hold(tableName, [{ ...storedRow, ...(tableName === "accounts" ? { email: plantedCell } : { role: plantedCell }) }]);
@@ -511,9 +522,17 @@ describe("refusals before a read hands out rows", () => {
         boundDatabases.push(database);
 
         const repository = tableName === "accounts" ? new AccountRowRepository() : new MembershipRepository();
-        const refusal = await runInTestRequestScope(async () => await FailureCapture.rejection(async () => await repository.all(), RepositoryDefinitionError));
+        // Regression: outside a scope, where nothing is tracked, the row
+        // was handed back with its key column empty, unrefused.
+        const refusals = [
+            await FailureCapture.rejection(async () => await repository.all(), RepositoryDefinitionError),
+            await runInTestRequestScope(async () => await FailureCapture.rejection(async () => await repository.all(), RepositoryDefinitionError)),
+        ];
 
-        expect(refusal.message).toContain(`a row read from table '${tableName}' has no value in its ${namedColumns}, so the table in the database does not have the primary key its declaration names`);
-        sentinels.assertAbsentFromError(refusal);
+        for (const refusal of refusals)
+        {
+            expect(refusal.message).toContain(`a row read from table '${tableName}' has no value in its ${namedColumns}, so the table in the database does not have the primary key its declaration names`);
+            sentinels.assertAbsentFromError(refusal);
+        }
     });
 });

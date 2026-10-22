@@ -37,6 +37,12 @@ import type { SoftDeleteScope } from "@voltis/modules/Database/Query/Builders/In
  * WHERE exactly. What a write reads — an UPDATE's FROM, a DELETE's
  * USING — is filtered in WHERE; a MERGE source is refused unless the
  * merge reads every row, because no predicate can sit in a MERGE's ON.
+ *
+ * An `onlyTrashed()` naming no table keeps only the retired rows of
+ * every soft-delete source, so a statement that reads none is refused:
+ * no row of any other table is ever retired, and the statement would
+ * read every row — a write every row of its target, which is never
+ * filtered.
  */
 export class SoftDeleteAssembler
 {
@@ -53,6 +59,12 @@ export class SoftDeleteAssembler
         const sources = node.from === null ? [] : [node.from, ...node.joins.map((join) => join.source)];
 
         SoftDeleteAssembler.requireNamedSourcesRead(scope, sources);
+        SoftDeleteAssembler.requireSoftDeleteSourceForOnlyTrashed(
+            scope,
+            sources,
+            "onlyTrashed() works on retired rows, and this statement reads no table that declares the softDeletes option, so " +
+            "none of its rows is ever retired; a subquery, a named query or a CTE body takes onlyTrashed() on its own builder"
+        );
 
         const nullExtendableIndexes = SoftDeleteAssembler.nullExtendableSourceIndexes(node.joins);
         const wherePredicates = sources.flatMap((source, sourceIndex) =>
@@ -73,6 +85,14 @@ export class SoftDeleteAssembler
     public static assembleUpdate(node: UpdateStatementNode, scope: SoftDeleteScope): UpdateStatementNode
     {
         SoftDeleteAssembler.requireNamedSourcesRead(scope, node.from);
+        // TODO(VOLT-606): decide whether onlyTrashed() should narrow the table
+        // this update changes, beside or instead of this refusal.
+        SoftDeleteAssembler.requireSoftDeleteSourceForOnlyTrashed(
+            scope,
+            node.from,
+            "onlyTrashed() works on the retired rows of the tables an update reads in from(), and this one reads none that " +
+            "declares the softDeletes option; the table it updates is never filtered, so match that table's retired rows in where()"
+        );
 
         const wherePredicates = node.from.flatMap((source) => SoftDeleteAssembler.wherePredicateFor(source, scope, false));
 
@@ -85,6 +105,14 @@ export class SoftDeleteAssembler
     public static assembleDelete(node: DeleteStatementNode, scope: SoftDeleteScope): DeleteStatementNode
     {
         SoftDeleteAssembler.requireNamedSourcesRead(scope, node.using);
+        // TODO(VOLT-606): decide whether onlyTrashed() should narrow the table
+        // this delete removes rows from, beside or instead of this refusal.
+        SoftDeleteAssembler.requireSoftDeleteSourceForOnlyTrashed(
+            scope,
+            node.using,
+            "onlyTrashed() works on the retired rows of the tables a delete reads in using(), and this one reads none that " +
+            "declares the softDeletes option; the table it deletes from is never filtered, so match that table's retired rows in where()"
+        );
 
         const wherePredicates = node.using.flatMap((source) => SoftDeleteAssembler.wherePredicateFor(source, scope, false));
 
@@ -264,6 +292,19 @@ export class SoftDeleteAssembler
             {
                 throw new QueryBuildError(`${named.verb} names '${named.alias}', which this statement does not read as a soft-delete source`);
             }
+        }
+    }
+
+    /**
+     * An `onlyTrashed()` naming no table needs a soft-delete source among
+     * `sources`, the ones the statement's filter covers; `refusal` says
+     * which those are for the statement's kind.
+     */
+    private static requireSoftDeleteSourceForOnlyTrashed(scope: SoftDeleteScope, sources: readonly SourceNode[], refusal: string): void
+    {
+        if (scope.asksOnlyRetiredRowsOfEverySource() && sources.some((source) => SoftDeleteAssembler.isSoftDeleteTable(source)) === false)
+        {
+            throw new QueryBuildError(refusal);
         }
     }
 

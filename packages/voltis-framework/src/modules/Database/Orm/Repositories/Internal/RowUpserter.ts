@@ -410,11 +410,14 @@ export class RowUpserter
      * The row as the repository hands it out: tracked by the calling
      * request's unit of work, refreshing the object it holds for the
      * row's key, with the change journalled when the upsert ran inside a
-     * transaction; untracked outside any request scope.
+     * transaction; untracked outside any request scope. A row the
+     * database hands back with no value in a key column is refused
+     * either way, as a repository's read refuses one.
      */
     private track(storedRow: DatabaseRow, read: TrackedRead): object
     {
         const state = read.liveState();
+        const key = this.keyMatcher.requireStoredRowKey(storedRow);
 
         if (state === null)
         {
@@ -424,7 +427,7 @@ export class RowUpserter
         const session = TransactionScope.activeSessionFor(this.connectionName);
         const journal = session === null ? RollbackJournal.forStandingCommit(state) : RollbackJournal.forTransaction(session, state);
 
-        return state.trackStored(this.binding, this.keyMatcher.requireStoredRowKey(storedRow), storedRow, journal);
+        return state.trackStored(this.binding, key, storedRow, journal);
     }
 
     private columnOf(columnPropertyName: string): Expression<DatabaseValue, string, boolean>

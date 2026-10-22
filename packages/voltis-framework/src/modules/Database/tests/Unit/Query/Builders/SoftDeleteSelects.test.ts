@@ -220,11 +220,52 @@ describe("SelectQueryBuilder — the soft-delete read filter", () => {
             expect(fromClauseOf(select)).toBe(`from "authors" inner join "books" on ${BOOKS_JOIN}`);
         });
 
-        test("either changes nothing in a statement with no soft-delete source", () => {
-            const asWritten = builders.from(archive).toSql();
+        test("withTrashed() changes nothing in a statement with no soft-delete source", () => {
+            expect(builders.from(archive).withTrashed().toSql()).toEqual(builders.from(archive).toSql());
+        });
 
-            expect(builders.from(archive).withTrashed().toSql()).toEqual(asWritten);
-            expect(builders.from(archive).onlyTrashed().toSql()).toEqual(asWritten);
+        // Regression: it did nothing there, so a read asked for only
+        // retired rows got every row.
+        test("onlyTrashed() on a statement that reads no soft-delete table is refused when the statement is built, never at the call, and sends nothing", async () => {
+            const target = recordingTarget([]);
+            const recordingBuilders = new QueryBuilderFactory(buildQueryBuilderDependencies(target));
+            const askedForRetiredRows = recordingBuilders.from(archive).onlyTrashed();
+
+            const builtRefusal = FailureCapture.thrown(() => askedForRetiredRows.toSql(), QueryBuildError);
+            const readRefusal = await FailureCapture.rejection(async () => await askedForRetiredRows.get(), QueryBuildError);
+
+            for (const refusal of [builtRefusal, readRefusal])
+            {
+                expect(refusal.message).toContain(
+                    "onlyTrashed() works on retired rows, and this statement reads no table that declares the softDeletes option, so " +
+                    "none of its rows is ever retired"
+                );
+            }
+
+            expect(statementsSentTo(target)).toEqual([]);
+        });
+
+        test("a soft-delete table joined after the call is read, so the statement is accepted", () => {
+            const select = builders.from(archive).onlyTrashed().innerJoin(authors, authors.id.eq(archive.teamId));
+
+            expect(fromClauseOf(select)).toBe(
+                "from \"archive\" inner join \"authors\" on \"authors\".\"id\" = \"archive\".\"team_id\" and \"authors\".\"deleted_at\" is not null " +
+                "where \"authors\".\"deleted_at\" is not null"
+            );
+        });
+
+        test("a soft-delete table read only inside a named query does not count, since the opt-out never reaches into it, and the refusal points there", () => {
+            const listed = builders.from(authors).select(authors.id).as("listed");
+            const refusal = FailureCapture.thrown(() => builders.from(listed).onlyTrashed().toSql(), QueryBuildError);
+
+            expect(refusal.message).toContain("a subquery, a named query or a CTE body takes onlyTrashed() on its own builder");
+            expect(builders.from(builders.from(authors).select(authors.id).onlyTrashed().as("retired")).toSql().text).toBe(
+                'select "retired"."id" as "c0" from (select "authors"."id" as "id" from "authors" where "authors"."deleted_at" is not null) as "retired"'
+            );
+        });
+
+        test("a later call naming no table replaces it, so withTrashed() after it is accepted", () => {
+            expect(builders.from(archive).onlyTrashed().withTrashed().toSql()).toEqual(builders.from(archive).toSql());
         });
     });
 

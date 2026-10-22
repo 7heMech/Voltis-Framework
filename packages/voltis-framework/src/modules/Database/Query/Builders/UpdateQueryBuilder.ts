@@ -213,7 +213,13 @@ export class UpdateQueryBuilder<Target extends WriteTarget, Sources extends read
         return this.withSoftDeleteMode("withTrashed()", SoftDeleteMode.WithTrashed, tables);
     }
 
-    /** Reads only the retired rows of soft-delete tables in `from()`: every one, or only the tables named. */
+    /**
+     * Reads only the retired rows of soft-delete tables in `from()`:
+     * every one, or only the tables named. The target is never filtered,
+     * so with no table named, `from()` must read a table with the
+     * `softDeletes` option by the time the statement is built, or it is
+     * refused; match the target's retired rows in `where()`.
+     */
     public onlyTrashed(...tables: readonly SoftDeleteTable[]): UpdateQueryBuilder<Target, Sources>
     {
         return this.withSoftDeleteMode("onlyTrashed()", SoftDeleteMode.OnlyTrashed, tables);

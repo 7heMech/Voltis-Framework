@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { UpsertRaceError } from "@voltis/modules/Database/Errors/UpsertRaceError";
 import { duplicateOf } from "@voltis/modules/Database/Orm/Helpers/duplicateOf";
@@ -62,6 +63,9 @@ const topics = table("topics", {
 }, { timestamps: true, versionColumn: true });
 
 const members = table("members", { id: uuidPrimaryKey(), email: text().unique(), name: text().nullable() });
+// Keyed by a defaulted text column the upserts never send, so the fake
+// hands an upserted row back with no value in it.
+const passes = table("passes", { code: text().default("pending").primaryKey(), holder: text().unique(), label: text().nullable() });
 
 class HandleTakenError extends Error
 {
@@ -93,6 +97,11 @@ class TopicRepository extends TableRepository<typeof topics>
 class MemberRepository extends TableRepository<typeof members>
 {
     protected readonly table = members;
+}
+
+class PassRepository extends TableRepository<typeof passes>
+{
+    protected readonly table = passes;
 }
 
 /** The key the stored member holds; a new member's key is another. */
@@ -270,6 +279,33 @@ describe("firstOrCreate()", () => {
         const tag = await repository.firstOrCreate({ name: "sport" });
 
         expect(database.engine.isTracked(tag)).toBe(false);
+    });
+});
+
+describe("an upserted row the database hands back", () => {
+    // A row with no value in its key column means the table in the
+    // database lacks the key its declaration names, so the upsert refuses
+    // it as a repository's read does: once its rows are back, after its
+    // write has run.
+    test.each<[string, (passRows: PassRepository, holder: string) => Promise<unknown>]>([
+        ["firstOrCreate()", async (passRows, holder) => await passRows.firstOrCreate({ holder: holder })],
+        ["updateOrCreate()", async (passRows, holder) => await passRows.updateOrCreate({ holder: holder }, { label: "front row" })],
+    ])("with no value in its key column is refused by %s, inside a request scope and outside one", async (_description, upsert) => {
+        const database = bindStoredRows();
+        const repository = new PassRepository();
+
+        const refusals = [
+            await failureOf(() => upsert(repository, "ann")),
+            await runInTestRequestScope(async () => await failureOf(() => upsert(repository, "bob"))),
+        ];
+
+        for (const refusal of refusals)
+        {
+            expect(refusal).toBeInstanceOf(RepositoryDefinitionError);
+            expect((refusal as Error).message).toContain("a row read from table 'passes' has no value in its primary-key column 'code'");
+        }
+
+        expect(database.insertedRowsSoFar().map((inserted) => inserted.cells.get("holder"))).toEqual(["ann", "bob"]);
     });
 });
 

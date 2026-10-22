@@ -41,6 +41,7 @@ export type { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/
 export type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 export type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
 export type { NewRow } from "@voltis/modules/Database/Orm/Types/NewRow";
+export type { RepositoryKey } from "@voltis/modules/Database/Orm/Types/RepositoryKey";
 export type { FindOrFailOptions } from "@voltis/modules/Database/Orm/Types/FindOrFailOptions";
 export type { HandleLoads } from "@voltis/modules/Database/Orm/Types/HandleLoads";
 export type { RelationHandleFrom } from "@voltis/modules/Database/Orm/Types/RelationHandleFrom";
@@ -294,6 +295,7 @@ export type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/Da
 export type { DatabaseQueryBuildCode } from "@voltis/modules/Database/Types/DatabaseQueryBuildCode";
 export type { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
 export type { DatabaseRecordNotFoundCode } from "@voltis/modules/Database/Types/DatabaseRecordNotFoundCode";
+export type { EntityNotFoundOperation } from "@voltis/modules/Database/Types/EntityNotFoundOperation";
 export type { UnitOfWorkOperation } from "@voltis/modules/Database/Types/UnitOfWorkOperation";
 export type { UpsertOperation } from "@voltis/modules/Database/Types/UpsertOperation";
 export type { UnitOfWorkUnavailableReason } from "@voltis/modules/Database/Types/UnitOfWorkUnavailableReason";

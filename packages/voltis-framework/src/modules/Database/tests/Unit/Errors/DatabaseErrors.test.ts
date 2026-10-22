@@ -198,7 +198,7 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: EntityNotFoundError,
         expectedCode: "database-entity-not-found",
         construct: (options) =>
-            new EntityNotFoundError("users", "select \"users\".\"id\" as \"c0\" from \"users\" where \"users\".\"id\" = $1 limit 1", options),
+            new EntityNotFoundError("findOrFail()", "users", "select \"users\".\"id\" as \"c0\" from \"users\" where \"users\".\"id\" = $1 limit 1", options),
     },
     {
         className: "ImmutableColumnChangedError",

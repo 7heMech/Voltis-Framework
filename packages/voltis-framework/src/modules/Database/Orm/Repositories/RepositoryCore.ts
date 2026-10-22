@@ -10,6 +10,7 @@ import { DuplicateTranslator } from "@voltis/modules/Database/Orm/Repositories/I
 import { ManagedColumnResolver } from "@voltis/modules/Database/Orm/Repositories/Internal/ManagedColumnResolver";
 import { PersistenceBindingAssembler } from "@voltis/modules/Database/Orm/Repositories/Internal/PersistenceBindingAssembler";
 import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
+import { SoftDeleteOptionGuard } from "@voltis/modules/Database/Orm/Repositories/Internal/SoftDeleteOptionGuard";
 import { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/RepositoryQuery";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 import type { CountableVersion } from "@voltis/modules/Database/Orm/Types/CountableVersion";
@@ -136,7 +137,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
         // whose type lost the mark is refused here instead.
         const repository = this as unknown as RepositoryCore<TableType, EntityType, StageableType>;
 
-        repository.requireSoftDeletes("onlyTrashed()");
+        SoftDeleteOptionGuard.requireOption(repository.table, "onlyTrashed()");
 
         return repository.viewReading("only") as this;
     }
@@ -272,7 +273,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
         // option, and a table whose type lost the mark is refused here.
         const repository = this as unknown as RepositoryCore<TableType, EntityType, StageableType>;
 
-        repository.requireSoftDeletes("restore()");
+        SoftDeleteOptionGuard.requireOption(repository.table, "restore()");
         getGlobalUnitOfWorkEngine().restore(persistedObject, repository.binding);
     }
 
@@ -380,7 +381,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      */
     protected notFoundError(_key: RepositoryKey<TableType>, statementText: string): Error
     {
-        return new EntityNotFoundError(this.tableName, statementText);
+        return new EntityNotFoundError("findOrFail()", this.tableName, statementText);
     }
 
     /** What this repository's objects are tracked as. */
@@ -489,16 +490,18 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      * The object a loaded row stands for: `build`'s, outside any scope;
      * inside one, the object `state` already holds for the row's key, or
      * — only when it holds none — the one `build` makes now, tracked from
-     * then on.
+     * then on. A row with no value in a key column is refused either way:
+     * the table in the database does not have the key its declaration
+     * names, whether or not the request tracks the row.
      */
     protected hydrateRow(row: DatabaseRow, state: UnitOfWorkState | null, build: () => EntityType): EntityType
     {
+        const key = this.keyMatcher.requireStoredRowKey(row);
+
         if (state === null)
         {
             return build();
         }
-
-        const key = this.keyMatcher.requireStoredRowKey(row);
 
         // The identity map holds one object per mapping, table and key,
         // and this repository's binding names its own, so what it holds
@@ -636,21 +639,6 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
             version,
             PersistedSubject.describe(this.tableName, PersistedSubject.entityNameOf(persistedObject, this.binding.mapping))
         );
-    }
-
-    /**
-     * Refuses a call that only a table with the `softDeletes` option
-     * honours, on a table without it.
-     */
-    private requireSoftDeletes(call: "onlyTrashed()" | "restore()"): void
-    {
-        if (this.table.$definition.softDeleteColumn === null)
-        {
-            throw new QueryBuildError(
-                `${call} works on retired rows, and table '${this.tableName}' declares no softDeletes option, so ` +
-                `none of its rows is ever retired`
-            );
-        }
     }
 
     /** The table's connection, or the default one, on the pinned or default side. */

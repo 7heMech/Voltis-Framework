@@ -391,7 +391,9 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
      * Reads only the retired rows of soft-delete tables: every one the
      * statement reads, or only the tables named. A table a join can fill
      * with nulls keeps its null-extended rows, told apart by its primary
-     * key.
+     * key. With no table named, the statement must read a table with the
+     * `softDeletes` option by the time it is built, or it is refused,
+     * since no row of any other table is ever retired.
      */
     public onlyTrashed(...tables: readonly SoftDeleteTable[]): SelectQueryBuilder<State>
     {

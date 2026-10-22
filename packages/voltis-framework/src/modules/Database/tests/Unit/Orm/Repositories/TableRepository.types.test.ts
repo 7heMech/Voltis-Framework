@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { bigint, idPrimaryKey, integer, table, TableRepository, text, uuid, uuidPrimaryKey } from "@voltis/modules/Database/main";
-import type { InferRow, MutableRow, NewRow } from "@voltis/modules/Database/main";
-import type { RepositoryKey } from "@voltis/modules/Database/Orm/Types/RepositoryKey";
+import type { InferRow, MutableRow, NewRow, RepositoryKey } from "@voltis/modules/Database/main";
 import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
 
 /**
@@ -13,7 +12,8 @@ import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/
  * the uuid key it fills in, with every other column the database fills
  * absent until `persisted()` hands the row back typed in full. A finder
  * takes the key column's cell, or an object of the key's cells
- * (`RepositoryKey`).
+ * (`RepositoryKey`), which `voltis/database` exports so a repository's
+ * `notFoundError()` override can name its key.
  *
  * The teeth are in `bun run typecheck`: the runtime test at the bottom
  * only proves the file loaded.
@@ -43,6 +43,34 @@ class MemberRepository extends TableRepository<typeof members>
 class TokenRepository extends TableRepository<typeof tokens>
 {
     protected readonly table = tokens;
+}
+
+class SeatMissingError extends Error
+{
+    public constructor()
+    {
+        super("No such seat.");
+        this.name = "SeatMissingError";
+    }
+}
+
+/** A repository overriding notFoundError(), naming its composite key with the type the barrel exports. */
+class SeatRepository extends TableRepository<typeof seats>
+{
+    protected readonly table = seats;
+
+    protected override notFoundError(key: RepositoryKey<typeof seats>, _statementText: string): Error
+    {
+        type _Pins = [
+            Expect<Equal<typeof key, { readonly venueId: number; readonly seatNumber: number }>>,
+        ];
+
+        const pinned: _Pins | null = null;
+
+        void pinned;
+
+        return new SeatMissingError();
+    }
 }
 
 function aLoadedRowIsWritableAndTheBuildersIsNot(): void
@@ -161,5 +189,6 @@ describe("a table repository's row types", () => {
         expect(persistedTakesARowTheRepositoryStages).toBeInstanceOf(Function);
         expect(aFinderTakesTheKeysCellOrAnObjectOfItsCells).toBeInstanceOf(Function);
         expect(aKeyFinderRefusesAnotherKind).toBeInstanceOf(Function);
+        expect(SeatRepository).toBeInstanceOf(Function);
     });
 });

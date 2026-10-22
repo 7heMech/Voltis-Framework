@@ -89,6 +89,19 @@ describe("WriteShapeSnapshot", () => {
             expect(snapshot["current"]).toBe(firstCopy);
         });
 
+        // Regression: a byte array was copied each time it was met, so a
+        // copy no longer shared where its cell did.
+        test("a byte array a cell holds twice, and one two cells share, is copied once, as an object is", () => {
+            const bytes = new Uint8Array([1, 2, 3]);
+            const snapshot = captureCells({ attachments: [bytes, bytes], thumbnail: bytes });
+            const [firstCopy, secondCopy] = snapshot["attachments"] as readonly Uint8Array[];
+
+            expect(firstCopy).not.toBe(bytes);
+            expect(secondCopy).toBe(firstCopy);
+            expect(snapshot["thumbnail"]).toBe(firstCopy);
+            expect(DomainBridge.valuesEqual(bytes, firstCopy)).toBe(true);
+        });
+
         test("arrays nested in arrays are copied all the way down, so an edit to an inner one counts as a change", () => {
             const grid = [[1, 2], [3]];
             const snapshot = captureCells({ column: grid });

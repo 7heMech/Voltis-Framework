@@ -96,6 +96,50 @@ describe("writes and the soft-delete read filter", () => {
 
             expect(refusal.message).toContain("names 'archive', whose table() declares no softDeletes option");
         });
+
+        test("withTrashed() naming no table changes nothing on a write that reads no soft-delete source", () => {
+            const update = builders.update(books).set({ title: "x" }).where(books.id.eq(1));
+
+            expect(update.withTrashed().toSql()).toEqual(update.toSql());
+        });
+
+        // Regression: it did nothing there, so a write asked to touch only
+        // retired rows touched every row its WHERE matched. Whether it should
+        // narrow the written table instead is VOLT-606's to decide.
+        test.each([
+            [
+                "an UPDATE reading no table",
+                () => builders.update(books).set({ title: "x" }).where(books.id.gt(0)).onlyTrashed(),
+                "an update reads in from(), and this one reads none that declares the softDeletes option; the table it updates is " +
+                "never filtered, so match that table's retired rows in where()",
+            ],
+            [
+                "an UPDATE reading only a table without the option",
+                () => builders.update(books).set({ title: "x" }).from(archive).where(books.authorId.eq(archive.teamId)).onlyTrashed(),
+                "an update reads in from(), and this one reads none that declares the softDeletes option",
+            ],
+            [
+                "a DELETE reading no table",
+                () => builders.delete(books).where(books.id.gt(0)).onlyTrashed(),
+                "a delete reads in using(), and this one reads none that declares the softDeletes option; the table it deletes " +
+                "from is never filtered, so match that table's retired rows in where()",
+            ],
+        ])("onlyTrashed() naming no table on %s is refused when the statement is built, never at the call, since its target is never filtered", (_write, askForRetiredRows, refusalPhrase) => {
+            const write = askForRetiredRows();
+            const refusal = FailureCapture.thrown(() => write.toSql(), QueryBuildError);
+
+            expect(refusal.message).toContain(refusalPhrase);
+        });
+
+        test("such a write sends nothing, through its terminal or its returning form", async () => {
+            const { target, recordingBuilders } = recordingHarness();
+            const deletion = recordingBuilders.delete(books).where(books.id.gt(0)).onlyTrashed();
+
+            await FailureCapture.rejection(async () => await deletion.execute(), QueryBuildError);
+            FailureCapture.thrown(() => deletion.returning(books.id), QueryBuildError);
+
+            expect(target.executedStatements).toEqual([]);
+        });
     });
 
     describe("the returning form", () => {

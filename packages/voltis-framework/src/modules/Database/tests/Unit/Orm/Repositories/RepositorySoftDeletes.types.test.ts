@@ -11,9 +11,10 @@ import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
  * How a repository's soft-delete verbs are typed. `restore()` and
  * `onlyTrashed()` compile only over a table declared with the
  * `softDeletes` option, on both tiers, inside a repository's own
- * methods too, since every row of any other table is live;
- * `withTrashed()`, `remove()` and `hardDelete()` compile over any
- * table. The views keep the repository's own type.
+ * methods too, and so does a repository query's `onlyTrashed()`, since
+ * every row of any other table is live; `withTrashed()`, `remove()` and
+ * `hardDelete()` compile over any table. The views keep the
+ * repository's own type.
  *
  * The teeth are in `bun run typecheck`: the runtime test at the bottom
  * only proves the file loaded.
@@ -102,6 +103,7 @@ async function softDeleteShapes(): Promise<void>
 {
     const retired = await postRepository.onlyTrashed().find(1);
     const included = await postRepository.withTrashed().findMany([1, 2]);
+    const retiredByQuery = await postRepository.query().onlyTrashed().get();
 
     postRepository.restore(post);
     postRepository.remove(post);
@@ -119,9 +121,10 @@ async function softDeleteShapes(): Promise<void>
         Expect<Equal<ReturnType<typeof tagRepository.withTrashed>, TagRepository>>,
         Expect<Equal<typeof retired, MutableRow<typeof posts> | null>>,
         Expect<Equal<typeof included, readonly MutableRow<typeof posts>[]>>,
+        Expect<Equal<typeof retiredByQuery, readonly MutableRow<typeof posts>[]>>,
     ];
 
-    const shapesHold: _Shapes = [true, true, true, true];
+    const shapesHold: _Shapes = [true, true, true, true, true];
 
     void shapesHold;
 }
@@ -136,6 +139,10 @@ function refusedSoftDeleteVerbs(): void
     tagAggregates.restore(tagAggregate);
     // @ts-expect-error — and onlyTrashed() on it
     void tagAggregates.onlyTrashed();
+    // @ts-expect-error — a query of the table refuses it too
+    void tagRepository.query().onlyTrashed();
+    // @ts-expect-error — and an aggregate repository's query
+    void tagAggregates.query().onlyTrashed();
 }
 
 describe("the repositories' soft-delete typing", () => {

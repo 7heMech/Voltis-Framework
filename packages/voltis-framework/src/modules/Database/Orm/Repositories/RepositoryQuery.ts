@@ -3,6 +3,7 @@ import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { RelationFilter } from "@voltis/modules/Database/Orm/Relations/RelationFilter";
 import { RelationRequest } from "@voltis/modules/Database/Orm/Relations/RelationRequest";
+import { SoftDeleteOptionGuard } from "@voltis/modules/Database/Orm/Repositories/Internal/SoftDeleteOptionGuard";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 import type { FindOrFailOptions } from "@voltis/modules/Database/Orm/Types/FindOrFailOptions";
 import type { HandleLoads } from "@voltis/modules/Database/Orm/Types/HandleLoads";
@@ -21,6 +22,7 @@ import type { OffsetPaginateOptions } from "@voltis/modules/Database/Query/Build
 import type { PaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/PaginateOptions";
 import type { RequestPaginateOptions } from "@voltis/modules/Database/Query/Builders/Types/RequestPaginateOptions";
 import type { Expression, OrderExpression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import type { NoSoftDeletesTable } from "@voltis/modules/Database/Schema/Types/NoSoftDeletesTable";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import type { LinkedOffsetPage } from "@voltis/modules/Pagination/LinkedOffsetPage";
@@ -248,10 +250,22 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
         return this.derive(this.builder.withTrashed());
     }
 
-    /** Only retired rows, on a table declaring the `softDeletes` option. */
-    public onlyTrashed(): RepositoryQuery<TableType, EntityType, LoadsRelations>
+    /**
+     * Only retired rows, on a table declaring the `softDeletes` option. A
+     * compile error on a table declared without it, and refused with
+     * `QueryBuildError` should one reach it, as the repository's own
+     * `onlyTrashed()` is: every row of such a table is live, so no row
+     * could answer.
+     */
+    public onlyTrashed(this: TableType extends NoSoftDeletesTable ? never : this): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
-        return this.derive(this.builder.onlyTrashed());
+        // The `this` type refuses a table without the option; a table
+        // whose type lost the mark is refused here instead.
+        const query = this as unknown as RepositoryQuery<TableType, EntityType, LoadsRelations>;
+
+        SoftDeleteOptionGuard.requireOption(query.table, "onlyTrashed()");
+
+        return query.derive(query.builder.onlyTrashed());
     }
 
     public async get(): Promise<readonly EntityType[]>
@@ -282,7 +296,11 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
 
         if (row === null)
         {
-            throw options.notFound?.() ?? new EntityNotFoundError(PersistedSubject.tableNameOf(this.table.$definition), this.builder.limit(1).toSql().text);
+            throw options.notFound?.() ?? new EntityNotFoundError(
+                "firstOrFail()",
+                PersistedSubject.tableNameOf(this.table.$definition),
+                this.builder.limit(1).toSql().text
+            );
         }
 
         return await this.hydrateOne(row, read);

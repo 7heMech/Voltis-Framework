@@ -474,6 +474,21 @@ describe("a repository query's filters, each pinned by the statement it sends", 
         expect(widenedToAll).not.toContain('deleted_at" is');
     });
 
+    // Regression: with neither refusal, the query read every row of such
+    // a table, the opposite of what was asked.
+    test("onlyTrashed() on a table declared without the softDeletes option is refused with QueryBuildError naming the table, before any SQL, as the repository's own onlyTrashed() is", () => {
+        const database = bindDatabase();
+        const query = new MemoRepository().query();
+
+        // @ts-expect-error — a compile error on a table declared without the option; the runtime refusal is what this case pins
+        const refusal = FailureCapture.thrown(() => query.onlyTrashed(), QueryBuildError);
+
+        expect(refusal.message).toContain(
+            "onlyTrashed() works on retired rows, and table 'memos' declares no softDeletes option, so none of its rows is ever retired"
+        );
+        expect(database.statements()).toEqual([]);
+    });
+
     test("withTrashed() on a table declared without the softDeletes option changes nothing, as the repository's own withTrashed() does", async () => {
         const database = FakeOrmDatabase.bind().hold("memos", [{ id: 1, body: "one" }]);
 
@@ -565,6 +580,23 @@ describe("a repository query's finishing calls hand back the repository's tracke
         expect(refusal.sql).toContain('where "articles"."title" = $1 and "articles"."deleted_at" is null limit $2');
         expect(refusal.message).toContain("No row of table 'articles' matched");
         sentinels.assertAbsentFromError(refusal);
+    });
+
+    // Regression: the message advised find() and findOrFail()'s notFound,
+    // the key finders' verbs, whichever call threw it.
+    test("firstOrFail()'s EntityNotFoundError names it as its call and advises the query's own verbs, never the key finders'", async () => {
+        bindDatabase();
+
+        const refusal = await runInTestRequestScope(async () =>
+            await FailureCapture.rejection(async () => await new ArticleRepository().query().where(articles.id.eq(9)).firstOrFail(), EntityNotFoundError)
+        );
+
+        expect(refusal.operation).toBe("firstOrFail()");
+        expect(refusal.message).toEndWith(
+            "Use first() for queries that may legitimately match nothing, or pass notFound to firstOrFail() to throw an error of your own."
+        );
+        expect(refusal.message).not.toContain("find()");
+        expect(refusal.message).not.toContain("findOrFail()");
     });
 
     // A query has no key, so a repository's notFoundError(key), which the
