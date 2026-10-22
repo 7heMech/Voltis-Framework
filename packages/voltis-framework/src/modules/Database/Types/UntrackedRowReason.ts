@@ -14,12 +14,20 @@
  *   row's primary key.
  * - `not-tracked`: a call that reads what the unit of work recorded for
  *   an object, such as its version, was given one this request holds no
- *   record of: a new object before the commit that inserts it, one whose
- *   row a commit deleted, or one read outside any request scope.
+ *   record of, such as a new object before the commit that inserts it,
+ *   or one read outside any request scope.
+ * - `deleted-by-commit`: a commit of this request deleted the object's
+ *   row, so the unit of work no longer tracks it, and the object was
+ *   staged again on a table whose key the database generates — a key
+ *   that cannot be inserted again — or given to a call that reads what
+ *   the unit of work recorded for it. On a table whose key the
+ *   application assigns, such an object is new again: staging it inserts
+ *   its row again.
  */
 export type UntrackedRowReason =
     | "carries-generated-key"
     | "tracked-elsewhere"
     | "part-owned-elsewhere"
     | "primary-key-collision"
-    | "not-tracked";
+    | "not-tracked"
+    | "deleted-by-commit";

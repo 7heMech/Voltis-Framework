@@ -113,6 +113,18 @@ export class UnitOfWorkEngine
     }
 
     /**
+     * Whether a commit of the calling code's live scope deleted the
+     * object's row, which no commit of it has inserted again since; never
+     * outside a live scope.
+     */
+    public wasDeletedByCommit(persistedObject: object): boolean
+    {
+        const scope = this.resolveScope();
+
+        return scope.status === "live" && scope.state.wasDeletedByCommit(persistedObject);
+    }
+
+    /**
      * The entry the calling request's unit of work holds for a tracked
      * object, for a call that reads what it recorded, such as its
      * version: refused outside a live scope, and for an object the

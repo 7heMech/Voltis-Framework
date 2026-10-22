@@ -67,7 +67,12 @@ function unionsHoldTheirMembers(): void
         Expect<Equal<UnitOfWorkUnavailableReason, "no-scope" | "scope-ended">>,
         Expect<Equal<
             UntrackedRowReason,
-            "carries-generated-key" | "tracked-elsewhere" | "part-owned-elsewhere" | "primary-key-collision" | "not-tracked"
+            | "carries-generated-key"
+            | "tracked-elsewhere"
+            | "part-owned-elsewhere"
+            | "primary-key-collision"
+            | "not-tracked"
+            | "deleted-by-commit"
         >>,
         Expect<Equal<StaleEntityReason, "update-affected-no-row" | "expected-version-mismatch">>,
         Expect<Equal<CommitSpansConnectionsReason, "staged-writes" | "ambient-transaction">>,

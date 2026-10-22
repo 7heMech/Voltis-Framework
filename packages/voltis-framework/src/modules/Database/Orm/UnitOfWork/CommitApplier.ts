@@ -26,11 +26,12 @@ type ExecutedPartsDelete = Extract<ExecutedWrite, { readonly operation: "delete-
  * none — and its snapshot becomes what was written, with its next
  * version, and whether it is retired now; a deleted object, and the
  * tracked parts its removal deleted, stop being tracked, so they are new
- * again, while a retired one stays tracked, marked retired; an owner
- * whose parts changed records the parts it owns now; and the entries
- * the commit took leave the staged set. A change made to an object while
- * its commit ran is never undone: the snapshot is what the database
- * holds, so the next commit writes it.
+ * again, their scope recording the deletion, while a retired one stays
+ * tracked, marked retired; an owner whose parts changed records the
+ * parts it owns now; and the entries the commit took leave the staged
+ * set. A change made to an object while its commit ran is never undone:
+ * the snapshot is what the database holds, so the next commit writes
+ * it.
  *
  * Every change to the objects and their tracking is undone through the
  * journal if a rollback later undoes the writes. The staged set is never
@@ -170,6 +171,12 @@ export class CommitApplier
         this.registry.register(insertedEntry);
         state.warnIfTrackingTooManyObjects();
 
+        // An object whose row a commit deleted, inserted again under a key
+        // the application assigns, stands for a stored row once more.
+        const wasDeletedByCommit = state.wasDeletedByCommit(insertedObject);
+
+        state.withdrawDeletedByCommit(insertedObject);
+
         if (replacedEntry !== null)
         {
             this.registry.forget(replacedEntry.trackedObject);
@@ -185,6 +192,11 @@ export class CommitApplier
         {
             state.identityMap.forgetEntry(binding, key.normalised, insertedEntry);
             this.registry.forget(insertedObject);
+
+            if (wasDeletedByCommit)
+            {
+                state.recordDeletedByCommit(insertedObject);
+            }
 
             if (replacedEntry !== null)
             {
@@ -259,7 +271,10 @@ export class CommitApplier
     }
 
     /**
-     * A deleted object stops being tracked, so it is new again. A retired
+     * A deleted object stops being tracked, so it is new again, and its
+     * scope records the deletion: staged again on a table whose key the
+     * database generates, or given to a call that reads what was
+     * recorded for it, it is refused as `deleted-by-commit`. A retired
      * one never comes here: its retirement is an UPDATE, which leaves it
      * tracked, marked retired.
      */
@@ -270,9 +285,11 @@ export class CommitApplier
 
         state.identityMap.forgetEntry(binding, normalisedKey, entry);
         this.registry.forget(entry.trackedObject);
+        state.recordDeletedByCommit(entry.trackedObject);
 
         undoSteps.push(() =>
         {
+            state.withdrawDeletedByCommit(entry.trackedObject);
             this.registry.register(entry);
             state.identityMap.track(binding, normalisedKey, entry);
         });

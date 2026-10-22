@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { RowNotPersistedError } from "@voltis/modules/Database/Errors/RowNotPersistedError";
+import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
@@ -209,20 +210,32 @@ describe("persisted()", () => {
         expect(refusal.message).toContain("Call commit() first, then persisted(row).");
     });
 
-    test("a row a commit deleted is refused: the commit stopped tracking it, so it is new again", async () => {
+    test("outside any request scope no commit's deletion is known, so a row the unit of work holds no record of is refused with RowNotPersistedError", async () => {
+        bindDatabase();
+        const repository = new OrderRepository();
+        const order = await repository.findOrFail(1);
+
+        const refusal = FailureCapture.thrown(() => repository.persisted(order), RowNotPersistedError);
+
+        expect(refusal.code).toBe("database-row-not-persisted");
+    });
+
+    test("a row a commit of this request deleted is refused with UntrackedRowError: deleted-by-commit, since it has no stored columns left", async () => {
         const database = bindDatabase();
         const repository = new OrderRepository();
 
-        await runInTestRequestScope(async () =>
+        const refusal = await runInTestRequestScope(async () =>
         {
             const order = await repository.findOrFail(1);
 
             repository.remove(order);
             await database.engine.commit();
 
-            FailureCapture.thrown(() => repository.persisted(order), RowNotPersistedError);
+            return FailureCapture.thrown(() => repository.persisted(order), UntrackedRowError);
         });
 
+        expect([refusal.reason, refusal.tableName, refusal.entityName]).toEqual(["deleted-by-commit", "orders", null]);
+        expect(refusal.message).toContain("The unit of work no longer holds a row of table 'orders': a commit of this request deleted its stored row");
         expect(database.writeStatements()).toEqual(['delete from "orders" where "orders"."id" = any($1)']);
     });
 });

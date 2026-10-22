@@ -849,15 +849,17 @@ describe("writing a loaded aggregate by membership", () => {
             expect(deletedTables(database)).toEqual(["line_adjustments", "order_lines"]);
             expect([database.engine.isTracked(removedLine), database.engine.isTracked(removedAdjustment)]).toEqual([false, false]);
 
-            // Its row is gone, but it still carries the key it was loaded
-            // with, so holding it again is refused rather than written.
+            // Its row is gone, and the key it still carries is one the
+            // database generated, which cannot be inserted again, so holding
+            // it again is refused, naming the deletion, rather than written.
             order.addLine(removedLine);
             repository.stage(order);
 
             const heldAgain = await failureOf(database.engine.commit());
 
             expect(heldAgain).toBeInstanceOf(UntrackedRowError);
-            expect((heldAgain as UntrackedRowError).reason).toBe("carries-generated-key");
+            expect((heldAgain as UntrackedRowError).reason).toBe("deleted-by-commit");
+            expect((heldAgain as UntrackedRowError).message).toContain("a commit of this request deleted its stored row");
         });
     });
 

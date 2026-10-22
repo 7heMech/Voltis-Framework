@@ -58,6 +58,13 @@ export class UnitOfWorkState
     private readonly scopeEndReporter: ScopeEndReporter;
     private readonly settings: UnitOfWorkSettings;
     private readonly pendingAfterCommitCallbacks: QueuedAfterCommitCallback[] = [];
+
+    // The objects whose rows this scope's commits deleted, until a commit
+    // inserts a row for one again, so the refusals that meet one can say
+    // so. Held weakly, keeping no object alive, and kept through clear(),
+    // which leaves the rows deleted.
+    private readonly objectsDeletedByCommit: WeakSet<object> = new WeakSet();
+
     private ended: boolean = false;
     private hasLoggedTrackingWarning: boolean = false;
 
@@ -302,6 +309,28 @@ export class UnitOfWorkState
     }
 
     /**
+     * Records that a commit of this scope deleted an object's row. The
+     * commit's apply records it as the object stops being tracked; a
+     * rollback that undoes the deletion withdraws it, and so does a later
+     * commit that inserts the object's row again.
+     */
+    public recordDeletedByCommit(deletedObject: object): void
+    {
+        this.objectsDeletedByCommit.add(deletedObject);
+    }
+
+    public withdrawDeletedByCommit(persistedObject: object): void
+    {
+        this.objectsDeletedByCommit.delete(persistedObject);
+    }
+
+    /** Whether a commit of this scope deleted the object's row, which no commit has inserted again since. */
+    public wasDeletedByCommit(persistedObject: object): boolean
+    {
+        return this.objectsDeletedByCommit.has(persistedObject);
+    }
+
+    /**
      * Runs a commit once every commit this scope started before it has
      * settled, however each ended, so a request's commits run one at a
      * time, in the order they were called.
@@ -431,7 +460,9 @@ export class UnitOfWorkState
      * holds for a tracked one. Refuses an object another scope owns, one
      * this scope tracks or has staged somewhere other than the binding
      * names, and an untracked object that already holds a key only the
-     * database could have given it.
+     * database could have given it — as `deleted-by-commit` when a commit
+     * of this scope deleted its row, since such a key cannot be inserted
+     * again.
      */
     public classify(stagedObject: object, binding: PersistenceBinding): StagingClassification
     {
@@ -454,12 +485,16 @@ export class UnitOfWorkState
         if (binding.keyIsDatabaseGenerated && binding.readKey(stagedObject) !== null)
         {
             throw new UntrackedRowError(
-                "carries-generated-key",
+                this.wasDeletedByCommit(stagedObject) ? "deleted-by-commit" : "carries-generated-key",
                 PersistedSubject.tableNameOf(binding.table),
                 PersistedSubject.entityNameOf(stagedObject, binding.mapping)
             );
         }
 
+        // TODO(VOLT-607): an object whose row a commit of this scope
+        // deleted is new again here, on a table whose key the application
+        // assigns, so staging it inserts its row again; decide whether to
+        // keep that or refuse it as deleted-by-commit too.
         return { persistence: "new" };
     }
 
@@ -467,8 +502,9 @@ export class UnitOfWorkState
      * The entry this scope holds for an object, for a call that reads
      * what the unit of work recorded for it, such as its version. Refused
      * with `UntrackedRowError` for an object this request holds no record
-     * of — new, before the commit that inserts it; deleted by a commit; or
-     * read outside any scope — and, as at staging, for one another scope
+     * of — new, before the commit that inserts it, or read outside any
+     * scope (`not-tracked`), or deleted by one of its commits
+     * (`deleted-by-commit`) — and, as at staging, for one another scope
      * owns or this scope holds somewhere other than the binding names.
      */
     public requireTrackedEntry(trackedObject: object, binding: PersistenceBinding): TrackedObjectEntry
@@ -478,7 +514,7 @@ export class UnitOfWorkState
         if (trackedEntry === null)
         {
             throw new UntrackedRowError(
-                "not-tracked",
+                this.wasDeletedByCommit(trackedObject) ? "deleted-by-commit" : "not-tracked",
                 PersistedSubject.tableNameOf(binding.table),
                 PersistedSubject.entityNameOf(trackedObject, binding.mapping)
             );

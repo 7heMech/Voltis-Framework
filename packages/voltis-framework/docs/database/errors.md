@@ -810,8 +810,8 @@ singletons and caches.
 | | |
 |---|---|
 | `code` | `"database-untracked-row"` |
-| Fields | `reason: UntrackedRowReason` (a union type from `voltis/database`) — `"carries-generated-key"`, `"tracked-elsewhere"`, `"part-owned-elsewhere"`, `"primary-key-collision"` or `"not-tracked"`; `tableName: string`; `entityName: string \| null` |
-| Fires when | The unit of work cannot place an object: an untracked object that already carries a database-generated key — a row read with the query builder or outside any request scope, or a copy of one (`carries-generated-key`); an object this request already holds, loaded or staged, through another repository or table (`tracked-elsewhere`); a part an aggregate holds that was loaded as a part of another owner, or of another of its owner's parts, or that the commit already writes as a part (`part-owned-elsewhere`); a new object whose INSERT collided with a stored row's primary key (`primary-key-collision`); or an object this request holds no record of — a new one before the commit that inserts it, one whose row a commit deleted, or one read outside any request scope — given to `versionOf()` or `expectVersion()`, which read what the unit of work recorded for it (`not-tracked`). |
+| Fields | `reason: UntrackedRowReason` (a union type from `voltis/database`) — `"carries-generated-key"`, `"tracked-elsewhere"`, `"part-owned-elsewhere"`, `"primary-key-collision"`, `"not-tracked"` or `"deleted-by-commit"`; `tableName: string`; `entityName: string \| null` |
+| Fires when | The unit of work cannot place an object: an untracked object that already carries a database-generated key — a row read with the query builder or outside any request scope, or a copy of one (`carries-generated-key`); an object this request already holds, loaded or staged, through another repository or table (`tracked-elsewhere`); a part an aggregate holds that was loaded as a part of another owner, or of another of its owner's parts, or that the commit already writes as a part (`part-owned-elsewhere`); a new object whose INSERT collided with a stored row's primary key (`primary-key-collision`); an object this request holds no record of, such as a new one before the commit that inserts it or one read outside any request scope, given to `versionOf()` or `expectVersion()`, which read what the unit of work recorded for it (`not-tracked`); or an object whose row a commit of this request deleted, staged again on a table whose key the database generates — a key that cannot be inserted again — or given to `versionOf()`, `expectVersion()` or `persisted()` (`deleted-by-commit`). On a table whose key the application assigns, such an object is new again: staging it inserts its row again, and removing it does nothing. |
 
 ```
 The unit of work cannot write a row of table 'users' that carries a
@@ -820,7 +820,7 @@ query builder or outside any request scope, or a copy of one. Find it through
 the repository and change that object instead, or create a new one.
 ```
 
-**Resolution:** change the object the repository loaded, not a copy, and write an object through the repository that holds it. To move a part to another owner, remove it from the owner that holds it and give the new owner a new part. For a collision, find the stored row and change it, or give the new object a key of its own. For `not-tracked`, load the object through its repository in this request, or commit a new one first.
+**Resolution:** change the object the repository loaded, not a copy, and write an object through the repository that holds it. To move a part to another owner, remove it from the owner that holds it and give the new owner a new part. For a collision, find the stored row and change it, or give the new object a key of its own. For `not-tracked`, load the object through its repository in this request, or commit a new one first. For `deleted-by-commit`, create a new object to store the deleted row's values again.
 
 ### `RowNotPersistedError`
 
@@ -828,7 +828,7 @@ the repository and change that object instead, or create a new one.
 |---|---|
 | `code` | `"database-row-not-persisted"` |
 | Fields | `tableName: string` |
-| Fires when | `persisted(row)` is called on a row the unit of work holds no record of: one made with `make()` before the commit that inserts it, or one read with the query builder or outside any request scope. |
+| Fires when | `persisted(row)` is called on a row the unit of work holds no record of: one made with `make()` before the commit that inserts it, or one read with the query builder or outside any request scope. A row a commit of this request deleted is refused with [`UntrackedRowError`](#untrackedrowerror) (`deleted-by-commit`) instead. |
 
 ```
 persisted() was called on a row of table 'users' that the unit of work holds

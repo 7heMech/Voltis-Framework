@@ -23,7 +23,8 @@ import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
  * and ended with it, and the judge of what a staging or removal call
  * may write — refusing an object another request loaded, one this
  * request holds somewhere else, and an untracked object holding a key
- * only the database could have given it, each before anything is
+ * only the database could have given it, named as one whose row a
+ * commit of the scope deleted when one did, each before anything is
  * staged.
  */
 
@@ -349,6 +350,79 @@ describe("UnitOfWorkState classification: what staging and removal may write", (
         expect(state.stagedSet.operationFor(accountWithoutKey)).toBe("save");
         expect(state.classify(noteWithChosenKey, noteRows).persistence).toBe("new");
         expect(state.classify(accountWithoutKey, accountRows).persistence).toBe("new");
+    });
+});
+
+describe("UnitOfWorkState: an object whose row a commit of the scope deleted", () => {
+    test.each([...CLASSIFYING_VERBS])("%s() of one holding a key the database generates is refused as deleted-by-commit, naming its table, and stages nothing", (verb) => {
+        const state = stateOf();
+        const deletedAccount = { id: 5, email: "deleted@example.test" };
+
+        state.recordDeletedByCommit(deletedAccount);
+
+        const refusal = FailureCapture.thrown(() => callVerb(state, verb, deletedAccount, accountRows), UntrackedRowError);
+
+        expect([refusal.reason, refusal.tableName, refusal.entityName]).toEqual(["deleted-by-commit", "accounts", null]);
+        expect(refusal.message).toContain("The unit of work no longer holds a row of table 'accounts': a commit of this request deleted its stored row");
+        expect(refusal.message).toContain("a key the database generated cannot be inserted again");
+        expect(state.stagedSet.size).toBe(0);
+    });
+
+    test("one holding a key the application assigns is new again, so staging it stages its insert", () => {
+        const state = stateOf();
+        const deletedNote = { id: 5, body: "deleted" };
+
+        state.recordDeletedByCommit(deletedNote);
+        state.stage(deletedNote, noteRows);
+
+        expect(state.classify(deletedNote, noteRows).persistence).toBe("new");
+        expect(state.stagedSet.operationFor(deletedNote)).toBe("save");
+    });
+
+    test("a call that reads what was recorded refuses it as deleted-by-commit whatever its table's key, where an object never tracked is not-tracked", () => {
+        const state = stateOf();
+        const deletedNote = { id: 5, body: "deleted" };
+        const deletedAccount = { id: 6, email: "deleted@example.test" };
+
+        state.recordDeletedByCommit(deletedNote);
+        state.recordDeletedByCommit(deletedAccount);
+
+        expect(FailureCapture.thrown(() => state.requireTrackedEntry(deletedNote, noteRows), UntrackedRowError).reason).toBe("deleted-by-commit");
+        expect(FailureCapture.thrown(() => state.requireTrackedEntry(deletedAccount, accountRows), UntrackedRowError).reason).toBe("deleted-by-commit");
+        expect(FailureCapture.thrown(() => state.requireTrackedEntry({ id: 7, body: "never tracked" }, noteRows), UntrackedRowError).reason).toBe("not-tracked");
+    });
+
+    test("a withdrawn record leaves an untracked object like any other: carries-generated-key at staging, not-tracked when read", () => {
+        const state = stateOf();
+        const account = { id: 5, email: "put-back@example.test" };
+
+        state.recordDeletedByCommit(account);
+        state.withdrawDeletedByCommit(account);
+
+        expect(state.wasDeletedByCommit(account)).toBe(false);
+        expect(FailureCapture.thrown(() => state.stage(account, accountRows), UntrackedRowError).reason).toBe("carries-generated-key");
+        expect(FailureCapture.thrown(() => state.requireTrackedEntry(account, accountRows), UntrackedRowError).reason).toBe("not-tracked");
+    });
+
+    test("the record is read only for an object the unit of work does not track: a tracked one is classified, and read, as tracked", () => {
+        const state = stateOf();
+        const loadedAccount = load(state, accountRows, { id: 5, email: "loaded@example.test" });
+
+        state.recordDeletedByCommit(loadedAccount);
+
+        expect(state.classify(loadedAccount, accountRows).persistence).toBe("tracked");
+        expect(state.requireTrackedEntry(loadedAccount, accountRows).trackedObject).toBe(loadedAccount);
+    });
+
+    test("clear() keeps the record, since the rows stay deleted", () => {
+        const state = stateOf();
+        const deletedAccount = { id: 5, email: "deleted@example.test" };
+
+        state.recordDeletedByCommit(deletedAccount);
+        state.clear();
+
+        expect(state.wasDeletedByCommit(deletedAccount)).toBe(true);
+        expect(FailureCapture.thrown(() => state.stage(deletedAccount, accountRows), UntrackedRowError).reason).toBe("deleted-by-commit");
     });
 });
 

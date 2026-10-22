@@ -8,9 +8,11 @@ import type { UntrackedRowReason } from "@voltis/modules/Database/Types/Untracke
  * the query builder or outside any request scope, or a copy of one), an
  * object this request already holds through another repository or
  * table, a part an aggregate holds that belongs to another owner, a new
- * object whose INSERT collided with a stored row's primary key, or an
+ * object whose INSERT collided with a stored row's primary key, an
  * object this request holds no record of, given to a call that reads
- * what it recorded, such as `versionOf()`. `reason` names which.
+ * what it recorded, such as `versionOf()`, or an object whose row a
+ * commit of this request deleted, staged again where its key cannot be
+ * inserted again or given to such a call. `reason` names which.
  */
 export class UntrackedRowError extends DatabaseError
 {
@@ -61,9 +63,13 @@ export class UntrackedRowError extends DatabaseError
                     `new object a key of its own.`;
             case "not-tracked":
                 return `The unit of work holds no record of ${subject} in this request, so it has nothing recorded ` +
-                    `to read for it: the object is new, before the commit that inserts it; a commit deleted its row; ` +
-                    `or it was read outside any request scope. Load it through its repository in this request, or ` +
-                    `commit it first.`;
+                    `to read for it, as for a new object before the commit that inserts it, or one read outside any ` +
+                    `request scope. Load it through its repository in this request, or commit it first.`;
+            case "deleted-by-commit":
+                return `The unit of work no longer holds ${subject}: a commit of this request deleted its stored ` +
+                    `row, so it has no stored columns or version to read, and no row to change. To store its values ` +
+                    `again, create a new object. On a table whose key the application assigns, staging this one ` +
+                    `again also inserts its row again; a key the database generated cannot be inserted again.`;
         }
     }
 }

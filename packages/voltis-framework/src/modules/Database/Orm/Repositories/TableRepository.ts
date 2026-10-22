@@ -1,5 +1,6 @@
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 import { RowNotPersistedError } from "@voltis/modules/Database/Errors/RowNotPersistedError";
+import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import { RelationHandle } from "@voltis/modules/Database/Orm/Relations/RelationHandle";
 import { RelationLoader } from "@voltis/modules/Database/Orm/Relations/RelationLoader";
@@ -98,12 +99,21 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
      * row a repository loaded in a request. Any other row is refused
      * with `RowNotPersistedError` — one made with `make()` before its
      * commit, or one read with the query builder or outside any request
-     * scope — since its stored columns are not known.
+     * scope — since its stored columns are not known. A row a commit of
+     * this request deleted is refused with `UntrackedRowError`
+     * (`deleted-by-commit`), since it has none left.
      */
     public persisted(row: StageableRow<TableType>): MutableRow<TableType>
     {
-        if (getGlobalUnitOfWorkEngine().isTracked(row) === false)
+        const engine = getGlobalUnitOfWorkEngine();
+
+        if (engine.isTracked(row) === false)
         {
+            if (engine.wasDeletedByCommit(row))
+            {
+                throw new UntrackedRowError("deleted-by-commit", this.tableName, null);
+            }
+
             throw new RowNotPersistedError(this.tableName);
         }
 

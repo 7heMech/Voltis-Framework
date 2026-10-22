@@ -524,7 +524,7 @@ describe("what versionOf() and expectVersion() refuse, before any SQL", () => {
         });
     });
 
-    test("an object whose row a commit deleted, which the unit of work stopped tracking", async () => {
+    test("an object whose row a commit of this request deleted, with UntrackedRowError: deleted-by-commit", async () => {
         const database = bindStoredRows();
         const repository = new ArticleRepository();
 
@@ -537,8 +537,8 @@ describe("what versionOf() and expectVersion() refuse, before any SQL", () => {
 
             const refusal = await failureOf(() => repository.versionOf(article));
 
-            expect((refusal as UntrackedRowError | null)?.reason).toBe("not-tracked");
-            expect((refusal as Error).message).toContain("a commit deleted its row");
+            expect((refusal as UntrackedRowError | null)?.reason).toBe("deleted-by-commit");
+            expect((refusal as Error).message).toContain("a commit of this request deleted its stored row, so it has no stored columns or version to read");
         });
     });
 
