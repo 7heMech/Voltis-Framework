@@ -262,7 +262,10 @@ export class UnitOfWorkEngine
         scope.state.discard();
     }
 
-    /** Stops tracking every object; refused while writes are staged. */
+    /**
+     * Drops the identity map, while each object keeps its record;
+     * refused while writes are staged.
+     */
     public clear(): void
     {
         const scope = this.resolveScope();

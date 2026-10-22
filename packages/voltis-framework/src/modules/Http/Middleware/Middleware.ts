@@ -103,10 +103,11 @@ export abstract class Middleware implements MiddlewareContract
     }
 
     /**
-     * Stops tracking every object this request loaded, so a loop over a
-     * large table holds only the batch it is on; an object read again is
-     * a new one. Refused while writes are staged — `commit()` or
-     * `discard()` them first. Outside any request scope it does nothing.
+     * Drops the identity map, so a loop over a large table holds only the
+     * batch it is on: a row read again builds a new object, and an object
+     * the loop keeps still commits as an UPDATE when staged again.
+     * Refused while writes are staged — `commit()` or `discard()` them
+     * first. Outside any request scope it does nothing.
      */
     protected clear(): void
     {

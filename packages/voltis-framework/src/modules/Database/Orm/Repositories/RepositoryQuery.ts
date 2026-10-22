@@ -363,11 +363,13 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      * `false` stops the walk.
      *
      * A walk holds one batch at a time: before it reads the next, the
-     * request's unit of work stops tracking the objects the batch made —
-     * its rows, with the rows their relations and parts loaded — so a
-     * later read of one of those rows builds a new object. One the
-     * request held before the batch stays tracked, and one already staged
-     * still commits. A walk stopped early keeps its last batch tracked.
+     * request's identity map lets go of the objects the batch made — its
+     * rows, with the rows their relations and parts loaded — so a later
+     * read of one of those rows builds a new object, while an object the
+     * app keeps keeps its record and commits as an UPDATE when staged.
+     * One the request held before the batch stays in the identity map,
+     * and one already staged still commits. A walk stopped early keeps
+     * its last batch there.
      */
     public chunk(size: number, options?: ChunkOptions<RepositoryQueryState>): AsyncGenerator<readonly EntityType[], void, undefined>;
     public chunk(

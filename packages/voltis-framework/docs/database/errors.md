@@ -998,11 +998,12 @@ which left it alone, and the read that followed. Retry the operation.
 |---|---|
 | `code` | `"database-staged-writes-pending"` |
 | Fields | `stagedWriteCount: number` |
-| Fires when | `clear()` is called while writes are staged. Clearing drops the objects this request tracks, which the staged writes belong to. |
+| Fires when | `clear()` is called while writes are staged. `clear()` drops the identity map so a batch loop's objects can go between its commits, but the staged set holds each staged write's object until a commit writes it, so clearing then would let none of them go. |
 
 ```
-clear() was refused: 3 staged writes have not been committed, and clearing
-would drop the objects they belong to. Call commit() or discard() first.
+clear() was refused: 3 staged writes have not been committed, and the staged
+set holds the objects they belong to until a commit writes them, so clearing
+would let none of them go. Call commit() or discard() first.
 ```
 
 **Resolution:** call `commit()` or `discard()` before `clear()`.

@@ -419,10 +419,14 @@ export class UnitOfWorkState
     }
 
     /**
-     * Stops tracking every object, for a long loop that loads and commits
-     * in batches. Refused while writes are staged: they belong to the
-     * objects being dropped. The callbacks waiting for the next commit
-     * stay queued for it; `discard()` is what drops them.
+     * Drops the identity map, for a long loop that loads and commits in
+     * batches: the request stops holding the objects it loaded, so a row
+     * read again builds a new object. An object the loop keeps keeps its
+     * record, so staging it again still writes an UPDATE of its changes.
+     * Refused while writes are staged: the staged set holds their objects
+     * until a commit, so clearing would let none of them go. The callbacks
+     * waiting for the next commit stay queued for it; `discard()` is what
+     * drops them.
      */
     public clear(): void
     {

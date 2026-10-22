@@ -475,12 +475,13 @@ describe("UnitOfWorkState.discard() and clear()", () => {
 
         expect(refusal.stagedWriteCount).toBe(stagedCount);
         expect(refusal.message).toContain(countPhrase);
+        expect(refusal.message).toContain("the staged set holds the objects they belong to until a commit writes them, so clearing would let none of them go");
         expect(refusal.message).toContain("Call commit() or discard() first.");
         expect(state.identityMap.size).toBe(2);
         expect(state.stagedSet.size).toBe(stagedCount);
     });
 
-    test("clear() with nothing staged stops tracking every object, so the next read of a row builds a new object", () => {
+    test("clear() with nothing staged drops the identity map, so the next read of a row builds a new object", () => {
         const state = stateOf();
         const loadedNote = load(state, noteRows, { id: 1, body: "first" });
 
@@ -489,5 +490,19 @@ describe("UnitOfWorkState.discard() and clear()", () => {
         expect(state.identityMap.size).toBe(0);
         expect(load(state, noteRows, { id: 1, body: "first" })).not.toBe(loadedNote);
         expect(state.identityMap.size).toBe(1);
+    });
+
+    test("an object kept across clear() keeps its record: it is classified as tracked, staging it stages its save, and what was recorded for it can still be read", () => {
+        const state = stateOf();
+        const keptNote = load(state, noteRows, { id: 1, body: "first" }) as { body: string };
+
+        state.clear();
+        keptNote.body = "edited after clear()";
+        state.stage(keptNote, noteRows);
+
+        expect(state.classify(keptNote, noteRows).persistence).toBe("tracked");
+        expect(state.stagedSet.operationFor(keptNote)).toBe("save");
+        expect(state.requireTrackedEntry(keptNote, noteRows).record.snapshot).toEqual({ id: 1, body: "first" });
+        expect(state.identityMap.size).toBe(0);
     });
 });

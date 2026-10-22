@@ -12,15 +12,17 @@ import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
 import type { FakeOrmDatabaseOptions } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * How a request keeps what its unit of work tracks bounded: a `chunk()`
- * walk stops tracking each batch — its rows, and the rows their
- * relations loaded — before it reads the next, while an object the
- * request held before the walk, or one it staged, is kept; and the
+ * walk drops each batch from the identity map — its rows, and the rows
+ * their relations loaded — before it reads the next, while an object
+ * the request held before the walk, or one it staged, is kept, and an
+ * object the app keeps from a released batch keeps its record; and the
  * tracking warning fires once per scope, in every environment, when the
  * identity map passes its threshold.
  */
@@ -106,7 +108,7 @@ afterEach(async () =>
 });
 
 describe("a chunk() walk", () => {
-    test("stops tracking each batch before it reads the next: a later find() of an earlier batch's row reads it afresh, as a new object", async () => {
+    test("drops each batch from the identity map before it reads the next: a later find() of an earlier batch's row reads it afresh, as a new object", async () => {
         const database = bindStoredRows();
         const repository = new UserRepository();
 
@@ -163,6 +165,36 @@ describe("a chunk() walk", () => {
                 }
             }
 
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toEqual(['update "users" set "name" = $1 where "users"."id" = $2']);
+    });
+
+    test("an object kept from a released batch keeps its record: changed and staged after the walk, it commits as an UPDATE", async () => {
+        const database = bindStoredRows();
+        const repository = new UserRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const keptUsers: MutableRow<typeof users>[] = [];
+
+            for await (const batch of repository.query().chunk(2))
+            {
+                keptUsers.push(...batch.filter((user) => user.id === 1));
+            }
+
+            const [keptUser] = keptUsers;
+
+            if (keptUser === undefined)
+            {
+                throw new Error("The walk reads user 1 in its first batch.");
+            }
+
+            expect(database.engine.isTracked(keptUser)).toBe(true);
+
+            keptUser.name = "anna";
+            repository.stage(keptUser);
             await database.engine.commit();
         });
 

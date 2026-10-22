@@ -468,7 +468,7 @@ describe("unstage() takes back what stage() did, through the repository, the eng
 });
 
 describe("discard() and clear() within a scope, through the gateway the base classes use", () => {
-    test("clear() with a write staged is refused and drops nothing; discard() drops the write and leaves the object tracked with its change; clear() then stops tracking it", async () => {
+    test("clear() with a write staged is refused and drops nothing; discard() drops the write and leaves the object tracked with its change; clear() then drops it from the identity map", async () => {
         const { database } = bindTicketDesk();
         const repository = new TicketRepository();
 
@@ -498,6 +498,32 @@ describe("discard() and clear() within a scope, through the gateway the base cla
 
             expect(await repository.find(1)).not.toBe(ticket);
         });
+    });
+
+    test("an object kept across clear() keeps its record: its version can still be read, and changed and staged again it commits as an UPDATE", async () => {
+        const { database } = bindTicketDesk();
+        const repository = new TicketRepository();
+
+        await runInEndingTestRequestScope(async () =>
+        {
+            const keptTicket = await repository.findOrFail(1);
+
+            UnitOfWorkGateway.clear();
+
+            expect(database.engine.isTracked(keptTicket)).toBe(true);
+            expect(repository.versionOf(keptTicket)).toBe("1");
+
+            keptTicket.subject = "Printer, cleared and kept";
+            repository.stage(keptTicket);
+            await UnitOfWorkGateway.commit();
+        });
+
+        // The version the ticket was loaded with is still the one the
+        // UPDATE requires.
+        expect(database.writeStatements()).toEqual([
+            'update "tickets" set "subject" = $1, "version" = "tickets"."version" + $2 where "tickets"."id" = $3 and "tickets"."version" = $4',
+        ]);
+        expect(database.statements().at(-1)?.parameters).toEqual(["Printer, cleared and kept", 1, 1, 1]);
     });
 
     test("clear() leaves the callbacks waiting for the next commit, which runs them once", async () => {
