@@ -381,9 +381,10 @@ describe("an INSERT's RETURNING is matched to its objects by key", () => {
         ["one key twice", (answer) => withRows(answer, [answer.rows[0]!, answer.rows[0]!]), "the INSERT returned a row without its whole primary key, or one key twice"],
         ["a row without its key", (answer) => withRows(answer, answer.rows.map((row, index) => (index === 0 ? { ...row, c0: null } : row))), "the INSERT returned a row without its whole primary key, or one key twice"],
         ["one row fewer", (answer) => withRows(answer, answer.rows.slice(1)), "expected 2 row(s) back from the INSERT, received 1"],
-    ])("a multi-row INSERT returning %s fails with CommitIntegrityError; run alone it has taken effect, and nothing is applied", async (_description, reshape, expectation) => {
+    ])("a multi-row INSERT returning %s fails with CommitIntegrityError; run alone it has taken effect, so nothing is applied, its staged writes are cleared and its callbacks dropped, and a retried commit() writes nothing", async (_description, reshape, expectation) => {
         const database = bindDatabase();
         const repository = new CodeRepository();
+        const ranCallbacks: string[] = [];
 
         const { refusal, madeCodes } = await runInTestRequestScope(async () =>
         {
@@ -394,40 +395,69 @@ describe("an INSERT's RETURNING is matched to its objects by key", () => {
                 repository.stage(madeCode);
             }
 
+            database.engine.afterCommit(() =>
+            {
+                ranCallbacks.push("after the mismatched commit");
+            });
             database.reshapeAnswerToNextStatementContaining('insert into "codes"', reshape);
 
-            return { refusal: await FailureCapture.rejection(async () => await database.engine.commit(), CommitIntegrityError), madeCodes: madeCodes };
+            const integrityRefusal = await FailureCapture.rejection(async () => await database.engine.commit(), CommitIntegrityError);
+
+            await database.engine.commit();
+
+            return { refusal: integrityRefusal, madeCodes: madeCodes };
         });
 
         expect([refusal.tableName, refusal.rolledBack]).toEqual(["codes", false]);
-        expect(refusal.message).toContain(`did not match the plan: ${expectation}. That statement has taken effect and cannot be rolled back; nothing was applied to the objects in memory.`);
+        expect(refusal.message).toContain(
+            `did not match the plan: ${expectation}. That statement has taken effect and cannot be rolled back: nothing was applied to ` +
+            "the objects in memory, and the commit's staged writes were cleared and its afterCommit callbacks dropped, so a retried " +
+            "commit() writes nothing twice."
+        );
         expect(madeCodes.map((madeCode) => database.engine.isTracked(madeCode))).toEqual([false, false]);
+        expect(database.writeStatements()).toHaveLength(1);
+        expect(ranCallbacks).toEqual([]);
     });
 
-    test("in the commit's own transaction, the same mismatch rolls the transaction back, and the error says so", async () => {
+    test("in the commit's own transaction, the same mismatch rolls the transaction back, its staged writes stay staged and its callbacks wait, and a retried commit() writes them", async () => {
         const database = bindDatabase();
         const codesRepository = new CodeRepository();
         const notesRepository = new NoteRepository();
+        const ranCallbacks: string[] = [];
 
         const refusal = await runInTestRequestScope(async () =>
         {
             notesRepository.stage(notesRepository.make({ body: "first" }));
             codesRepository.stage(codesRepository.make({ code: "C-2", label: "second" }));
+            database.engine.afterCommit(() =>
+            {
+                ranCallbacks.push("after the commit that stood");
+            });
             database.reshapeAnswerToNextStatementContaining('insert into "codes"', (answer) => withRows(answer, []));
 
-            return await FailureCapture.rejection(async () => await database.engine.commit(), CommitIntegrityError);
+            const integrityRefusal = await FailureCapture.rejection(async () => await database.engine.commit(), CommitIntegrityError);
+
+            expect(ranCallbacks).toEqual([]);
+
+            await database.engine.commit();
+
+            return integrityRefusal;
         });
 
         expect(refusal.rolledBack).toBe(true);
-        expect(refusal.message).toContain("commit() was rolled back because the database's answer for table 'codes' did not match the plan: expected 1 row(s) back from the INSERT, received 0. Nothing was applied to the objects in memory.");
-        expect(writesAndTransactionsOf(database).at(-1)).toBe("rollback");
+        expect(refusal.message).toContain(
+            "commit() was rolled back because the database's answer for table 'codes' did not match the plan: expected 1 row(s) back " +
+            "from the INSERT, received 0. Nothing was applied to the objects in memory, and the commit's staged writes stay staged."
+        );
+        expect(writesAndTransactionsOf(database).filter((statementText) => ["begin", "rollback", "commit"].includes(statementText))).toEqual(["begin", "rollback", "begin", "commit"]);
+        expect(ranCallbacks).toEqual(["after the commit that stood"]);
     });
 
     test.each<[string, (answer: FakeOrmAnswer) => FakeOrmAnswer, string]>([
         ["no row", (answer) => withRows(answer, []), "expected the INSERT to return one row holding its primary key, received 0 row(s)"],
         ["two rows", (answer) => withRows(answer, [answer.rows[0]!, { ...answer.rows[0]!, c0: 909 }]), "expected the INSERT to return one row holding its primary key, received 2 row(s)"],
         ["a row without its key", (answer) => withRows(answer, [{ ...answer.rows[0]!, c0: null }]), "expected the INSERT to return one row holding its primary key, received 1 row(s)"],
-    ])("a one-row INSERT returning %s fails with CommitIntegrityError", async (_description, reshape, expectation) => {
+    ])("a one-row INSERT returning %s fails with CommitIntegrityError, and a retried commit() writes nothing", async (_description, reshape, expectation) => {
         const database = bindDatabase();
         const repository = new NoteRepository();
 
@@ -436,10 +466,15 @@ describe("an INSERT's RETURNING is matched to its objects by key", () => {
             repository.stage(repository.make({ body: "first" }));
             database.reshapeAnswerToNextStatementContaining('insert into "notes"', reshape);
 
-            return await FailureCapture.rejection(async () => await database.engine.commit(), CommitIntegrityError);
+            const integrityRefusal = await FailureCapture.rejection(async () => await database.engine.commit(), CommitIntegrityError);
+
+            await database.engine.commit();
+
+            return integrityRefusal;
         });
 
         expect(refusal.message).toContain(expectation);
+        expect(database.writeStatements()).toEqual([NOTE_INSERT]);
     });
 
     test("a one-row INSERT of an object holding its key, returning another key, fails with CommitIntegrityError: a table with a translation inserts its keyed rows one at a time", async () => {
@@ -642,11 +677,18 @@ describe("an UPDATE or DELETE that does not affect the rows the plan named", () 
                 repository.stage(repository.make({ body: "beside it" }));
             }
 
-            return await FailureCapture.rejection(async () => await database.engine.commit(), CommitIntegrityError);
+            const integrityRefusal = await FailureCapture.rejection(async () => await database.engine.commit(), CommitIntegrityError);
+
+            await database.engine.commit();
+
+            return integrityRefusal;
         });
 
+        // Run alone, the UPDATE stood, so its write left the staged set;
+        // rolled back, it stayed staged, and the retry sends it again.
         expect(refusal.rolledBack).toBe(inOwnTransaction);
         expect(refusal.message).toContain("expected the UPDATE to affect one row, it affected 2");
+        expect(database.writeStatements().filter((statementText) => statementText.startsWith('update "notes"'))).toHaveLength(inOwnTransaction ? 2 : 1);
     });
 
     test("a DELETE of a row already gone does nothing, and the object stops being tracked: the row is read afresh", async () => {
@@ -670,7 +712,7 @@ describe("an UPDATE or DELETE that does not affect the rows the plan named", () 
         });
     });
 
-    test("a DELETE affecting more rows than it named fails with CommitIntegrityError", async () => {
+    test("a DELETE affecting more rows than it named fails with CommitIntegrityError, and run alone, a retried commit() deletes nothing again", async () => {
         const database = bindDatabase();
         const repository = new NoteRepository();
 
@@ -680,10 +722,15 @@ describe("an UPDATE or DELETE that does not affect the rows the plan named", () 
         {
             repository.remove(await repository.findOrFail(1));
 
-            return await FailureCapture.rejection(async () => await database.engine.commit(), CommitIntegrityError);
+            const integrityRefusal = await FailureCapture.rejection(async () => await database.engine.commit(), CommitIntegrityError);
+
+            await database.engine.commit();
+
+            return integrityRefusal;
         });
 
         expect(refusal.message).toContain("expected the DELETE to affect at most 1 row(s), it affected 2");
+        expect(database.writeStatements()).toEqual(['delete from "notes" where "notes"."id" = any($1)']);
     });
 });
 

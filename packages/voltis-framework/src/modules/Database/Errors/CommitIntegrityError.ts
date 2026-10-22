@@ -6,10 +6,12 @@ import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
  * that affected more than one row, or a DELETE that affected more rows
  * than it named. Nothing is applied to the objects in memory, so one
  * row's values are never attached to another object. A commit inside a
- * transaction is rolled back; a statement the commit ran on its own
- * has already taken effect, which `rolledBack` says. Ordinary use
- * cannot reach it; it guards against a driver, trigger or rule changing
- * the rows a statement targeted.
+ * transaction is rolled back, and its staged writes stay staged. A
+ * statement the commit ran on its own has already taken effect, which
+ * `rolledBack` says, so the commit's staged writes are cleared and its
+ * afterCommit callbacks dropped: a retried `commit()` writes nothing
+ * twice. Ordinary use cannot reach it; it guards against a driver,
+ * trigger or rule changing the rows a statement targeted.
  */
 export class CommitIntegrityError extends DatabaseError
 {
@@ -20,7 +22,8 @@ export class CommitIntegrityError extends DatabaseError
 
     /**
      * Whether the commit's writes were rolled back: `false` for a
-     * statement the commit ran on its own, which has taken effect.
+     * statement the commit ran on its own, which has taken effect, so
+     * the commit's staged writes were cleared and its callbacks dropped.
      */
     public readonly rolledBack: boolean;
 
@@ -43,11 +46,13 @@ export class CommitIntegrityError extends DatabaseError
         if (rolledBack)
         {
             return `commit() was rolled back because the database's answer for table '${tableName}' did not ` +
-                `match the plan: ${expectation}. Nothing was applied to the objects in memory. ${remedy}`;
+                `match the plan: ${expectation}. Nothing was applied to the objects in memory, and the commit's ` +
+                `staged writes stay staged. ${remedy}`;
         }
 
         return `commit() ran one statement on its own for table '${tableName}', and the database's answer did ` +
-            `not match the plan: ${expectation}. That statement has taken effect and cannot be rolled back; ` +
-            `nothing was applied to the objects in memory. ${remedy}`;
+            `not match the plan: ${expectation}. That statement has taken effect and cannot be rolled back: ` +
+            `nothing was applied to the objects in memory, and the commit's staged writes were cleared and its ` +
+            `afterCommit callbacks dropped, so a retried commit() writes nothing twice. ${remedy}`;
     }
 }

@@ -243,11 +243,32 @@ export class CommitExecutor
                 this.abandonLostCommit(plan, [], state);
             }
 
+            // A lone statement whose answer did not match the plan has run,
+            // and its writes stand, so they must not be written again.
+            if (statementFailure instanceof CommitIntegrityError && statementFailure.rolledBack === false)
+            {
+                CommitExecutor.abandonMismatchedCommit(plan, state);
+            }
+
             throw statementFailure;
         }
 
         this.applier.apply(plan, executedWrites, state, RollbackJournal.forStandingCommit(state));
         await AfterCommitHookRunner.run(state.takeAfterCommitCallbacks(), this.afterCommitHookFailureMode, plan.connectionName);
+    }
+
+    /**
+     * A commit whose lone statement ran but answered other than the plan
+     * expected: its writes stand, so the commit's staged writes leave the
+     * staged set and its callbacks are dropped, as a lost commit's are,
+     * and a retried `commit()` writes nothing twice. Nothing is applied
+     * to the objects, since the answer cannot be trusted to describe
+     * their rows. `CommitIntegrityError`, which says so, propagates.
+     */
+    private static abandonMismatchedCommit(plan: WritesCommitPlan, state: UnitOfWorkState): void
+    {
+        state.stagedSet.clearCommitted(plan.committedEntries);
+        state.takeAfterCommitCallbacks();
     }
 
     private async runInOwnTransaction(

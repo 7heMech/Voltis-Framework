@@ -937,14 +937,15 @@ commit() calls inside one transactional().
 | | |
 |---|---|
 | `code` | `"database-commit-integrity"` |
-| Fields | `tableName: string`, `rolledBack: boolean` — whether the commit's writes were rolled back: `false` when the commit ran a single statement on its own, which has taken effect |
-| Fires when | The database's answer to a commit statement did not match the plan: rows returned by an INSERT that do not match the keys sent, an UPDATE that affected more than one row, or a DELETE that affected more rows than it named. Nothing is applied to the objects in memory. A commit that ran in a transaction is rolled back — its own, or its savepoint inside yours; a single statement run on its own cannot be. Ordinary use cannot reach it. |
+| Fields | `tableName: string`, `rolledBack: boolean` — whether the commit's writes were rolled back: `false` when the commit ran a single statement on its own, which has taken effect, so the commit's staged writes were cleared and its callbacks dropped |
+| Fires when | The database's answer to a commit statement did not match the plan: rows returned by an INSERT that do not match the keys sent, an UPDATE that affected more than one row, or a DELETE that affected more rows than it named. Nothing is applied to the objects in memory. A commit that ran in a transaction is rolled back — its own, or its savepoint inside yours — and its staged writes stay staged; a single statement run on its own cannot be, so the commit's staged writes are cleared and its `afterCommit` callbacks dropped, and a retried `commit()` writes nothing twice. Ordinary use cannot reach it. |
 
 ```
 commit() was rolled back because the database's answer for table 'orders' did
-not match the plan: expected 2 row(s) back from the INSERT, received 1.
-Nothing was applied to the objects in memory. Check for a trigger or rule that
-changes the rows these statements target.
+not match the plan: expected 2 row(s) back from the INSERT, received 1. Nothing
+was applied to the objects in memory, and the commit's staged writes stay
+staged. Check for a trigger or rule that changes the rows these statements
+target.
 ```
 
 When the commit ran a single statement on its own:
@@ -952,12 +953,14 @@ When the commit ran a single statement on its own:
 ```
 commit() ran one statement on its own for table 'orders', and the database's
 answer did not match the plan: expected the UPDATE to affect one row, it
-affected 2. That statement has taken effect and cannot be rolled back; nothing
-was applied to the objects in memory. Check for a trigger or rule that changes
-the rows these statements target.
+affected 2. That statement has taken effect and cannot be rolled back: nothing
+was applied to the objects in memory, and the commit's staged writes were
+cleared and its afterCommit callbacks dropped, so a retried commit() writes
+nothing twice. Check for a trigger or rule that changes the rows these
+statements target.
 ```
 
-**Resolution:** look for a trigger or rule that changes the rows the commit's statements target. The check exists so one row's values are never attached to another object.
+**Resolution:** look for a trigger or rule that changes the rows the commit's statements target. The check exists so one row's values are never attached to another object. When the statement ran on its own, its rows stand: find them through the repository rather than staging the same objects again, which would write them a second time.
 
 ### `RelationIntegrityError`
 
