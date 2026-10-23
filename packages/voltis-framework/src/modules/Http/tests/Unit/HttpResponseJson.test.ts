@@ -40,6 +40,20 @@ class PostResource extends Resource<Post>
     }
 }
 
+type StoredDocument = { readonly title: string; readonly meta: Readonly<Record<string, unknown>> };
+
+/**
+ * A resource spreading a stored document into its output, as one shaping
+ * a row's jsonb cell would.
+ */
+class DocumentResource extends Resource<StoredDocument>
+{
+    public toJson(document: StoredDocument)
+    {
+        return { title: document.title, ...document.meta };
+    }
+}
+
 /** A response already holding a body, a status and headers, so a refusal can be shown to leave them. */
 function respondedResponse(): HttpResponse
 {
@@ -248,6 +262,19 @@ describe("HttpResponse.json()", () => {
             expect(response.status).toBe(HttpStatus.CREATED);
             expect(response.body).toBe("{\"shaped\":{\"ok\":true},\"counted\":[1,2]}");
             expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
+        });
+
+        test("a resource's output holding an own __proto__ key, spread from a document, writes the key as data and leaves Object.prototype alone", () => {
+            const prototypeNamesBefore = Object.getOwnPropertyNames(Object.prototype);
+            const meta = JSON.parse('{"__proto__":{"polluted":true},"kept":"as data"}') as Record<string, unknown>;
+
+            const output = DocumentResource.make({ title: "stored", meta: meta });
+            const response = new HttpResponse().json(output);
+
+            expect([Object.hasOwn(output, "__proto__"), Object.getPrototypeOf(output) === Object.prototype]).toEqual([true, true]);
+            expect(response.body).toBe('{"title":"stored","__proto__":{"polluted":true},"kept":"as data"}');
+            expect(Object.getOwnPropertyNames(Object.prototype)).toEqual(prototypeNamesBefore);
+            expect(Reflect.get({}, "polluted")).toBeUndefined();
         });
     });
 });
