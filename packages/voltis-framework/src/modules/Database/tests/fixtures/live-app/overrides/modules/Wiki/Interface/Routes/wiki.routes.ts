@@ -11,6 +11,7 @@ export function registerWikiRoutes(router: Router): void
     router.get("/wiki/pages/:id", WikiController.show);
     router.put("/wiki/pages/:id", WikiController.rewrite);
     router.post("/wiki/recent/rewrite", WikiController.rewriteRecent);
+    router.post("/wiki/revisions", WikiController.writeRevision);
     router.post("/wiki/imports", WikiController.importPage);
     router.post("/wiki/imports/after-revision", WikiController.importPageAfterRevision);
     router.post("/wiki/imports/in-transaction", WikiController.importPageInsideTransaction);

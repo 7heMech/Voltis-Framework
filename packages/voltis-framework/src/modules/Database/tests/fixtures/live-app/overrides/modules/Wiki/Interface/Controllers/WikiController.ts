@@ -14,6 +14,7 @@ import { wikiRevisions } from "../../Infrastructure/Persistence/Schema/WikiRevis
 import { WikiRevisionRepository } from "../../Infrastructure/Persistence/WikiRevisionRepository";
 import { WritePageCommand } from "../Commands/WritePageCommand";
 import { WritePageUnscopedCommand } from "../Commands/WritePageUnscopedCommand";
+import { WriteRevisionRequest } from "../Requests/WriteRevisionRequest";
 
 // The wiki over HTTP. Pages change through the module's handlers and its
 // RecentPages service, each of which commits its own work; the revision
@@ -83,6 +84,19 @@ export class WikiControllerDefinition extends Controller
         await this.recentPages.rewriteLatest(edit.body);
 
         return context.response.json({ rewritten: true });
+    }
+
+    // POST /wiki/revisions: a revision from a client's form. Only the
+    // fields its request's schema declares come back from validate(), so
+    // spreading them onto the row can set no other column.
+    public async writeRevision(context: Context): Promise<HttpResponse>
+    {
+        const submission = await context.request.validate(WriteRevisionRequest);
+
+        this.revisions.stage(this.revisions.make({ ...submission }));
+        await this.commit();
+
+        return context.response.json({ written: true }, HttpStatus.CREATED);
     }
 
     // POST /wiki/imports: stages the import's revision, has wiki:write

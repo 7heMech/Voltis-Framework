@@ -25,10 +25,11 @@ import type { Application } from "@voltis/modules/System/Application";
  * What only this assembly shows: a request whose handler commits, an
  * edit form carrying its version from one request to the next, an
  * object a singleton kept from one request refused in the next, a
- * production 500 that tells its client nothing of the database, and a
- * command a route calls in-process keeping its own unit of work while
- * it shares the request's sticky routing and its refusal to commit
- * beside an open `beginTransaction()` handle.
+ * request body whose undeclared fields never reach the row it is spread
+ * onto, a production 500 that tells its client nothing of the database,
+ * and a command a route calls in-process keeping its own unit of work
+ * while it shares the request's sticky routing and its refusal to
+ * commit beside an open `beginTransaction()` handle.
  *
  * Runs only under the open gate (`bun run test:database:live`); under
  * `test:all` every case skips and the hooks return before any socket.
@@ -60,6 +61,7 @@ const WIKI_MODULE_FILES: readonly string[] = [
     "modules/Wiki/Interface/Commands/WritePageCommand.ts",
     "modules/Wiki/Interface/Commands/WritePageUnscopedCommand.ts",
     "modules/Wiki/Interface/Controllers/WikiController.ts",
+    "modules/Wiki/Interface/Requests/WriteRevisionRequest.ts",
     "modules/Wiki/Interface/Routes/wiki.routes.ts",
     "modules/Wiki/WikiModule.ts",
     "shared/Application/Handlers/Handler.ts",
@@ -155,7 +157,10 @@ beforeAll(async () => {
         create table voltis_live_orm_wiki_revisions (
             id bigint generated always as identity primary key,
             slug text not null,
-            note text not null
+            note text not null,
+            version integer not null default 1,
+            created_at timestamptz(3) not null,
+            updated_at timestamptz(3) not null
         );
     `);
 });
@@ -222,6 +227,31 @@ describe("the ORM through a booted application against voltis_test", () => {
             expect(rewrite.status).toBe(500);
             expect(errorRecordsCarrying(capturedLogs, "that another request's unit of work loaded")).toHaveLength(1);
             expect((await storedWiki()).pages).toEqual([{ id: String(written.body.id), slug: "news", body: "Kept", version: 1 }]);
+        });
+
+        liveTest("a request body's fields its schema does not declare never land: the row takes the key its INSERT generated, its version's default and the commit's own times", async () => {
+            const application = await serveWikiApp(singleEntryConfig("voltis-live-orm-mass-assignment"));
+
+            // Every field a client might smuggle: an admin flag the table
+            // lacks, and the key, the version and the times it holds.
+            const written = await sendJson(application, "POST", "/wiki/revisions", {
+                slug: "smuggled",
+                note: "From the form",
+                id: 999,
+                isAdmin: true,
+                version: 7,
+                createdAt: "1999-01-01T00:00:00Z",
+                updatedAt: "1999-01-01T00:00:00Z",
+            });
+            const stored = await harness.adminExecute(
+                "select id, slug, note, version, created_at > now() - interval '1 minute' as created_now, "
+                + "updated_at > now() - interval '1 minute' as updated_now from voltis_live_orm_wiki_revisions"
+            );
+
+            expect(written).toEqual({ status: 201, body: { written: true } });
+            expect(stored.rows).toEqual([
+                { id: "1", slug: "smuggled", note: "From the form", version: 1, created_now: true, updated_now: true },
+            ]);
         });
 
         liveTest("a production 500 asked for as JSON names nothing of the database: no table, constraint, value or error class", async () => {

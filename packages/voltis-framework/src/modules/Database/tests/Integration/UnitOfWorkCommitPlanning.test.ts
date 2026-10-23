@@ -354,6 +354,71 @@ describe("what a commit writes for a tracked row", () => {
     });
 });
 
+describe("a key a row carries that its table does not declare never reaches SQL", () => {
+    // A table repository hands out the row itself, writable, so input
+    // spread onto one can carry any key a client sent. A commit writes the
+    // declared columns alone, read by their property names, so another key
+    // is never written, whatever it is called: a column's SQL spelling
+    // (`word_count`, where the property is `wordCount`) included. The keys
+    // reach the rows here past the types, as spread input does: make()
+    // refuses them only at compile time.
+
+    test("a new row's INSERT sends its declared columns alone", async () => {
+        const database = bindDatabase();
+        const repository = new ArticleRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({
+                title: "New",
+                body: "Kept",
+                meta: { labels: [] },
+                isAdmin: true,
+                word_count: 999,
+            } as never));
+            await database.engine.commit();
+        });
+
+        const insert = database.statements().find((statement) => statement.text.startsWith("insert "));
+
+        expect(insert?.text.split(" values ")[0]).toBe('insert into "articles" ("title", "body", "meta")');
+        expect(insert?.parameters).toEqual(["New", "Kept", "{\"labels\":[]}"]);
+    });
+
+    test("a loaded row given such a key has nothing to write, so the commit sends no statement", async () => {
+        const database = bindDatabase();
+        const repository = new ArticleRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const article = await repository.findOrFail(1);
+
+            Object.assign(article, { isAdmin: true, word_count: 999 });
+            repository.stage(article);
+            await database.engine.commit();
+        });
+
+        expect(writesAndTransactionsOf(database)).toEqual([]);
+    });
+
+    test("beside a real change, the UPDATE writes the change alone", async () => {
+        const database = bindDatabase();
+        const repository = new ArticleRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const article = await repository.findOrFail(1);
+
+            Object.assign(article, { title: "Edited", isAdmin: true, word_count: 999 });
+            repository.stage(article);
+            await database.engine.commit();
+        });
+
+        expect(writesAndTransactionsOf(database)).toEqual(['update "articles" set "title" = $1 where "articles"."id" = $2']);
+        expect(database.statements().at(-1)?.parameters).toEqual(["Edited", 1]);
+    });
+});
+
 describe("a change no UPDATE could write is refused before any SQL", () => {
     test.each<[string, (database: FakeOrmDatabase) => Promise<unknown>, string, string]>([
         [
