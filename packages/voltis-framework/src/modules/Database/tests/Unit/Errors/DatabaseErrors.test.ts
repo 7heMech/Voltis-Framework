@@ -204,7 +204,7 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         className: "ImmutableColumnChangedError",
         errorClass: ImmutableColumnChangedError,
         expectedCode: "database-immutable-column-changed",
-        construct: (options) => new ImmutableColumnChangedError("users", null, "id", "primary-key", options),
+        construct: (options) => new ImmutableColumnChangedError("users", null, "id", "primary-key", false, options),
     },
     {
         className: "ManualTransactionOpenError",

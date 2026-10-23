@@ -844,8 +844,8 @@ outside any request scope. Call commit() first, then persisted(row).
 | | |
 |---|---|
 | `code` | `"database-immutable-column-changed"` |
-| Fields | `tableName: string`, `entityName: string \| null`, `columnName: string`, `columnKind: ImmutableColumnKind` (a union type from `voltis/database`) — `"primary-key"`, `"generated"` or `"version"` |
-| Fires when | A commit finds a staged object whose primary-key, generated or version column was changed by hand since it was loaded, or whose key was emptied. Refused before any SQL is sent: an UPDATE's `WHERE` comes from the key recorded at load, so a changed key would otherwise write one row's values to another. `columnName` is the property the object holds the column under. A staged removal is not refused: its DELETE selects the row by the recorded key. |
+| Fields | `tableName: string`, `entityName: string \| null`, `columnName: string`, `columnKind: ImmutableColumnKind` (a union type from `voltis/database`) — `"primary-key"`, `"generated"` or `"version"`; `isNewObject: boolean` — `true` for a new object holding a version, the one column a new object is refused for, and `false` for a loaded object whose column changed |
+| Fires when | A commit finds a staged object whose primary-key, generated or version column was changed by hand since it was loaded, or whose key was emptied; or a new object — a row from `make()`, or an entity whose `toRow()` hands one back — holding a value in its table's version column, whatever the value, `null` included. Refused before any SQL is sent: an UPDATE's `WHERE` comes from the key recorded at load, so a changed key would otherwise write one row's values to another, and the unit of work keeps the version itself — a new row takes it from the column's default, and each commit moves it on. `columnName` is the property the object holds the column under. A staged removal is not refused: its DELETE selects the row by the recorded key. |
 
 ```
 The unit of work cannot write an entity of class 'Order' (table 'orders'): its
@@ -854,7 +854,14 @@ an UPDATE lands on, so it never changes: create a new object with the new key
 and remove the old one.
 ```
 
-**Resolution:** leave keys, generated columns and the version as loaded. To change a key, create a new object with the new key and remove the old one.
+```
+The unit of work cannot write a row of table 'posts': it is new, and holds a
+value in its version column 'version'. A new row takes its version from the
+column's default, and each commit moves it on, so the application never
+writes it: leave it unset.
+```
+
+**Resolution:** leave keys, generated columns and the version as loaded, and a new object's version unset. To change a key, create a new object with the new key and remove the old one.
 
 ### `StaleEntityError`
 

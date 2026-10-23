@@ -42,6 +42,11 @@ const posts = table("posts", { id: idPrimaryKey(), title: text(), version: integ
 const ledgers = table("ledgers", { id: idPrimaryKey(), name: text(), revision: bigint().default("1") }, { versionColumn: "revision" });
 const carts = table("carts", { id: idPrimaryKey(), owner: text(), version: integer().default(1) }, { versionColumn: true });
 const cartItems = table("cart_items", { id: idPrimaryKey(), cartId: foreignId((): ReferencedColumn => carts.id), sku: text() });
+const versionedCartItems = table(
+    "versioned_cart_items",
+    { id: idPrimaryKey(), cartId: foreignId((): ReferencedColumn => carts.id), sku: text(), version: integer().default(1) },
+    { versionColumn: true }
+);
 
 class PostRepository extends TableRepository<typeof posts>
 {
@@ -91,6 +96,11 @@ class Cart extends AggregateRoot<number>
         this.items = items;
     }
 
+    public static create(owner: string): Cart
+    {
+        return new Cart(Identity.pending(), owner, []);
+    }
+
     public static reconstitute(id: number, owner: string, items: CartItem[]): Cart
     {
         return new Cart(Identity.of(id), owner, items);
@@ -138,6 +148,40 @@ class CartRepository extends AggregateRepository<typeof carts, Cart, CartParts>
     }
 
     // The entity never sees its version: the repository keeps it.
+    protected toRow(cart: Cart): InferInsert<typeof carts>
+    {
+        return { owner: cart.getOwner() };
+    }
+}
+
+/** A cart repository whose mapping hands the version back, which only commits may write. */
+class VersionMappingCartRepository extends CartRepository
+{
+    protected override toRow(cart: Cart): InferInsert<typeof carts>
+    {
+        return { owner: cart.getOwner(), version: 1 };
+    }
+}
+
+/** A cart repository whose items keep a version of their own, which their mapping hands back. */
+class VersionedItemsCartRepository extends AggregateRepository<typeof carts, Cart, CartParts>
+{
+    protected readonly table = carts;
+
+    protected override readonly parts = parts(carts, {
+        items: ownsMany(versionedCartItems, {
+            via: versionedCartItems.cartId,
+            children: (cart: Cart) => cart.getItems(),
+            toDomain: (row) => CartItem.reconstitute(row.id, row.sku),
+            toRow: (item) => ({ sku: item.getSku(), version: 1 }),
+        }),
+    });
+
+    protected toDomain(row: InferRow<typeof carts>, cartParts: CartParts): Cart
+    {
+        return Cart.reconstitute(row.id, row.owner, cartParts.items);
+    }
+
     protected toRow(cart: Cart): InferInsert<typeof carts>
     {
         return { owner: cart.getOwner() };
@@ -307,6 +351,50 @@ describe("a versioned table repository", () => {
         });
 
         expect(database.writeStatements()[0]).toStartWith('insert into "posts" ("title") values ($1)');
+    });
+
+    test("a new row holding a value in its version column is refused before any SQL, whatever the value, null included", async () => {
+        for (const heldVersion of [99, 1, null])
+        {
+            const database = bindStoredRows();
+            const repository = new PostRepository();
+
+            await runInTestRequestScope(async () =>
+            {
+                repository.stage(repository.make({ title: "new", version: heldVersion } as never));
+
+                const failure = await failureOf(async () => await database.engine.commit());
+
+                expect(failure).toBeInstanceOf(ImmutableColumnChangedError);
+                expect((failure as ImmutableColumnChangedError).message).toContain(
+                    "a row of table 'posts': it is new, and holds a value in its version column 'version'. A new row " +
+                    "takes its version from the column's default"
+                );
+                expect([
+                    (failure as ImmutableColumnChangedError).columnName,
+                    (failure as ImmutableColumnChangedError).columnKind,
+                    (failure as ImmutableColumnChangedError).isNewObject,
+                ]).toEqual(["version", "version", true]);
+            });
+
+            expect(database.writeStatements()).toEqual([]);
+        }
+    });
+
+    test("the column refused is the one the table names as its version, under its property name", async () => {
+        const database = bindStoredRows();
+        const repository = new LedgerRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ name: "imported", revision: "7" } as never));
+
+            const failure = await failureOf(async () => await database.engine.commit());
+
+            expect([(failure as ImmutableColumnChangedError).columnName, (failure as ImmutableColumnChangedError).isNewObject]).toEqual(["revision", true]);
+        });
+
+        expect(database.writeStatements()).toEqual([]);
     });
 
     test("an inserted object holds the version its INSERT's RETURNING hands back, and its next UPDATE requires it", async () => {
@@ -510,6 +598,50 @@ describe("a versioned aggregate repository", () => {
             { text: ownerUpdate, parameters: ["bob", 1, 5, 9] },
         ]);
         expect(database.insertedRowsSoFar().filter((inserted) => inserted.tableName === "cart_items")).toHaveLength(2);
+    });
+
+    test("a new aggregate whose toRow() hands back a version is refused the same way, naming its entity", async () => {
+        const database = bindStoredRows();
+        const repository = new VersionMappingCartRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(Cart.create("bob"));
+
+            const failure = await failureOf(async () => await database.engine.commit());
+
+            expect(failure).toBeInstanceOf(ImmutableColumnChangedError);
+            expect([
+                (failure as ImmutableColumnChangedError).entityName,
+                (failure as ImmutableColumnChangedError).columnName,
+                (failure as ImmutableColumnChangedError).isNewObject,
+            ]).toEqual(["Cart", "version", true]);
+        });
+
+        expect(database.writeStatements()).toEqual([]);
+    });
+
+    test("a new part whose own table keeps a version, handed one by its toRow(), is refused the same way, naming its table", async () => {
+        const database = bindStoredRows();
+        const repository = new VersionedItemsCartRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const cart = await repository.findOrFail(5);
+            cart.add(CartItem.create("B"));
+            repository.stage(cart);
+
+            const failure = await failureOf(async () => await database.engine.commit());
+
+            expect(failure).toBeInstanceOf(ImmutableColumnChangedError);
+            expect([
+                (failure as ImmutableColumnChangedError).tableName,
+                (failure as ImmutableColumnChangedError).columnName,
+                (failure as ImmutableColumnChangedError).isNewObject,
+            ]).toEqual(["versioned_cart_items", "version", true]);
+        });
+
+        expect(database.writeStatements()).toEqual([]);
     });
 
     test("an unchanged aggregate writes nothing, so its version stays", async () => {

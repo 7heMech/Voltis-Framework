@@ -78,7 +78,8 @@ type OwnerKeySource =
  * option an INSERT stamps the creation and update times, and an UPDATE
  * that changes something the update time — a column the object sets
  * itself keeps its value; a versioned table's UPDATE moves the version
- * on, requiring the version loaded for a save or a restore; removing an
+ * on, requiring the version loaded for a save or a restore, and its
+ * INSERT leaves the version to the column's default; removing an
  * object of a table with the `softDeletes` option retires it, leaving
  * its parts, and restoring it clears its retirement. An aggregate whose
  * parts changed records it on its root, when the root has a version or
@@ -195,7 +196,10 @@ export class CommitPlanner
     /**
      * A new object's INSERT, then its parts'. A part of a new owner is new
      * too: the owner owned nothing before, so a tracked object it holds
-     * belongs to another owner.
+     * belongs to another owner. A new object holding a value in its
+     * table's version column is refused with `ImmutableColumnChangedError`
+     * before any SQL, whatever the value, null included: the column's
+     * default gives a new row its version, and only commits move it on.
      */
     private planNewObject(
         persistedObject: object,
@@ -208,6 +212,19 @@ export class CommitPlanner
         binding.requireInsertable(persistedObject);
 
         const writeShape = WriteShapeSnapshot.capture(binding.readWriteShape(persistedObject));
+        const versionPropertyName = binding.managedColumns.version?.columnPropertyName ?? null;
+
+        if (versionPropertyName !== null && Object.hasOwn(writeShape, versionPropertyName))
+        {
+            throw new ImmutableColumnChangedError(
+                PersistedSubject.tableNameOf(binding.table),
+                PersistedSubject.entityNameOf(persistedObject, binding.mapping),
+                versionPropertyName,
+                "version",
+                true
+            );
+        }
+
         const values = {
             ...writeShape,
             ...CommitPlanner.insertStampsFor(binding.managedColumns, writeShape, work.now),
@@ -777,7 +794,8 @@ export class CommitPlanner
             PersistedSubject.tableNameOf(binding.table),
             PersistedSubject.entityNameOf(persistedObject, binding.mapping),
             columnPropertyName,
-            columnKind
+            columnKind,
+            false
         );
     }
 

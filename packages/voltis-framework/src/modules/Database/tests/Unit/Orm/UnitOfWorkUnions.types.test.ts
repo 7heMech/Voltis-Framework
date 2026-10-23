@@ -88,6 +88,7 @@ function unionsHoldTheirMembers(): void
         Expect<Equal<StaleEntityError["reason"], StaleEntityReason>>,
         Expect<Equal<CommitSpansConnectionsError["reason"], CommitSpansConnectionsReason>>,
         Expect<Equal<ImmutableColumnChangedError["columnKind"], ImmutableColumnKind>>,
+        Expect<Equal<ImmutableColumnChangedError["isNewObject"], boolean>>,
         Expect<Equal<UpsertRaceError["operation"], UpsertOperation>>,
     ];
 
@@ -120,6 +121,9 @@ function operationsOutsideTheirUnionsDoNotCompile(): void
 
     // @ts-expect-error — an upsert race names an upsert
     void new UpsertRaceError("find()", "notes");
+
+    // @ts-expect-error — a new object is refused for its version alone
+    void new ImmutableColumnChangedError("notes", null, "id", "primary-key", true);
 }
 
 describe("the unit of work's unions", () => {
