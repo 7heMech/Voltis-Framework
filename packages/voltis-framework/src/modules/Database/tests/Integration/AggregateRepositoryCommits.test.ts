@@ -228,6 +228,12 @@ class Order extends AggregateRoot<number>
         this.lines.splice(this.lines.indexOf(line), 1);
     }
 
+    public moveLineToEnd(line: OrderLine): void
+    {
+        this.removeLine(line);
+        this.lines.push(line);
+    }
+
     public getAddress(): ShippingAddress | null
     {
         return this.address;
@@ -456,6 +462,44 @@ class OrderRepository extends AggregateRepository<typeof orders, Order, OrderPar
     {
         return { reference: order.getReference() };
     }
+}
+
+/**
+ * Order lines whose mapping hands back a via cell of its own, the owner
+ * key the repository is told to claim, through a record the compiler
+ * does not check for extra cells.
+ */
+class OwnerClaimingOrderRepository extends OrderRepository
+{
+    public claimedOrderId: number = 999;
+
+    protected override readonly parts = parts(orders, {
+        lines: ownsMany(orderLines, {
+            via: orderLines.orderId,
+            children: (order: Order) => order.getLines(),
+            toDomain: (row, lineParts) => OrderLine.reconstitute(row.id, row.sku, row.quantity, lineParts.adjustments),
+            toRow: (line) =>
+            {
+                const lineRecord = { orderId: this.claimedOrderId, sku: line.getSku(), quantity: line.getQuantity() };
+
+                return lineRecord;
+            },
+            parts: {
+                adjustments: ownsMany(lineAdjustments, {
+                    via: lineAdjustments.lineId,
+                    children: (line: OrderLine) => line.getAdjustments(),
+                    toDomain: (row) => Adjustment.reconstitute(row.id, row.amount),
+                    toRow: (adjustment) => ({ amount: adjustment.getAmount() }),
+                }),
+            },
+        }),
+        address: ownsOne(shippingAddresses, {
+            via: shippingAddresses.orderId,
+            children: (order: Order) => order.getAddress(),
+            toDomain: (row) => ShippingAddress.reconstitute(row.id, row.city),
+            toRow: (address) => ({ city: address.getCity() }),
+        }),
+    });
 }
 
 type InvoiceParts = { readonly lines: InvoiceLine[] };
@@ -788,6 +832,49 @@ describe("loading an aggregate", () => {
         });
     });
 
+    test("outside any request scope a root loads whole, each part level in one query, and nothing is tracked, so each read builds its objects afresh", async () => {
+        const database = bindStoredOrders();
+        const repository = new OrderRepository();
+        const partsOf = (order: Order): readonly object[] => [
+            ...order.getLines(),
+            ...(order.getLines()[0]?.getAdjustments() ?? []),
+            order.getAddress() as ShippingAddress,
+        ];
+
+        const firstRead = await repository.findOrFail(1);
+        const secondRead = await repository.findOrFail(1);
+
+        expect(firstRead.getLines().map((line) => [line.getSku(), line.getAdjustments().map((adjustment) => adjustment.getAmount())])).toEqual([["a", [-5]], ["b", []]]);
+        expect(firstRead.getAddress()?.getCity()).toBe("Leeds");
+        expect([firstRead, ...partsOf(firstRead)].map((loaded) => database.engine.isTracked(loaded))).toEqual([false, false, false, false, false]);
+        expect(secondRead).not.toBe(firstRead);
+        expect(partsOf(secondRead).filter((part) => partsOf(firstRead).includes(part))).toEqual([]);
+        expect(database.statements().map((statement) => /^select "([^"]+)"\./.exec(statement.text)?.[1])).toEqual([
+            "orders", "order_lines", "line_adjustments", "shipping_addresses",
+            "orders", "order_lines", "line_adjustments", "shipping_addresses",
+        ]);
+    });
+
+    test("a second read of a root the request holds hands it back as held, parts and all, so an edit made to a part since survives the read", async () => {
+        bindStoredOrders();
+
+        const repository = new OrderRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const order = await repository.findOrFail(1);
+            const [firstLine] = order.getLines() as [OrderLine];
+
+            firstLine.setQuantity(9);
+
+            const [readAgain] = await repository.query().where(orders.id.eq(1)).get();
+
+            expect(readAgain).toBe(order);
+            expect(readAgain?.getLines()[0]).toBe(firstLine);
+            expect(firstLine.getQuantity()).toBe(9);
+        });
+    });
+
     test("an ownsOne() part with several rows for one owner is refused at the read", async () => {
         bindStoredOrders().hold("shipping_addresses", [{ id: 1002, order_id: 1, city: "York" }]);
 
@@ -863,6 +950,104 @@ describe("writing a loaded aggregate by membership", () => {
             await database.engine.commit();
 
             expect(database.writeStatements()).toHaveLength(writesBefore);
+        });
+    });
+
+    test("parts reordered in their owner are the same parts: the commit writes nothing and refuses nothing, and the request-end report counts no change", async () => {
+        // Membership is by identity: a part is the same part wherever its
+        // owner holds it, so only a part added or removed changes what the
+        // owner owns.
+        const transport = captureLogs();
+        const database = bindStoredOrders();
+        const repository = new OrderRepository();
+
+        await inCompletedScope(async () =>
+        {
+            const order = await repository.findOrFail(1);
+
+            order.moveLineToEnd(order.getLines()[0] as OrderLine);
+
+            expect(order.getLines().map((line) => line.getId())).toEqual([12, 11]);
+
+            repository.stage(order);
+            await database.engine.commit();
+        });
+
+        await inCompletedScope(async () =>
+        {
+            const order = await repository.findOrFail(1);
+
+            order.moveLineToEnd(order.getLines()[0] as OrderLine);
+        });
+
+        expect(database.writeStatements()).toEqual([]);
+        expect(transport.records().filter((record) => "changedObjectCount" in record.context)).toEqual([]);
+    });
+
+    test("a part equal in every value to the one it replaces is a new part: the stored row is deleted, and the new one inserted under the owner's key", async () => {
+        const database = bindStoredOrders();
+        const repository = new OrderRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const order = await repository.findOrFail(1);
+            const storedLine = order.getLines()[1] as OrderLine;
+            const equalLine = OrderLine.create(storedLine.getSku(), storedLine.getQuantity());
+
+            order.removeLine(storedLine);
+            order.addLine(equalLine);
+            repository.stage(order);
+            await database.engine.commit();
+
+            expect([database.engine.isTracked(storedLine), database.engine.isTracked(equalLine)]).toEqual([false, true]);
+            expect(equalLine.getId()).toBe(database.insertedRowsSoFar()[0]?.key as number);
+        });
+
+        expect(database.insertedRowsSoFar().map((inserted) => [inserted.tableName, inserted.cells.get("order_id"), inserted.cells.get("sku")])).toEqual([
+            ["order_lines", 1, "b"],
+        ]);
+        expect(deletedTables(database)).toEqual(["line_adjustments", "order_lines"]);
+    });
+
+    test("an ownsOne() part set where the owner held none is inserted under its key, and set back to null it is deleted; each next commit sends nothing", async () => {
+        const database = bindStoredOrders();
+        const repository = new OrderRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            // Order 2 holds no shipping address.
+            const order = await repository.findOrFail(2);
+            const address = ShippingAddress.create("Hull");
+
+            order.setAddress(address);
+            repository.stage(order);
+            await database.engine.commit();
+
+            expect(database.insertedRowsSoFar().map((inserted) => [inserted.tableName, inserted.cells.get("order_id")])).toEqual([["shipping_addresses", 2]]);
+
+            const writesAfterInsert = database.writeStatements().length;
+
+            repository.stage(order);
+            await database.engine.commit();
+
+            expect(database.writeStatements()).toHaveLength(writesAfterInsert);
+
+            order.setAddress(null);
+            repository.stage(order);
+            await database.engine.commit();
+
+            const addressDelete = database.statements().find((statement) => statement.text.startsWith('delete from "shipping_addresses"'));
+
+            expect(deletedTables(database)).toEqual(["shipping_addresses"]);
+            expect(addressDelete?.parameters).toEqual([[address.getId()]]);
+            expect(database.engine.isTracked(address)).toBe(false);
+
+            const writesAfterDelete = database.writeStatements().length;
+
+            repository.stage(order);
+            await database.engine.commit();
+
+            expect(database.writeStatements()).toHaveLength(writesAfterDelete);
         });
     });
 
@@ -1011,6 +1196,31 @@ describe("a commit whose COMMIT was lost with its connection", () => {
             expect(database.insertedRowsSoFar()).toHaveLength(insertedBefore);
             expect(deletedTables(database).slice(deletedBefore)).toEqual(["line_adjustments", "order_lines"]);
         });
+    });
+});
+
+describe("a part's via column is the framework's", () => {
+    test("a part mapping that hands back a via cell of its own never moves the part: a new part takes its owner's key, and a changed cell writes nothing", async () => {
+        // The commit fills the via column from the owner that holds the
+        // part, so no mapping can move a part to another owner.
+        const database = bindStoredOrders();
+        const repository = new OwnerClaimingOrderRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const order = await repository.findOrFail(1);
+
+            order.addLine(OrderLine.create("added", 1));
+            repository.stage(order);
+            await database.engine.commit();
+
+            repository.claimedOrderId = 2;
+            repository.stage(order);
+            await database.engine.commit();
+        });
+
+        expect(database.insertedRowsSoFar().map((inserted) => [inserted.tableName, inserted.cells.get("order_id")])).toEqual([["order_lines", 1]]);
+        expect(database.writeStatements().filter((statementText) => statementText.startsWith("update "))).toEqual([]);
     });
 });
 
