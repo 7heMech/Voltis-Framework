@@ -5,6 +5,7 @@ import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockD
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
 import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
@@ -150,6 +151,46 @@ function captureLogs(): CapturingTransport
     restoreLogger = installed.restore;
 
     return installed.transport;
+}
+
+/**
+ * Register a listener that throws between two that record their undo
+ * in `events`, so a case can tell the failure was reported and the
+ * listeners either side of it still ran.
+ */
+function recordUndoAroundAThrowingListener(events: string[], session: TransactionSession = activeSession()): void
+{
+    recordUndo(events, "first", session);
+    session.registerRollbackListener(() =>
+    {
+        throw new Error("the listener broke");
+    });
+    recordUndo(events, "last", session);
+}
+
+/**
+ * The throwing listener was reported once, at error, for the
+ * transaction's rollback; the listeners either side of it ran, newest
+ * first; and the connection was released, so the throw cut no exit
+ * short.
+ */
+async function expectThrowingListenerReported(
+    harness: ListenerHarness,
+    capturedLogs: CapturingTransport,
+    events: readonly string[]
+): Promise<void>
+{
+    await log().flush();
+
+    const listenerFailures = capturedLogs.records().filter(
+        (record) => record.message.includes("A rollback listener on 'primary' failed")
+    );
+
+    expect(events).toEqual(["undo last", "undo first"]);
+    expect(listenerFailures.map((record) => [record.levelName, record.context["rolledBackScope"], record.context["error"]])).toEqual([
+        ["ERROR", "the transaction", "the listener broke"],
+    ]);
+    expect(harness.connection.stats().write.inUse).toBe(0);
 }
 
 afterEach(() =>
@@ -695,6 +736,207 @@ describe("rollback listeners", () => {
                 ["ERROR", "savepoint 'voltis_savepoint_1'", "the scope listener broke"],
                 ["ERROR", "the transaction", "the listener broke"],
             ]);
+        });
+
+        // A scope's rollback and the transaction's rollback after a
+        // throw are the case above; these are the settlement's other
+        // exits that end rolled back, one case for each path through the
+        // settler. A throw escaping any of them would skip the
+        // connection's release and bury the error that ended the
+        // transaction.
+        describe("on the settlement's other exits that end rolled back, a throwing listener is reported the same way", () => {
+            test("when the callback swallowed a statement failure and returned", async () => {
+                const capturedLogs = captureLogs();
+                const harness = buildHarness({
+                    configure: (fakeConnection) => fakeConnection.scriptFailureFor("doomed insert", uniqueViolation("doomed insert")),
+                });
+                const events: string[] = [];
+
+                const transactionFailure = await failureOf(harness.connection.transaction(async (transaction) =>
+                {
+                    recordUndoAroundAThrowingListener(events);
+                    await failureOf(transaction.insert("doomed insert"));
+                }));
+
+                expect(transactionFailure).toBeInstanceOf(TransactionAbortedError);
+                await expectThrowingListenerReported(harness, capturedLogs, events);
+            });
+
+            test("when an abort is found inside the queued COMMIT link and ROLLBACK goes in its place", async () => {
+                const capturedLogs = captureLogs();
+                const harness = buildHarness({
+                    executeLatencyMs: 15,
+                    configure: (fakeConnection) => fakeConnection.scriptFailureFor("late doomed insert", uniqueViolation("late doomed insert")),
+                });
+                const events: string[] = [];
+                let lateInsert: Promise<unknown> = Promise.resolve();
+
+                const transactionFailure = await failureOf(harness.connection.transaction(async (transaction) =>
+                {
+                    recordUndoAroundAThrowingListener(events);
+                    lateInsert = failureOf(transaction.insert("late doomed insert"));
+                }));
+
+                expect(await lateInsert).toBeInstanceOf(QueryExecutionError);
+                expect(transactionFailure).toBeInstanceOf(TransactionAbortedError);
+                expect(harness.texts()).toEqual(["begin", "late doomed insert", "rollback"]);
+                await expectThrowingListenerReported(harness, capturedLogs, events);
+            });
+
+            test("when COMMIT itself fails with a server error", async () => {
+                const capturedLogs = captureLogs();
+                const harness = buildHarness({
+                    configure: (fakeConnection) => failExactly(fakeConnection, "commit", () => uniqueViolation("commit")),
+                });
+                const events: string[] = [];
+
+                const transactionFailure = await failureOf(harness.connection.transaction(async () =>
+                {
+                    recordUndoAroundAThrowingListener(events);
+                }));
+
+                expect(transactionFailure).toBeInstanceOf(QueryExecutionError);
+                await expectThrowingListenerReported(harness, capturedLogs, events);
+            });
+
+            test("when COMMIT is never sent, because the connection is already gone", async () => {
+                const capturedLogs = captureLogs();
+                const harness = buildHarness();
+                const events: string[] = [];
+
+                const transactionFailure = await failureOf(harness.connection.transaction(async () =>
+                {
+                    recordUndoAroundAThrowingListener(events);
+                    harness.openedConnections[0]?.simulateDeath();
+                }));
+
+                expect(transactionFailure).toBeInstanceOf(ConnectionLostError);
+                expect(harness.texts()).not.toContain("commit");
+                await expectThrowingListenerReported(harness, capturedLogs, events);
+            });
+
+            test("when the ROLLBACK statement fails on the wire", async () => {
+                const capturedLogs = captureLogs();
+                const harness = buildHarness({
+                    configure: (fakeConnection) => failExactly(fakeConnection, "rollback", connectionLoss),
+                });
+                const events: string[] = [];
+                const callbackError = new Error("the callback's own failure");
+
+                const transactionFailure = await failureOf(harness.connection.transaction(async () =>
+                {
+                    recordUndoAroundAThrowingListener(events);
+                    throw callbackError;
+                }));
+
+                expect(transactionFailure).toBe(callbackError);
+                await expectThrowingListenerReported(harness, capturedLogs, events);
+            });
+
+            test("when the session is lost mid-transaction and no ROLLBACK is sent", async () => {
+                const capturedLogs = captureLogs();
+                const harness = buildHarness({
+                    configure: (fakeConnection) => fakeConnection.scriptFailureFor("lost insert", connectionLoss()),
+                });
+                const events: string[] = [];
+
+                const transactionFailure = await failureOf(harness.connection.transaction(async (transaction) =>
+                {
+                    recordUndoAroundAThrowingListener(events);
+                    await transaction.insert("lost insert");
+                }));
+
+                expect(transactionFailure).toBeInstanceOf(ConnectionLostError);
+                expect(harness.texts()).not.toContain("rollback");
+                await expectThrowingListenerReported(harness, capturedLogs, events);
+            });
+
+            test("when the callback returns with a savepoint scope still open", async () => {
+                const capturedLogs = captureLogs();
+                const harness = buildHarness();
+                const events: string[] = [];
+                let openScope: Promise<unknown> = Promise.resolve();
+
+                const transactionFailure = await failureOf(harness.connection.transaction(async (transaction) =>
+                {
+                    recordUndoAroundAThrowingListener(events);
+                    openScope = failureOf(transaction.savepoint(async () =>
+                    {
+                        await new Promise((resolve) => setTimeout(resolve, 10));
+                    }));
+                    await new Promise((resolve) => setTimeout(resolve, 1));
+                }));
+
+                expect(transactionFailure).toBeInstanceOf(SavepointScopeConflictError);
+                expect((transactionFailure as SavepointScopeConflictError).conflict).toBe(SavepointScopeConflict.ScopeOpenAtCommit);
+                expect(await openScope).toBeInstanceOf(TransactionSettledError);
+                await expectThrowingListenerReported(harness, capturedLogs, events);
+            });
+
+            test("before a retry — and the retried attempt still commits", async () => {
+                const capturedLogs = captureLogs();
+                const harness = buildHarness({
+                    configure: (fakeConnection, connectionIndex) =>
+                    {
+                        if (connectionIndex === 0)
+                        {
+                            failExactly(fakeConnection, "contended update", () => deadlock("contended update"), 1);
+                        }
+                    },
+                });
+                const events: string[] = [];
+                let attemptNumber = 0;
+
+                await harness.connection.transaction(async (transaction) =>
+                {
+                    attemptNumber += 1;
+
+                    if (attemptNumber === 1)
+                    {
+                        recordUndoAroundAThrowingListener(events);
+                    }
+
+                    await transaction.update("contended update");
+                }, { retries: 1 });
+
+                expect(attemptNumber).toBe(2);
+                expect(harness.texts().filter((text) => text === "begin" || text === "rollback" || text === "commit")).toEqual(["begin", "rollback", "begin", "commit"]);
+                await expectThrowingListenerReported(harness, capturedLogs, events);
+            });
+
+            test("on a manual rollback()", async () => {
+                const capturedLogs = captureLogs();
+                const harness = buildHarness();
+                const events: string[] = [];
+                const manualTransaction = await harness.connection.beginTransaction();
+
+                recordUndoAroundAThrowingListener(events, sessionOf(manualTransaction));
+                await manualTransaction.rollback();
+
+                expect(manualTransaction.isSettled).toBe(true);
+                await expectThrowingListenerReported(harness, capturedLogs, events);
+            });
+
+            test("when the request-settlement leak net rolls a leaked handle back", async () => {
+                const capturedLogs = captureLogs();
+                const harness = buildHarness();
+                const events: string[] = [];
+                const store = new RequestScopedInstanceStore();
+
+                await runInTestRequestScope(async () =>
+                {
+                    const leakedTransaction = await harness.connection.beginTransaction();
+
+                    recordUndoAroundAThrowingListener(events, sessionOf(leakedTransaction));
+                    await leakedTransaction.insert("work the leak abandons");
+                }, { store });
+
+                store.dispose({ outcome: "completed" });
+                await new Promise((resolve) => setTimeout(resolve, 10));
+
+                expect(harness.texts().at(-1)).toBe("rollback");
+                await expectThrowingListenerReported(harness, capturedLogs, events);
+            });
         });
 
         test("a listener cannot be registered once settlement has begun — nothing would ever run it", async () => {

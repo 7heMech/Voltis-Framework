@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
@@ -150,19 +152,17 @@ describe("manual transactions — caller-owned settlement", () => {
         test("commit() on an ABORTED transaction is refused with the original cause — a commit that silently rolls back would lie", async () => {
             const harness = buildHarness();
             const manualTransaction = await harness.connection.beginTransaction();
-            harness.openedConnections[0]?.scriptFailureFor("doomed insert", new QueryExecutionError(
+            const scriptedUniqueViolation = new QueryExecutionError(
                 "duplicate key value violates unique constraint",
                 { sqlState: "23505", sql: "doomed insert", parameterCount: 0 }
-            ));
+            );
+            harness.openedConnections[0]?.scriptFailureFor("doomed insert", scriptedUniqueViolation);
 
-            try
-            {
-                await manualTransaction.insert("doomed insert");
-            }
-            catch
-            {
-                // The statement failure aborts the transaction.
-            }
+            // The insert fails with the scripted violation itself, which
+            // aborts the transaction.
+            const insertFailure = await FailureCapture.rejection(() => manualTransaction.insert("doomed insert"), QueryExecutionError);
+
+            expect(insertFailure).toBe(scriptedUniqueViolation);
 
             let commitRefusal: unknown = null;
             try
@@ -245,19 +245,17 @@ describe("manual transactions — caller-owned settlement", () => {
             // settlement that already happened.
             const harness = buildHarness();
             const manualTransaction = await harness.connection.beginTransaction();
-            harness.openedConnections[0]?.scriptFailureFor("doomed insert", new QueryExecutionError(
+            const scriptedUniqueViolation = new QueryExecutionError(
                 "duplicate key value violates unique constraint",
                 { sqlState: "23505", sql: "doomed insert", parameterCount: 0 }
-            ));
+            );
+            harness.openedConnections[0]?.scriptFailureFor("doomed insert", scriptedUniqueViolation);
 
-            try
-            {
-                await manualTransaction.insert("doomed insert");
-            }
-            catch
-            {
-                // The statement failure aborts the transaction.
-            }
+            // The insert fails with the scripted violation itself, which
+            // aborts the transaction.
+            const insertFailure = await FailureCapture.rejection(() => manualTransaction.insert("doomed insert"), QueryExecutionError);
+
+            expect(insertFailure).toBe(scriptedUniqueViolation);
 
             await manualTransaction.rollback();
 
@@ -316,6 +314,33 @@ describe("manual transactions — caller-owned settlement", () => {
             expect(capturedLogs.records().some(
                 (record) => record.levelName === "WARN" && record.message.includes("ROLLBACK on 'primary' failed")
             )).toBe(true);
+        });
+
+        test("commit() on a connection the driver declared dead is never sent — the handle settles rolled back, its afterRollback hooks run, and nothing is reported ambiguous", async () => {
+            // A COMMIT that never reached a server cannot have committed
+            // anything, so the manual verb settles a certain rollback,
+            // exactly as the callback path does.
+            const capturedLogs = captureLogs();
+            const harness = buildHarness();
+            const hookRuns: string[] = [];
+
+            const manualTransaction = await harness.connection.beginTransaction();
+            manualTransaction.afterCommit(() => { hookRuns.push("afterCommit"); });
+            manualTransaction.afterRollback(() => { hookRuns.push("afterRollback"); });
+            await manualTransaction.insert("work before the death");
+            harness.openedConnections[0]?.simulateDeath();
+
+            await FailureCapture.rejection(() => manualTransaction.commit(), ConnectionLostError);
+            await log().flush();
+
+            const settledRefusal = await FailureCapture.rejection(() => manualTransaction.rollback(), TransactionSettledError);
+
+            expect(harness.textsOf(0)).toEqual(["begin", "work before the death"]);
+            expect(hookRuns).toEqual(["afterRollback"]);
+            expect(manualTransaction.isSettled).toBe(true);
+            expect(settledRefusal.settledOutcome).toBe("rolled back");
+            expect(capturedLogs.records().some((record) => record.message.includes("outcome is UNKNOWN"))).toBe(false);
+            expect(harness.connection.stats().write).toMatchObject({ inUse: 0, evictedTotal: 1 });
         });
 
         test("a failure while arming the leak net settles the just-begun transaction — the connection is rolled back and released, never leaked", async () => {
