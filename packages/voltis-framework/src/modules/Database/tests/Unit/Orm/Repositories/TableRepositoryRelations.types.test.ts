@@ -101,7 +101,9 @@ class PostRepository extends TableRepository<typeof posts>
         author: belongsTo(users, posts.authorId),
         editor: belongsTo(users, posts.editorId),
         comments: hasMany(comments, {
-            author: belongsTo(users, comments.authorId),
+            author: belongsTo(users, comments.authorId, {
+                posts: hasMany(posts, posts.authorId),
+            }),
             post: belongsTo(posts, comments.postId),
         }),
         firstComment: hasOne(comments, comments.postId),
@@ -219,6 +221,7 @@ async function loadedShapes(): Promise<void>
     const loadedRows = await postRepository.load(await postRepository.query().get(), commentsRelation);
     const loadedRow = await postRepository.load(await postRepository.findOrFail(1), commentsRelation);
     const shown = await postRepository.findForShowPage(1);
+    const threeLevels = await postRepository.with(commentsRelation.author.posts).findOrFail(1);
 
     type _Shapes = [
         Expect<Equal<typeof post.title, string>>,
@@ -244,10 +247,12 @@ async function loadedShapes(): Promise<void>
         // A named load's return type, for callers: what it asked for and the defaults.
         Expect<Equal<(typeof shown)["comments"][number]["author"]["name"], string>>,
         Expect<Equal<(typeof shown)["author"]["name"], string>>,
+        // Three levels down, the innermost row is typed, and each list an array.
+        Expect<Equal<(typeof threeLevels.comments)[number]["author"]["posts"][number]["title"], string>>,
     ];
 
     const mappedNames: readonly string[] = merged.comments.map((comment) => comment.author.name + comment.post.title);
-    const shapesHold: _Shapes = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true];
+    const shapesHold: _Shapes = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true];
 
     void mappedNames;
     void shapesHold;

@@ -11,6 +11,7 @@ import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import type { FakeOrmDatabaseOptions } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 
 /**
  * The fake the ORM suites run against: it answers a select from a held
@@ -28,7 +29,7 @@ const notes = table("notes", { id: idPrimaryKey(), body: text().encrypted() });
 
 const boundDatabases: FakeOrmDatabase[] = [];
 
-function bindDatabase(options: { readonly withReadReplica?: boolean } = {}): FakeOrmDatabase
+function bindDatabase(options: FakeOrmDatabaseOptions = {}): FakeOrmDatabase
 {
     const database = FakeOrmDatabase.bind(options)
         .hold("orders", [{ id: 1, reference: "R-1" }, { id: 2, reference: "R-2" }]);
@@ -261,6 +262,20 @@ describe("FakeOrmDatabase", () => {
 
         expect(database.statements().map((statement) => statement.text).filter((statementText) => statementText === "begin")).toHaveLength(2);
         expect(await db("archive").from(orders).where(orders.id.eq(1)).get()).toEqual([{ id: 1, reference: "R-1" }]);
+    });
+
+    test("statementsOn() lists the statements one named connection ran, in the order it ran them, and none of another's", async () => {
+        const database = bindDatabase({
+            extraConnections: { archive: { driver: "postgres", host: "archive.internal", database: "archive_db", username: "app_user" } },
+        });
+
+        await db().from(orders).where(orders.id.eq(1)).get();
+        await db("archive").from(orders).where(orders.id.eq(2)).get();
+        await db("archive").from(orders).where(orders.id.eq(3)).get();
+
+        expect(database.statementsOn("archive").map((statement) => statement.parameters)).toEqual([[2], [3]]);
+        expect(database.statementsOn("primary").map((statement) => statement.parameters)).toEqual([[1]]);
+        expect(database.statementsOn("unknown")).toEqual([]);
     });
 
     test("simulateDeathOfOpenConnections() ends every connection the fake opened: a statement running still answers, and the transaction around it is never sent its COMMIT", async () => {

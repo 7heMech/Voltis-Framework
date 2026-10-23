@@ -291,6 +291,20 @@ export class FakeOrmDatabase
         }));
     }
 
+    /**
+     * The statements run on the connection named `connectionName`,
+     * grouped by the physical connections it opened, in the order they
+     * opened.
+     */
+    public statementsOn(connectionName: string): readonly FakeOrmStatement[]
+    {
+        return this.database.statements({ connectionName: connectionName }).map((statement) => ({
+            side: statement.side,
+            text: statement.text,
+            parameters: statement.parameters,
+        }));
+    }
+
     /** The INSERT, UPDATE and DELETE statements alone, by their text. */
     public writeStatements(): readonly string[]
     {
