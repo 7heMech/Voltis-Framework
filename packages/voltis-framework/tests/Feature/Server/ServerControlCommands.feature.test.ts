@@ -16,7 +16,7 @@ import { DetachedServerReaper } from "../Support/DetachedServerReaper";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
-import { ProcessStreamCapture } from "../Support/ProcessStreamCapture";
+import { ProcessStreamCapture } from "@voltis/modules/Testing/Internal/Console/ProcessStreamCapture";
 import { ShutdownSignalsAppFixture } from "../Support/ShutdownSignalsAppFixture";
 import { SubprocessApp } from "../Support/SubprocessApp";
 

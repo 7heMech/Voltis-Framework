@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
-import { type CapturedProcessOutput, ProcessStreamCapture } from "../Support/ProcessStreamCapture";
+import { type CapturedProcessOutput, ProcessStreamCapture } from "@voltis/modules/Testing/Internal/Console/ProcessStreamCapture";
 
 /**
  * Named validation rules inside real console commands, end to end: a real

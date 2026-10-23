@@ -1,10 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { fileURLToPath } from "node:url";
 
-import { Application } from "@voltis/modules/System/Application";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { backendStates, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
@@ -14,12 +11,10 @@ import { citext } from "@voltis/modules/Database/Schema/Helpers/citext";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { index } from "@voltis/modules/Database/Schema/Helpers/index";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
@@ -28,7 +23,7 @@ import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
 import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
 import { v } from "@voltis/modules/Validation/Helpers/v";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { Application } from "@voltis/modules/System/Application";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import type { SchemaShape } from "@voltis/modules/Validation/SchemaValidator";
 import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
@@ -69,11 +64,6 @@ ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
 const harness = new LiveDatabaseHarness({ fileTag: "validation_rules" });
-
-const composer = new FixtureComposer({
-    fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
-    temporaryDirectoryPrefix: "voltis-database-live-validation-",
-});
 
 const APPLICATION_NAME = "voltis-live-validation";
 const CHANNEL_APPLICATION_NAME = "voltis-live-validation-channels";
@@ -370,9 +360,6 @@ class SpawnedLiveApp
     }
 }
 
-/** Every application a case booted in-process, so teardown is guaranteed even when one fails midway. */
-const applicationsAwaitingTeardown = new Set<Application>();
-
 /** The Registration module's files, composed into the live app at the paths they are committed under. */
 const REGISTRATION_MODULE_FILES: readonly string[] = [
     "modules/Registration/RegistrationModule.ts",
@@ -383,31 +370,14 @@ const REGISTRATION_MODULE_FILES: readonly string[] = [
     "modules/Registration/Interface/Routes/registration.routes.ts",
 ];
 
-function databaseConfigSource(databaseConfig: DatabaseConfigShape): string
-{
-    return "// Composed over `live-app` as `config/database.ts` (generated from the live harness coordinates).\n"
-        + "import type { DatabaseConfigShape } from \"@voltis/modules/Database/Config/DatabaseConfig\";\n\n"
-        + `export const databaseConfig: DatabaseConfigShape = ${JSON.stringify(databaseConfig, null, 4)};\n`;
-}
-
 /** The live app with the Registration module composed in, over the harness's own coordinates. */
 async function composeRegistrationApp(): Promise<string>
 {
-    const moduleOverrides = Object.fromEntries(REGISTRATION_MODULE_FILES.map((relativePath) => [
-        relativePath,
-        { copyFrom: fileURLToPath(new URL(`../fixtures/live-app/overrides/${relativePath}`, import.meta.url)) },
-    ]));
-
-    return await composer.compose("live-app", {
-        "config/database.ts": {
-            inlineSource: databaseConfigSource({
-                default: "primary",
-                bootCheck: "off",
-                connections: { primary: harness.connectionConfigEntry({ applicationName: CHANNEL_APPLICATION_NAME }) },
-            }),
-        },
-        ...moduleOverrides,
-    });
+    return await LiveApp.compose({
+        default: "primary",
+        bootCheck: "off",
+        connections: { primary: harness.connectionConfigEntry({ applicationName: CHANNEL_APPLICATION_NAME }) },
+    }, LiveApp.overridesAtTheirPaths(REGISTRATION_MODULE_FILES));
 }
 
 async function postRegistration(application: Application, payload: Record<string, unknown>): Promise<Response>
@@ -916,44 +886,17 @@ describe("database validation rules against Postgres", () => {
     });
 
     describe("through the channels of a booted application", () => {
-        beforeEach(() => {
-            resetFrameworkGlobals();
-        });
-
-        // Hook registration order is teardown order: children die first
-        // (they run from composed roots), in-process apps settle second,
-        // roots are removed third, and the globals sweep runs last.
+        // Hook registration order is teardown order: spawned children are
+        // stopped first, since they run from composed roots, then the
+        // in-process apps settle, the roots are removed and the globals reset.
         afterEach(async () => {
             await SpawnedLiveApp.killAll();
         });
 
-        afterEach(async () => {
-            const pendingTeardowns = [...applicationsAwaitingTeardown].map(
-                (application) => application.shutdown()
-            );
-
-            applicationsAwaitingTeardown.clear();
-            await Promise.all(pendingTeardowns);
-        });
-
-        afterEach(async () => {
-            await FixtureComposer.removeAll();
-        });
-
-        afterEach(() => {
-            resetFrameworkGlobals();
-        });
+        LiveApp.installTeardown();
 
         liveTest("a served form request answers a JSON client 422 with each database rule's field error, and 201 once the email is free and the team exists", async () => {
-            const application = new Application({ basePath: await composeRegistrationApp() });
-            applicationsAwaitingTeardown.add(application);
-
-            // Phase 1 of the logger bootstrap is console-only; silence it
-            // so the boot's narrative stays out of the runner output.
-            getGlobalLogger().setLevel(LogLevel.SILENT);
-
-            await application.boot();
-            application.run();
+            const application = await LiveApp.serve(await composeRegistrationApp());
 
             const refused = await postRegistration(application, { email: "taken@example.com", teamId: 999 });
 

@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { ProcessStreamCapture } from "./ProcessStreamCapture";
+import { ProcessStreamCapture } from "@voltis/modules/Testing/Internal/Console/ProcessStreamCapture";
+
+// The streams' own write methods, read before any case spies on them: a
+// capture that left its spy in place would leave it for every later case
+// to read as the stream's own.
+const REAL_STDOUT_WRITE = process.stdout.write;
+const REAL_STDERR_WRITE = process.stderr.write;
 
 describe("ProcessStreamCapture.during", () => {
     test("captures each stream separately, in write order, and hands back the operation's result", async () => {
@@ -25,9 +31,6 @@ describe("ProcessStreamCapture.during", () => {
     });
 
     test("the real streams are restored after the operation settles — including when it rejects", async () => {
-        const originalStdoutWrite = process.stdout.write;
-        const originalStderrWrite = process.stderr.write;
-
         await ProcessStreamCapture.during(async () => undefined);
 
         const outcome = await ProcessStreamCapture.during(async () => {
@@ -38,7 +41,7 @@ describe("ProcessStreamCapture.during", () => {
         );
 
         expect(outcome).toBe("Error: command crashed");
-        expect(process.stdout.write).toBe(originalStdoutWrite);
-        expect(process.stderr.write).toBe(originalStderrWrite);
+        expect(process.stdout.write).toBe(REAL_STDOUT_WRITE);
+        expect(process.stderr.write).toBe(REAL_STDERR_WRITE);
     });
 });

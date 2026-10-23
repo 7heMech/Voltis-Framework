@@ -10,8 +10,8 @@ export type CapturedProcessOutput<ResultType> = {
 /**
  * Captures everything written to the real `process.stdout` and
  * `process.stderr` while one async operation runs. On the application
- * tier the console kernel writes through those streams, so a feature
- * test reads a command's output exactly where an operator would. Both
+ * tier the console kernel writes through those streams, so a test
+ * reads a command's output exactly where an operator would. Both
  * streams are restored in a `finally`, so a failing operation — or a
  * failing assertion after it — still reports normally.
  */

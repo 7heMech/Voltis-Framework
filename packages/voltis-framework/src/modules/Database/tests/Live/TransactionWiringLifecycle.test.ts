@@ -1,19 +1,14 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { Application } from "@voltis/modules/System/Application";
 import { DB } from "@voltis/modules/Database/DB";
 import { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 
@@ -33,25 +28,8 @@ import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/Databa
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
 const harness = new LiveDatabaseHarness({ fileTag: "trx_wiring" });
 
-const composer = new FixtureComposer({
-    fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
-    temporaryDirectoryPrefix: "voltis-database-live-app-",
-});
-
-// Every application a test booted, so the afterEach can guarantee a
-// settled shutdown (pools drained, signal state clean) even when a
-// test fails midway.
-const applicationsAwaitingTeardown = new Set<Application>();
-
 const BACKEND_PID_SQL = "select pg_backend_pid()";
 const APPLICATION_NAME_SQL = "select current_setting('application_name') as executed_on";
-
-function databaseConfigSource(databaseConfig: DatabaseConfigShape): string
-{
-    return "// Composed over `live-app` as `config/database.ts` (generated from the live harness coordinates).\n"
-        + "import type { DatabaseConfigShape } from \"@voltis/modules/Database/Config/DatabaseConfig\";\n\n"
-        + `export const databaseConfig: DatabaseConfigShape = ${JSON.stringify(databaseConfig, null, 4)};\n`;
-}
 
 function singleEntryConfig(applicationName: string): DatabaseConfigShape
 {
@@ -91,34 +69,6 @@ function splitEntryConfig(readApplicationName: string, writeApplicationName: str
     };
 }
 
-async function bootComposedApplication(databaseConfig: DatabaseConfigShape): Promise<Application>
-{
-    const composedRoot = await composer.compose("live-app", {
-        "config/database.ts": { inlineSource: databaseConfigSource(databaseConfig) },
-    });
-
-    const application = new Application({ basePath: composedRoot });
-    applicationsAwaitingTeardown.add(application);
-
-    // Phase 1 of the logger bootstrap is console-only; silence it so
-    // each boot's pre-config narrative stays out of the runner output.
-    getGlobalLogger().setLevel(LogLevel.SILENT);
-
-    await application.boot();
-
-    return application;
-}
-
-/** Swap the booted logger onto a capturing transport for warn assertions. */
-function captureBootedLogger(): CapturingTransport
-{
-    const capturingTransport = new CapturingTransport();
-    getGlobalLogger().setTransports([capturingTransport]);
-    getGlobalLogger().setLevel(LogLevel.DEBUG);
-
-    return capturingTransport;
-}
-
 beforeAll(async () => {
     if (liveDatabaseTestsEnabled() === false)
     {
@@ -133,37 +83,11 @@ afterAll(async () => {
 });
 
 describe("boot-wired transactions against voltis_test", () => {
-    beforeEach(() => {
-        resetFrameworkGlobals();
-    });
-
-    // Hook registration order is teardown order: settle every booted
-    // application FIRST (its pools hold sockets and its recorder holds
-    // files inside the composed root), remove composed roots second,
-    // and sweep the process globals last.
-    afterEach(async () => {
-        const pendingTeardowns = [...applicationsAwaitingTeardown].map(
-            (application) => application.shutdown()
-        );
-
-        applicationsAwaitingTeardown.clear();
-
-        // Deliberately not swallowed: a teardown that rejects means a
-        // test left an application in a state it did not account for.
-        await Promise.all(pendingTeardowns);
-    });
-
-    afterEach(async () => {
-        await FixtureComposer.removeAll();
-    });
-
-    afterEach(() => {
-        resetFrameworkGlobals();
-    });
+    LiveApp.installTeardown();
 
     describe("the ambient claim across the boot-wired surfaces", () => {
         liveTest("db(), DB, the tagged form and a container-injected connection all ride the transaction's OWN backend", async () => {
-            const application = await bootComposedApplication(singleEntryConfig("voltis-live-trxwiring-ambient"));
+            const application = await LiveApp.boot(await LiveApp.compose(singleEntryConfig("voltis-live-trxwiring-ambient")));
             const injectedConnection = await application.container.resolve(DatabaseConnection);
 
             await db().transaction(async (transaction) =>
@@ -181,9 +105,9 @@ describe("boot-wired transactions against voltis_test", () => {
         });
 
         liveTest("a DIFFERENT connection name stays outside the span — its queries ride its own pool and backend", async () => {
-            await bootComposedApplication(
+            await LiveApp.boot(await LiveApp.compose(
                 dualEntryConfig("voltis-live-trxwiring-primary", "voltis-live-trxwiring-secondary")
-            );
+            ));
 
             await db().transaction(async (transaction) =>
             {
@@ -197,7 +121,7 @@ describe("boot-wired transactions against voltis_test", () => {
         });
 
         liveTest("callCommand inside a transaction joins it — the command's write lands on the caller's backend as a savepoint, durable only at the OUTER commit", async () => {
-            const application = await bootComposedApplication(singleEntryConfig("voltis-live-trxwiring-command"));
+            const application = await LiveApp.boot(await LiveApp.compose(singleEntryConfig("voltis-live-trxwiring-command")));
             await DB.statement("create table voltis_live_trx_probe (source text not null, backend_pid int not null)");
 
             let commandExitCode = -1;
@@ -234,9 +158,9 @@ describe("boot-wired transactions against voltis_test", () => {
 
     describe("routing state after a transaction", () => {
         liveTest("BEGIN flags sticky on the split entry — the frame's later reads stay on the write side, and a new frame resets", async () => {
-            await bootComposedApplication(
+            await LiveApp.boot(await LiveApp.compose(
                 splitEntryConfig("voltis-live-trxwiring-read", "voltis-live-trxwiring-write")
-            );
+            ));
 
             await runInTestRequestScope(async () =>
             {
@@ -266,10 +190,10 @@ describe("boot-wired transactions against voltis_test", () => {
 
     describe("the leak net over a real boot", () => {
         liveTest("a manual handle leaked in a request frame is rolled back at store disposal — warned, undone, and the connection back in the pool", async () => {
-            await bootComposedApplication(singleEntryConfig("voltis-live-trxwiring-leak"));
+            await LiveApp.boot(await LiveApp.compose(singleEntryConfig("voltis-live-trxwiring-leak")));
             await DB.statement("create table voltis_live_leak_net (note text not null)");
 
-            const capturedLogs = captureBootedLogger();
+            const capturedLogs = LiveApp.captureLogger();
             const store = new RequestScopedInstanceStore();
 
             await runInTestRequestScope(async () =>
@@ -296,10 +220,10 @@ describe("boot-wired transactions against voltis_test", () => {
         });
 
         liveTest("a handle leaked by a STREAMED route survives the handler's return and is swept at stream settlement", async () => {
-            const application = await bootComposedApplication(singleEntryConfig("voltis-live-trxwiring-stream"));
+            const application = await LiveApp.boot(await LiveApp.compose(singleEntryConfig("voltis-live-trxwiring-stream")));
             await DB.statement("create table voltis_live_streamed_leak (note text not null)");
 
-            const capturedLogs = captureBootedLogger();
+            const capturedLogs = LiveApp.captureLogger();
             application.run();
 
             const response = await fetch(`${application.serverUrl}/database/streamed-leak`);

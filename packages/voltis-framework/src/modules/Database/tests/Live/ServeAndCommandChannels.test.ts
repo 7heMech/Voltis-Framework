@@ -1,15 +1,10 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 
-import { Application } from "@voltis/modules/System/Application";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { db } from "@voltis/modules/Database/Helpers/db";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 
 /**
@@ -30,15 +25,6 @@ import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/Databa
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
 const harness = new LiveDatabaseHarness({ fileTag: "serve_command" });
-
-const composer = new FixtureComposer({
-    fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
-    temporaryDirectoryPrefix: "voltis-database-live-app-",
-});
-
-// Every application a test booted IN-PROCESS, so the afterEach can
-// guarantee a settled shutdown even when a test fails midway.
-const applicationsAwaitingTeardown = new Set<Application>();
 
 /**
  * One spawned fixture process. Both pipes are pumped from the moment
@@ -208,13 +194,6 @@ class SpawnedLiveApp
     }
 }
 
-function databaseConfigSource(databaseConfig: DatabaseConfigShape): string
-{
-    return "// Composed over `live-app` as `config/database.ts` (generated from the live harness coordinates).\n"
-        + "import type { DatabaseConfigShape } from \"@voltis/modules/Database/Config/DatabaseConfig\";\n\n"
-        + `export const databaseConfig: DatabaseConfigShape = ${JSON.stringify(databaseConfig, null, 4)};\n`;
-}
-
 function singleEntryConfig(applicationName: string): DatabaseConfigShape
 {
     return {
@@ -223,31 +202,6 @@ function singleEntryConfig(applicationName: string): DatabaseConfigShape
         connections: {
             primary: harness.connectionConfigEntry({ applicationName: applicationName }),
         },
-    };
-}
-
-/**
- * Compose the live-app with a generated `config/database.ts`. Passing
- * `null` keeps the base fixture's file — the explicit no-database
- * state (`default: null`, no entries, boot check off).
- */
-function composeLiveApp(
-    databaseConfig: DatabaseConfigShape | null,
-    extraOverrides: Readonly<Record<string, { readonly copyFrom: string }>> = {}
-): Promise<string>
-{
-    return composer.compose("live-app", {
-        ...(databaseConfig === null
-            ? {}
-            : { "config/database.ts": { inlineSource: databaseConfigSource(databaseConfig) } }),
-        ...extraOverrides,
-    });
-}
-
-function productionAppConfigOverride(): { readonly copyFrom: string }
-{
-    return {
-        copyFrom: fileURLToPath(new URL("../fixtures/live-app/overrides/app-production.ts", import.meta.url)),
     };
 }
 
@@ -265,37 +219,18 @@ afterAll(async () => {
 });
 
 describe("serve and console channels against voltis_test", () => {
-    beforeEach(() => {
-        resetFrameworkGlobals();
-    });
-
-    // Hook registration order is teardown order: children die first
-    // (they serve from composed roots), in-process apps settle second,
-    // roots are removed third, and the globals sweep runs last.
+    // Hook registration order is teardown order: spawned children are
+    // stopped first, since they serve from composed roots, then the
+    // in-process apps settle, the roots are removed and the globals reset.
     afterEach(async () => {
         await SpawnedLiveApp.killAll();
     });
 
-    afterEach(async () => {
-        const pendingTeardowns = [...applicationsAwaitingTeardown].map(
-            (application) => application.shutdown()
-        );
-
-        applicationsAwaitingTeardown.clear();
-        await Promise.all(pendingTeardowns);
-    });
-
-    afterEach(async () => {
-        await FixtureComposer.removeAll();
-    });
-
-    afterEach(() => {
-        resetFrameworkGlobals();
-    });
+    LiveApp.installTeardown();
 
     describe("the serve startup box", () => {
         liveTest("a spawned serve renders the connected Database line with the server's own version", async () => {
-            const composedRoot = await composeLiveApp(singleEntryConfig("voltis-live-serve-box"));
+            const composedRoot = await LiveApp.compose(singleEntryConfig("voltis-live-serve-box"));
             const spawnedApp = SpawnedLiveApp.start(composedRoot, ["serve"]);
 
             // "Press Ctrl+C to stop" is the box's LAST line — once it
@@ -312,9 +247,9 @@ describe("serve and console channels against voltis_test", () => {
         });
 
         liveTest("a production boot over a plaintext link renders the (unencrypted) suffix on its connected line", async () => {
-            const composedRoot = await composeLiveApp(
+            const composedRoot = await LiveApp.compose(
                 singleEntryConfig("voltis-live-serve-plaintext"),
-                { "config/app.ts": productionAppConfigOverride() }
+                { "config/app.ts": { copyFrom: LiveApp.overridePath("app-production.ts") } }
             );
             const spawnedApp = SpawnedLiveApp.start(composedRoot, ["serve"]);
 
@@ -330,7 +265,7 @@ describe("serve and console channels against voltis_test", () => {
         liveTest("a no-database app's box says 'not configured' — the story is never simply omitted", async () => {
             // null keeps the base fixture's config/database.ts: the
             // explicit no-database state.
-            const composedRoot = await composeLiveApp(null);
+            const composedRoot = await LiveApp.compose(null);
             const spawnedApp = SpawnedLiveApp.start(composedRoot, ["serve"]);
 
             await spawnedApp.waitForStandardOutput("Press Ctrl+C to stop");
@@ -348,7 +283,7 @@ describe("serve and console channels against voltis_test", () => {
                     primary: harness.connectionConfigEntry({ applicationName: "voltis-live-serve-off" }),
                 },
             };
-            const spawnedApp = SpawnedLiveApp.start(await composeLiveApp(offConfig), ["serve"]);
+            const spawnedApp = SpawnedLiveApp.start(await LiveApp.compose(offConfig), ["serve"]);
 
             await spawnedApp.waitForStandardOutput("Press Ctrl+C to stop");
 
@@ -369,7 +304,7 @@ describe("serve and console channels against voltis_test", () => {
                     primary: harness.connectionConfigEntry({ port: 1 }),
                 },
             };
-            const spawnedApp = SpawnedLiveApp.start(await composeLiveApp(unreachableConfig), ["serve"]);
+            const spawnedApp = SpawnedLiveApp.start(await LiveApp.compose(unreachableConfig), ["serve"]);
 
             // The box arriving at all IS the warn-mode posture: an
             // unreachable database gains visibility, never friction.
@@ -383,19 +318,7 @@ describe("serve and console channels against voltis_test", () => {
 
     describe("a route dispatching a console command in-process", () => {
         liveTest("the served route and the command it calls ride ONE pool of ONE manager", async () => {
-            const composedRoot = await composeLiveApp(singleEntryConfig("voltis-live-channel-shared"));
-
-            const application = new Application({ basePath: composedRoot });
-            applicationsAwaitingTeardown.add(application);
-
-            // Phase 1 of the logger bootstrap is console-only; silence
-            // it so the boot's pre-config narrative stays out of the
-            // runner output — the fixture's null transport takes over
-            // at config load.
-            getGlobalLogger().setLevel(LogLevel.SILENT);
-
-            await application.boot();
-            application.run();
+            const application = await LiveApp.serve(await LiveApp.compose(singleEntryConfig("voltis-live-channel-shared")));
 
             const response = await fetch(`${application.serverUrl}/database/command-roundtrip`);
             expect(response.status).toBe(200);
@@ -422,7 +345,7 @@ describe("serve and console channels against voltis_test", () => {
 
     describe("the one-shot close story", () => {
         liveTest("a spawned database command settles, drains, and the process exits on its own", async () => {
-            const composedRoot = await composeLiveApp(singleEntryConfig("voltis-live-one-shot"));
+            const composedRoot = await LiveApp.compose(singleEntryConfig("voltis-live-one-shot"));
             const spawnedApp = SpawnedLiveApp.start(composedRoot, ["db:probe"]);
 
             // No signal is ever sent: after the command settles and the
@@ -439,7 +362,7 @@ describe("serve and console channels against voltis_test", () => {
             await harness.adminExecuteRaw(
                 "create table voltis_live_trx_probe (source text not null, backend_pid int not null)"
             );
-            const composedRoot = await composeLiveApp(singleEntryConfig("voltis-live-one-shot-trx"));
+            const composedRoot = await LiveApp.compose(singleEntryConfig("voltis-live-one-shot-trx"));
             const spawnedApp = SpawnedLiveApp.start(composedRoot, ["db:trx-probe"]);
 
             const exitCode = await spawnedApp.waitForNaturalExit();

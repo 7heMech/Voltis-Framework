@@ -1,17 +1,13 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { Application } from "@voltis/modules/System/Application";
-import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { DB } from "@voltis/modules/Database/DB";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import { waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import type { Application } from "@voltis/modules/System/Application";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 
 /**
@@ -38,22 +34,7 @@ import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/Databa
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
 const harness = new LiveDatabaseHarness({ fileTag: "qb_composed_app" });
 
-const composer = new FixtureComposer({
-    fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
-    temporaryDirectoryPrefix: "voltis-database-live-qb-app-",
-});
-
 const APPLICATION_NAME = "voltis-live-qb-app";
-
-/** Every application a case booted, so teardown is guaranteed even when one fails midway. */
-const applicationsAwaitingTeardown = new Set<Application>();
-
-function databaseConfigSource(databaseConfig: DatabaseConfigShape): string
-{
-    return "// Composed over `live-app` as `config/database.ts` (generated from the live harness coordinates).\n"
-        + "import type { DatabaseConfigShape } from \"@voltis/modules/Database/Config/DatabaseConfig\";\n\n"
-        + `export const databaseConfig: DatabaseConfigShape = ${JSON.stringify(databaseConfig, null, 4)};\n`;
-}
 
 function annotatedConfig(): DatabaseConfigShape
 {
@@ -63,38 +44,6 @@ function annotatedConfig(): DatabaseConfigShape
         annotations: { enabled: true },
         connections: { primary: harness.connectionConfigEntry({ applicationName: APPLICATION_NAME }) },
     };
-}
-
-/** The booted app beside the root it was composed into — the root is how a case reaches the fixture's own classes. */
-type ComposedApplication = {
-    readonly application: Application;
-    readonly composedRoot: string;
-};
-
-async function bootComposedApplication(databaseConfig: DatabaseConfigShape): Promise<ComposedApplication>
-{
-    const composedRoot = await composer.compose("live-app", {
-        "config/database.ts": { inlineSource: databaseConfigSource(databaseConfig) },
-    });
-
-    const application = new Application({ basePath: composedRoot });
-
-    applicationsAwaitingTeardown.add(application);
-    getGlobalLogger().setLevel(LogLevel.SILENT);
-    await application.boot();
-
-    return { application, composedRoot };
-}
-
-/** Swap the booted logger onto a capturing transport, for the warn assertions. */
-function captureBootedLogger(): CapturingTransport
-{
-    const capturingTransport = new CapturingTransport();
-
-    getGlobalLogger().setTransports([capturingTransport]);
-    getGlobalLogger().setLevel(LogLevel.DEBUG);
-
-    return capturingTransport;
 }
 
 /** The statement text the server currently holds for this app's backends. */
@@ -118,16 +67,7 @@ beforeAll(async () => {
     await harness.adminExecuteRaw("set lock_timeout = '3s'");
 });
 
-afterEach(async () => {
-    for (const application of applicationsAwaitingTeardown)
-    {
-        await application.shutdown().catch(() => undefined);
-    }
-
-    applicationsAwaitingTeardown.clear();
-    await FixtureComposer.removeAll();
-    resetFrameworkGlobals();
-});
+LiveApp.installTeardown();
 
 afterAll(async () => {
     if (liveDatabaseTestsEnabled() === true)
@@ -190,7 +130,7 @@ async function seedNotes(): Promise<void>
 describe("the query builder through a booted application", () => {
     describe("a named route's statement is traceable to its route", () => {
         liveTest("the annotation the server sees names the app, the framework build and the ROUTE", async () => {
-            const { application } = await bootComposedApplication(annotatedConfig());
+            const application = await LiveApp.boot(await LiveApp.compose(annotatedConfig()));
 
             await seedNotes();
             application.run();
@@ -209,7 +149,8 @@ describe("the query builder through a booted application", () => {
         }, 20_000);
 
         liveTest("a command dispatched in-process carries the COMMAND's name instead", async () => {
-            const { application, composedRoot } = await bootComposedApplication(annotatedConfig());
+            const composedRoot = await LiveApp.compose(annotatedConfig());
+            const application = await LiveApp.boot(composedRoot);
 
             await seedNotes();
 
@@ -230,7 +171,7 @@ describe("the query builder through a booted application", () => {
 
     describe("pages read from the request, with cursors minted and read by the app's own codec", () => {
         liveTest("a page's links.next walks the next page over HTTP and its links.previous returns to the first — the envelope is { data, meta, links }", async () => {
-            const { application } = await bootComposedApplication(annotatedConfig());
+            const application = await LiveApp.boot(await LiveApp.compose(annotatedConfig()));
 
             await seedNotes();
             application.run();
@@ -261,7 +202,7 @@ describe("the query builder through a booted application", () => {
         }, 20_000);
 
         liveTest("a tampered cursor is the framework's own 400 — JSON when the client accepts JSON, carrying invalid_cursor and a status-prefixed message that names no check", async () => {
-            const { application } = await bootComposedApplication(annotatedConfig());
+            const application = await LiveApp.boot(await LiveApp.compose(annotatedConfig()));
 
             await seedNotes();
             application.run();
@@ -283,7 +224,7 @@ describe("the query builder through a booted application", () => {
         }, 20_000);
 
         liveTest("the same tampered request without an Accept for JSON gets the HTML error page — the body's shape is the client's to negotiate", async () => {
-            const { application } = await bootComposedApplication(annotatedConfig());
+            const application = await LiveApp.boot(await LiveApp.compose(annotatedConfig()));
 
             await seedNotes();
             application.run();
@@ -295,7 +236,7 @@ describe("the query builder through a booted application", () => {
         }, 20_000);
 
         liveTest("?size=abc is a 422 validation_failed naming size — read and refused before any statement", async () => {
-            const { application } = await bootComposedApplication(annotatedConfig());
+            const application = await LiveApp.boot(await LiveApp.compose(annotatedConfig()));
 
             await seedNotes();
             application.run();
@@ -311,7 +252,7 @@ describe("the query builder through a booted application", () => {
         }, 20_000);
 
         liveTest("the numbered form: ?page=2 reports the total and the last page, and its links name page 1 as first and page 2 as last", async () => {
-            const { application } = await bootComposedApplication(annotatedConfig());
+            const application = await LiveApp.boot(await LiveApp.compose(annotatedConfig()));
 
             await seedNotes();
             application.run();
@@ -345,11 +286,11 @@ describe("the query builder through a booted application", () => {
             // handler returned long ago; the producer is pulling rows
             // inside the request's own scope, and the client vanishing
             // is the one thing nothing else can clean up.
-            const { application } = await bootComposedApplication(annotatedConfig());
+            const application = await LiveApp.boot(await LiveApp.compose(annotatedConfig()));
 
             await seedNotes();
 
-            const capturedLogs = captureBootedLogger();
+            const capturedLogs = LiveApp.captureLogger();
 
             application.run();
 
@@ -399,7 +340,7 @@ describe("the query builder through a booted application", () => {
         }, 20_000);
 
         liveTest("the streamed statement ran inside the REQUEST's scope — it carries the route's own annotation", async () => {
-            const { application } = await bootComposedApplication(annotatedConfig());
+            const application = await LiveApp.boot(await LiveApp.compose(annotatedConfig()));
 
             await seedNotes();
             application.run();
