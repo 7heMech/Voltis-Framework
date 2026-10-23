@@ -309,6 +309,59 @@ describe("a versioned table repository", () => {
         expect(database.writeStatements()[0]).toStartWith('insert into "posts" ("title") values ($1)');
     });
 
+    test("an inserted object holds the version its INSERT's RETURNING hands back, and its next UPDATE requires it", async () => {
+        const database = bindStoredRows();
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const madePost = repository.make({ title: "new" });
+
+            // The fake fills no column default, so the version the
+            // server's default gives the row, 1, is scripted into the
+            // INSERT's answer.
+            database.reshapeAnswerToNextStatementContaining('insert into "posts"', (answer) => ({
+                ...answer,
+                rows: answer.rows.map((row) => ({ ...row, c2: 1 })),
+            }));
+            repository.stage(madePost);
+            await database.engine.commit();
+
+            const post = repository.persisted(madePost);
+
+            expect(post.version).toBe(1);
+
+            post.title = "renamed";
+            repository.stage(post);
+            await database.engine.commit();
+
+            expect(post.version).toBe(2);
+        });
+
+        expect(updatesOf(database)).toEqual([{
+            text: 'update "posts" set "title" = $1, "version" = "posts"."version" + $2 where "posts"."id" = $3 and "posts"."version" = $4',
+            parameters: ["renamed", 1, 101, 1],
+        }]);
+    });
+
+    test("a DELETE of a versioned row is unchecked, by hardDelete() and by remove() on a table without soft deletes: a removal takes whatever is there", async () => {
+        const database = bindStoredRows();
+        const postRepository = new PostRepository();
+        const ledgerRepository = new LedgerRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            postRepository.hardDelete(await postRepository.findOrFail(1));
+            ledgerRepository.remove(await ledgerRepository.findOrFail(1));
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toEqual([
+            'delete from "posts" where "posts"."id" = any($1)',
+            'delete from "ledgers" where "ledgers"."id" = any($1)',
+        ]);
+    });
+
     test("an int8 version read as digits counts on in digits", async () => {
         const database = bindStoredRows();
         const repository = new LedgerRepository();

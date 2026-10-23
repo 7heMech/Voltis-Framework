@@ -287,6 +287,28 @@ describe("the tracking warning", () => {
         expect(await trackingWarnings(transport)).toEqual([{ trackedObjectCount: 2, threshold: 1 }]);
     });
 
+    test("stays quiet over a chunk() walk past its threshold, since each batch is released before the next is read, where reading the rows whole warns", async () => {
+        const transport = captureLogs();
+        bindStoredRows({ orm: { trackedObjectWarningThreshold: 2 } });
+        const repository = new UserRepository();
+        const batchSizes: number[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            for await (const batch of repository.query().chunk(2))
+            {
+                batchSizes.push(batch.length);
+            }
+        });
+
+        expect(batchSizes).toEqual([2, 2]);
+        expect(await trackingWarnings(transport)).toEqual([]);
+
+        await runInTestRequestScope(async () => await repository.all());
+
+        expect(await trackingWarnings(transport)).toEqual([{ trackedObjectCount: 3, threshold: 2 }]);
+    });
+
     test("stays quiet when the threshold is null", async () => {
         const transport = captureLogs();
         bindStoredRows({ orm: { trackedObjectWarningThreshold: null } });
