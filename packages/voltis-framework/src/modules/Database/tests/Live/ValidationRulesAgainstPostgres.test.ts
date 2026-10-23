@@ -121,6 +121,16 @@ const accounts = table("voltis_live_validation_accounts", {
     ],
 });
 
+/**
+ * A table with the softDeletes option, whose handles are unique across
+ * every row, retired or not, as its full unique constraint has them.
+ */
+const handles = table("voltis_live_validation_handles", {
+    id: idPrimaryKey(),
+    handle: text().unique(),
+    ...softDeletes(),
+}, { softDeletes: true });
+
 /** One column per value domain the value check judges. */
 const samples = table("voltis_live_validation_samples", {
     id: idPrimaryKey(),
@@ -443,6 +453,12 @@ beforeAll(async () => {
         );
         create unique index voltis_live_validation_accounts_live_username_key
             on voltis_live_validation_accounts (username) where deleted_at is null;
+        create table voltis_live_validation_handles (
+            id bigint generated always as identity primary key,
+            handle text not null,
+            deleted_at timestamptz(3) null,
+            constraint ${uniqueConstraintNameOver(handles.$definition, "handle")} unique (handle)
+        );
         create table voltis_live_validation_samples (
             id bigint generated always as identity primary key,
             token uuid not null,
@@ -476,6 +492,7 @@ beforeEach(async () => {
             voltis_live_validation_members,
             voltis_live_validation_teams,
             voltis_live_validation_accounts,
+            voltis_live_validation_handles,
             voltis_live_validation_samples,
             voltis_live_validation_app_members,
             voltis_live_validation_app_teams
@@ -486,6 +503,7 @@ beforeEach(async () => {
             ('grace@example.com', 'GraceHopper', 1);
         insert into voltis_live_validation_profiles (member_id) values (2);
         insert into voltis_live_validation_accounts (username, deleted_at) values ('ada', now());
+        insert into voltis_live_validation_handles (handle, deleted_at) values ('ada', null), ('bob', now());
         insert into voltis_live_validation_samples (token, seat, serial_number, wide_number)
             values ('${STORED_TOKEN}', 2147483647, 9223372036854775807, 9007199254740992);
         insert into voltis_live_validation_app_teams (name) values ('core');
@@ -501,6 +519,7 @@ afterAll(async () => {
             drop table if exists voltis_live_validation_members;
             drop table if exists voltis_live_validation_teams;
             drop table if exists voltis_live_validation_accounts;
+            drop table if exists voltis_live_validation_handles;
             drop table if exists voltis_live_validation_samples;
             drop table if exists voltis_live_validation_app_members;
             drop table if exists voltis_live_validation_app_teams;
@@ -627,6 +646,28 @@ describe("database validation rules against Postgres", () => {
                 archivedTeam: { teamId: ["The selected team id is invalid."] },
                 archivedTeamUnscoped: {},
             });
+        });
+    });
+
+    describe("a table with the softDeletes option", () => {
+        liveTest("unique() counts a retired row, as the table's unique constraint does, while exists() leaves it out, since a retired row is gone", async () => {
+            const outcomes = await withBoundManager(async (connection) => ({
+                uniqueRetired: await fieldErrorsOf({ handle: "bob" }, { handle: v.string().unique(handles.handle) }),
+                uniqueFree: await fieldErrorsOf({ handle: "cat" }, { handle: v.string().unique(handles.handle) }),
+                existsRetired: await fieldErrorsOf({ handle: "bob" }, { handle: v.string().exists(handles.handle) }),
+                existsLive: await fieldErrorsOf({ handle: "ada" }, { handle: v.string().exists(handles.handle) }),
+                insertRetired: await FailureCapture.rejection(() => connection.insert(handles).values({ handle: "bob" }).execute()),
+            }));
+
+            expect([outcomes.uniqueRetired, outcomes.uniqueFree, outcomes.existsRetired, outcomes.existsLive]).toEqual([
+                { handle: ["The handle has already been taken."] },
+                {},
+                { handle: ["The selected handle is invalid."] },
+                {},
+            ]);
+            // The control: the server refuses the retired handle too.
+            expect(outcomes.insertRetired).toBeInstanceOf(UniqueViolationError);
+            expect((outcomes.insertRetired as UniqueViolationError).constraintName).toBe(uniqueConstraintNameOver(handles.$definition, "handle"));
         });
     });
 
