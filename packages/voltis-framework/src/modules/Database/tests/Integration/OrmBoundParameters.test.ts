@@ -24,8 +24,8 @@ import type { FakeOrmStatement } from "@voltis/modules/Testing/Internal/Database
  * match or values, never appears in a statement's text, escaped or
  * not, and reaches a parameter as written. Postgres's side of it — such
  * a string stored and read back as written — is pinned against the
- * server; a lone surrogate in a text cell, which has no UTF-8 form, is
- * refused here before any SQL.
+ * server; a lone surrogate, which has no UTF-8 form, is refused here
+ * before any SQL, in a text cell or anywhere in a document.
  */
 
 const notes = table("notes", {
@@ -256,6 +256,27 @@ describe("a string with no UTF-8 form", () => {
             const refusal = await FailureCapture.rejection(async () => await database.engine.commit(), QueryBuildError);
 
             expect(refusal.message).toContain("a string holding a lone surrogate is not a database value");
+            database.engine.discard();
+        });
+
+        expect(statements).toEqual([]);
+    });
+
+    test.each([
+        ["a value", { note: "half a pair \uD800 here" }],
+        ["a key", { ["\uDC00 key"]: "fine" }],
+        ["a value nested in an array", { notes: [{ note: "cut \uD83D" }] }],
+    ])("a lone surrogate inside a new row's document, as %s, is refused when its commit builds the INSERT, before any SQL", async (_case, document) => {
+        const database = bindDatabase();
+        const repository = new NoteRepository();
+
+        const statements = await statementsSentBy(database, async () =>
+        {
+            repository.stage(repository.make({ slug: "surrogate", title: "fine", document: document as Record<string, string>, labels: [] }));
+
+            const refusal = await FailureCapture.rejection(async () => await database.engine.commit(), QueryBuildError);
+
+            expect(refusal.message).toContain("a JSON document holding a string with a lone surrogate");
             database.engine.discard();
         });
 

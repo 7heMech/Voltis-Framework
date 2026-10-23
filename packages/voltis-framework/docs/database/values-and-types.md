@@ -32,7 +32,7 @@ The four datetime types are the framework's own immutable primitives from [`volt
 The deliberate exclusions:
 
 - **`undefined` is not a value.** SQL has one absence, `NULL`, and `null` is its spelling. `undefined` is rejected at the type level *and* loudly at compile time on every path — a named value, a positional element (including array holes), a template interpolation — with `SqlCompilationError` telling you to use `null`. The query builder makes the same refusal for a comparand, an `in()` list element or a `values()` / `set()` cell, as a `QueryBuildError` naming the call or the column. A silently-dropped `undefined` is how a `where` clause quietly stops filtering; Voltis refuses to guess.
-- **A string holding a lone surrogate is not a value.** A lone surrogate is half of a UTF-16 pair — left behind when text is cut mid-character, or decoded from a JSON escape such as `"\ud800"` — and it has no UTF-8 form, so the text cannot be sent as written. A string holding one is refused before the statement reaches a connection, whether it is bound alone or inside an array, and it is never repaired: a repaired string would not be the one you validated. A JSON document's interior and the SQL text itself are not checked. See [Unicode and encoding](#unicode-and-encoding) for where each refusal fires.
+- **A string holding a lone surrogate is not a value.** A lone surrogate is half of a UTF-16 pair — left behind when text is cut mid-character, or decoded from a JSON escape such as `"\ud800"` — and it has no UTF-8 form, so the text cannot be sent as written. A string holding one is refused before the statement reaches a connection, whether it is bound alone, inside an array, or anywhere in a JSON document, as a key or a value at any depth, and it is never repaired: a repaired string would not be the one you validated. The SQL text itself is not checked. See [Unicode and encoding](#unicode-and-encoding) for where each refusal fires.
 - **No driver-specific wrapper types.** Rows are plain values — strings, numbers, the immutable datetime primitives, byte arrays, nested arrays and objects — with no ORM-ish behaviour attached. The primitives are value types (`toJSON()` serialises them as their ISO forms), never live objects.
 
 ---
@@ -198,8 +198,8 @@ const note = await DB.scalar<string>('select body from notes limit 1');
 
 | Where the string is bound | Refused with |
 |---|---|
-| A builder comparand, an `in()` list, a `values()` or `set()` cell | `QueryBuildError`, at the call — except an [encrypted column's](./query-builder/encrypted-columns.md) cell, refused as the statement compiles with `SqlCompilationError` |
-| A positional or named parameter, a template interpolation | `SqlCompilationError`, naming the position or the name; a template interpolation's refusal does not say which one |
+| A builder comparand, an `in()` list, a `values()` or `set()` cell, a JSON document's keys and strings included | `QueryBuildError`, at the call — except an [encrypted column's](./query-builder/encrypted-columns.md) cell, refused as the statement compiles with `SqlCompilationError` |
+| A positional or named parameter, a template interpolation, a JSON document's keys and strings included | `SqlCompilationError`, naming the position or the name; a template interpolation's refusal does not say which one |
 | A bind an expression builds itself — full-text search text, a JSON key or path, a `stringAgg()` delimiter | `SqlCompilationError`, as the statement compiles, naming the placeholder |
 | A pagination cursor edited to carry one | [`InvalidCursorError`](./errors.md#invalidcursorerror), like any unusable cursor |
 
@@ -218,7 +218,7 @@ Text from outside the process can carry a lone surrogate: a JSON body's `\ud800`
 
 The refusal covers bound values. SQL text you write, whether a raw statement or a `sql` template's own text, and identifiers are sent as written, so keep lone surrogates out of anything you splice into SQL as text.
 
-A plain object bound as a JSON document is serialised whole, and `JSON.stringify` escapes a lone surrogate inside it as `\ud800`, so the bind itself is well-formed text and nothing refuses it client-side. A `jsonb` column refuses the escape at the server (`QueryExecutionError`, SQLSTATE `22P02`). A `json` column stores it and reads it back as the same lone surrogate, but extracting the value on the server (`->>`) fails with that same `22P02`.
+A plain object bound as a JSON document is checked the same way, through its keys and its strings at any depth, as `JSON.stringify` would serialise it. Unchecked, a lone surrogate there would be written as an unpaired `\ud800` escape, which a `jsonb` column refuses at the server (`QueryExecutionError`, SQLSTATE `22P02`), aborting a transaction around it, and which a `json` column stores but cannot extract on the server (`->>` fails with that same `22P02`). The refusal names the document as one: `a JSON document holding a string with a lone surrogate is not a database value — …`. A value inside the document that writes itself through its own `toJSON()`, such as a datetime primitive or a `Date`, is sent as it writes itself.
 
 ---
 

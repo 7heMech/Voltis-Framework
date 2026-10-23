@@ -125,9 +125,10 @@ describe("DatabaseValue domain", () => {
 
 describe("DatabaseValueDomain — the runtime judge every bind boundary consults", () => {
     /**
-     * The runtime twin of the type union above. It judges KIND, never
-     * content: a lone surrogate is a perfectly good string here, and
-     * what the wire makes of it is the server's business.
+     * The runtime twin of the type union above. It judges a value's
+     * kind, and of its content only its text: a string must be
+     * well-formed UTF-16 wherever it sits, alone, in an array or in a
+     * JSON document, since a lone surrogate has no UTF-8 form.
      */
 
     describe("what it accepts", () => {
@@ -229,6 +230,7 @@ describe("DatabaseValueDomain — the runtime judge every bind boundary consults
 
             expect(DatabaseValueDomain.describe(secretWithSurrogate)).toBe("a string holding a lone surrogate");
             expect(DatabaseValueDomain.describe(["ok", secretWithSurrogate])).toBe("an array holding a string with a lone surrogate");
+            expect(DatabaseValueDomain.describe({ note: secretWithSurrogate })).toBe("a JSON document holding a string with a lone surrogate");
             expect(DatabaseValueDomain.remedy(secretWithSurrogate)).toContain("has no UTF-8 form");
             expect(DatabaseValueDomain.remedy(secretWithSurrogate)).toContain("isWellFormed()");
             expect(DatabaseValueDomain.remedy(secretWithSurrogate)).toContain("toWellFormed()");
@@ -244,12 +246,76 @@ describe("DatabaseValueDomain — the runtime judge every bind boundary consults
             }
         });
 
-        test("is false for a JSON document holding one — serialising it escapes the surrogate, so the document is sendable", () => {
-            const document = { note: "a\uD800b" };
+        test.each([
+            ["a value", { note: "a\uD800b" }],
+            ["a key", { ["a\uDC00"]: "fine" }],
+            ["a value nested in a document", { outer: { inner: { note: "cut \uD83D" } } }],
+            ["an element of an array in a document", { notes: ["ok", "\uDFFF"] }],
+            ["a value in a document in an array", [{ note: "fine" }, { note: "\uD800" }]],
+            ["a value in a document with no prototype", Object.assign(Object.create(null) as Record<string, unknown>, { note: "\uD800" })],
+        ])("is true for a JSON document holding one as %s, which serialising would write as an unpaired escape jsonb refuses", (_label, value) => {
+            expect(DatabaseValueDomain.holdsUnencodableText(value)).toBe(true);
+            expect(DatabaseValueDomain.isValue(value)).toBe(false);
+        });
+
+        test("serialising such a document writes the surrogate as an unpaired escape, the form the server refuses", () => {
+            expect(JSON.stringify({ note: "a\uD800b" })).toBe("{\"note\":\"a\\ud800b\"}");
+        });
+
+        test("is false for a document of well-formed text, whose pairs, joined sequences and marks serialise as they are", () => {
+            const document = { "\u{1F642}": "smile \u{1F642}", family: ["\u{1F468}\u{200D}\u{1F469}"], nested: { mark: "cafe\u{301}" } };
 
             expect(DatabaseValueDomain.holdsUnencodableText(document)).toBe(false);
             expect(DatabaseValueDomain.isValue(document)).toBe(true);
-            expect(JSON.stringify(document)).toBe("{\"note\":\"a\\ud800b\"}");
+        });
+
+        test("ends on a document that refers back to itself, and finds a lone surrogate beside the cycle", () => {
+            const cyclic: Record<string, unknown> = { note: "fine" };
+            cyclic["self"] = cyclic;
+            const cyclicWithSurrogate: Record<string, unknown> = { self: null, note: "\uD800" };
+            cyclicWithSurrogate["self"] = cyclicWithSurrogate;
+
+            expect(DatabaseValueDomain.holdsUnencodableText(cyclic)).toBe(false);
+            expect(DatabaseValueDomain.holdsUnencodableText(cyclicWithSurrogate)).toBe(true);
+        });
+
+        test("walks a part two keys share once, and finds a lone surrogate in it under either", () => {
+            const shared = { note: "\uD800" };
+
+            expect(DatabaseValueDomain.holdsUnencodableText({ first: shared, second: shared })).toBe(true);
+            expect(DatabaseValueDomain.holdsUnencodableText({ first: { note: "fine" }, second: { note: "fine" } })).toBe(false);
+        });
+
+        test("walks a class instance inside a document by its own fields, as serialising does, and leaves one with toJSON() and bytes unwalked", () => {
+            class Wrapped
+            {
+                public readonly note = "\uD800";
+            }
+
+            class SelfWriting
+            {
+                public readonly note = "\uD800";
+
+                public toJSON(): string
+                {
+                    return "written as itself";
+                }
+            }
+
+            expect(DatabaseValueDomain.holdsUnencodableText({ wrapped: new Wrapped() })).toBe(true);
+            expect(DatabaseValueDomain.isValue({ wrapped: new Wrapped() })).toBe(false);
+            expect(DatabaseValueDomain.holdsUnencodableText({ at: new Date(0), written: new SelfWriting(), bytes: new Uint8Array([0xED, 0xA0, 0x80]) })).toBe(false);
+            expect(JSON.stringify({ written: new SelfWriting() })).toBe("{\"written\":\"written as itself\"}");
+        });
+
+        test("names a class instance holding one as a class instance, the reason it is refused, never as a document", () => {
+            class Wrapped
+            {
+                public readonly note = "\uD800";
+            }
+
+            expect(DatabaseValueDomain.describe(new Wrapped())).toBe("an instance of a class");
+            expect(DatabaseValueDomain.remedy(new Wrapped())).toContain("another class instance would reach the driver serialised as a JSON document");
         });
 
         test("is false for every non-text value", () => {

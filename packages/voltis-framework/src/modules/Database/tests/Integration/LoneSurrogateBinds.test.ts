@@ -20,13 +20,17 @@ import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnec
  * operand funnel with `QueryBuildError`, the raw and tagged compilers
  * with `SqlCompilationError`, and — for the expressions that bind
  * without the funnel — the grammar's one bind site, with
- * `SqlCompilationError` too. Well-formed text, emoji included, is
- * never touched.
+ * `SqlCompilationError` too. A JSON document holding one, as a key or
+ * a string at any depth, is refused the same ways: serialised, it would
+ * reach the server as an unpaired `\ud800` escape, which a jsonb column
+ * refuses mid-statement (22P02), aborting the caller's transaction too.
+ * Well-formed text, emoji included, is never touched.
  */
 
 ensureTestLoggerBootstrapped();
 
 const LONE_SURROGATE_REFUSAL = "a string holding a lone surrogate, not a database value";
+const DOCUMENT_REFUSAL = "a JSON document holding a string with a lone surrogate, not a database value";
 
 type Harness = {
     readonly connection: DatabaseConnection;
@@ -156,20 +160,69 @@ describe("lone surrogates are refused before any statement is sent", () => {
         });
     });
 
+    describe("a JSON document holding one, as a key or a string at any depth", () => {
+        test.each([
+            ["a jsonb column's value", () => buildHarness().connection.update(users).set({ meta: { age: 1, tags: ["ok", "\uD800"] } }).where(users.id.eq(1))],
+            ["a jsonb column's key", () => buildHarness().connection.update(users).set({ meta: { ["a\uDC00"]: 1 } as never }).where(users.id.eq(1))],
+            ["a json column's value", () => buildHarness().connection.update(users).set({ doc: { note: "cut \uD83D" } }).where(users.id.eq(1))],
+            ["a document compared against", () => users.meta.contains({ tags: ["\uDFFF"] })],
+        ])("is refused at the call when the builder binds it as %s", (_label, buildQuery) => {
+            const refusal = captureBuildRefusal(buildQuery);
+
+            expect(refusal.message).toContain("a JSON document holding a string with a lone surrogate");
+            expect(refusal.message).toContain("has no UTF-8 form");
+        });
+
+        test("an encrypted jsonb column's document is refused before it is encrypted or sent", async () => {
+            const harness = buildHarness();
+
+            const refusal = await captureRejection(async () =>
+                await harness.connection.update(users).set({ profile: { bio: "a\uD800b" } }).where(users.id.eq(1)).execute()
+            );
+
+            expect((refusal as Error).message).toContain(DOCUMENT_REFUSAL);
+            expect(harness.sentStatements()).toEqual([]);
+        });
+
+        test.each([
+            ["a positional parameter", (connection: DatabaseConnection) => connection.select("select $1::jsonb as doc", [{ note: "\uD800" }]), "Positional parameter $1 is"],
+            ["a named parameter", (connection: DatabaseConnection) => connection.select("select :doc::jsonb as doc", { doc: { nested: { note: "\uD800" } } }), "Named parameter :doc is"],
+            ["a template interpolation", async (connection: DatabaseConnection) => await connection.sql`select ${{ note: "\uD800" }}::jsonb as doc`, "A template interpolation is"],
+        ])("is refused when raw SQL binds it as %s, and nothing is sent", async (_label, runQuery, positionedRefusal) => {
+            const harness = buildHarness();
+
+            const refusal = await captureRejection(async () => await runQuery(harness.connection));
+
+            expect(refusal).toBeInstanceOf(SqlCompilationError);
+            expect((refusal as Error).message).toContain(`${positionedRefusal} ${DOCUMENT_REFUSAL}`);
+            expect(harness.sentStatements()).toEqual([]);
+        });
+
+        test("a document of well-formed text is sent as its JSON, emoji in its keys and values", async () => {
+            const harness = buildHarness();
+            const document = { "\u{1F642}": "smile \u{1F642}", tags: ["family \u{1F468}\u{200D}\u{1F469}"] };
+
+            await harness.connection.update(users).set({ meta: document as never }).where(users.id.eq(1)).execute();
+
+            expect(harness.sentStatements().map((statement) => statement.parameters[0])).toEqual([JSON.stringify(document)]);
+        });
+    });
+
     describe("inside a transaction", () => {
-        test("a refused bind never reaches the session, so the transaction is not aborted and still commits", async () => {
+        test("a refused bind, a document's among them, never reaches the session, so the transaction is not aborted and still commits", async () => {
             const harness = buildHarness();
 
             const refusal = await harness.connection.transaction(async (transaction) =>
             {
                 const refusedSearch = await captureRejection(() => transaction.from(users).select(users.id).where(users.search.matches("a\uD800b")).get());
+                const refusedDocument = await captureRejection(() => transaction.select("select $1::jsonb as doc", [{ note: "\uD800" }]));
 
                 await transaction.insert(teams).values({ name: "kept" }).execute();
 
-                return refusedSearch;
+                return [refusedSearch, refusedDocument];
             });
 
-            expect(refusal).toBeInstanceOf(SqlCompilationError);
+            expect(refusal.map((refused) => refused instanceof SqlCompilationError)).toEqual([true, true]);
             expect(harness.sentStatements().map((statement) => statement.text)).toEqual([
                 "begin",
                 "insert into \"teams\" (\"name\") values ($1)",
