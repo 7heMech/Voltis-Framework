@@ -253,6 +253,15 @@ export class PrimaryKeyMatcher
         return this.keyPropertyNames.map((keyPropertyName) => this.keyColumn(keyPropertyName).asc());
     }
 
+    /**
+     * A key cell as the server would store it, worked out in memory: no
+     * SQL runs. The cell's column type comes from the table declaration,
+     * and the key judge rewrites the cell the way the server writes that
+     * type out — a uuid lowercased and regrouped, an integer read by the
+     * server's input rules and printed in plain decimal, text as given.
+     * A type or cell kind the judge does not model is normalised as
+     * given instead.
+     */
     private storedFormOfCell(keyPropertyName: string, cell: DatabaseValue): string
     {
         const sqlType = this.keyColumnTypes.find((keyColumn) => keyColumn.propertyName === keyPropertyName)?.sqlType ?? null;
