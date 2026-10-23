@@ -14,6 +14,7 @@ import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import { Router } from "@voltis/modules/Http/Routing/Router";
+import { GarbageCollectionProbe } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
 import { StoreDisposalRecorder } from "@voltis/modules/Testing/Internal/Container/StoreDisposalRecorder";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
@@ -88,6 +89,49 @@ function deferred<ValueType = void>(): Deferred<ValueType>
 function waitMilliseconds(milliseconds: number): Promise<void>
 {
     return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+/**
+ * A request whose streamed response has settled and been read to its
+ * end, with the kernel, the container and the response still in hand,
+ * beside a `WeakRef` to the session its producer read.
+ */
+type SettledStreamedRequest = {
+    readonly sessionReference: WeakRef<ScopedSession>;
+    readonly response: Response;
+    readonly kernel: ReturnType<typeof createTestHttpKernel>;
+    readonly container: ServiceContainer;
+};
+
+/** Streams one request whose producer reads the request's session, and reads the stream to its end. */
+async function streamOneRequestReadingItsSession(): Promise<SettledStreamedRequest>
+{
+    const container = createContainerWithScopedSession();
+    sessionSlot.bind(ScopedSession, container);
+
+    const router = new Router();
+    const sessionReferences: Array<WeakRef<ScopedSession>> = [];
+
+    router.get("/collectable", (context) =>
+    {
+        return context.response.eventStream(async (stream) =>
+        {
+            sessionReferences.push(new WeakRef(await sessionSlot.get()));
+            await stream.send({ observed: true });
+        }, { heartbeatIntervalMs: 0 });
+    });
+    router.compile(container);
+
+    const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
+        serviceContainer: container,
+    });
+
+    const response = await kernel.handle(createRequestContext("/collectable", { method: "GET" }));
+
+    expect(await response.text()).toContain("data: {\"observed\":true}");
+    expect(sessionReferences).toHaveLength(1);
+
+    return { sessionReference: sessionReferences[0]!, response: response, kernel: kernel, container: container };
 }
 
 /** Answers a throw from the rest of the request with an event stream of its own, which completes. */
@@ -613,51 +657,21 @@ describe("Streamed responses and the request scope (integration)", () =>
         // request's scoped instances are held ONLY through the request's
         // store, so once the stream settles and dispose() clears it,
         // nothing framework-side — the frame the engine captured, the
-        // broker's release listeners, the response still in hand — may
-        // retain them. The session is observed through a WeakRef alone;
-        // if it survives forced collection, the streamed path is holding
-        // a reference it must not, and per-request memory would
-        // accumulate for the life of the server.
-        const container = createContainerWithScopedSession();
-        sessionSlot.bind(ScopedSession, container);
+        // broker's release listeners, the kernel, the container or the
+        // response still in hand — may retain them. The last three are
+        // held through the collections below, and the session is
+        // observed through a WeakRef alone: if it survives them, the
+        // streamed path is holding a reference it must not, and
+        // per-request memory would accumulate for the life of the server.
+        const settledRequest = await streamOneRequestReadingItsSession();
 
-        const router = new Router();
-        const sessionReferences: Array<WeakRef<ScopedSession>> = [];
+        expect(await GarbageCollectionProbe.collects(settledRequest.sessionReference)).toBe(true);
 
-        router.get("/collectable", (context) =>
-        {
-            return context.response.eventStream(async (stream) =>
-            {
-                sessionReferences.push(new WeakRef(await sessionSlot.get()));
-                await stream.send({ observed: true });
-            }, { heartbeatIntervalMs: 0 });
-        });
-        router.compile(container);
-
-        const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
-            serviceContainer: container,
-        });
-
-        const response = await kernel.handle(createRequestContext("/collectable", { method: "GET" }));
-
-        expect(await response.text()).toContain("data: {\"observed\":true}");
-        expect(sessionReferences).toHaveLength(1);
-
-        // Bounded forced-collection loop: the async frames that briefly
-        // held the instance need a free turn to die, so a straggler gets
-        // a few chances — and a genuinely retained instance fails loud
-        // here instead of hanging.
-        let sessionWasCollected = false;
-
-        for (let collectionAttempt = 0; collectionAttempt < 10 && sessionWasCollected === false; collectionAttempt += 1)
-        {
-            Bun.gc(true);
-            await waitMilliseconds(1);
-            sessionWasCollected = sessionReferences[0]!.deref() === undefined;
-        }
-
-        expect(sessionWasCollected).toBe(true);
-    });
+        // Read after the collections, so each of them ran with all three still held.
+        expect(settledRequest.response.status).toBe(HttpStatus.OK);
+        expect(settledRequest.kernel).toBeDefined();
+        expect(settledRequest.container).toBeDefined();
+    }, 15_000);
 
     test("a buffered response keeps the immediate at-return disposal — deferral is only for pending streams", async () =>
     {
