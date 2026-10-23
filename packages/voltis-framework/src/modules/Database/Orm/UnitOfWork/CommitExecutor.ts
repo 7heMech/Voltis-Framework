@@ -772,9 +772,11 @@ export class CommitExecutor
     }
 
     /**
-     * A multi-row INSERT must return exactly the keys it sent, each once;
-     * each row then goes to the write whose object holds its key, never
-     * to a write by position.
+     * A multi-row INSERT must return exactly the keys it sent, each once,
+     * compared in the form the server stores them, so a key sent spelled
+     * another way the server reads — an uppercase uuid — meets the
+     * server's own spelling of it; each row then goes to the write whose
+     * object holds its key, never to a write by position.
      */
     private static matchRowsByKey(
         statement: Extract<CommitStatement, { readonly kind: "insert-keyed-rows" }>,
@@ -799,7 +801,7 @@ export class CommitExecutor
         {
             const returnedKey = statement.binding.readStoredKey(returnedRow);
 
-            if (returnedKey === null || returnedRowsByKey.has(returnedKey.normalised))
+            if (returnedKey === null || returnedRowsByKey.has(statement.binding.storedFormOfKey(returnedKey)))
             {
                 throw new CommitIntegrityError(
                     tableName,
@@ -808,12 +810,12 @@ export class CommitExecutor
                 );
             }
 
-            returnedRowsByKey.set(returnedKey.normalised, { storedRow: returnedRow, storedKey: returnedKey });
+            returnedRowsByKey.set(statement.binding.storedFormOfKey(returnedKey), { storedRow: returnedRow, storedKey: returnedKey });
         }
 
         return statement.writes.map((write): ExecutedInsert =>
         {
-            const returned = returnedRowsByKey.get(write.heldKey.normalised);
+            const returned = returnedRowsByKey.get(statement.binding.storedFormOfKey(write.heldKey));
 
             if (returned === undefined)
             {
@@ -830,7 +832,8 @@ export class CommitExecutor
 
     /**
      * A single-row INSERT must return exactly one row holding its primary
-     * key — the key it sent, when the object held one.
+     * key — the key it sent, when the object held one, compared in the
+     * form the server stores it.
      */
     private static requireOneStoredRow(
         write: PlannedInsert,
@@ -850,7 +853,7 @@ export class CommitExecutor
             );
         }
 
-        if (write.heldKey !== null && write.heldKey.normalised !== storedKey.normalised)
+        if (write.heldKey !== null && write.binding.storedFormOfKey(write.heldKey) !== write.binding.storedFormOfKey(storedKey))
         {
             throw new CommitIntegrityError(
                 PersistedSubject.tableNameOf(write.binding.table),

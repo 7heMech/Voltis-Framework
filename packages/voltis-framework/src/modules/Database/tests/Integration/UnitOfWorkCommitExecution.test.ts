@@ -169,6 +169,10 @@ function withRows(answer: FakeOrmAnswer, rows: FakeOrmAnswer["rows"]): FakeOrmAn
 
 const NOTE_INSERT = 'insert into "notes" ("body") values ($1) returning "notes"."id" as "c0", "notes"."body" as "c1"';
 
+/** Two uuids as the server stores and returns them: lowercase, in their hyphenated groups. */
+const STORED_UUID = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
+const SECOND_STORED_UUID = "b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12";
+
 afterEach(async () =>
 {
     for (const database of boundDatabases.splice(0))
@@ -493,6 +497,79 @@ describe("an INSERT's RETURNING is matched to its objects by key", () => {
         });
 
         expect(refusal.message).toContain("the INSERT returned a primary key other than the one it sent");
+    });
+
+    test("keys spelled another way the server reads meet the stored form their INSERT returns: each row goes to its object, which then holds that form and is tracked under it", async () => {
+        const database = bindDatabase();
+        const repository = new PlainMemberRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const madeMembers = [
+                repository.make({ id: STORED_UUID.toUpperCase(), email: "ann@example.test" }),
+                repository.make({ id: `{${SECOND_STORED_UUID}}`, email: "bob@example.test" }),
+            ];
+
+            for (const madeMember of madeMembers)
+            {
+                repository.stage(madeMember);
+            }
+
+            // The server hands each key back as it stores it, in reverse.
+            database.reshapeAnswerToNextStatementContaining('insert into "members"', (answer) => withRows(
+                answer,
+                answer.rows.toReversed().map((row) => ({ ...row, c0: String(row["c0"]).replace(/[{}]/g, "").toLowerCase() }))
+            ));
+            await database.engine.commit();
+
+            expect(madeMembers.map((madeMember) => [madeMember.id, madeMember.email])).toEqual([
+                [STORED_UUID, "ann@example.test"],
+                [SECOND_STORED_UUID, "bob@example.test"],
+            ]);
+            expect(await repository.find(STORED_UUID)).toBe(madeMembers[0] as never);
+        });
+
+        // The find above answered from the identity map: one INSERT, no SELECT.
+        expect(database.statements().map((statement) => statement.text.split(" ")[0])).toEqual(["insert"]);
+    });
+
+    test("a key spelled another way the server reads meets the stored form its one-row INSERT returns, as a table with a translation inserts it", async () => {
+        const database = bindDatabase();
+        const repository = new MemberRepository();
+
+        const storedId = await runInTestRequestScope(async () =>
+        {
+            const madeMember = repository.make({ id: STORED_UUID.toUpperCase(), email: "ann@example.test" });
+
+            repository.stage(madeMember);
+            database.reshapeAnswerToNextStatementContaining('insert into "members"', (answer) => withRows(
+                answer,
+                [{ ...answer.rows[0]!, c0: STORED_UUID }]
+            ));
+            await database.engine.commit();
+
+            return madeMember.id;
+        });
+
+        expect(storedId).toBe(STORED_UUID);
+    });
+
+    test("a text key is stored as written, so a returned key that differs from it only in case is another key, and refused", async () => {
+        const database = bindDatabase();
+        const repository = new CodeRepository();
+
+        const refusal = await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ code: "C-2", label: "second" }));
+            database.reshapeAnswerToNextStatementContaining('insert into "codes"', (answer) => withRows(
+                answer,
+                [{ ...answer.rows[0]!, c0: "c-2" }]
+            ));
+
+            return await FailureCapture.rejection(async () => await database.engine.commit(), CommitIntegrityError);
+        });
+
+        expect(refusal.message).toContain("the INSERT returned primary keys other than the ones it sent");
     });
 });
 

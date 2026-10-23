@@ -5,18 +5,20 @@ import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/Databa
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
+import type { WiredDatabaseManager } from "@voltis/modules/Testing/Internal/Database/DatabaseManagerTestWiring";
 import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 
 /**
- * The pieces every live query-builder file needs, so each one states
- * its own scenario rather than its own wiring.
+ * The pieces the live files need, so each one states its own scenario
+ * rather than its own wiring.
  *
  * The manager is built the way an application builds it — a real
  * `PostgresDriver` over the harness's own coordinates, wired by
  * `DatabaseManagerTestWiring` as the fake database is — and is always
  * shut down, because a live file that leaked a pool would leave
- * backends on the server for the next file to trip over.
+ * backends on the server for the next file to trip over. The ORM's
+ * files bind it with the unit-of-work engine, through `LiveUnitOfWork`.
  */
 
 export type LiveManagerOptions = {
@@ -40,6 +42,44 @@ export type LiveManagerOptions = {
 };
 
 /**
+ * A manager wired over the harness's coordinates, with the container it
+ * resolves through and the `database.*` tree it was built from — what
+ * the live unit of work builds its engine's settings from.
+ */
+export type WiredLiveManager = WiredDatabaseManager & {
+    readonly databaseConfig: DatabaseConfigShape;
+};
+
+/**
+ * Builds a manager over the harness's coordinates: the connection entry
+ * `primary`, under the case's application name, as the default. The
+ * caller owns shutting it down.
+ */
+export function wireLiveManager(harness: LiveDatabaseHarness, options: LiveManagerOptions): WiredLiveManager
+{
+    const databaseConfig: DatabaseConfigShape = {
+        default: "primary",
+        bootCheck: "off",
+        connections: {
+            primary: {
+                ...harness.connectionConfigEntry({ applicationName: options.applicationName }),
+                ...options.connectionOverrides,
+            },
+        },
+        ...options.databaseConfig,
+    };
+    const wired = DatabaseManagerTestWiring.build({
+        databaseConfig: databaseConfig,
+        driver: new PostgresDriver(),
+        fallbackApplicationName: "voltis-live-tests",
+        ...(options.withEncryption === false ? {} : { encryptionManager: makeEncryptionManager(options.encryptionOverrides ?? {}) }),
+        ...(options.paginationSettings === undefined ? {} : { paginationSettings: options.paginationSettings }),
+    });
+
+    return { ...wired, databaseConfig: databaseConfig };
+}
+
+/**
  * Runs `work` against a live connection built over the harness's
  * coordinates, and shuts the manager down whatever happens.
  */
@@ -49,23 +89,7 @@ export async function withLiveManager<ReturnType>(
     work: (connection: DatabaseConnection, manager: DatabaseManager) => Promise<ReturnType>
 ): Promise<ReturnType>
 {
-    const { manager } = DatabaseManagerTestWiring.build({
-        databaseConfig: {
-            default: "primary",
-            bootCheck: "off",
-            connections: {
-                primary: {
-                    ...harness.connectionConfigEntry({ applicationName: options.applicationName }),
-                    ...options.connectionOverrides,
-                },
-            },
-            ...options.databaseConfig,
-        },
-        driver: new PostgresDriver(),
-        fallbackApplicationName: "voltis-live-tests",
-        ...(options.withEncryption === false ? {} : { encryptionManager: makeEncryptionManager(options.encryptionOverrides ?? {}) }),
-        ...(options.paginationSettings === undefined ? {} : { paginationSettings: options.paginationSettings }),
-    });
+    const { manager } = wireLiveManager(harness, options);
 
     try
     {

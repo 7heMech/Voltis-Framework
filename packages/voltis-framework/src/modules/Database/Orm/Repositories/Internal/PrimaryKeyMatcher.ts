@@ -17,7 +17,9 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  * are normalised to strings, so a key read as a string — a plain
  * `bigint()` — meets the same key read as a number. It also judges
  * whether the server can read a finder's key at all, so a key no row
- * can hold is reported missing without a query.
+ * can hold is reported missing without a query, and gives a key in the
+ * form the server stores it, so the key an INSERT returns, or a key an
+ * object re-spells, meets the key as the object or its record holds it.
  */
 export class PrimaryKeyMatcher
 {
@@ -123,9 +125,11 @@ export class PrimaryKeyMatcher
 
     /**
      * The key columns whose value an object no longer holds as it was
-     * loaded — changed or emptied — in key order, compared the way keys
-     * are normalised, so a key read as a string still matches the same
-     * key held as a number.
+     * loaded — changed or emptied — in key order, compared in the form
+     * the server stores them: a key read as a string still matches the
+     * same key held as a number, and an entity that holds its id spelled
+     * another way the server reads — an uppercase uuid — still holds the
+     * key its row was stored under.
      */
     public changedKeyColumns(persistedObject: object, loadedKey: RecordedKey): readonly string[]
     {
@@ -134,11 +138,31 @@ export class PrimaryKeyMatcher
             const cell = Reflect.get(persistedObject, keyPropertyName) as DatabaseValue | undefined;
             const loadedCell = loadedKey.cells[keyPropertyName];
 
+            // TODO(VOLT-609): decide whether a key the application re-spells
+            // the server's way stays the same key, as here, or is refused
+            // as a change, or is written back in the stored form.
             return cell === undefined
                 || cell === null
                 || loadedCell === undefined
-                || PrimaryKeyMatcher.normaliseCell(cell) !== PrimaryKeyMatcher.normaliseCell(loadedCell);
+                || this.storedFormOfCell(keyPropertyName, cell) !== this.storedFormOfCell(keyPropertyName, loadedCell);
         });
+    }
+
+    /**
+     * A recorded key in the form the server stores it, joined as the
+     * normalised form is: each cell of a type the key judge models as
+     * the server writes it out — a uuid lowercased, an integer in plain
+     * decimal — and any other cell normalised as given. The commit
+     * matches the keys an INSERT returns by it, so a key the object holds
+     * spelled another way the server reads still meets its stored row.
+     */
+    public storedFormOf(key: RecordedKey): string
+    {
+        const storedCells = this.keyPropertyNames.map(
+            (keyPropertyName) => this.storedFormOfCell(keyPropertyName, key.cells[keyPropertyName] as DatabaseValue)
+        );
+
+        return storedCells.length === 1 ? storedCells[0] as string : JSON.stringify(storedCells);
     }
 
     /**
@@ -227,6 +251,14 @@ export class PrimaryKeyMatcher
     public orderByKey(): readonly OrderExpression<string>[]
     {
         return this.keyPropertyNames.map((keyPropertyName) => this.keyColumn(keyPropertyName).asc());
+    }
+
+    private storedFormOfCell(keyPropertyName: string, cell: DatabaseValue): string
+    {
+        const sqlType = this.keyColumnTypes.find((keyColumn) => keyColumn.propertyName === keyPropertyName)?.sqlType ?? null;
+        const storedForm = sqlType === null ? null : ColumnValueDomain.storedFormOfKey(cell, sqlType);
+
+        return storedForm ?? PrimaryKeyMatcher.normaliseCell(cell);
     }
 
     private keyColumn(keyPropertyName: string): Expression<DatabaseValue, string, boolean>

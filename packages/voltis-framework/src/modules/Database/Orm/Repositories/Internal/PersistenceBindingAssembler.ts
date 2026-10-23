@@ -34,6 +34,7 @@ export class PersistenceBindingAssembler
             tableReference: table,
             keyIsDatabaseGenerated: keyMatcher.isDatabaseGenerated,
             readStoredKey: (storedRow) => keyMatcher.readKey(storedRow),
+            storedFormOfKey: (key) => keyMatcher.storedFormOf(key),
             whereKey: (key) => keyMatcher.whereKey(key),
             whereAnyKey: (keys) => keyMatcher.whereAnyKey(keys),
             duplicates: duplicates,

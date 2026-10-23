@@ -32,7 +32,9 @@ type IntegerInputRadix = 2 | 8 | 10 | 16;
  * `judgeKeyInput()` judges a finder's key cell as the server reads the
  * text the driver sends for it, with no canonical form: any spelling
  * the server reads is `readable`, so a key is never reported missing
- * because of how it was written.
+ * because of how it was written. `storedFormOfKey()` gives the one
+ * form the server stores such a key in and hands back, which the
+ * commit matches the keys an INSERT returns by.
  */
 export class ColumnValueDomain
 {
@@ -136,6 +138,59 @@ export class ColumnValueDomain
             default:
                 return "unjudged";
         }
+    }
+
+    /**
+     * The text the server stores, and hands back, for a key cell it reads
+     * as input for its column, for the types `judgeKeyInput()` models: a
+     * uuid lowercased, without braces, in its 8-4-4-4-12 groups; an
+     * integer in plain decimal, without whitespace, a `+`, a prefix,
+     * underscores or leading zeros; text as written. `null` for a cell
+     * the server would refuse, and for one whose type or kind the judge
+     * does not model, which is compared as given. So an uppercase uuid,
+     * or `"007"` for an integer key, is the same key as the server's own
+     * spelling of it.
+     */
+    public static storedFormOfKey(cell: unknown, sqlType: string): string | null
+    {
+        const inputText = ColumnValueDomain.keyInputText(cell);
+
+        if (inputText === null || ColumnValueDomain.judgeKeyInput(inputText, sqlType) !== "readable")
+        {
+            return null;
+        }
+
+        switch (sqlType)
+        {
+            case "uuid":
+                return ColumnValueDomain.storedFormOfUuid(inputText);
+            case "int2":
+            case "int4":
+            case "serial":
+            case "int8":
+            case "bigserial":
+            {
+                const integer = ColumnValueDomain.readIntegerInput(inputText);
+
+                return integer === null ? null : String(integer);
+            }
+            default:
+                return inputText;
+        }
+    }
+
+    /** A uuid the `uuid_in` grammar reads, as the server writes it out. */
+    private static storedFormOfUuid(inputText: string): string
+    {
+        const hexDigits = inputText.replace(/[{}-]/g, "").toLowerCase();
+
+        return [
+            hexDigits.slice(0, 8),
+            hexDigits.slice(8, 12),
+            hexDigits.slice(12, 16),
+            hexDigits.slice(16, 20),
+            hexDigits.slice(20),
+        ].join("-");
     }
 
     private static verdict(isReadable: boolean): KeyInputVerdict

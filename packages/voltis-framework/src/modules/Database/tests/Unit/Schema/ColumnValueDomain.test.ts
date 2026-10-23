@@ -20,6 +20,10 @@ import { ColumnValueDomain } from "@voltis/modules/Database/Schema/ColumnValueDo
  * every spelling the server reads is readable, with no canonical form,
  * so a key is never reported missing because of how it was written.
  * The live tier runs the same spellings past the server itself.
+ *
+ * `storedFormOfKey()` is the one form the server stores a readable key
+ * in and hands back, which a commit matches the keys an INSERT returns
+ * by, so a key sent spelled another way meets the server's spelling.
  */
 
 const INT8_MAXIMUM_TEXT = "9223372036854775807";
@@ -482,5 +486,79 @@ describe("ColumnValueDomain.judgeKeyInput() — a finder's key cell, as the serv
                 expect(ColumnValueDomain.judgeKeyInput(cell, sqlType)).toBe("unjudged");
             }
         });
+    });
+});
+
+describe("ColumnValueDomain.storedFormOfKey() — a readable key as the server stores it and hands it back", () => {
+    test("a uuid in any spelling the server reads is its lowercase 8-4-4-4-12 form", () => {
+        for (const cell of [
+            CANONICAL_UUID,
+            CANONICAL_UUID.toUpperCase(),
+            `{${CANONICAL_UUID}}`,
+            "a0eebc999c0b4ef8bb6d6bb9bd380a11",
+            "a0ee-bc99-9c0b-4ef8-bb6d-6bb9-bd38-0a11",
+            "{A0EEBC999C0B4EF8BB6D6BB9BD380A11}",
+        ])
+        {
+            expect(ColumnValueDomain.storedFormOfKey(cell, "uuid")).toBe(CANONICAL_UUID);
+        }
+    });
+
+    test.each(["int2", "int4", "serial", "int8", "bigserial"])("an integer in any spelling %s reads is its plain decimal form", (sqlType: string) => {
+        const storedFormsBySpelling: readonly (readonly [unknown, string])[] = [
+            ["7", "7"],
+            ["007", "7"],
+            ["+7", "7"],
+            [" 7 ", "7"],
+            ["\t\n7\r\n", "7"],
+            ["-007", "-7"],
+            ["-0", "0"],
+            ["0x1F", "31"],
+            ["-0x10", "-16"],
+            ["0o17", "15"],
+            ["0b101", "5"],
+            ["1_000", "1000"],
+            [7, "7"],
+            [7n, "7"],
+        ];
+
+        for (const [spelling, storedForm] of storedFormsBySpelling)
+        {
+            expect(ColumnValueDomain.storedFormOfKey(spelling, sqlType)).toBe(storedForm);
+        }
+    });
+
+    test.each(["int8", "bigserial"])("%s keeps every digit of its extremes, past the numbers' safe range", (sqlType: string) => {
+        expect(ColumnValueDomain.storedFormOfKey(INT8_MAXIMUM_TEXT, sqlType)).toBe(INT8_MAXIMUM_TEXT);
+        expect(ColumnValueDomain.storedFormOfKey(INT8_MINIMUM_TEXT, sqlType)).toBe(INT8_MINIMUM_TEXT);
+        expect(ColumnValueDomain.storedFormOfKey(`000${INT8_MAXIMUM_TEXT}`, sqlType)).toBe(INT8_MAXIMUM_TEXT);
+        expect(ColumnValueDomain.storedFormOfKey(9_223_372_036_854_775_807n, sqlType)).toBe(INT8_MAXIMUM_TEXT);
+    });
+
+    test.each(["text", "varchar", "citext"])("a %s key is stored as written: case, padding and leading zeros all kept", (sqlType: string) => {
+        for (const cell of [CANONICAL_UUID.toUpperCase(), " padded ", "007", "\u00C9mile", "\u{1F642}"])
+        {
+            expect(ColumnValueDomain.storedFormOfKey(cell, sqlType)).toBe(cell);
+        }
+
+        expect(ColumnValueDomain.storedFormOfKey(7, sqlType)).toBe("7");
+    });
+
+    test("a key the server would refuse has no stored form, since no row holds it", () => {
+        expect(ColumnValueDomain.storedFormOfKey("not-a-uuid", "uuid")).toBeNull();
+        expect(ColumnValueDomain.storedFormOfKey(` ${CANONICAL_UUID}`, "uuid")).toBeNull();
+        expect(ColumnValueDomain.storedFormOfKey("abc", "int4")).toBeNull();
+        expect(ColumnValueDomain.storedFormOfKey("32768", "int2")).toBeNull();
+        expect(ColumnValueDomain.storedFormOfKey(1.5, "int8")).toBeNull();
+        expect(ColumnValueDomain.storedFormOfKey("a\u0000b", "text")).toBeNull();
+        expect(ColumnValueDomain.storedFormOfKey("\uD800", "citext")).toBeNull();
+    });
+
+    test("a type or a cell kind the judge does not model has no stored form either, so the key is compared as given", () => {
+        expect(ColumnValueDomain.storedFormOfKey("1", "numeric")).toBeNull();
+        expect(ColumnValueDomain.storedFormOfKey("\\x01", "bytea")).toBeNull();
+        expect(ColumnValueDomain.storedFormOfKey(new Date(0), "uuid")).toBeNull();
+        expect(ColumnValueDomain.storedFormOfKey(new Uint8Array([1]), "int4")).toBeNull();
+        expect(ColumnValueDomain.storedFormOfKey(null, "text")).toBeNull();
     });
 });

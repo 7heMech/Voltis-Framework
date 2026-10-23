@@ -16,6 +16,7 @@ import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
 import { ConstraintDeferrability } from "@voltis/modules/Database/Types/ConstraintDeferrability";
 import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
 import { EntityIdentityNotAssignedError } from "@voltis/modules/Domain/Errors/EntityIdentityNotAssignedError";
@@ -68,6 +69,7 @@ const drafts = table("drafts", {
     reviewId: foreignId((): ReferencedColumn => reviews.id, { deferrable: ConstraintDeferrability.InitiallyDeferred }).nullable(),
 });
 const reviews = table("reviews", { id: idPrimaryKey(), draftId: foreignId((): ReferencedColumn => drafts.id) });
+const badges = table("badges", { id: uuid().primaryKey(), label: text() });
 
 class ArticleRepository extends TableRepository<typeof articles>
 {
@@ -147,6 +149,53 @@ class Customer extends AggregateRoot<number>
     public getName(): string
     {
         return this.name;
+    }
+}
+
+/** A badge whose id the application assigns, as a uuid it may spell any way the server reads. */
+class Badge extends AggregateRoot<string>
+{
+    private label: string;
+
+    private constructor(identity: Identity<string>, label: string)
+    {
+        super(identity);
+        this.label = label;
+    }
+
+    public static create(id: string, label: string): Badge
+    {
+        return new Badge(Identity.of(id), label);
+    }
+
+    public static reconstitute(id: string, label: string): Badge
+    {
+        return new Badge(Identity.of(id), label);
+    }
+
+    public getLabel(): string
+    {
+        return this.label;
+    }
+
+    public relabel(label: string): void
+    {
+        this.label = label;
+    }
+}
+
+class BadgeRepository extends AggregateRepository<typeof badges, Badge>
+{
+    protected readonly table = badges;
+
+    protected toDomain(row: InferRow<typeof badges>): Badge
+    {
+        return Badge.reconstitute(row.id, row.label);
+    }
+
+    protected toRow(badge: Badge): InferInsert<typeof badges>
+    {
+        return { id: badge.getId(), label: badge.getLabel() };
     }
 }
 
@@ -402,6 +451,53 @@ describe("a change no UPDATE could write is refused before any SQL", () => {
 
         expect(writesAndTransactionsOf(database)).toEqual(['update "ledgers" set "entry" = $1 where "ledgers"."id" = $2']);
         expect(database.statements().at(-1)?.parameters).toEqual(["corrected balance", "5"]);
+    });
+
+    test("a key re-spelled another way the server reads, leading zeros on an integer, is the same key: nothing is refused, and the UPDATE finds the row by the key as loaded", async () => {
+        const database = bindDatabase();
+        const repository = new LedgerRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const ledger = await repository.findOrFail("5");
+
+            ledger.id = "005";
+            ledger.entry = "corrected balance";
+            repository.stage(ledger);
+            await database.engine.commit();
+        });
+
+        expect(writesAndTransactionsOf(database)).toEqual(['update "ledgers" set "entry" = $1 where "ledgers"."id" = $2']);
+        expect(database.statements().at(-1)?.parameters).toEqual(["corrected balance", "5"]);
+    });
+
+    test("an entity holding its id spelled another way the server reads keeps that spelling, is tracked under the form its INSERT returned, and its next commit updates that row rather than refusing a changed key", async () => {
+        const database = bindDatabase();
+        const repository = new BadgeRepository();
+        const storedId = "f0eebc99-9c0b-4ef8-bb6d-6bb9bd380a16";
+
+        await runInTestRequestScope(async () =>
+        {
+            const badge = Badge.create(storedId.toUpperCase(), "first");
+
+            repository.stage(badge);
+            // The server hands the key back as it stores it.
+            database.reshapeAnswerToNextStatementContaining('insert into "badges"', (answer) => ({
+                ...answer,
+                rows: answer.rows.map((row) => ({ ...row, c0: storedId })),
+            }));
+            await database.engine.commit();
+
+            expect(badge.getId()).toBe(storedId.toUpperCase());
+            expect(await repository.find(storedId)).toBe(badge);
+
+            badge.relabel("second");
+            repository.stage(badge);
+            await database.engine.commit();
+        });
+
+        expect(writesAndTransactionsOf(database).at(-1)).toBe('update "badges" set "label" = $1 where "badges"."id" = $2');
+        expect(database.statements().at(-1)?.parameters).toEqual(["second", storedId]);
     });
 
     test("a generated column changed is refused, since the database computes it", async () => {

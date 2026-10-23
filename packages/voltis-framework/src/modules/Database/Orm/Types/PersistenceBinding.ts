@@ -42,6 +42,13 @@ export type PersistenceBinding = {
     readonly readStoredKey: (storedRow: DatabaseRow) => RecordedKey | null;
 
     /**
+     * A recorded key in the form the server stores it — a uuid
+     * lowercased, an integer in plain decimal — which the commit matches
+     * the keys an INSERT returns by.
+     */
+    readonly storedFormOfKey: (key: RecordedKey) => string;
+
+    /**
      * The key columns whose value an object no longer holds as it was
      * loaded — changed or emptied — in key order.
      */

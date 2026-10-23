@@ -1,12 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { backendCount, waitForValue, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { LiveUnitOfWork } from "@voltis/modules/Testing/Internal/Database/LiveUnitOfWork";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { ensureTestLoggerBootstrapped, flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import {
     keepLiveDatabaseState,
     liveDatabaseTestsEnabled,
 } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
+import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { table } from "@voltis/modules/Database/Schema/Helpers/table";
+import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
 
 /**
@@ -16,7 +22,8 @@ import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverCo
  * keeps to (its tables and its extra schemas cleared, catalogue-
  * verified, and nothing of another file's touched), the search path
  * every connection it hands out carries, the bounded drop that names a
- * leaked lock's holder, and the keep-flag/self-heal pair: kept state
+ * leaked lock's holder, the unit-of-work binding the ORM's live files
+ * commit through, and the keep-flag/self-heal pair: kept state
  * survives `stop()`, and the next `start()` clears it without failing.
  *
  * Runs only under the open gate (`bun run test:database:live`); under
@@ -36,6 +43,14 @@ const SCHEMA_EXISTS_SQL =
     "select exists(select 1 from information_schema.schemata "
     + "where schema_name = $1) as does_exist";
 const EFFECTIVE_SEARCH_PATH_SQL = "select array_to_string(current_schemas(false), ',') as search_path";
+
+/** The table the unit-of-work binding's cases write through a repository. */
+const bindingNotes = table("voltis_live_binding_notes", { id: idPrimaryKey(), body: text() });
+
+class BindingNoteRepository extends TableRepository<typeof bindingNotes>
+{
+    protected readonly table = bindingNotes;
+}
 
 async function tableExistsIn(schemaName: string, tableName: string): Promise<boolean>
 {
@@ -232,6 +247,79 @@ describe("LiveDatabaseHarness against voltis_test", () => {
 
         expect(await schemaExists(blocked.schemaName)).toBe(false);
     }, 15_000);
+
+    liveTest("the live unit of work commits through a repository into the file's schema, under the case's application name, and leaves no backend once released", async () => {
+        const applicationName = "voltis-live-harness-unit-of-work";
+
+        await harness.adminExecuteRaw("create table voltis_live_binding_notes (id bigint generated always as identity primary key, body text not null)");
+
+        const unitOfWork = LiveUnitOfWork.bind(harness, { applicationName: applicationName, withEncryption: false });
+        const repository = new BindingNoteRepository();
+
+        try
+        {
+            const note = await unitOfWork.inRequest(async () =>
+            {
+                const made = repository.make({ body: "committed live" });
+
+                repository.stage(made);
+                await unitOfWork.engine.commit();
+
+                // A presence check after use: the backend that ran the
+                // commit is the case's, idle in its pool until release.
+                expect(await backendCount(harness, applicationName)).toBe(1);
+
+                return repository.persisted(made);
+            });
+
+            expect((await harness.adminExecute(`select id, body from ${harness.schemaName}.voltis_live_binding_notes`)).rows).toEqual([
+                { id: String(note.id), body: "committed live" },
+            ]);
+        }
+        finally
+        {
+            await unitOfWork.release();
+            await harness.adminExecuteRaw("drop table voltis_live_binding_notes");
+        }
+
+        await waitForValue(
+            async () => await backendCount(harness, applicationName),
+            (count) => count === 0,
+            "the released manager's backends have left"
+        );
+    });
+
+    liveTest("the live unit of work's engine reads the tree's orm block: past a tracking threshold of one, a request reading two rows warns once", async () => {
+        await harness.adminExecuteRaw(
+            "create table voltis_live_binding_notes (id bigint generated always as identity primary key, body text not null); "
+            + "insert into voltis_live_binding_notes (body) values ('first'), ('second');"
+        );
+
+        const { transport, restore } = installCapturingLogger();
+        const unitOfWork = LiveUnitOfWork.bind(harness, {
+            applicationName: "voltis-live-harness-unit-of-work-orm",
+            withEncryption: false,
+            databaseConfig: { orm: { trackedObjectWarningThreshold: 1 } },
+        });
+
+        try
+        {
+            const read = await unitOfWork.inRequest(async () => await new BindingNoteRepository().all());
+
+            await flushTestLogger();
+
+            const trackingWarnings = transport.records().filter((record) => record.level === LogLevel.WARN && record.message.includes("more than its warning threshold of 1"));
+
+            expect(read).toHaveLength(2);
+            expect(trackingWarnings).toHaveLength(1);
+        }
+        finally
+        {
+            await unitOfWork.release();
+            restore();
+            await harness.adminExecuteRaw("drop table voltis_live_binding_notes");
+        }
+    });
 
     liveTest("keep-mode preserves the file's schema across stop(), and the next start() clears it", async () => {
         const savedKeepValue = process.env["VOLTIS_TEST_DATABASE_KEEP"];
