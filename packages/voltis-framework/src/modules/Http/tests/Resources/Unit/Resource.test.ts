@@ -97,6 +97,15 @@ class ScheduledPostResource extends Resource<Post>
     }
 }
 
+/** A resource whose output is whatever its input holds, so a case can hand it an output that is no object. */
+class OutputPassingResource extends Resource<{ readonly output: unknown }>
+{
+    public toJson(input: { readonly output: unknown }): unknown
+    {
+        return input.output;
+    }
+}
+
 /** A page with the query builder's `through()`, as `page()` reads it. */
 function pageOf(rows: readonly Post[])
 {
@@ -174,6 +183,30 @@ describe("Resource", () => {
 
         test("an output with a then field that is not a function is no thenable, so it is shaped as it is", () => {
             expect(ScheduledPostResource.make(firstPost)).toEqual({ id: 1, then: "tomorrow" });
+        });
+
+        test.each([
+            ["a string", "Hello"],
+            ["a number", 1],
+            ["null", null],
+            ["undefined", undefined],
+        ])("an output that is %s is handed back as it is, since only an object or a function can be a thenable", (_kind, output) => {
+            expect(OutputPassingResource.make({ output })).toBe(output);
+        });
+
+        test("a string output is no thenable even when String.prototype carries a callable then, since a promise adopts only an object or a function", () => {
+            Object.defineProperty(String.prototype, "then", { value: function(): void {}, configurable: true, writable: true });
+
+            try
+            {
+                expect(OutputPassingResource.make({ output: "Hello" })).toBe("Hello");
+            }
+            finally
+            {
+                delete (String.prototype as { then?: unknown }).then;
+            }
+
+            expect(Object.hasOwn(String.prototype, "then")).toBe(false);
         });
 
         test("collection() of an empty list is an empty list, and toJson() never runs", () => {
