@@ -951,6 +951,20 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
             return null;
         },
     },
+    "the request-end report of after-commit callbacks no commit took": {
+        fires: { kind: "log", level: LogLevel.WARN, phrase: "after-commit callback still waiting" },
+        sendsPlantedValues: false,
+        run: async (world) =>
+        {
+            await runInEndingTestRequestScope(() =>
+            {
+                world.notes.stage(world.notes.make(plantedNote(world, world.planted.missingKey)));
+                world.database.engine.afterCommit(() => undefined);
+            });
+
+            return null;
+        },
+    },
     "the request-end report of loaded rows changed and never staged": {
         fires: { kind: "log", level: LogLevel.WARN, phrase: "changed" },
         sendsPlantedValues: true,
@@ -1115,6 +1129,7 @@ const ORM_LOG_SITES: Readonly<Record<string, readonly string[]>> = {
     "UnitOfWork/CommitExecutor.ts": ["the warning for a commit whose COMMIT was sent and lost"],
     "UnitOfWork/ScopeEndReporter.ts": [
         "the request-end report of writes staged and never committed",
+        "the request-end report of after-commit callbacks no commit took",
         "the request-end report of loaded rows changed and never staged",
     ],
     "UnitOfWork/UnitOfWorkState.ts": ["the tracking warning past its threshold"],

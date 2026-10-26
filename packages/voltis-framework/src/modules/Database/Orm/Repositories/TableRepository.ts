@@ -188,8 +188,9 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
 
     /**
      * This repository, loading these relations on every read: each
-     * relation once, one query per relation per level for all the rows
-     * read, beside the repository's `defaultWith`. The rows' type gains
+     * relation once, one batched query per relation per level for all
+     * the rows read — two for a `belongsToMany()`, its pivot and then its
+     * rows — beside the repository's `defaultWith`. The rows' type gains
      * exactly the relations named and, where the repository's type is
      * known — to its callers, not inside its own methods — the defaults.
      *
@@ -222,10 +223,14 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
 
     /**
      * Loads these relations onto rows already read, in place, and hands
-     * the same rows back typed with them: one query per relation per
-     * level for all the rows, replacing what each property held. Loads
-     * only the relations named, and refuses what `with()` refuses,
-     * including a relation narrowed differently from `defaultWith`.
+     * the same rows back typed with them: one batched query per relation
+     * per level for all the rows — two for a `belongsToMany()`, its pivot
+     * and then its rows — replacing what each property held. Loads only
+     * the relations named, and refuses what `with()` refuses, including a
+     * relation narrowed differently from `defaultWith`. A row another
+     * request's unit of work holds is refused with
+     * `CrossRequestEntityError` before any SQL: setting its relations
+     * would attach this request's rows to that request's object.
      *
      * ```ts
      * const latest = await this.posts.query().latest().limit(20).get();
@@ -250,6 +255,8 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
         const rows: readonly object[] = Array.isArray(rowOrRows) ? rowOrRows : [rowOrRows];
 
         const read = getGlobalUnitOfWorkEngine().beginRead("load()");
+
+        getGlobalUnitOfWorkEngine().requireOwnObjects(rows, read);
 
         await this.loadRelations(rows, requested, read);
 

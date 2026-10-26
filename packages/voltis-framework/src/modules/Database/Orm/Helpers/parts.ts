@@ -6,8 +6,9 @@ import type { PartsOf } from "@voltis/modules/Database/Orm/Types/PartsOf";
 
 /**
  * Declares the parts an aggregate root owns, for an aggregate
- * repository's `parts`. They load with the root, one query per part
- * level, and are written with it by membership.
+ * repository's `parts`. They load with the root, one query per declared
+ * part, at every level, over every root read at once, and are written
+ * with it by membership.
  *
  * ```ts
  * protected override readonly parts = parts(orders, {

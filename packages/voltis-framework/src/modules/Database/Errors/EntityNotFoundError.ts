@@ -12,8 +12,9 @@ type EntityNotFoundCode = "database-entity-not-found";
 /**
  * A repository's `findOrFail()` — or a repository query's
  * `firstOrFail()` — matched no row and no `notFound` override applied.
- * Subclasses `RecordNotFoundError`, so a userland mapping for that
- * class (a 404, say) covers repository lookups too.
+ * Subclasses `RecordNotFoundError`, so it answers 404 at the HTTP
+ * boundary as that class does, and a userland mapping of that class
+ * covers repository lookups too.
  *
  * Names the call, the table and the statement text, never the key it
  * looked for: a key is a value, and values never reach a message. Its

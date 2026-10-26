@@ -9,6 +9,8 @@ type DemoTeamRow = InferRow<typeof demoTeams>;
 // DemoMemberResource with DemoTeamResource.make(member.team).
 export class DemoTeamResource extends Resource<DemoTeamRow>
 {
+    public static readonly displayName: string = 'DemoTeamResource';
+
     public toJson(team: DemoTeamRow)
     {
         return {

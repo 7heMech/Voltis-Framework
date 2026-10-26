@@ -8,6 +8,8 @@ import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
  */
 export class SecurityHeadersControllerDefinition extends Controller
 {
+    public static readonly displayName: string = 'SecurityHeadersController';
+
     /**
      * An ordinary route: finalisation stamps the configured policy from
      * `config/http.ts` (`securityHeaders` — the framework defaults when the

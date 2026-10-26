@@ -104,6 +104,29 @@ export class UnitOfWorkEngine
     }
 
     /**
+     * Refuses objects another scope's unit of work owns, for a read that
+     * changes the objects it is handed without staging them: `load()`
+     * sets their relation properties, which would attach one request's
+     * rows to another request's object. An untracked object passes, as
+     * an untracked one does at staging. Called before the read's first
+     * statement, so a refused read sends nothing.
+     */
+    public requireOwnObjects(persistedObjects: readonly object[], read: TrackedRead): void
+    {
+        const askingState = read.liveState();
+
+        for (const persistedObject of persistedObjects)
+        {
+            const record = this.registry.recordFor(persistedObject);
+
+            if (record !== null)
+            {
+                UnitOfWorkState.requireOwnedBy(persistedObject, record, askingState);
+            }
+        }
+    }
+
+    /**
      * Whether the unit of work holds a record of the object: loaded, or
      * stored by a commit, in any request.
      */

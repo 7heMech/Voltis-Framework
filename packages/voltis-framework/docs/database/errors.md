@@ -391,7 +391,7 @@ The query was expected to find a record but matched none — statement: select
 legitimately match nothing.
 ```
 
-**Resolution:** the builder's twin of `EmptyResultError` — `firstOrFail()` states that a row must exist, so the throw is the contract working. Where absence is a normal outcome, `first()` types it as `null` and the branch is yours. See [Reading — terminals](./query-builder/reading.md#terminals).
+**Resolution:** the builder's twin of `EmptyResultError` — `firstOrFail()` states that a row must exist, so the throw is the contract working. Where absence is a normal outcome, `first()` types it as `null` and the branch is yours. At the HTTP boundary the framework's default handler answers it with a generic `404 Not Found`, unlogged, and never with the statement text; a userland mapping of it runs first. See [Reading — terminals](./query-builder/reading.md#terminals).
 
 ### `AmbiguousColumnError`
 
@@ -728,7 +728,7 @@ Thrown by repositories and the unit of work: refusals before any SQL is sent, an
 
 | | |
 |---|---|
-| Extends | [`RecordNotFoundError`](#recordnotfounderror), so a mapping for that class covers repository lookups too |
+| Extends | [`RecordNotFoundError`](#recordnotfounderror), so it answers `404 Not Found` at the HTTP boundary as that class does, and a userland mapping of that class covers repository lookups too |
 | `code` | `"database-entity-not-found"` |
 | Fields | `operation: EntityNotFoundOperation` — the call that matched no row, `"findOrFail()"` or `"firstOrFail()"`; `tableName: string`; `sql: string` (inherited) |
 | Fires when | A repository's `findOrFail()` matched no row and neither the call's `notFound` nor an overridden `notFoundError(key)` replaced the error, or a repository query's `firstOrFail()` matched no row and was given no `notFound`. A query has no key, so `notFoundError(key)` plays no part there. A key the server cannot read as its column's type — an integer out of range or not an integer, a malformed uuid, text holding a NUL or a lone surrogate — is one no row holds, so `findOrFail()` throws without sending a query, naming the statement the lookup would send; every key the server reads is sent as written. |
@@ -759,7 +759,7 @@ to firstOrFail() to throw an error of your own.
 |---|---|
 | `code` | `"database-repository-definition-invalid"` |
 | Fields | `repositoryName: string` — the repository's class name; for a relation filter built from a repository's handles before that repository is first used, the relations' own declaration, `relations(<table>, …)` |
-| Fires when | A repository's declaration cannot work: a table without a primary key; a relation whose foreign key is missing, ambiguous or composite — a `belongsTo()` column that is not the owner's own or has no foreign key to the related table, a `hasOne()` / `hasMany()` whose related table has no foreign key to the owner or several with none named, or whose named column is not the related table's, a `belongsToMany()` pivot without exactly one foreign key to each side or joining a table to itself, or a related table without a primary key — refused before any SQL, the first time a read or a filter asks for the relation; a relation named `where`, `exists` or `count`, with a `$` prefix, `__proto__`, or after a column of the table it hangs from, a `relations` field not made with `relations()` over the repository's own table, or a `defaultWith` that is not a list of handles of the repository's own relations, refused at the repository's first read; parts declared with `parts()` over another table than the repository's; a part that does not point at its owner the way the commit relies on — its `via` column must be a NOT NULL column of the part's own table, with a foreign key to the owner's one-column primary key that is not checked only at `COMMIT`, outside the part table's own primary key, and the part's table must be on its owner's connection; or a `duplicateOf()` that names a column of another table, columns that no unique constraint, unique index or primary key of the table covers exactly, or a key another translation already names. The part and `duplicateOf()` declarations are refused at the repository's first read or write, before it sends any SQL — a read over no rows, or outside any request scope, included. A repository's version, timestamps and soft-delete column come from its table's `versionColumn`, `timestamps` and `softDeletes` options, which `table()` checks when the schema file loads ([`SchemaDefinitionError`](#schemadefinitionerror)). At a commit, before any SQL: a new object that does not extend `Entity` on a table whose key the database generates, since the identity protocol is how an inserted object takes its key; and a new entity whose id is pending over a composite key, over a key column not read as a string or a number, or over a key column the database does not fill (no default, identity, generation or `serial()` sequence); and an object of a versioned table whose version column holds no integer, since the table in the database does not match its declaration — refused the same way by `versionOf()` and `expectVersion()`. An aggregate's `toRow()` — its root's, or a part's — returning a property its table does not declare, refused whenever the unit of work reads the mapping: when a loaded entity is tracked, and at every commit that plans it, so a misspelt column fails on the mapping's first use rather than only when its value changes. At a read, inside a request scope or outside one: a row with no value in a declared primary-key column — read by a finder or a query, loaded by a relation or as a part, or handed back by an upsert after its write — since the table in the database does not have the key its declaration names; an `ownsOne()` part whose owner has several rows in the part's table; and a `hasOne()` relation whose owner has several rows in the related table. |
+| Fires when | A repository's declaration cannot work: a table without a primary key; a relation whose foreign key is missing, ambiguous or composite — a `belongsTo()` column that is not the owner's own or has no foreign key to the related table, a `hasOne()` / `hasMany()` whose related table has no foreign key to the owner or several with none named, or whose named column is not the related table's, a `belongsToMany()` pivot without exactly one foreign key to each side or joining a table to itself, or a related table without a primary key — refused before any SQL, the first time a read or a filter asks for the relation; a relation named `where`, `withTrashed`, `onlyTrashed`, `exists` or `count`, with a `$` prefix, `__proto__`, or after a column of the table it hangs from, a `relations` field not made with `relations()` over the repository's own table, or a `defaultWith` that is not a list of handles of the repository's own relations, refused at the repository's first read; parts declared with `parts()` over another table than the repository's; a part that does not point at its owner the way the commit relies on — its `via` column must be a NOT NULL column of the part's own table, with a foreign key to the owner's one-column primary key that is not checked only at `COMMIT`, outside the part table's own primary key, and the part's table must be on its owner's connection; or a `duplicateOf()` that names a column of another table, columns that no unique constraint, unique index or primary key of the table covers exactly, or a key another translation already names. The part and `duplicateOf()` declarations are refused at the repository's first read or write, before it sends any SQL — a read over no rows, or outside any request scope, included. A repository's version, timestamps and soft-delete column come from its table's `versionColumn`, `timestamps` and `softDeletes` options, which `table()` checks when the schema file loads ([`SchemaDefinitionError`](#schemadefinitionerror)). At a commit, before any SQL: a new object that does not extend `Entity` on a table whose key the database generates, since the identity protocol is how an inserted object takes its key; and a new entity whose id is pending over a composite key, over a key column not read as a string or a number, or over a key column the database does not fill (no default, identity, generation or `serial()` sequence); and an object of a versioned table whose version column holds no integer, since the table in the database does not match its declaration — refused the same way by `versionOf()` and `expectVersion()`. An aggregate's `toRow()` — its root's, or a part's — returning a property its table does not declare, refused whenever the unit of work reads the mapping: when a loaded entity is tracked, and at every commit that plans it, so a misspelt column fails on the mapping's first use rather than only when its value changes. At a read, inside a request scope or outside one: a row with no value in a declared primary-key column — read by a finder or a query, loaded by a relation or as a part, or handed back by an upsert after its write — since the table in the database does not have the key its declaration names; an `ownsOne()` part whose owner has several rows in the part's table; and a `hasOne()` relation whose owner has several rows in the related table. |
 
 ```
 The repository 'AuditLogRepository' cannot work as declared: the table
@@ -794,10 +794,10 @@ opens a scope of its own and ends it when the work settles.
 |---|---|
 | `code` | `"database-cross-request-entity"` |
 | Fields | `tableName: string`, `entityName: string \| null` — the entity's class name, or `null` for a row |
-| Fires when | An object another request's unit of work loaded is staged or removed in this one — typically an entity cached in a singleton field and reused by a later request. |
+| Fires when | An object another request's unit of work loaded is handed to this one — staged, removed, restored, unstaged, asked for its version, or given to `load()` — typically an entity cached in a singleton field and reused by a later request. Refused before any SQL: setting a cached row's relations would attach this request's rows to another request's object. |
 
 ```
-The unit of work cannot write an entity of class 'Order' (table 'orders') that
+The unit of work cannot use an entity of class 'Order' (table 'orders') that
 another request's unit of work loaded: an object belongs to the request that
 loaded it. Find it again in this request, and keep per-request objects out of
 singletons and caches.
@@ -886,7 +886,7 @@ stands. Nothing was written. Show the caller the row as it is now, or let
 them retry.
 ```
 
-**Resolution:** load the row again and reapply the change, or let the caller retry — under optimistic locking, this error is the lock doing its job. For `expected-version-mismatch`, show the caller the row as it is now, with its new `versionOf()`, so they can decide again.
+**Resolution:** load the row again and reapply the change, or let the caller retry — under optimistic locking, this error is the lock doing its job. For `expected-version-mismatch`, show the caller the row as it is now, with its new `versionOf()`, so they can decide again. At the HTTP boundary the framework's default handler answers it with a generic `409 Conflict`, unlogged; a userland mapping of it runs first.
 
 ### `CommitSpansConnectionsError`
 
@@ -1064,7 +1064,9 @@ export class DatabaseFailureHandler extends HttpExceptionHandler
 
         if (error instanceof RecordNotFoundError)
         {
-            // firstOrFail() promised a row and found none.
+            // firstOrFail() promised a row and found none. The framework
+            // default answers this with a generic 404 already; a handler
+            // that maps it shapes its own body.
             return context.response.json({ error: 'Not found' }, HttpStatus.NOT_FOUND);
         }
 

@@ -9,17 +9,18 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 
 /**
  * What the unit of work reports when a request scope ends having
- * completed: staged writes that were never committed, in every
- * environment, since a forgotten commit is lost data and a log line is
+ * completed: staged writes that were never committed, and callbacks
+ * queued with `afterCommit()` that no commit ever took, in every
+ * environment, since a forgotten commit is lost work and a log line is
  * how it is found; and tracked objects changed but never staged,
  * outside production unless `database.orm.warnUnstagedChangesInProduction`
  * asks for it there too, since that check compares every tracked
  * object. An object changed when its write shape differs from its
  * snapshot, or the parts it owns differ from the parts it owned; the
  * parts of a staged aggregate are written with it, so they are not
- * reported. A scope that failed reports nothing: its staged writes were
- * abandoned on purpose. Both warnings name tables and counts, never a
- * value.
+ * reported. A scope that failed reports nothing: its staged writes and
+ * callbacks were abandoned on purpose. Each warning names counts, and
+ * the tables they fall in where there are any, never a value.
  */
 export class ScopeEndReporter
 {
@@ -40,6 +41,7 @@ export class ScopeEndReporter
         }
 
         this.reportStagedWritesNeverCommitted(state);
+        this.reportCallbacksNeverRun(state);
 
         if (this.settings.reportsUnstagedChanges)
         {
@@ -67,8 +69,33 @@ export class ScopeEndReporter
         log().channel("Database").warn(
             `The unit of work ended with ${ScopeEndReporter.countOf(stagedEntries.length, "staged write")} that ` +
             `${stagedEntries.length === 1 ? "was" : "were"} never committed, so nothing staged was written. Call ` +
-            `commit() to write staged changes, or discard() when dropping them is intended.`,
+            `commit() to write staged changes; to drop them on purpose, call discard() and then clear().`,
             { stagedWriteCount: stagedEntries.length, stagedWritesByTable: stagedWritesByTable }
+        );
+    }
+
+    /**
+     * Callbacks queued with `afterCommit()` wait for the next `commit()`,
+     * which runs them once its writes stand, or hands them to the
+     * transaction around it; a `transactional()` does not take them when
+     * its work returns. So a callback queued after the scope's last
+     * commit never runs, and this is how that is found.
+     */
+    private reportCallbacksNeverRun(state: UnitOfWorkState): void
+    {
+        const waitingCallbackCount = state.waitingAfterCommitCallbackCount;
+
+        if (waitingCallbackCount === 0)
+        {
+            return;
+        }
+
+        log().channel("Database").warn(
+            `The unit of work ended with ${ScopeEndReporter.countOf(waitingCallbackCount, "after-commit callback")} ` +
+            `still waiting, so ${waitingCallbackCount === 1 ? "it" : "they"} never ran: afterCommit() runs a callback ` +
+            `after the next commit(), and no commit followed ${waitingCallbackCount === 1 ? "it" : "them"}. Call ` +
+            `commit() after queuing a callback, or pass it as transactional()'s afterCommit option.`,
+            { waitingCallbackCount: waitingCallbackCount }
         );
     }
 

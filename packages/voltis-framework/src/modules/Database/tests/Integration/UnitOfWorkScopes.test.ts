@@ -38,8 +38,9 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
  * The unit of work's life across request scopes. Out-of-band work run
  * through `container.runInScope()` gets a scope that ends with the
  * work's outcome, so what a request's end does — the unit of work's
- * report of staged writes never committed, the sweep of a leaked
- * manual transaction — happens for it too. A frame opened by hand whose
+ * report of staged writes never committed and of after-commit
+ * callbacks no commit took, the sweep of a leaked manual transaction —
+ * happens for it too. A frame opened by hand whose
  * store is never disposed never reaches that end, which is why the
  * runner exists.
  *
@@ -266,6 +267,16 @@ async function stagedButUncommittedReports(transport: CapturingTransport): Promi
         .filter((context) => context !== undefined && "stagedWriteCount" in context);
 }
 
+/** The contexts of the request-end warnings about after-commit callbacks no commit took. */
+async function waitingCallbackReports(transport: CapturingTransport): Promise<readonly unknown[]>
+{
+    await flushTestLogger();
+
+    return transport.records()
+        .map((record) => record.context)
+        .filter((context) => context !== undefined && "waitingCallbackCount" in context);
+}
+
 /** Stages a new account, as out-of-band work that forgets to commit does. */
 function stageNewAccount(): void
 {
@@ -352,6 +363,46 @@ describe("out-of-band work through container.runInScope() ends its scope with th
 
         expect(database.writeStatements().length).toBe(1);
         expect(await stagedButUncommittedReports(transport)).toEqual([]);
+    });
+
+    test("a callback queued inside transactional() after its last commit never runs — the transaction's COMMIT does not take it — and is reported when the work completes", async () => {
+        const { database, transport } = bindDatabaseCapturingLogs();
+        const ranCallbacks: string[] = [];
+
+        await createTestServiceContainer().runInScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                stageNewAccount();
+                await database.engine.commit();
+
+                database.engine.afterCommit(() =>
+                {
+                    ranCallbacks.push("queued after the last commit");
+                });
+            });
+        });
+
+        expect(database.writeStatements().length).toBe(1);
+        expect(ranCallbacks).toEqual([]);
+        expect(await waitingCallbackReports(transport)).toEqual([{ waitingCallbackCount: 1 }]);
+    });
+
+    test("a callback a commit follows runs once, and nothing is reported", async () => {
+        const { database, transport } = bindDatabaseCapturingLogs();
+        const ranCallbacks: string[] = [];
+
+        await createTestServiceContainer().runInScope(async () =>
+        {
+            database.engine.afterCommit(() =>
+            {
+                ranCallbacks.push("followed by a commit");
+            });
+            await database.engine.commit();
+        });
+
+        expect(ranCallbacks).toEqual(["followed by a commit"]);
+        expect(await waitingCallbackReports(transport)).toEqual([]);
     });
 
     test("work that throws ends its scope failed, so its uncommitted writes are not reported as forgotten", async () => {

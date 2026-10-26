@@ -11,7 +11,9 @@ import type { StaleEntityReason } from "@voltis/modules/Database/Types/StaleEnti
  * `reason` names which. Either way nothing of the refused work stands:
  * a commit's writes are rolled back, or, for an UPDATE run on its own,
  * changed nothing, and `expectVersion()` runs before any SQL. So the
- * caller can load the row again and reapply the change.
+ * caller can load the row again and reapply the change. At the HTTP
+ * boundary the framework's default handler answers it with a 409 and
+ * a generic body; a userland mapping of it runs first.
  */
 export class StaleEntityError extends DatabaseError
 {

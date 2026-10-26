@@ -19,6 +19,8 @@ import { ExceptionReport, HttpExceptionHandler } from 'voltis/http';
  */
 export class AuditExceptionHandler extends HttpExceptionHandler
 {
+    public static readonly displayName: string = 'AuditExceptionHandler';
+
     public override report(error: unknown, context: Context): ExceptionReport
     {
         return ExceptionReport.warn(

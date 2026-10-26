@@ -8,6 +8,8 @@ import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
  */
 export class WelcomeControllerDefinition extends Controller
 {
+    public static readonly displayName: string = 'WelcomeController';
+
     public async index(context: Context): Promise<HttpResponse>
     {
         return context.response.json({ message: 'Welcome to Voltis.' });

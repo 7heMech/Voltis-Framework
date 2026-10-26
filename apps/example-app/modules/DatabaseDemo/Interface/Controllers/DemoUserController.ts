@@ -14,6 +14,8 @@ import { DemoUserResource } from '@modules/DatabaseDemo/Interface/Resources/Demo
  */
 export class DemoUserControllerDefinition extends Controller
 {
+    public static readonly displayName: string = 'DemoUserController';
+
     public constructor(private readonly users: DemoUserRepository)
     {
         super();

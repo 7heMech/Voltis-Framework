@@ -10,6 +10,8 @@ type DemoUserRow = InferRow<typeof demoUsers>;
 // meta and links stay as the paginator built them.
 export class DemoUserResource extends Resource<DemoUserRow>
 {
+    public static readonly displayName: string = 'DemoUserResource';
+
     public toJson(user: DemoUserRow)
     {
         return {

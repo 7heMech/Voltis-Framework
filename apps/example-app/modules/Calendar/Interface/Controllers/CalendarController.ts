@@ -13,6 +13,8 @@ import { CalendarEventResource } from '@modules/Calendar/Interface/Resources/Cal
 
 export class CalendarControllerDefinition extends Controller
 {
+    public static readonly displayName: string = 'CalendarController';
+
     protected static override exceptionHandler = CalendarControllerExceptionHandler;
 
     private readonly getEventsHandler: GetEventsHandler;

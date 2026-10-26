@@ -11,6 +11,8 @@ type DemoMember = Awaited<ReturnType<DemoUserRepository['findMembers']>>[number]
 // passes null through, so a user without a team carries `team: null`.
 export class DemoMemberResource extends Resource<DemoMember>
 {
+    public static readonly displayName: string = 'DemoMemberResource';
+
     public toJson(member: DemoMember)
     {
         return {

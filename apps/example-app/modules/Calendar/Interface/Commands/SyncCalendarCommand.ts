@@ -8,6 +8,8 @@ import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';
 // from its static signature — no registration anywhere.
 export class SyncCalendarCommand extends ConsoleCommand
 {
+    public static override readonly displayName: string = 'SyncCalendarCommand';
+
     public static readonly signature = defineSignature('calendar:sync')
         .argument('provider', { default: 'google', description: 'Calendar provider to sync from' })
         .flag('dry-run', { description: 'Report what would sync without writing anything' });

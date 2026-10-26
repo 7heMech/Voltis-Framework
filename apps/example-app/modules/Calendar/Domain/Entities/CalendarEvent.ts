@@ -7,6 +7,8 @@ import type { EventTitle } from '@modules/Calendar/Domain/ValueObjects/EventTitl
 
 export class CalendarEvent extends AggregateRoot<string>
 {
+    public static readonly displayName: string = 'CalendarEvent';
+
     private constructor(
         identity: Identity<string>,
         private title: EventTitle,

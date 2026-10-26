@@ -13,6 +13,8 @@ import { registerLinkRoutes } from '@modules/Links/Interface/Routes/links.routes
  */
 export class LinksModule extends Module
 {
+    public static readonly displayName: string = 'LinksModule';
+
     public register(_container: ServiceContainer): void
     {
         // Nothing to bind: the controller injects the framework's UrlGenerator,

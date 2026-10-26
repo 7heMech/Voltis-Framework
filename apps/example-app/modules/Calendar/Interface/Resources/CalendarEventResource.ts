@@ -6,6 +6,8 @@ import type { CalendarEventDTO } from '@modules/Calendar/Application/DTOs/Calend
 // Controllers use resources to control exactly what is exposed in responses.
 export class CalendarEventResource extends Resource<CalendarEventDTO>
 {
+    public static readonly displayName: string = 'CalendarEventResource';
+
     public toJson(event: CalendarEventDTO)
     {
         return {

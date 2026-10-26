@@ -7,7 +7,7 @@ import type { IdentityAssignment } from "@voltis/modules/Domain/Types/IdentityAs
  * until the database assigns it.
  *
  *     Identity.of(id)      // reconstituting, or an id the app supplies
- *     Identity.pending()   // a numeric key the database assigns at the first commit
+ *     Identity.pending()   // a one-column key the database fills, assigned at the first commit
  *     Identity.uuid()      // a new UUIDv7, for a uuid-keyed table
  *
  * Immutable: when a pending id is assigned, the entity holds a new
@@ -44,7 +44,8 @@ export class Identity<IdType extends EntityKey>
 
     /**
      * An identity the database assigns when the entity is first
-     * committed, for a database-generated key.
+     * committed, for a one-column key the database fills: generated, or
+     * given a default, read as a number or a string.
      */
     public static pending<IdType extends EntityKey>(): Identity<IdType>
     {

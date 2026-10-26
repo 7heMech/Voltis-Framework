@@ -20,8 +20,9 @@ import type { RelationsOf } from "@voltis/modules/Database/Orm/Types/RelationsOf
  * });
  * ```
  *
- * A relation may not be named `where`, `exists` or `count`, start with
- * `$`, or take the name of a column of the table it hangs from.
+ * A relation may not take a handle's own names — `where`,
+ * `withTrashed`, `onlyTrashed`, `exists` and `count` — start with `$`,
+ * or take the name of a column of the table it hangs from.
  */
 export function relations<OwnerTable extends AnyTable, Declarations extends RelationDeclarationsFrom<OwnerTable["$alias"]>>(
     owner: OwnerTable,

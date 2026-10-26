@@ -62,11 +62,11 @@ export class RelationNode
      * cannot stand is left out, and `problems` gains a sentence saying
      * why, for the repository to report with its name.
      *
-     * A relation may not take a handle's method names (`where`,
-     * `exists`, `count`), a `$`-prefixed name, which handles keep for
-     * their own fields, `__proto__`, or the name of a column of the
-     * table it hangs from, whose value the loaded relation would
-     * replace on the row.
+     * A relation may not take a handle's own names (`where`,
+     * `withTrashed`, `exists` and `count`, and `onlyTrashed`, kept for
+     * one), a `$`-prefixed name, which handles keep for their own fields,
+     * `__proto__`, or the name of a column of the table it hangs from,
+     * whose value the loaded relation would replace on the row.
      */
     public static place(
         declarations: RelationDeclarations,

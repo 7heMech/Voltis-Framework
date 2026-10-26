@@ -16,6 +16,8 @@ export class CalendarEventRepository
     extends AggregateRepository<typeof calendarEvents, CalendarEvent>
     implements CalendarEventRepositoryInterface
 {
+    public static override readonly displayName: string = 'CalendarEventRepository';
+
     protected readonly table = calendarEvents;
 
     protected toDomain(row: InferRow<typeof calendarEvents>): CalendarEvent

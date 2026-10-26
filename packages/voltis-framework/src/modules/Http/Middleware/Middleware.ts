@@ -63,14 +63,16 @@ export abstract class Middleware implements MiddlewareContract
     }
 
     /**
-     * Runs `work` in a transaction — on `options.connection`, or the
-     * default connection — that commits when `work` returns and rolls
-     * back when it throws. Every `commit()` inside it flushes into that
-     * transaction, and is refused for writes on another connection.
-     * `options` takes the transaction options, `retries` among them, and
-     * an `afterCommit` callback that receives what `work` returned and
-     * runs once, after the outermost COMMIT. Outside any request scope
-     * the transaction still runs, and the commits inside it do nothing.
+     * Runs `work` in a database transaction — on `options.connection`,
+     * or the default connection — that commits when `work` returns and
+     * rolls back when it throws. It writes nothing staged by itself:
+     * staged writes reach the transaction through a `commit()` inside
+     * `work`, which flushes into it, and is refused for writes on another
+     * connection. `options` takes the transaction options, `retries`
+     * among them, and an `afterCommit` callback that receives what `work`
+     * returned and runs once, after the outermost COMMIT. Outside any
+     * request scope the transaction still runs: the commits inside it do
+     * nothing, and staging is refused.
      */
     protected async transactional<ResultType>(
         work: () => Promise<ResultType>,

@@ -69,8 +69,9 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
 
     /**
      * Loads these relations onto every row the query hands back, beside
-     * any already asked for — each relation once, one query per relation
-     * per level. The rows' type gains exactly the relations named. A
+     * any already asked for — each relation once, one batched query per
+     * relation per level, two for a `belongsToMany()`. The rows' type
+     * gains exactly the relations named. A
      * relation narrowed two different ways is refused with
      * `QueryBuildError` here, before any SQL.
      */
@@ -368,8 +369,11 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      * read of one of those rows builds a new object, while an object the
      * app keeps keeps its record and commits as an UPDATE when staged.
      * One the request held before the batch stays in the identity map,
-     * and one already staged still commits. A walk stopped early keeps
-     * its last batch there.
+     * and one already staged still commits. The callback form lets go of
+     * each batch once its callback returns, `false` included, so only a
+     * callback that throws leaves its batch there; the generator form
+     * lets go of a batch when it is resumed for the next one, so a walk
+     * stopped early keeps its last batch there.
      */
     public chunk(size: number, options?: ChunkOptions<RepositoryQueryState>): AsyncGenerator<readonly EntityType[], void, undefined>;
     public chunk(

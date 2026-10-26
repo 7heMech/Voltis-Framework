@@ -11,6 +11,8 @@
  */
 const resourceClass: string = `export class {{ className }} extends Resource<{{ inputType }}>
 {
+    public static readonly displayName: string = '{{ className }}';
+
     public toJson({{ inputParameter }}: {{ inputType }})
     {
         return {

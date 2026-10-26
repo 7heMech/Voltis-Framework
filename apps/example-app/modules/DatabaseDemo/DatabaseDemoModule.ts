@@ -30,6 +30,8 @@ import { registerDatabaseDemoRoutes } from '@modules/DatabaseDemo/Interface/Rout
  */
 export class DatabaseDemoModule extends Module
 {
+    public static readonly displayName: string = 'DatabaseDemoModule';
+
     public register(_container: ServiceContainer): void
     {
         // Nothing to bind: the routes and commands reach the database via

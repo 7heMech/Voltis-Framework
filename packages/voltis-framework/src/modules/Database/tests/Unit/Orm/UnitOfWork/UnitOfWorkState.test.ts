@@ -277,6 +277,34 @@ describe("UnitOfWorkState classification: what staging and removal may write", (
         expect(loadingRequest.stagedSet.size).toBe(0);
     });
 
+    test("unstage() of a row another request's unit of work loaded and staged is refused with CrossRequestEntityError, and that request's staged write stays", () => {
+        const registry = new PersistenceRegistry();
+        const loadingRequest = stateOf(registry);
+        const otherRequest = stateOf(registry);
+        const loadedNote = load(loadingRequest, noteRows, { id: 1, body: "first" });
+
+        loadingRequest.stage(loadedNote, noteRows);
+
+        const refusal = FailureCapture.thrown(() => otherRequest.unstage(loadedNote), CrossRequestEntityError);
+
+        expect(refusal.tableName).toBe("notes");
+        expect(refusal.message).toContain("cannot use a row of table 'notes' that another request's unit of work loaded");
+        expect(loadingRequest.stagedSet.size).toBe(1);
+    });
+
+    test("unstage() of a new object, or of one this request tracks, takes it out of the next commit, as before", () => {
+        const state = stateOf();
+        const loadedNote = load(state, noteRows, { id: 1, body: "first" });
+        const newNote = { body: "unsaved" };
+
+        state.stage(loadedNote, noteRows);
+        state.stage(newNote, noteRows);
+        state.unstage(loadedNote);
+        state.unstage(newNote);
+
+        expect(state.stagedSet.size).toBe(0);
+    });
+
     test("an entity another request loaded is refused naming its class, read from its displayName", () => {
         const registry = new PersistenceRegistry();
         const loadingRequest = stateOf(registry);

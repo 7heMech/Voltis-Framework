@@ -326,6 +326,9 @@ describe("create:* generator commands", () => {
             const generated = await readGeneratedFile("modules/Billing/Interface/Commands/SendEmailsCommand.ts");
 
             expect(generated).toContain("export class SendEmailsCommand extends ConsoleCommand");
+            // The framework names a command in its messages through its own
+            // displayName, which a minified build keeps when it renames the class.
+            expect(generated).toContain("    public static override readonly displayName: string = 'SendEmailsCommand';");
             expect(generated).toContain("import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';");
             expect(generated).toContain("import { defineSignature, type Input } from 'voltis/console';");
             expect(generated).toContain("defineSignature('billing:send-emails')");
@@ -367,6 +370,9 @@ describe("create:* generator commands", () => {
 
             expect(generated).toContain("import { Context, Controller, HttpResponse, bindController } from 'voltis/http';");
             expect(generated).toContain("export class LinkControllerDefinition extends Controller");
+            // Named in messages as the bound reference routes use, never the
+            // definition class's own name.
+            expect(generated).toContain("    public static readonly displayName: string = 'LinkController';");
             expect(generated).toContain("export const LinkController = bindController(LinkControllerDefinition);");
             expectParsesAsTypeScript(generated);
 
@@ -1096,6 +1102,7 @@ describe("create:* generator commands", () => {
             );
             expect(generated).toContain(" * The calendar_events table's repository: it finds the table's rows as");
             expect(generated).toContain("export class CalendarEventRepository extends TableRepository<typeof calendarEvents>");
+            expect(generated).toContain("    public static override readonly displayName: string = 'CalendarEventRepository';");
             expect(generated).toContain("    protected readonly table = calendarEvents;");
             // The promotion steps name the same declaration the class does.
             expect(generated).toContain(" *   1. extend AggregateRepository<typeof calendarEvents, Root> from");
@@ -1357,6 +1364,7 @@ describe("create:* generator commands", () => {
                 expect(generated).toContain(
                     "export class CalendarEventRepository extends AggregateRepository<typeof calendarEvents, CalendarEvent>"
                 );
+                expect(generated).toContain("    public static override readonly displayName: string = 'CalendarEventRepository';");
                 expect(generated).toContain("    protected readonly table = calendarEvents;");
                 expect(generated).toContain("    protected toDomain(_row: InferRow<typeof calendarEvents>): CalendarEvent");
                 expect(generated).toContain("    protected toRow(_root: CalendarEvent): InferInsert<typeof calendarEvents>");
@@ -1646,6 +1654,7 @@ describe("create:* generator commands", () => {
             expect(generated).toContain("type CalendarEventRow = InferRow<typeof calendarEvents>;");
             expect(generated).toContain(" * The calendar_events table's rows as a response carries them: toJson()");
             expect(generated).toContain("export class CalendarEventResource extends Resource<CalendarEventRow>");
+            expect(generated).toContain("    public static readonly displayName: string = 'CalendarEventResource';");
             expect(generated).toContain("    public toJson(row: CalendarEventRow)");
             expect(generated).toContain("            // TODO: name each field a response carries, e.g. id: row.id.");
             expect(generated).not.toContain("{{");

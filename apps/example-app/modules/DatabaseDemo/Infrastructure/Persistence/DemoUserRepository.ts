@@ -12,6 +12,8 @@ import { demoUsers } from '@modules/DatabaseDemo/Infrastructure/Persistence/Sche
  */
 export class DemoUserRepository extends TableRepository<typeof demoUsers>
 {
+    public static override readonly displayName: string = 'DemoUserRepository';
+
     protected readonly table = demoUsers;
 
     public readonly relations = relations(demoUsers, {

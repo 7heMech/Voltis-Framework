@@ -34,10 +34,11 @@ type StoredPartDeclaration = {
  * the part's table; `via`, the part table's foreign key to its owner,
  * which the framework fills; the parts the owner holds now; the part's
  * mapping both ways; and the part's own parts. Parts load with their
- * owner, one query per part level, and are written with it by
- * membership: a part the owner holds that the unit of work does not
- * track is inserted, a tracked one is compared with its snapshot, and
- * one it held when loaded but holds no longer is deleted.
+ * owner, one query per declared part, at every level, over every owner
+ * read at once, and are written with it by membership: a part the
+ * owner holds that the unit of work does not track is inserted, a
+ * tracked one is compared with its snapshot, and one it held when
+ * loaded but holds no longer is deleted.
  */
 export class OwnedPart<
     OwnerType extends object,

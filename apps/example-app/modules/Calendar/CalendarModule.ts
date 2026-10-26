@@ -20,6 +20,8 @@ import { CalendarPremiumMiddleware } from '@modules/Calendar/Interface/Middlewar
 
 export class CalendarModule extends Module
 {
+    public static readonly displayName: string = 'CalendarModule';
+
     public override config(): ConfigModuleContribution
     {
         return {

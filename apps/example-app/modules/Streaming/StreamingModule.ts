@@ -16,6 +16,8 @@ import { registerStreamingRoutes } from '@modules/Streaming/Interface/Routes/str
  */
 export class StreamingModule extends Module
 {
+    public static readonly displayName: string = 'StreamingModule';
+
     public register(_container: ServiceContainer): void
     {
         // Nothing to bind: the controller has no injected services — every

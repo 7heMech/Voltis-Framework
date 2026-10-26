@@ -11,6 +11,8 @@ import { registerWelcomeRoutes } from '@modules/Welcome/Interface/Routes/welcome
  */
 export class WelcomeModule extends Module
 {
+    public static readonly displayName: string = 'WelcomeModule';
+
     public register(_container: ServiceContainer): void
     {
         // Nothing to bind: the controller has no dependencies.

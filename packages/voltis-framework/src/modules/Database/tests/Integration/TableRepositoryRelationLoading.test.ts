@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { RelationIntegrityError } from "@voltis/modules/Database/Errors/RelationIntegrityError";
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
@@ -870,6 +871,35 @@ describe("load() and query().with()", () => {
             expect(single as object).toBe(firstRow as object);
             expect(single.author?.name).toBe("ann");
         });
+    });
+
+    test("load() of a row another request's unit of work holds is refused before any SQL, and attaches nothing to it", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+
+        // The row one request read and kept, as a singleton's cache would.
+        const cachedPost = await runInTestRequestScope(async () => await repository.findOrFail(1));
+        const statementCountBefore = database.statements().length;
+
+        const failure = await runInTestRequestScope(async () => await failureOf(repository.load(cachedPost, repository.relations.comments)));
+
+        expect(failure).toBeInstanceOf(CrossRequestEntityError);
+        expect((failure as CrossRequestEntityError).tableName).toBe("posts");
+        expect(database.statements().length).toBe(statementCountBefore);
+        expect("comments" in cachedPost).toBe(false);
+    });
+
+    test("outside any request scope, load() refuses a row a request holds, and loads a row read outside any scope, untracked", async () => {
+        bindStoredPosts();
+        const repository = new PostRepository();
+        const requestsPost = await runInTestRequestScope(async () => await repository.findOrFail(1));
+
+        expect(await failureOf(repository.load(requestsPost, repository.relations.comments))).toBeInstanceOf(CrossRequestEntityError);
+
+        const untrackedPost = await repository.findOrFail(1);
+        const loaded = await repository.load(untrackedPost, repository.relations.comments);
+
+        expect(loaded.comments.length).toBe(2);
     });
 
     test("load() loads only the relations it names, never the defaults", async () => {

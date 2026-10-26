@@ -24,6 +24,8 @@ const tableRepositoryTail: string = ` *
  */
 export class {{ className }} extends TableRepository<typeof {{ tableReference }}>
 {
+    public static override readonly displayName: string = '{{ className }}';
+
     protected readonly table = {{ tableReference }};
 }
 `;
@@ -34,6 +36,8 @@ const aggregateRepositoryTail: string = ` *
  */
 export class {{ className }} extends AggregateRepository<typeof {{ tableReference }}, {{ rootName }}>
 {
+    public static override readonly displayName: string = '{{ className }}';
+
     protected readonly table = {{ tableReference }};
 
     protected toDomain(_row: InferRow<typeof {{ tableReference }}>): {{ rootName }}

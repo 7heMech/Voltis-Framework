@@ -7,6 +7,8 @@ import { Context, Controller, HttpResponse, HttpStatus, UrlGenerator, bindContro
  */
 export class LinkControllerDefinition extends Controller
 {
+    public static readonly displayName: string = 'LinkController';
+
     private readonly urls: UrlGenerator;
 
     public constructor(urls: UrlGenerator)

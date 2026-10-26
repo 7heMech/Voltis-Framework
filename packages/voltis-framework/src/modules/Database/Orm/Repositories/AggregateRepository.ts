@@ -114,9 +114,10 @@ export abstract class AggregateRepository<
 
     /**
      * Roots from their rows, with their parts: every part row the batch
-     * of roots owns is read first, one query per part level, then each
-     * root is built — or, when the request already holds it, handed back
-     * as held, parts and all.
+     * of roots owns is read first, one query per declared part at every
+     * level, each over the whole batch, then each root is built — or,
+     * when the request already holds it, handed back as held, parts and
+     * all.
      */
     protected override async hydrateRows(rows: readonly DatabaseRow[], read: TrackedRead): Promise<readonly RootType[]>
     {

@@ -19,11 +19,11 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
 
 /**
  * What a request scope's unit of work reports when the scope ends
- * having completed: staged writes never committed, in every
- * environment, since a forgotten commit is lost data; and tracked
- * objects changed but never staged, outside production unless the
- * application asks for it there too. A scope that failed reports
- * nothing, and neither warning carries a value.
+ * having completed: staged writes never committed, and after-commit
+ * callbacks no commit took, in every environment, since a forgotten
+ * commit is lost work; and tracked objects changed but never staged,
+ * outside production unless the application asks for it there too. A
+ * scope that failed reports nothing, and no warning carries a value.
  */
 
 const notes = table("notes", { id: serial().primaryKey(), body: text() });
@@ -149,19 +149,63 @@ async function unstagedChangeReports(transport: CapturingTransport): Promise<rea
     return (await warningsWritten(transport)).map((warning) => warning.context).filter((context) => "changedObjectCount" in context);
 }
 
+/** The contexts of the warnings about after-commit callbacks no commit took. */
+async function waitingCallbackReports(transport: CapturingTransport): Promise<readonly Readonly<Record<string, unknown>>[]>
+{
+    return (await warningsWritten(transport)).map((warning) => warning.context).filter((context) => "waitingCallbackCount" in context);
+}
+
+/** Queues a callback for the scope's next commit, outside any transaction, recording when it runs. */
+function queueCallback(state: UnitOfWorkState, ranCallbacks: string[], label: string): void
+{
+    state.queueAfterCommit(() =>
+    {
+        ranCallbacks.push(label);
+    }, null);
+}
+
 describe("ScopeEndReporter: staged writes never committed", () => {
-    test("one staged write is reported when the scope completes, by table, in the singular, pointing at commit() and discard()", async () => {
+    test("one staged write is reported when the scope completes, by table, in the singular, pointing at commit(), and at discard() then clear() to drop it", async () => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder();
 
         state.stage({ body: "unsaved" }, noteRows);
         reporter.report(state, { outcome: "completed" });
 
+        // discard() keeps an edited object's changes in memory, so the
+        // advice names clear() too: without it, dropping a loaded row's
+        // staged change leaves the row reported as changed but never
+        // staged.
         expect(await warningsWritten(transport)).toEqual([{
             message: "The unit of work ended with 1 staged write that was never committed, so nothing staged was written. " +
-                "Call commit() to write staged changes, or discard() when dropping them is intended.",
+                "Call commit() to write staged changes; to drop them on purpose, call discard() and then clear().",
             context: { stagedWriteCount: 1, stagedWritesByTable: { notes: 1 } },
         }]);
+    });
+
+    test("following the advice, discard() and then clear(), leaves nothing to report, while discard() alone leaves an edited row reported as changed", async () => {
+        const discardOnly = captureLogs();
+        const onlyDiscarded = scopeUnder();
+        const noteKeptByDiscard = load(onlyDiscarded.state, noteRows, { id: 1, body: "first" });
+
+        noteKeptByDiscard.body = "edited";
+        onlyDiscarded.state.stage(noteKeptByDiscard, noteRows);
+        onlyDiscarded.state.discard();
+        onlyDiscarded.reporter.report(onlyDiscarded.state, { outcome: "completed" });
+
+        expect(await unstagedChangeReports(discardOnly)).toEqual([{ changedObjectCount: 1, changedObjectsByTable: { notes: 1 } }]);
+
+        const discardThenClear = captureLogs();
+        const cleared = scopeUnder();
+        const noteDroppedByClear = load(cleared.state, noteRows, { id: 1, body: "first" });
+
+        noteDroppedByClear.body = "edited";
+        cleared.state.stage(noteDroppedByClear, noteRows);
+        cleared.state.discard();
+        cleared.state.clear();
+        cleared.reporter.report(cleared.state, { outcome: "completed" });
+
+        expect(await warningsWritten(discardThenClear)).toEqual([]);
     });
 
     test("every staged write counts, a removal as much as a save, by the table each is written to, in the plural", async () => {
@@ -283,14 +327,98 @@ describe("ScopeEndReporter: tracked objects changed but never staged", () => {
     });
 });
 
+describe("ScopeEndReporter: after-commit callbacks no commit took", () => {
+    test("one callback still waiting when the scope completes is reported in the singular, pointing at commit() and transactional()'s option", async () => {
+        const transport = captureLogs();
+        const { state, reporter } = scopeUnder();
+        const ranCallbacks: string[] = [];
+
+        queueCallback(state, ranCallbacks, "the welcome email");
+        reporter.report(state, { outcome: "completed" });
+
+        expect(await warningsWritten(transport)).toEqual([{
+            message: "The unit of work ended with 1 after-commit callback still waiting, so it never ran: afterCommit() " +
+                "runs a callback after the next commit(), and no commit followed it. Call commit() after queuing a " +
+                "callback, or pass it as transactional()'s afterCommit option.",
+            context: { waitingCallbackCount: 1 },
+        }]);
+        expect(ranCallbacks).toEqual([]);
+    });
+
+    test("every waiting callback counts, in the plural", async () => {
+        const transport = captureLogs();
+        const { state, reporter } = scopeUnder();
+        const ranCallbacks: string[] = [];
+
+        queueCallback(state, ranCallbacks, "the welcome email");
+        queueCallback(state, ranCallbacks, "the audit entry");
+        reporter.report(state, { outcome: "completed" });
+
+        const [callbackWarning] = await warningsWritten(transport);
+
+        expect(callbackWarning?.message).toStartWith("The unit of work ended with 2 after-commit callbacks still waiting, so they never ran");
+        expect(callbackWarning?.message).toContain("no commit followed them");
+        expect(callbackWarning?.context).toEqual({ waitingCallbackCount: 2 });
+    });
+
+    test.each([
+        [false, false],
+        [false, true],
+        [true, false],
+        [true, true],
+    ] as const)("is reported whatever the environment and setting (production: %p, unstaged changes in production: %p)", async (isProductionEnvironment, warnUnstagedChangesInProduction) => {
+        const transport = captureLogs();
+        const { state, reporter } = scopeUnder({ isProductionEnvironment, warnUnstagedChangesInProduction });
+
+        queueCallback(state, [], "the welcome email");
+        reporter.report(state, { outcome: "completed" });
+
+        expect(await waitingCallbackReports(transport)).toEqual([{ waitingCallbackCount: 1 }]);
+    });
+
+    test("a callback a commit took has left the queue, so nothing is reported", async () => {
+        const transport = captureLogs();
+        const { state, reporter } = scopeUnder();
+
+        queueCallback(state, [], "the welcome email");
+        state.takeAfterCommitCallbacks();
+        reporter.report(state, { outcome: "completed" });
+
+        expect(await warningsWritten(transport)).toEqual([]);
+    });
+
+    test("discard() drops the waiting callbacks on purpose, so nothing is reported", async () => {
+        const transport = captureLogs();
+        const { state, reporter } = scopeUnder();
+
+        queueCallback(state, [], "the welcome email");
+        state.discard();
+        reporter.report(state, { outcome: "completed" });
+
+        expect(await warningsWritten(transport)).toEqual([]);
+    });
+
+    test("clear() keeps the waiting callbacks for the next commit, so with none following they are still reported", async () => {
+        const transport = captureLogs();
+        const { state, reporter } = scopeUnder();
+
+        queueCallback(state, [], "the welcome email");
+        state.clear();
+        reporter.report(state, { outcome: "completed" });
+
+        expect(await waitingCallbackReports(transport)).toEqual([{ waitingCallbackCount: 1 }]);
+    });
+});
+
 describe("ScopeEndReporter: a scope that failed", () => {
-    test.each([...FAILURE_REASONS])("reports nothing when the scope failed with %s, though writes were staged and objects changed", async (reason) => {
+    test.each([...FAILURE_REASONS])("reports nothing when the scope failed with %s, though writes were staged, objects changed and callbacks left waiting", async (reason) => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder();
         const loadedNote = load(state, noteRows, { id: 1, body: "first" });
 
         loadedNote.body = "edited";
         state.stage({ body: "unsaved" }, noteRows);
+        queueCallback(state, [], "the welcome email");
         reporter.report(state, { outcome: "failed", reason: reason });
 
         expect(await warningsWritten(transport)).toEqual([]);
@@ -306,11 +434,13 @@ describe("ScopeEndReporter: what the warnings carry", () => {
 
         loadedCode.meaning = sentinels.plant("changed cell");
         state.stage({ code: sentinels.plant("staged key"), meaning: sentinels.plant("staged cell") }, codeRows);
+        queueCallback(state, [], "the welcome email");
         reporter.report(state, { outcome: "completed" });
 
-        // Both warnings were written, so the scan below reads something.
+        // Every warning was written, so the scan below reads something.
         expect(await stagedWriteReports(transport)).toEqual([{ stagedWriteCount: 1, stagedWritesByTable: { codes: 1 } }]);
         expect(await unstagedChangeReports(transport)).toEqual([{ changedObjectCount: 1, changedObjectsByTable: { codes: 1 } }]);
+        expect(await waitingCallbackReports(transport)).toEqual([{ waitingCallbackCount: 1 }]);
         sentinels.assertAbsentFromLogRecords(transport.records());
     });
 });

@@ -8,6 +8,8 @@ import { AuthMiddleware } from '@shared/Interface/Middleware/AuthMiddleware';
 
 export class SharedModule extends Module
 {
+    public static readonly displayName: string = 'SharedModule';
+
     public register(container: ServiceContainer): void
     {
         void container;

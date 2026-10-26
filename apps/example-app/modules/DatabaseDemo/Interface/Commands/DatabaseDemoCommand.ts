@@ -19,6 +19,8 @@ import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';
  */
 export class DatabaseDemoCommand extends ConsoleCommand
 {
+    public static override readonly displayName: string = 'DatabaseDemoCommand';
+
     public static readonly signature = defineSignature('db:demo');
 
     public static readonly description =

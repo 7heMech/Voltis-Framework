@@ -6,6 +6,7 @@ import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowE
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { PartMembership } from "@voltis/modules/Database/Orm/Parts/PartMembership";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { PersistenceRecord } from "@voltis/modules/Database/Orm/Types/PersistenceRecord";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { StagingClassification } from "@voltis/modules/Database/Orm/Types/StagingClassification";
 import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
@@ -302,9 +303,19 @@ export class UnitOfWorkState
         this.stagedSet.restore(stagedObject, binding, this.classify(stagedObject, binding).persistence);
     }
 
-    /** Takes an object out of the next commit; it stays tracked. */
+    /**
+     * Takes an object out of the next commit; it stays tracked. Refused
+     * for an object another scope owns, as staging it is.
+     */
     public unstage(stagedObject: object): void
     {
+        const trackedEntry = this.registry.entryFor(stagedObject);
+
+        if (trackedEntry !== null)
+        {
+            UnitOfWorkState.requireOwnedBy(stagedObject, trackedEntry.record, this);
+        }
+
         this.stagedSet.unstage(stagedObject);
     }
 
@@ -377,6 +388,12 @@ export class UnitOfWorkState
         }
 
         this.pendingAfterCommitCallbacks.push(queuedCallback);
+    }
+
+    /** How many callbacks queued with `afterCommit()` wait for the next commit. */
+    public get waitingAfterCommitCallbackCount(): number
+    {
+        return this.pendingAfterCommitCallbacks.length;
     }
 
     /**
@@ -533,22 +550,31 @@ export class UnitOfWorkState
     }
 
     /**
-     * Refuses an entry another scope owns, and one this scope holds under
-     * another repository or table than `binding` names.
+     * Refuses an object another scope's unit of work owns, given the
+     * record the registry holds for it: an object belongs to the scope
+     * that tracked it, whether that scope is still running or has ended.
+     * `askingState` is the calling code's scope, or `null` outside any,
+     * where every tracked object is another scope's.
      */
-    private requireOwnEntry(persistedObject: object, trackedEntry: TrackedObjectEntry, binding: PersistenceBinding): void
+    public static requireOwnedBy(persistedObject: object, record: PersistenceRecord, askingState: UnitOfWorkState | null): void
     {
-        const record = trackedEntry.record;
-
-        if (record.owner !== this)
+        if (record.owner !== askingState)
         {
             throw new CrossRequestEntityError(
                 PersistedSubject.tableNameOf(record.binding.table),
                 PersistedSubject.entityNameOf(persistedObject, record.binding.mapping)
             );
         }
+    }
 
-        UnitOfWorkState.requireSameDestination(persistedObject, record.binding, binding);
+    /**
+     * Refuses an entry another scope owns, and one this scope holds under
+     * another repository or table than `binding` names.
+     */
+    private requireOwnEntry(persistedObject: object, trackedEntry: TrackedObjectEntry, binding: PersistenceBinding): void
+    {
+        UnitOfWorkState.requireOwnedBy(persistedObject, trackedEntry.record, this);
+        UnitOfWorkState.requireSameDestination(persistedObject, trackedEntry.record.binding, binding);
     }
 
     private static requireSameDestination(

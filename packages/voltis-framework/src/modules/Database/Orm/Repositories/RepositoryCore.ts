@@ -277,7 +277,11 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
         getGlobalUnitOfWorkEngine().restore(persistedObject, repository.binding);
     }
 
-    /** Takes an object out of the next commit; it stays loaded. */
+    /**
+     * Takes an object out of the next commit; it stays loaded. Refused
+     * with `CrossRequestEntityError` for another request's object, as
+     * staging it is.
+     */
     public unstage(persistedObject: StageableType): void
     {
         getGlobalUnitOfWorkEngine().unstage(persistedObject);
