@@ -214,7 +214,7 @@ describe("the ORM through a booted application against voltis_test", () => {
             expect((await storedWiki()).pages).toEqual([{ id: String(written.body.id), slug: "guide", body: "Second draft", version: 2 }]);
         });
 
-        liveTest("a page a singleton kept from the request that loaded it is refused with CrossRequestEntityError when the next request stages it", async () => {
+        liveTest("a page a singleton kept from the request that loaded it answers nothing to the next request: its first touch is refused with RequestOwnedObjectError, before the ORM is reached", async () => {
             const application = await serveWikiApp(singleEntryConfig("voltis-live-orm-cross-request"));
             const written = await sendJson<{ readonly id: number }>(application, "POST", "/wiki/pages", { slug: "news", body: "Kept" });
 
@@ -224,8 +224,11 @@ describe("the ORM through a booted application against voltis_test", () => {
             const capturedLogs = LiveApp.captureLogger();
             const rewrite = await sendJson(application, "POST", "/wiki/recent/rewrite", { body: "Rewritten across requests" });
 
+            // The page belongs to the request that loaded it, which has
+            // ended: rewriting it reads and writes its fields, and the first
+            // of those is refused — nothing of the page reaches this request.
             expect(rewrite.status).toBe(500);
-            expect(errorRecordsCarrying(capturedLogs, "that another request's unit of work loaded")).toHaveLength(1);
+            expect(errorRecordsCarrying(capturedLogs, "belongs to a request that has ended")).toHaveLength(1);
             expect((await storedWiki()).pages).toEqual([{ id: String(written.body.id), slug: "news", body: "Kept", version: 1 }]);
         });
 

@@ -66,6 +66,12 @@ type KeyLookup<EntityType extends object> =
  * requires the version its object was loaded with, `versionOf()` hands
  * a caller an object's version, and `expectVersion()` checks the one
  * they bring back when they save.
+ *
+ * Every object a repository hands out inside a request belongs to that
+ * request: it is usable only there, and refuses a read or a write from
+ * another request's scope, or after its own has ended, with
+ * `RequestOwnedObjectError`. What a later request needs from one is
+ * copied out while its request runs.
  */
 export abstract class RepositoryCore<TableType extends AnyTable, EntityType extends object, StageableType extends object>
 {

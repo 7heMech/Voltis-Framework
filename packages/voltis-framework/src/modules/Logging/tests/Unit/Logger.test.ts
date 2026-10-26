@@ -70,6 +70,21 @@ describe("Logger", () => {
             expect(record!.channel).toBe("app");
             expect(record!.context).toEqual({ invoiceId: 7, attempt: 3 });
         });
+
+        test("captures the context at the call: a change made before the queue drains does not reach the record, and an Error in it stays the same object", async () => {
+            const { logger, transport } = buildLogger();
+            const failure = new Error("boom");
+            const context = { invoice: { id: 7, status: "open" }, error: failure };
+
+            logger.info("Charging invoice", context);
+            context.invoice.status = "charged";
+
+            await logger.flush();
+
+            const record = transport.records()[0];
+            expect(record!.context).toEqual({ invoice: { id: 7, status: "open" }, error: failure });
+            expect((record!.context as { error: unknown }).error).toBe(failure);
+        });
     });
 
     describe("level gate", () => {

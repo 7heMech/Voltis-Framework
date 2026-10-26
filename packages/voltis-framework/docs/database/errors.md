@@ -805,6 +805,30 @@ singletons and caches.
 
 **Resolution:** load the object again in the request that writes it. Per-request objects belong in the unit of work, request-scoped services or method arguments — never in singleton fields.
 
+### `RequestOwnedObjectError`
+
+| | |
+|---|---|
+| `code` | `"database-request-owned-object"` |
+| Fields | `reason: RequestOwnedObjectReason` (a union type from `voltis/database`) — `"other-request"` or `"request-ended"`; `tableName: string \| null` — the table the object is tracked under, or `null` for one not tracked yet; `entityName: string \| null` — the entity's class name, or `null` for a row |
+| Fires when | A property of an object the ORM handed out — a row or an entity a repository loaded, a row from `make()`, an entity constructed inside a request — is read or written outside the request that owns it: from another request's scope (`other-request`), typically through a singleton field or a cache the first request put it in, or after its own request has ended (`request-ended`), from a timer or a promise that outlived it. Every object the ORM hands out belongs to its request: the refusal is the object's own, at the property, before any value leaves it, so one request's data never reaches another's response. Outside any request scope, while the owning request still runs, the object answers as it does in its own request. |
+
+```
+a row of table 'users' belongs to the request that loaded it, and this is
+another request: an object the ORM hands out is usable only in its own
+request. Find it again in this request, and keep per-request objects out of
+singletons and caches.
+```
+
+```
+an entity of class 'Order' (table 'orders') belongs to a request that has
+ended: an object the ORM hands out is usable only in its own request, and
+never after it. Copy what you need while the request runs, or find it again
+in the request that needs it.
+```
+
+**Resolution:** find the object again in the request that needs it. What a later request or a background task needs from an object is copied out while its request runs — a value, a spread, a DTO — never the object itself.
+
 ### `UntrackedRowError`
 
 | | |
@@ -1147,6 +1171,7 @@ The `InvalidCursorError` branch serves the options form of `paginate()`. The req
 | `RepositoryDefinitionError` | `database-repository-definition-invalid` |
 | `UnitOfWorkUnavailableError` | `database-unit-of-work-unavailable` |
 | `CrossRequestEntityError` | `database-cross-request-entity` |
+| `RequestOwnedObjectError` | `database-request-owned-object` |
 | `UntrackedRowError` | `database-untracked-row` |
 | `RowNotPersistedError` | `database-row-not-persisted` |
 | `ImmutableColumnChangedError` | `database-immutable-column-changed` |

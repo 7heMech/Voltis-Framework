@@ -9,6 +9,7 @@ import { CommitIntegrityError } from "@voltis/modules/Database/Errors/CommitInte
 import { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
+import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
 import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
 import { ImmutableColumnChangedError } from "@voltis/modules/Database/Errors/ImmutableColumnChangedError";
 import { ManualTransactionOpenError } from "@voltis/modules/Database/Errors/ManualTransactionOpenError";
@@ -50,6 +51,7 @@ import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging
 import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { CommitSpansConnectionsReason } from "@voltis/modules/Database/Types/CommitSpansConnectionsDetails";
 import type { ImmutableColumnKind } from "@voltis/modules/Database/Types/ImmutableColumnKind";
+import type { RequestOwnedObjectReason } from "@voltis/modules/Database/Types/RequestOwnedObjectReason";
 import type { StaleEntityReason } from "@voltis/modules/Database/Types/StaleEntityReason";
 import type { UnitOfWorkUnavailableReason } from "@voltis/modules/Database/Types/UnitOfWorkUnavailableReason";
 import type { UntrackedRowReason } from "@voltis/modules/Database/Types/UntrackedRowReason";
@@ -552,6 +554,26 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
             return await runInTestRequestScope(async () => FailureCapture.thrown(() => world.notes.stage(loadedElsewhere)));
         },
     },
+    "RequestOwnedObjectError, other-request, from another request reading a loaded row": {
+        fires: { kind: "error", errorClass: RequestOwnedObjectError, fields: { reason: "other-request", tableName: "notes", entityName: null } },
+        sendsPlantedValues: true,
+        run: async (world) =>
+        {
+            const loadedElsewhere = await runInTestRequestScope(async () => await world.notes.findOrFail(world.planted.key));
+
+            return await runInTestRequestScope(async () => FailureCapture.thrown(() => loadedElsewhere.title));
+        },
+    },
+    "RequestOwnedObjectError, request-ended, from reading a row after its request ended": {
+        fires: { kind: "error", errorClass: RequestOwnedObjectError, fields: { reason: "request-ended", tableName: "notes", entityName: null } },
+        sendsPlantedValues: true,
+        run: async (world) =>
+        {
+            const loadedInEndedRequest = await runInEndingTestRequestScope(async () => await world.notes.findOrFail(world.planted.key));
+
+            return FailureCapture.thrown(() => loadedInEndedRequest.title);
+        },
+    },
     "UntrackedRowError, carries-generated-key, from a new row given a key the database generates": {
         fires: { kind: "error", errorClass: UntrackedRowError, fields: { reason: "carries-generated-key", tableName: "entries" } },
         sendsPlantedValues: false,
@@ -965,6 +987,32 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
             return null;
         },
     },
+    "the transaction-end report of writes staged inside the transaction that no commit took": {
+        fires: { kind: "log", level: LogLevel.WARN, phrase: "staged write that no commit() inside it took" },
+        sendsPlantedValues: false,
+        run: async (world) => await runInTestRequestScope(async () =>
+        {
+            await world.database.engine.transactional(async () =>
+            {
+                world.notes.stage(world.notes.make(plantedNote(world, world.planted.missingKey)));
+            });
+
+            return null;
+        }),
+    },
+    "the transaction-end report of callbacks queued inside the transaction that no commit took": {
+        fires: { kind: "log", level: LogLevel.WARN, phrase: "after-commit callback queued inside it that no commit() inside it took" },
+        sendsPlantedValues: false,
+        run: async (world) => await runInTestRequestScope(async () =>
+        {
+            await world.database.engine.transactional(async () =>
+            {
+                world.database.engine.afterCommit(() => undefined);
+            });
+
+            return null;
+        }),
+    },
     "the request-end report of loaded rows changed and never staged": {
         fires: { kind: "log", level: LogLevel.WARN, phrase: "changed" },
         sendsPlantedValues: true,
@@ -1062,6 +1110,7 @@ const ORM_ERROR_CLASSES: readonly ErrorClass[] = [
     QueryBuildError,
     RelationIntegrityError,
     RepositoryDefinitionError,
+    RequestOwnedObjectError,
     RowNotPersistedError,
     StagedWritesPendingError,
     StaleEntityError,
@@ -1132,6 +1181,10 @@ const ORM_LOG_SITES: Readonly<Record<string, readonly string[]>> = {
         "the request-end report of after-commit callbacks no commit took",
         "the request-end report of loaded rows changed and never staged",
     ],
+    "UnitOfWork/TransactionEndReporter.ts": [
+        "the transaction-end report of writes staged inside the transaction that no commit took",
+        "the transaction-end report of callbacks queued inside the transaction that no commit took",
+    ],
     "UnitOfWork/UnitOfWorkState.ts": ["the tracking warning past its threshold"],
 };
 
@@ -1145,6 +1198,7 @@ const EVERY_REASON: {
     readonly commitSpansConnections: Readonly<Record<CommitSpansConnectionsReason, true>>;
     readonly unitOfWorkUnavailable: Readonly<Record<UnitOfWorkUnavailableReason, true>>;
     readonly immutableColumn: Readonly<Record<ImmutableColumnKind, true>>;
+    readonly requestOwnedObject: Readonly<Record<RequestOwnedObjectReason, true>>;
 } = {
     untrackedRow: {
         "carries-generated-key": true,
@@ -1158,6 +1212,7 @@ const EVERY_REASON: {
     commitSpansConnections: { "staged-writes": true, "ambient-transaction": true },
     unitOfWorkUnavailable: { "no-scope": true, "scope-ended": true },
     immutableColumn: { "primary-key": true, "generated": true, "version": true },
+    requestOwnedObject: { "other-request": true, "request-ended": true },
 };
 
 /** The value each scenario of `errorClass` declares it fires under `fieldName`. */
@@ -1285,6 +1340,7 @@ describe("the sweep covers what the ORM throws", () => {
         expect([...declaredFieldValues(CommitSpansConnectionsError, "reason")].sort()).toEqual(Object.keys(EVERY_REASON.commitSpansConnections).sort());
         expect([...declaredFieldValues(UnitOfWorkUnavailableError, "reason")].sort()).toEqual(Object.keys(EVERY_REASON.unitOfWorkUnavailable).sort());
         expect([...declaredFieldValues(ImmutableColumnChangedError, "columnKind")].sort()).toEqual(Object.keys(EVERY_REASON.immutableColumn).sort());
+        expect([...declaredFieldValues(RequestOwnedObjectError, "reason")].sort()).toEqual(Object.keys(EVERY_REASON.requestOwnedObject).sort());
     });
 
     test("every error class the Database and Domain modules declare is swept here or named as outside the sweep", () => {

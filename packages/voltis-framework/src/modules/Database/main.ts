@@ -99,6 +99,7 @@ export { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFo
 export { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 export { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
 export { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
+export { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
 export { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 export { RowNotPersistedError } from "@voltis/modules/Database/Errors/RowNotPersistedError";
 export { ImmutableColumnChangedError } from "@voltis/modules/Database/Errors/ImmutableColumnChangedError";
@@ -301,6 +302,7 @@ export type { UpsertOperation } from "@voltis/modules/Database/Types/UpsertOpera
 export type { UnitOfWorkUnavailableReason } from "@voltis/modules/Database/Types/UnitOfWorkUnavailableReason";
 export type { UntrackedRowReason } from "@voltis/modules/Database/Types/UntrackedRowReason";
 export type { StaleEntityReason } from "@voltis/modules/Database/Types/StaleEntityReason";
+export type { RequestOwnedObjectReason } from "@voltis/modules/Database/Types/RequestOwnedObjectReason";
 export type { ImmutableColumnKind } from "@voltis/modules/Database/Types/ImmutableColumnKind";
 export type { CommitSpansConnectionsReason } from "@voltis/modules/Database/Types/CommitSpansConnectionsDetails";
 

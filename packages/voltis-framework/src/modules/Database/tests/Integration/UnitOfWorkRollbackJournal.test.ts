@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
@@ -61,8 +62,13 @@ class JournalModel
     /** Each open scope's writes, the transaction's own first: the body each object took, and the objects inserted. */
     private readonly levels: { readonly bodies: Map<Note, string>; readonly inserted: Set<Note> }[] = [];
 
-    /** What is staged and not yet flushed: each object's body when staged. */
-    private readonly staged: Map<Note, string> = new Map();
+    /**
+     * What is staged and not yet flushed: for each object, the depths of
+     * the scopes it was staged in, innermost last — the transaction owns
+     * what its work staged, so a scope's rollback drops the entries its
+     * work made and puts back the one made before it, if any.
+     */
+    private readonly staged: Map<Note, number[]> = new Map();
 
     public get depth(): number
     {
@@ -76,22 +82,22 @@ class JournalModel
 
     public stage(note: Note): void
     {
-        this.staged.set(note, note.body);
+        this.staged.set(note, [...(this.staged.get(note) ?? []), this.depth]);
     }
 
-    /** A flush: every staged object's write lands in the innermost scope. */
+    /** A flush: every staged object's write, of the body it holds now, lands in the innermost scope. */
     public commit(): void
     {
         const level = this.levels.at(-1)!;
 
-        for (const [note, body] of this.staged)
+        for (const note of this.staged.keys())
         {
             if (this.isKnownToDatabase(note) === false)
             {
                 level.inserted.add(note);
             }
 
-            level.bodies.set(note, body);
+            level.bodies.set(note, note.body);
         }
 
         this.staged.clear();
@@ -124,9 +130,30 @@ class JournalModel
         }
     }
 
-    /** The innermost scope rolled back: its writes are gone, while what is still staged stays staged. */
+    /**
+     * The innermost scope rolled back: its writes are gone, and so is
+     * what its work staged and no commit inside it took — the work of a
+     * scope released into it included — while an object staged before
+     * the scope stays staged, as it was.
+     */
     public rollBackScope(): void
     {
+        const rolledBackDepth = this.depth;
+
+        for (const [note, depths] of this.staged)
+        {
+            const keptDepths = depths.filter((depth) => depth < rolledBackDepth);
+
+            if (keptDepths.length === 0)
+            {
+                this.staged.delete(note);
+            }
+            else
+            {
+                this.staged.set(note, keptDepths);
+            }
+        }
+
         this.levels.pop();
     }
 
@@ -285,8 +312,13 @@ describe("the rollback journal", () => {
         });
 
         // The nested scope's unit of work ended with it, so the undo of its
-        // INSERT found nothing to restore and left the key it applied.
-        expect((nestedNote as Note | null)?.id).toBe(101);
+        // INSERT found nothing to restore: the note stays recorded as
+        // stored, where the undo would have forgotten it. The note itself
+        // belongs to the ended scope, so it answers nothing — the record
+        // is read through the engine, which reads no property of it.
+        expect(nestedNote).not.toBeNull();
+        expect(database.engine.isTracked(nestedNote as unknown as object)).toBe(true);
+        expect(FailureCapture.thrown(() => (nestedNote as Note | null)?.id, RequestOwnedObjectError).reason).toBe("request-ended");
         expect(database.statements().map((statement) => statement.text).at(-1)).toBe("rollback");
     });
 });

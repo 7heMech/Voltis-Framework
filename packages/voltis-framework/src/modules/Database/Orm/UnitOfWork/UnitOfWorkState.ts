@@ -1,6 +1,8 @@
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
 import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
+import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
 import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
@@ -13,12 +15,17 @@ import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/Trac
 import { IdentityMap } from "@voltis/modules/Database/Orm/UnitOfWork/IdentityMap";
 import { ManagedCellReader } from "@voltis/modules/Database/Orm/UnitOfWork/ManagedCellReader";
 import type { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
+import { RequestOwnedObjectMarker } from "@voltis/modules/Database/Orm/UnitOfWork/RequestOwnedObjectMarker";
 import { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
 import type { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
 import { StagedSet } from "@voltis/modules/Database/Orm/UnitOfWork/StagedSet";
 import { TrackingCapture } from "@voltis/modules/Database/Orm/UnitOfWork/TrackingCapture";
+import { TransactionEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/TransactionEndReporter";
 import type { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { WriteShapeSnapshot } from "@voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
+import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
+import type { StagedEntry } from "@voltis/modules/Database/Orm/Types/StagedEntry";
+import type { TransactionCommitOutcome } from "@voltis/modules/Database/Types/TransactionCommitListener";
 import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
@@ -31,6 +38,7 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
  */
 type QueuedAfterCommitCallback = {
     readonly callback: TransactionHook;
+    readonly transactionSession: TransactionSession | null;
 };
 
 /**
@@ -40,10 +48,25 @@ type QueuedAfterCommitCallback = {
  * use, and ends when the store is disposed: the request-end report runs,
  * everything it holds is dropped, and it is marked ended. Nothing
  * outside the unit of work holds a reference to it.
+ *
+ * Every object it hands out — a row or an entity it tracks, a row from
+ * `make()`, an entity constructed in the scope — is the scope's own:
+ * a proxy over the object that checks, on every read and write, that
+ * the calling code runs in this scope, or in no scope at all while this
+ * one lives, and refuses otherwise with `RequestOwnedObjectError`. So
+ * an object one request put in a singleton or a cache yields nothing to
+ * another request, and nothing once its own has ended. The request-end
+ * report, which runs as the scope ends, reads its objects whatever frame
+ * disposes the store, since it is synchronous and nothing else runs
+ * meanwhile.
  */
 export class UnitOfWorkState
 {
     public static readonly displayName: string = "UnitOfWorkState";
+
+    // Every request-owned proxy any state made, so an object already
+    // owned is never wrapped twice.
+    private static readonly OWNED_OBJECTS: WeakSet<object> = new WeakSet();
 
     /**
      * Where the state lives in the scope's instance store. The
@@ -55,10 +78,27 @@ export class UnitOfWorkState
     public readonly identityMap: IdentityMap = new IdentityMap();
     public readonly stagedSet: StagedSet = new StagedSet();
 
+    private readonly store: RequestScopedInstanceStore;
     private readonly registry: PersistenceRegistry;
     private readonly scopeEndReporter: ScopeEndReporter;
     private readonly settings: UnitOfWorkSettings;
     private readonly pendingAfterCommitCallbacks: QueuedAfterCommitCallback[] = [];
+
+    // One handler for every object this scope owns; what a refusal
+    // names is kept per object it wraps, and the proxy per object so a
+    // refusal can find the record the registry keeps under the proxy.
+    private readonly ownershipHandler: ProxyHandler<object>;
+    private readonly entityNamesByOwnedObject: WeakMap<object, string | null> = new WeakMap();
+    private readonly proxiesByOwnedObject: WeakMap<object, object> = new WeakMap();
+
+    // True while the request-end report runs, which reads this scope's
+    // objects from whatever frame disposed the store.
+    private reporting: boolean = false;
+
+    // The transactions this scope has staged or queued inside, each
+    // given one commit listener that drops and reports what no commit
+    // inside it took.
+    private readonly transactionsSweptAtCommit: WeakSet<TransactionSession> = new WeakSet();
 
     // The objects whose rows this scope's commits deleted, until a commit
     // inserts a row for one again, so the refusals that meet one can say
@@ -73,11 +113,18 @@ export class UnitOfWorkState
     // `null` until the first.
     private latestCommit: Promise<void> | null = null;
 
-    private constructor(registry: PersistenceRegistry, scopeEndReporter: ScopeEndReporter, settings: UnitOfWorkSettings)
+    private constructor(
+        store: RequestScopedInstanceStore,
+        registry: PersistenceRegistry,
+        scopeEndReporter: ScopeEndReporter,
+        settings: UnitOfWorkSettings
+    )
     {
+        this.store = store;
         this.registry = registry;
         this.scopeEndReporter = scopeEndReporter;
         this.settings = settings;
+        this.ownershipHandler = this.createOwnershipHandler();
     }
 
     /**
@@ -100,7 +147,7 @@ export class UnitOfWorkState
             return existingState as UnitOfWorkState;
         }
 
-        const state = new UnitOfWorkState(registry, scopeEndReporter, settings);
+        const state = new UnitOfWorkState(store, registry, scopeEndReporter, settings);
         store.set(UnitOfWorkState.STORE_KEY, state);
 
         // Closes over the state rather than reading it back: the store
@@ -119,6 +166,147 @@ export class UnitOfWorkState
     }
 
     /**
+     * The object as this scope owns it: a proxy that lets a read or a
+     * write through only from this scope's own frame, or from no frame
+     * while the scope lives, and refuses it otherwise — so the object is
+     * usable only in its own request. One already owned, by this scope
+     * or another, comes back as it is. `entityName` is the class name a
+     * refusal names, or `null` for a row; the table is read from the
+     * record the registry holds, once the object is tracked.
+     */
+    public own<ObjectType extends object>(object: ObjectType, entityName: string | null): ObjectType
+    {
+        if (UnitOfWorkState.OWNED_OBJECTS.has(object))
+        {
+            return object;
+        }
+
+        const ownedObject = new Proxy(object, this.ownershipHandler);
+
+        UnitOfWorkState.OWNED_OBJECTS.add(ownedObject);
+        this.entityNamesByOwnedObject.set(object, entityName);
+        this.proxiesByOwnedObject.set(object, ownedObject);
+
+        return ownedObject as ObjectType;
+    }
+
+    /**
+     * The one check every property of an owned object makes: refused
+     * once this scope has ended, and from another scope's frame; let
+     * through from this scope's own frame, from no frame while this
+     * scope lives, and while the request-end report runs.
+     */
+    private requireUsableHere(ownedObject: object): void
+    {
+        if (this.ended)
+        {
+            throw this.ownershipRefusal("request-ended", ownedObject);
+        }
+
+        if (this.reporting)
+        {
+            return;
+        }
+
+        const currentFrame = RequestScope.currentFrame();
+
+        if (currentFrame !== null && currentFrame.requestScopedInstanceStore !== this.store)
+        {
+            throw this.ownershipRefusal("other-request", ownedObject);
+        }
+    }
+
+    private ownershipRefusal(reason: "other-request" | "request-ended", ownedObject: object): RequestOwnedObjectError
+    {
+        const proxy = this.proxiesByOwnedObject.get(ownedObject);
+        const record = proxy === undefined ? null : this.registry.recordFor(proxy);
+
+        return new RequestOwnedObjectError(
+            reason,
+            record === null ? null : PersistedSubject.tableNameOf(record.binding.table),
+            this.entityNamesByOwnedObject.get(ownedObject) ?? null
+        );
+    }
+
+    /**
+     * The traps an owned object's proxy runs: each checks the calling
+     * frame, then does what the object would. Two reads are answered
+     * without the check, since neither carries a value of the object:
+     * the marker symbol, so code that must not read the object outside
+     * its request can still tell it apart from a plain value; and
+     * `then`, which resolving a promise with the object reads, so a
+     * promise that settles with it after its request ended settles
+     * rather than rejecting with the refusal — the first read of a
+     * value is still refused. The prototype is left to the default trap,
+     * so `instanceof` and a class name read from the prototype work from
+     * any frame.
+     */
+    private createOwnershipHandler(): ProxyHandler<object>
+    {
+        const requireUsableHere = (ownedObject: object): void => this.requireUsableHere(ownedObject);
+
+        return {
+            get: function(target, property, receiver)
+            {
+                if (property === RequestOwnedObjectMarker.KEY)
+                {
+                    return true;
+                }
+
+                if (property === "then")
+                {
+                    return Reflect.get(target, property, receiver);
+                }
+
+                requireUsableHere(target);
+
+                return Reflect.get(target, property, receiver);
+            },
+            set: function(target, property, value, receiver)
+            {
+                requireUsableHere(target);
+
+                return Reflect.set(target, property, value, receiver);
+            },
+            has: function(target, property)
+            {
+                if (property === RequestOwnedObjectMarker.KEY)
+                {
+                    return true;
+                }
+
+                requireUsableHere(target);
+
+                return Reflect.has(target, property);
+            },
+            deleteProperty: function(target, property)
+            {
+                requireUsableHere(target);
+
+                return Reflect.deleteProperty(target, property);
+            },
+            defineProperty: function(target, property, descriptor)
+            {
+                requireUsableHere(target);
+
+                return Reflect.defineProperty(target, property, descriptor);
+            },
+            ownKeys: function(target)
+            {
+                requireUsableHere(target);
+
+                return Reflect.ownKeys(target);
+            },
+            getOwnPropertyDescriptor: function(target, property)
+            {
+                requireUsableHere(target);
+
+                return Reflect.getOwnPropertyDescriptor(target, property);
+            },
+        };
+    }
+
+    /**
      * The object this scope tracks for a loaded row: the one it already
      * holds for the row's key, so a row read twice comes back as the same
      * object with any changes made to it, or — the first time — the
@@ -133,7 +321,8 @@ export class UnitOfWorkState
     {
         const trackedObject = this.identityMap.objectFor(binding, key.normalised, () =>
         {
-            const loadedObject = materialise();
+            const materialisedObject = materialise();
+            const loadedObject = this.own(materialisedObject, PersistedSubject.entityNameOf(materialisedObject, binding.mapping));
             const entry = {
                 trackedObject: loadedObject,
                 record: {
@@ -278,7 +467,7 @@ export class UnitOfWorkState
     public stage(stagedObject: object, binding: PersistenceBinding): void
     {
         this.classify(stagedObject, binding);
-        this.stagedSet.stage(stagedObject, binding);
+        this.stageInsideTransaction(stagedObject, (session) => this.stagedSet.stage(stagedObject, binding, session));
     }
 
     /**
@@ -288,19 +477,105 @@ export class UnitOfWorkState
      */
     public remove(stagedObject: object, binding: PersistenceBinding): void
     {
-        this.stagedSet.remove(stagedObject, binding, this.classify(stagedObject, binding).persistence);
+        const persistence = this.classify(stagedObject, binding).persistence;
+
+        this.stageInsideTransaction(stagedObject, (session) => this.stagedSet.remove(stagedObject, binding, persistence, session));
     }
 
     /** Stages an object's hard DELETE on any table, or drops a new object's staged insert. */
     public hardDelete(stagedObject: object, binding: PersistenceBinding): void
     {
-        this.stagedSet.hardDelete(stagedObject, binding, this.classify(stagedObject, binding).persistence);
+        const persistence = this.classify(stagedObject, binding).persistence;
+
+        this.stageInsideTransaction(stagedObject, (session) => this.stagedSet.hardDelete(stagedObject, binding, persistence, session));
     }
 
     /** Stages a tracked object's restore: a save with its retirement cleared. */
     public restore(stagedObject: object, binding: PersistenceBinding): void
     {
-        this.stagedSet.restore(stagedObject, binding, this.classify(stagedObject, binding).persistence);
+        const persistence = this.classify(stagedObject, binding).persistence;
+
+        this.stageInsideTransaction(stagedObject, (session) => this.stagedSet.restore(stagedObject, binding, persistence, session));
+    }
+
+    /**
+     * Runs a staging change as the transaction around it, if any, owns
+     * it: the entry it leaves is tagged with the transaction, a rollback
+     * of the work that staged it puts back what the object held before,
+     * and the transaction's COMMIT drops and reports whatever no commit
+     * inside it took. The undo is registered before the change, as the
+     * journal requires, so a change from a scope that has already rolled
+     * back is refused and never made. Outside any transaction the change
+     * is made as it is.
+     */
+    private stageInsideTransaction(stagedObject: object, change: (session: TransactionSession | null) => void): void
+    {
+        const session = TransactionScope.innermostActiveSession();
+
+        if (session === null)
+        {
+            change(null);
+
+            return;
+        }
+
+        const entryBefore = this.stagedSet.entryFor(stagedObject);
+        let entryAfter: StagedEntry | null = null;
+
+        RollbackJournal.forTransaction(session, this).record(() =>
+        {
+            this.stagedSet.revertEntry(stagedObject, entryAfter, entryBefore);
+        });
+
+        this.sweepAtCommit(session);
+        
+        change(session);
+
+        entryAfter = this.stagedSet.entryFor(stagedObject);
+    }
+
+    /**
+     * Registers, once per transaction, the listener that runs when its
+     * COMMIT is sent: what this scope staged or queued inside the
+     * transaction and no commit inside it took is dropped — a later
+     * commit must not write it outside the transaction it belongs to —
+     * and reported. A rollback drops the listener unrun, with the work.
+     */
+    private sweepAtCommit(session: TransactionSession): void
+    {
+        if (this.transactionsSweptAtCommit.has(session))
+        {
+            return;
+        }
+
+        session.registerCommitListener((outcome) =>
+        {
+            this.abandonWorkLeftIn(session, outcome);
+
+            return undefined;
+        });
+        this.transactionsSweptAtCommit.add(session);
+    }
+
+    private abandonWorkLeftIn(session: TransactionSession, outcome: TransactionCommitOutcome): void
+    {
+        if (this.ended)
+        {
+            return;
+        }
+
+        const droppedEntries = this.stagedSet.entriesStagedIn(session);
+
+        for (const droppedEntry of droppedEntries)
+        {
+            this.stagedSet.unstageEntry(droppedEntry);
+        }
+
+        const callbacksKept = this.pendingAfterCommitCallbacks.filter((queuedCallback) => queuedCallback.transactionSession !== session);
+        const droppedCallbackCount = this.pendingAfterCommitCallbacks.length - callbacksKept.length;
+
+        this.pendingAfterCommitCallbacks.splice(0, this.pendingAfterCommitCallbacks.length, ...callbacksKept);
+        TransactionEndReporter.report(session.connectionName, outcome, droppedEntries, droppedCallbackCount);
     }
 
     /**
@@ -374,7 +649,7 @@ export class UnitOfWorkState
      */
     public queueAfterCommit(callback: TransactionHook, surroundingSession: TransactionSession | null): void
     {
-        const queuedCallback: QueuedAfterCommitCallback = { callback: callback };
+        const queuedCallback: QueuedAfterCommitCallback = { callback: callback, transactionSession: surroundingSession };
 
         if (surroundingSession !== null)
         {
@@ -385,6 +660,7 @@ export class UnitOfWorkState
             {
                 this.withdrawAfterCommit(queuedCallback);
             });
+            this.sweepAtCommit(surroundingSession);
         }
 
         this.pendingAfterCommitCallbacks.push(queuedCallback);
@@ -465,12 +741,15 @@ export class UnitOfWorkState
      */
     public end(outcome: ScopeOutcome): void
     {
+        this.reporting = true;
+
         try
         {
             this.scopeEndReporter.report(this, outcome);
         }
         finally
         {
+            this.reporting = false;
             this.identityMap.clear();
             this.stagedSet.clear();
             this.pendingAfterCommitCallbacks.length = 0;

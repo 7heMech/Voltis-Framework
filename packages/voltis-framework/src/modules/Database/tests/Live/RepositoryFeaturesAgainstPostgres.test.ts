@@ -386,9 +386,14 @@ describe("versions and times as the server writes them", () => {
 
             return repository.persisted(article).id;
         });
-        const reread = await unitOfWork.inRequest(async () => await repository.findOrFail(articleId));
+        const reread = await unitOfWork.inRequest(async () =>
+        {
+            const article = await repository.findOrFail(articleId);
 
-        expect([reread.createdAt, reread.updatedAt, reread.version]).toEqual([FIRST_TIME, FIRST_TIME, 1]);
+            return [article.createdAt, article.updatedAt, article.version];
+        });
+
+        expect(reread).toEqual([FIRST_TIME, FIRST_TIME, 1]);
     });
 
     liveTest("updateOrCreate() of a stored row moves its version on by one in the ON CONFLICT arm, and stamps its update time", async () => {
@@ -402,9 +407,13 @@ describe("versions and times as the server writes them", () => {
         Clock.bind(new FrozenClock(FIRST_TIME));
 
         const upserted = await unitOfWork.inRequest(async () =>
-            await repository.updateOrCreate({ email: "ann@example.test" }, { name: "Ann Smith" }));
+        {
+            const subscriber = await repository.updateOrCreate({ email: "ann@example.test" }, { name: "Ann Smith" });
 
-        expect([upserted.name, upserted.version, upserted.updatedAt]).toEqual(["Ann Smith", 4, FIRST_TIME]);
+            return [subscriber.name, subscriber.version, subscriber.updatedAt];
+        });
+
+        expect(upserted).toEqual(["Ann Smith", 4, FIRST_TIME]);
         expect(await onlyRow("select name, version, created_at, updated_at from voltis_live_feature_subscribers")).toEqual({
             name: "Ann Smith",
             version: 4,
@@ -511,8 +520,18 @@ describe("requests that race", () => {
         await rival.execute({ text: "insert into voltis_live_feature_subscribers (email, name) values ('raced@example.test', 'Rival')", parameters: [] });
 
         const upserts = Promise.all([
-            unitOfWork.inRequest(async () => await repository.firstOrCreate({ email: "raced@example.test" }, { name: "First request" })),
-            unitOfWork.inRequest(async () => await repository.firstOrCreate({ email: "raced@example.test" }, { name: "Second request" })),
+            unitOfWork.inRequest(async () =>
+            {
+                const subscriber = await repository.firstOrCreate({ email: "raced@example.test" }, { name: "First request" });
+
+                return { id: subscriber.id, name: subscriber.name };
+            }),
+            unitOfWork.inRequest(async () =>
+            {
+                const subscriber = await repository.firstOrCreate({ email: "raced@example.test" }, { name: "Second request" });
+
+                return { id: subscriber.id, name: subscriber.name };
+            }),
         ]);
 
         // Both INSERTs wait on the rival's row before it commits.
@@ -684,9 +703,14 @@ describe("updateOrCreate()'s guard", () => {
         await unitOfWork.inRequest(async () => await repository.updateOrCreate({ slug: "first" }, {}));
         Clock.bind(new FrozenClock(SECOND_TIME));
 
-        const readBack = await unitOfWork.inRequest(async () => await repository.updateOrCreate({ slug: "first" }, {}));
+        const readBack = await unitOfWork.inRequest(async () =>
+        {
+            const topic = await repository.updateOrCreate({ slug: "first" }, {});
 
-        expect([readBack.version, readBack.createdAt, readBack.updatedAt]).toEqual([1, FIRST_TIME, FIRST_TIME]);
+            return [topic.version, topic.createdAt, topic.updatedAt];
+        });
+
+        expect(readBack).toEqual([1, FIRST_TIME, FIRST_TIME]);
         expect(await onlyRow("select version, updated_at from voltis_live_feature_topics")).toEqual({ version: 1, updated_at: FIRST_TIME });
     });
 });

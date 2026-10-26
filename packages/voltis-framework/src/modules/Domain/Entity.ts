@@ -1,6 +1,7 @@
 import { EntityIdentityNotAssignedError } from "@voltis/modules/Domain/Errors/EntityIdentityNotAssignedError";
 import { Identity } from "@voltis/modules/Domain/Identity";
 import { EntityIdentityProtocol } from "@voltis/modules/Domain/Internal/EntityIdentityProtocol";
+import { EntityOwnership } from "@voltis/modules/Domain/Internal/EntityOwnership";
 import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
 import type { IdentityAssignment } from "@voltis/modules/Domain/Types/IdentityAssignment";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
@@ -30,6 +31,14 @@ import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConst
  * An entity created with `Identity.pending()` has no id until the
  * database assigns one at its first commit, and `getId()` refuses to
  * answer before then rather than hand back a placeholder.
+ *
+ * An entity made inside a request belongs to that request: the object
+ * the constructor hands back is usable only there, and refuses a read
+ * or a write from another request, or after its own has ended, as
+ * every object a repository hands out does. A subclass's constructor
+ * and field initialisers go on from `super()` on that object, so its
+ * fields, JavaScript `#private` ones included, live on the request's
+ * own object.
  */
 export abstract class Entity<IdType extends EntityKey>
 {
@@ -38,6 +47,10 @@ export abstract class Entity<IdType extends EntityKey>
     protected constructor(identity: Identity<IdType>)
     {
         this.identity = identity;
+
+        // Handed back in place of `this`, so a subclass's constructor and
+        // field initialisers go on from here on the request's own object.
+        return EntityOwnership.claim(this);
     }
 
     /**

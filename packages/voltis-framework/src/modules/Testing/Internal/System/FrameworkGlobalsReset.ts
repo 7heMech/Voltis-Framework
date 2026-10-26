@@ -37,6 +37,8 @@ export function resetFrameworkGlobals(): void
     resetGlobalHashManager();
     resetGlobalEncryptionManager();
     resetGlobalDatabaseManager();
+    // Also resets the Domain module's entity-ownership seam, which the
+    // engine accessor binds with the engine.
     resetGlobalUnitOfWorkEngine();
     resetBoundClock();
     resetGlobalRuleRegistry();

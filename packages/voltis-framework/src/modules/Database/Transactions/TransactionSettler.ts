@@ -256,6 +256,7 @@ export class TransactionSettler
             if (commitFailure instanceof ConnectionLostError && session.wasTerminalStatementSent)
             {
                 session.dropRollbackListeners();
+                session.runCommitListeners("commit-lost");
                 await session.pool.release(session.pooledConnection);
                 log().channel("Database").warn(
                     `COMMIT on '${this.connectionName}' was interrupted by connection loss — the outcome is ` +
@@ -288,6 +289,7 @@ export class TransactionSettler
         }
 
         session.dropRollbackListeners();
+        session.runCommitListeners("committed");
         await session.pool.release(session.pooledConnection);
         this.logSettled(session, "committed", attemptContext);
         await AfterCommitHookRunner.run(session.drainAfterCommitHooks(), session.afterCommitHookFailureMode, this.connectionName);

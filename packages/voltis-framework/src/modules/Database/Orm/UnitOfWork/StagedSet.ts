@@ -2,6 +2,7 @@ import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/Pers
 import type { StagedEntry } from "@voltis/modules/Database/Orm/Types/StagedEntry";
 import type { StagedOperation } from "@voltis/modules/Database/Orm/Types/StagedOperation";
 import type { StagingPersistence } from "@voltis/modules/Database/Orm/Types/StagingPersistence";
+import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
 
 /**
  * One request scope's staged writes: each object with what the next
@@ -26,7 +27,9 @@ import type { StagingPersistence } from "@voltis/modules/Database/Orm/Types/Stag
  *   staged for it.
  *
  * An entry keeps its first position when its operation changes, so
- * staging order is the order objects were first staged in.
+ * staging order is the order objects were first staged in. Each entry
+ * records the transaction it was staged inside, `null` outside any,
+ * since the transaction owns what its work staged.
  */
 export class StagedSet
 {
@@ -58,7 +61,19 @@ export class StagedSet
         return [...this.entriesByObject.values()];
     }
 
-    public stage(stagedObject: object, binding: PersistenceBinding): void
+    /** The entry staged for an object, or `null` when it is not staged. */
+    public entryFor(stagedObject: object): StagedEntry | null
+    {
+        return this.entriesByObject.get(stagedObject) ?? null;
+    }
+
+    /** The entries staged inside `transactionSession`, in staging order. */
+    public entriesStagedIn(transactionSession: TransactionSession): readonly StagedEntry[]
+    {
+        return this.entries().filter((entry) => entry.transactionSession === transactionSession);
+    }
+
+    public stage(stagedObject: object, binding: PersistenceBinding, transactionSession: TransactionSession | null = null): void
     {
         // A fresh entry even when the object's save is already staged, so
         // a commit already running with the earlier entry leaves this one
@@ -66,29 +81,44 @@ export class StagedSet
         // keeps the object's first position.
         const operation = this.entriesByObject.get(stagedObject)?.operation === "restore" ? "restore" : "save";
 
-        this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: operation });
+        this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: operation, transactionSession: transactionSession });
     }
 
-    public remove(stagedObject: object, binding: PersistenceBinding, persistence: StagingPersistence): void
+    public remove(
+        stagedObject: object,
+        binding: PersistenceBinding,
+        persistence: StagingPersistence,
+        transactionSession: TransactionSession | null = null
+    ): void
     {
-        this.stageRemoval(stagedObject, binding, persistence, "remove");
+        this.stageRemoval(stagedObject, binding, persistence, "remove", transactionSession);
     }
 
-    public hardDelete(stagedObject: object, binding: PersistenceBinding, persistence: StagingPersistence): void
+    public hardDelete(
+        stagedObject: object,
+        binding: PersistenceBinding,
+        persistence: StagingPersistence,
+        transactionSession: TransactionSession | null = null
+    ): void
     {
-        this.stageRemoval(stagedObject, binding, persistence, "hard-delete");
+        this.stageRemoval(stagedObject, binding, persistence, "hard-delete", transactionSession);
     }
 
-    public restore(stagedObject: object, binding: PersistenceBinding, persistence: StagingPersistence): void
+    public restore(
+        stagedObject: object,
+        binding: PersistenceBinding,
+        persistence: StagingPersistence,
+        transactionSession: TransactionSession | null = null
+    ): void
     {
         if (persistence === "new")
         {
-            this.stage(stagedObject, binding);
+            this.stage(stagedObject, binding, transactionSession);
 
             return;
         }
 
-        this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: "restore" });
+        this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: "restore", transactionSession: transactionSession });
     }
 
     /**
@@ -113,6 +143,44 @@ export class StagedSet
         this.entriesByObject.delete(stagedObject);
     }
 
+    /**
+     * Takes one entry out, and only while it is the entry the object
+     * holds: an object staged again since holds a fresh entry, which
+     * stays — the way a commit clears exactly the entries it took.
+     */
+    public unstageEntry(entry: StagedEntry): void
+    {
+        if (this.entriesByObject.get(entry.stagedObject) === entry)
+        {
+            this.entriesByObject.delete(entry.stagedObject);
+        }
+    }
+
+    /**
+     * Puts back what an object held before a staging change, when a
+     * rollback undoes the work that made the change: the entry it held
+     * before, or nothing. Only while the object still holds the entry the
+     * change left (`entryAfter`, `null` when the change dropped its
+     * entry): an object staged again since holds a fresh entry, which
+     * stays.
+     */
+    public revertEntry(stagedObject: object, entryAfter: StagedEntry | null, entryBefore: StagedEntry | null): void
+    {
+        if ((this.entriesByObject.get(stagedObject) ?? null) !== entryAfter)
+        {
+            return;
+        }
+
+        if (entryBefore === null)
+        {
+            this.entriesByObject.delete(stagedObject);
+
+            return;
+        }
+
+        this.entriesByObject.set(stagedObject, entryBefore);
+    }
+
     public clear(): void
     {
         this.entriesByObject.clear();
@@ -122,7 +190,8 @@ export class StagedSet
         stagedObject: object,
         binding: PersistenceBinding,
         persistence: StagingPersistence,
-        operation: "remove" | "hard-delete"
+        operation: "remove" | "hard-delete",
+        transactionSession: TransactionSession | null
     ): void
     {
         if (persistence === "new")
@@ -138,6 +207,6 @@ export class StagedSet
             return;
         }
 
-        this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: operation });
+        this.entriesByObject.set(stagedObject, { stagedObject, binding, operation: operation, transactionSession: transactionSession });
     }
 }

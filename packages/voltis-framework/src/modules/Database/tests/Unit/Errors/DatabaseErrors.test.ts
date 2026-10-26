@@ -19,6 +19,7 @@ import { ImmutableColumnChangedError } from "@voltis/modules/Database/Errors/Imm
 import { ManualTransactionOpenError } from "@voltis/modules/Database/Errors/ManualTransactionOpenError";
 import { RelationIntegrityError } from "@voltis/modules/Database/Errors/RelationIntegrityError";
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
 import { RowNotPersistedError } from "@voltis/modules/Database/Errors/RowNotPersistedError";
 import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
 import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
@@ -258,6 +259,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         expectedCode: "database-repository-definition-invalid",
         construct: (options) =>
             new RepositoryDefinitionError("PostRepository", "the relation 'author' found no foreign key from 'posts' to 'users'", options),
+    },
+    {
+        className: "RequestOwnedObjectError",
+        errorClass: RequestOwnedObjectError,
+        expectedCode: "database-request-owned-object",
+        construct: (options) => new RequestOwnedObjectError("other-request", "orders", "Order", options),
     },
     {
         className: "RowNotPersistedError",

@@ -27,6 +27,38 @@ export class PersistedSubject
     }
 
     /**
+     * Describes an object a request owns, whose table may not be known
+     * yet: an entity created in the request and not tracked, or a row
+     * from `make()` before its commit.
+     */
+    public static describeOwned(tableName: string | null, entityName: string | null): string
+    {
+        if (tableName !== null)
+        {
+            return PersistedSubject.describe(tableName, entityName);
+        }
+
+        return entityName === null ? "an object" : `an entity of class '${entityName}'`;
+    }
+
+    /**
+     * The class name of an object that is not a plain object, read from
+     * its prototype rather than through the object, so a request-owned
+     * object answers it from any request; `null` for a plain object.
+     */
+    public static classNameOf(persistedObject: object): string | null
+    {
+        const prototype: unknown = Object.getPrototypeOf(persistedObject);
+
+        if (prototype === null || prototype === Object.prototype)
+        {
+            return null;
+        }
+
+        return readConstructorName((prototype as { constructor: unknown }).constructor);
+    }
+
+    /**
      * A table's name as messages print it: `schema.name` when it
      * declares a schema.
      */
@@ -38,7 +70,9 @@ export class PersistedSubject
     /**
      * The class name of an object an aggregate repository tracks, its
      * root or one of its parts, read in a way minification cannot
-     * mangle, or `null` for a row.
+     * mangle, or `null` for a row. Read from the prototype, never
+     * through the object, so a refusal of another request's entity can
+     * name it without the read the object itself would refuse.
      */
     public static entityNameOf(persistedObject: object, mapping: PersistenceMapping): string | null
     {
@@ -47,6 +81,6 @@ export class PersistedSubject
             return null;
         }
 
-        return readConstructorName(Reflect.get(persistedObject, "constructor"));
+        return readConstructorName((Object.getPrototypeOf(persistedObject) as { constructor: unknown } | null)?.constructor);
     }
 }

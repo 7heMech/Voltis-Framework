@@ -43,7 +43,16 @@ type UnitOfWorkScope =
  * work has tracked to its record — the state that owns it, its key as
  * loaded and its snapshot. Being process-wide is what lets it recognise
  * an object another request loaded, which it refuses to write; being
- * weakly keyed, a record goes with its object.
+ * weakly keyed, a record goes with its object. The objects themselves
+ * are each request's own: a state hands out proxies that refuse a read
+ * or a write from any other request's scope, or after their own has
+ * ended, so what one request put in a singleton yields nothing to
+ * another.
+ *
+ * A transaction owns what the work inside it stages and queues: a
+ * `commit()` inside it writes that work into it, a rollback drops what
+ * no commit took, and its COMMIT drops and reports the rest, so a
+ * later commit never writes it outside the transaction it belongs to.
  *
  * Outside any request scope (a module's `boot()`, the `serve` process,
  * a command declaring `runsInRequestScope = false`), there is no state
@@ -101,6 +110,22 @@ export class UnitOfWorkEngine
             case "frameless":
                 return new TrackedRead(operation, null);
         }
+    }
+
+    /**
+     * Hands `object` to the calling code's request: inside a live scope,
+     * the object comes back as that request's own — usable only there,
+     * refusing a read or a write from another request, or after its
+     * own has ended — which is how every row and entity the ORM hands
+     * out is held. Outside any scope, or once the scope has ended, the
+     * object comes back unchanged. `entityName` is the class name a
+     * refusal names, or `null` for a row.
+     */
+    public claim<ObjectType extends object>(object: ObjectType, entityName: string | null): ObjectType
+    {
+        const scope = this.resolveScope();
+
+        return scope.status === "live" ? scope.state.own(object, entityName) : object;
     }
 
     /**

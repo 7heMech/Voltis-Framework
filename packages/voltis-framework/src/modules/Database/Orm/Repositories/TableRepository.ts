@@ -76,7 +76,8 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
      * staged and committed; columns the database fills stay absent until
      * then, and `persisted(row)` hands the row back typed in full after.
      * A key the table does not write — a generated column, an unknown
-     * property — is a compile error.
+     * property — is a compile error. Inside a request the row is that
+     * request's own, usable only there, as a loaded row is.
      */
     public make<Values extends InferInsert<TableType>>(
         values: Values & { readonly [ColumnPropertyName in Exclude<keyof Values, keyof InferInsert<TableType>>]: never }
@@ -90,7 +91,7 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
             row[defaultedUuidKeyName] = Bun.randomUUIDv7();
         }
 
-        return row as NewRow<TableType, Values>;
+        return getGlobalUnitOfWorkEngine().claim(row, null) as NewRow<TableType, Values>;
     }
 
     /**

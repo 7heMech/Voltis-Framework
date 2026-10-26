@@ -5,6 +5,7 @@ import type { LoggerContract } from "@voltis/modules/Logging/Contracts/LoggerCon
 import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
 import { isFrameworkChannel } from "@voltis/modules/Logging/FrameworkChannels";
+import { LogContextCapture } from "@voltis/modules/Logging/LogContextCapture";
 import { LogLevel, logLevelName } from "@voltis/modules/Logging/LogLevel";
 import { LogQueue } from "@voltis/modules/Logging/LogQueue";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
@@ -397,7 +398,10 @@ export class Logger implements LoggerContract
             levelName: logLevelName(level),
             channel: channelName,
             message: message,
-            context: context ?? {},
+            // Captured now: the queue formats the record later, and a
+            // value changed or a request-owned object read by then would
+            // show the wrong thing, or refuse the read.
+            context: LogContextCapture.capture(context ?? {}),
             timestamp: Clock.now(),
             extra: {},
         };

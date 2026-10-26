@@ -1,0 +1,57 @@
+import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import type { RequestOwnedObjectReason } from "@voltis/modules/Database/Types/RequestOwnedObjectReason";
+
+/**
+ * An object the ORM handed out — a row or an entity a repository
+ * loaded, a row from `make()`, an entity created inside a request —
+ * was read or written outside the request that owns it: from another
+ * request's scope (`other-request`), typically through a singleton
+ * field or a cache the first request put it in, or after its own
+ * request had ended (`request-ended`), from a timer or a promise that
+ * outlived it. The object refuses at the property, before any value
+ * leaves it, so one request's data never reaches another's response.
+ * Names the object's class and table, never a value.
+ */
+export class RequestOwnedObjectError extends DatabaseError
+{
+    public static override readonly displayName: string = "RequestOwnedObjectError";
+
+    public override readonly code = "database-request-owned-object" as const;
+    public readonly reason: RequestOwnedObjectReason;
+
+    /** The table the object is tracked under, or `null` for one not tracked yet. */
+    public readonly tableName: string | null;
+
+    /** The entity's class name, or `null` for a row. */
+    public readonly entityName: string | null;
+
+    public constructor(
+        reason: RequestOwnedObjectReason,
+        tableName: string | null,
+        entityName: string | null,
+        options?: { cause?: unknown }
+    )
+    {
+        super(RequestOwnedObjectError.messageFor(reason, PersistedSubject.describeOwned(tableName, entityName)), options);
+        this.name = "RequestOwnedObjectError";
+        this.reason = reason;
+        this.tableName = tableName;
+        this.entityName = entityName;
+    }
+
+    private static messageFor(reason: RequestOwnedObjectReason, subject: string): string
+    {
+        switch (reason)
+        {
+            case "other-request":
+                return `${subject} belongs to the request that loaded it, and this is another request: an object ` +
+                    `the ORM hands out is usable only in its own request. Find it again in this request, and keep ` +
+                    `per-request objects out of singletons and caches.`;
+            case "request-ended":
+                return `${subject} belongs to a request that has ended: an object the ORM hands out is usable only ` +
+                    `in its own request, and never after it. Copy what you need while the request runs, or find it ` +
+                    `again in the request that needs it.`;
+        }
+    }
+}

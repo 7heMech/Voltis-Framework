@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
 import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
 import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
 import { db } from "@voltis/modules/Database/Helpers/db";
@@ -365,7 +366,7 @@ describe("out-of-band work through container.runInScope() ends its scope with th
         expect(await stagedButUncommittedReports(transport)).toEqual([]);
     });
 
-    test("a callback queued inside transactional() after its last commit never runs — the transaction's COMMIT does not take it — and is reported when the work completes", async () => {
+    test("a callback queued inside transactional() after its last commit never runs: the transaction's COMMIT drops it and reports it, so the scope's end has nothing left to report", async () => {
         const { database, transport } = bindDatabaseCapturingLogs();
         const ranCallbacks: string[] = [];
 
@@ -382,10 +383,14 @@ describe("out-of-band work through container.runInScope() ends its scope with th
                 });
             });
         });
+        await flushTestLogger();
 
         expect(database.writeStatements().length).toBe(1);
         expect(ranCallbacks).toEqual([]);
-        expect(await waitingCallbackReports(transport)).toEqual([{ waitingCallbackCount: 1 }]);
+        expect(transport.records().filter((record) => "droppedCallbackCount" in (record.context ?? {})).map((record) => record.context)).toEqual([
+            { connection: "primary", droppedCallbackCount: 1 },
+        ]);
+        expect(await waitingCallbackReports(transport)).toEqual([]);
     });
 
     test("a callback a commit follows runs once, and nothing is reported", async () => {
@@ -772,7 +777,10 @@ describe("after the scope a call belongs to has ended", () => {
 
             const loadRefusal = await FailureCapture.rejection(async () => await repository.load(ticket, repository.relations.agent), UnitOfWorkUnavailableError);
 
-            expect(Object.hasOwn(ticket, "agent")).toBe(false);
+            // The ticket belongs to the scope that just ended, so it answers
+            // nothing now — not even whether a relation was attached, which
+            // the refusal above, made before any attaching, rules out.
+            expect(FailureCapture.thrown(() => Object.hasOwn(ticket, "agent"), RequestOwnedObjectError).reason).toBe("request-ended");
 
             return loadRefusal;
         }, { store: store });

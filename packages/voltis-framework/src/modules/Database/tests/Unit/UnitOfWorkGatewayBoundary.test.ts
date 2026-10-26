@@ -32,12 +32,24 @@ const BASE_PATHS = [
     "Http/Middleware/Middleware.ts",
 ];
 
-/** Every file outside the Container module the gateway may load, itself included: each was checked to lead nowhere else. */
+/**
+ * Every file outside the Container module the gateway may load, itself
+ * included: each was checked to lead nowhere else. The engine's slot
+ * binds the Domain module's entity-ownership seam with the engine, so
+ * the bridge and the Domain internals it reaches load with it; Domain
+ * imports nothing from the modules the bases live in.
+ */
 const GATEWAY_DATABASE_CLOSURE = [
     "Database/Errors/DatabaseError.ts",
     "Database/Errors/UnitOfWorkUnavailableError.ts",
     "Database/Internal/GlobalUnitOfWorkEngineAccessor.ts",
+    "Database/Orm/Internal/DomainBridge.ts",
+    "Database/Orm/Internal/PersistedSubject.ts",
     "Database/Orm/UnitOfWork/UnitOfWorkGateway.ts",
+    "Domain/Internal/EntityIdentityProtocol.ts",
+    "Domain/Internal/EntityOwnership.ts",
+    "Domain/Internal/StructuralEquality.ts",
+    "ExceptionHandling/readConstructorName.ts",
 ];
 
 const ENGINE_SPECIFIERS = [

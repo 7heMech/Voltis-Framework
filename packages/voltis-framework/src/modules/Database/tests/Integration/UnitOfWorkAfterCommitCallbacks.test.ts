@@ -245,8 +245,8 @@ describe("unit-of-work afterCommit() callbacks around a commit that writes", () 
         expect(seenKeys).toEqual([101]);
     });
 
-    test("inside a transaction, a commit hands the callbacks waiting for it to the transaction, whose COMMIT runs them, and one queued after it waits for the next commit", async () => {
-        const { database } = bindOrmDatabase();
+    test("inside a transaction, a commit hands the callbacks waiting for it to the transaction, whose COMMIT runs them; one queued after it belongs to the transaction too, so the COMMIT drops it, reported, and no later commit runs it", async () => {
+        const { database, transport } = bindOrmDatabase();
         const repository = new NoteRepository();
         const ranCallbacks: string[] = [];
         const lastStatementBeforeEach: (string | undefined)[] = [];
@@ -268,7 +268,6 @@ describe("unit-of-work afterCommit() callbacks around a commit that writes", () 
                 database.engine.afterCommit(() =>
                 {
                     ranCallbacks.push("queued after the commit");
-                    lastStatementBeforeEach.push(statementTextsOf(database).at(-1));
                 });
             });
 
@@ -276,9 +275,13 @@ describe("unit-of-work afterCommit() callbacks around a commit that writes", () 
 
             await database.engine.commit();
         });
+        await log().flush();
 
-        expect(ranCallbacks).toEqual(["queued before the commit", "queued after the commit"]);
-        expect(lastStatementBeforeEach).toEqual(["commit", "commit"]);
+        expect(ranCallbacks).toEqual(["queued before the commit"]);
+        expect(lastStatementBeforeEach).toEqual(["commit"]);
+        expect(transport.records().filter((record) => record.level === LogLevel.WARN).map((record) => record.context)).toEqual([
+            { connection: "primary", droppedCallbackCount: 1 },
+        ]);
     });
 
     test("inside a transaction, a commit with nothing to write hands its callbacks to the transaction: its COMMIT runs them, and a rollback drops them", async () => {

@@ -22,6 +22,7 @@ import type { SavepointScopeWork } from "@voltis/modules/Database/Types/Savepoin
 import type { StatementDescription } from "@voltis/modules/Database/Query/Execution/Types/StatementDescription";
 import type { TransactionBeginModes } from "@voltis/modules/Database/Types/TransactionBeginModes";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
+import type { TransactionCommitListener, TransactionCommitOutcome } from "@voltis/modules/Database/Types/TransactionCommitListener";
 import type { TransactionRollbackListener } from "@voltis/modules/Database/Types/TransactionRollbackListener";
 import type { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
 import type { TransactionStatementContext } from "@voltis/modules/Database/Types/TransactionStatementContext";
@@ -135,6 +136,11 @@ export class TransactionSession
     private readonly afterCommitHooks: ScopedRegistration<TransactionHook>[] = [];
     private readonly afterRollbackHooks: ScopedRegistration<TransactionHook>[] = [];
     private readonly rollbackListeners: ScopedRegistration<TransactionRollbackListener>[] = [];
+
+    // Transaction-level, never tagged with a scope: a commit listener
+    // settles state built across the whole transaction, and only the
+    // transaction's own end runs or drops it.
+    private readonly commitListeners: TransactionCommitListener[] = [];
 
     public constructor(dependencies: TransactionSessionDependencies)
     {
@@ -971,15 +977,68 @@ export class TransactionSession
 
     /**
      * The transaction rolled back: run every listener, newest first,
-     * and empty the journal. Returns how many ran.
+     * and empty the journal. The commit listeners are dropped unrun,
+     * since the COMMIT they wait for never comes. Returns how many
+     * rollback listeners ran.
      */
     public runAllRollbackListeners(): number
     {
         const allListeners = this.rollbackListeners.splice(0);
 
+        this.commitListeners.length = 0;
         this.runRollbackListeners(allListeners.map((registration) => registration.registered), "the transaction");
 
         return allListeners.length;
+    }
+
+    /**
+     * Register a listener that settles in-memory state built across
+     * this transaction's work once its COMMIT is sent — acknowledged,
+     * or lost with the connection — which is when work left inside the
+     * transaction can go nowhere. Transaction-level: a savepoint scope's
+     * rollback leaves it in place, the transaction's own rollback drops
+     * it unrun. Refused once settlement has begun, when nothing would
+     * ever run it. The unit of work registers one per transaction it
+     * stages inside, to drop and report what no commit inside took.
+     */
+    public registerCommitListener(listener: TransactionCommitListener): void
+    {
+        this.assertNotSettledForRegistration();
+        this.commitListeners.push(listener);
+    }
+
+    /**
+     * The COMMIT was sent: run every commit listener, in registration
+     * order, and empty the list. A listener that throws is logged and
+     * the rest still run, as a rollback listener's failure is. Returns
+     * how many ran.
+     */
+    public runCommitListeners(outcome: TransactionCommitOutcome): number
+    {
+        const listeners = this.commitListeners.splice(0);
+
+        for (const listener of listeners)
+        {
+            try
+            {
+                listener(outcome);
+            }
+            catch (listenerFailure)
+            {
+                log().channel("Database").error(
+                    `A commit listener on '${this.connectionName}' failed while settling in-memory state for the ` +
+                    `transaction's COMMIT — the remaining listeners still run; the state it covered may no longer ` +
+                    `match the database.`,
+                    {
+                        connection: this.connectionName,
+                        outcome: outcome,
+                        error: listenerFailure instanceof Error ? listenerFailure.message : String(listenerFailure),
+                    }
+                );
+            }
+        }
+
+        return listeners.length;
     }
 
     /**

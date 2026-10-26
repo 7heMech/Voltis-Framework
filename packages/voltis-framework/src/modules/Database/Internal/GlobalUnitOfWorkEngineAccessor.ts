@@ -1,4 +1,6 @@
 import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
+import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import type { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
 
 /**
@@ -14,6 +16,11 @@ import type { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/U
  * names. No lazy-init fallback: the engine needs the validated
  * `database.orm` settings, so a read before `DatabaseFrameworkModule`
  * binds it fails loud.
+ *
+ * Binding the engine also binds the Domain module's entity-ownership
+ * seam to it, so an entity constructed inside a request is claimed by
+ * that request's unit of work; resetting the engine resets the seam,
+ * so `FrameworkGlobalsReset` covers both through this one reset.
  */
 const unitOfWorkEngineSlot = new GlobalServiceSlot<UnitOfWorkEngine>({
     slotKey: "voltis.framework.GlobalUnitOfWorkEngineAccessor.slot",
@@ -27,6 +34,7 @@ const unitOfWorkEngineSlot = new GlobalServiceSlot<UnitOfWorkEngine>({
 export function setGlobalUnitOfWorkEngine(unitOfWorkEngine: UnitOfWorkEngine): void
 {
     unitOfWorkEngineSlot.bind(unitOfWorkEngine);
+    DomainBridge.bindEntityOwnership((entity) => unitOfWorkEngine.claim(entity, PersistedSubject.classNameOf(entity)));
 }
 
 export function getGlobalUnitOfWorkEngine(): UnitOfWorkEngine
@@ -42,4 +50,5 @@ export function hasGlobalUnitOfWorkEngine(): boolean
 export function resetGlobalUnitOfWorkEngine(): void
 {
     unitOfWorkEngineSlot.reset();
+    DomainBridge.resetEntityOwnership();
 }

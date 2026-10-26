@@ -258,7 +258,7 @@ describe("LiveDatabaseHarness against voltis_test", () => {
 
         try
         {
-            const note = await unitOfWork.inRequest(async () =>
+            const noteId = await unitOfWork.inRequest(async () =>
             {
                 const made = repository.make({ body: "committed live" });
 
@@ -269,11 +269,11 @@ describe("LiveDatabaseHarness against voltis_test", () => {
                 // commit is the case's, idle in its pool until release.
                 expect(await backendCount(harness, applicationName)).toBe(1);
 
-                return repository.persisted(made);
+                return repository.persisted(made).id;
             });
 
             expect((await harness.adminExecute(`select id, body from ${harness.schemaName}.voltis_live_binding_notes`)).rows).toEqual([
-                { id: String(note.id), body: "committed live" },
+                { id: String(noteId), body: "committed live" },
             ]);
         }
         finally

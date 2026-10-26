@@ -163,10 +163,16 @@ describe("table repositories against voltis_test", () => {
             return found;
         });
 
-        const reread = await unitOfWork.inRequest(async () => await repository.findOrFail(noteId));
+        // The next request's object is its own: read inside that request,
+        // since the first request's object answers nothing once it ended.
+        const reread = await unitOfWork.inRequest(async () =>
+        {
+            const found = await repository.findOrFail(noteId);
 
-        expect(reread).not.toBe(firstObject);
-        expect(reread.body).toBe("second draft");
+            return { isFirstObject: found === firstObject, body: found.body };
+        });
+
+        expect(reread).toEqual({ isFirstObject: false, body: "second draft" });
         expect((await harness.adminExecute("select body from voltis_live_repo_notes where id = $1", [noteId])).rows).toEqual([{ body: "second draft" }]);
     });
 

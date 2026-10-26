@@ -1076,6 +1076,120 @@ describe("TransactionSession", () => {
         });
     });
 
+    describe("commit listeners settle state built across the whole transaction", () => {
+        test("run in registration order once the COMMIT is sent, told whether it was acknowledged or lost, and run at most once", () => {
+            const harness = buildSessionHarness();
+            const runs: string[] = [];
+
+            harness.session.registerCommitListener((outcome) =>
+            {
+                runs.push(`first: ${outcome}`);
+
+                return undefined;
+            });
+            harness.session.registerCommitListener((outcome) =>
+            {
+                runs.push(`second: ${outcome}`);
+
+                return undefined;
+            });
+
+            expect(harness.session.runCommitListeners("committed")).toBe(2);
+            expect(harness.session.runCommitListeners("committed")).toBe(0);
+            expect(runs).toEqual(["first: committed", "second: committed"]);
+
+            harness.session.registerCommitListener((outcome) =>
+            {
+                runs.push(`third: ${outcome}`);
+
+                return undefined;
+            });
+
+            expect(harness.session.runCommitListeners("commit-lost")).toBe(1);
+            expect(runs.at(-1)).toBe("third: commit-lost");
+        });
+
+        test("are transaction-level: a savepoint scope's rollback leaves them in place, the transaction's own rollback drops them unrun", () => {
+            const harness = buildSessionHarness();
+            const runs: string[] = [];
+            const scope = harness.session.openSavepointScope();
+
+            SavepointScopeContext.run(harness.session, scope, () =>
+            {
+                harness.session.registerCommitListener(() =>
+                {
+                    runs.push("registered inside the scope");
+
+                    return undefined;
+                });
+            });
+
+            expect(harness.session.runRollbackListenersRegisteredIn(scope)).toBe(0);
+            harness.session.closeSavepointScope(scope, "rolled back");
+
+            expect(harness.session.runCommitListeners("committed")).toBe(1);
+            expect(runs).toEqual(["registered inside the scope"]);
+
+            harness.session.registerCommitListener(() =>
+            {
+                runs.push("never: the transaction rolled back");
+
+                return undefined;
+            });
+            harness.session.runAllRollbackListeners();
+
+            expect(harness.session.runCommitListeners("committed")).toBe(0);
+            expect(runs).toEqual(["registered inside the scope"]);
+        });
+
+        test("a listener that throws is logged at ERROR naming the connection and outcome, and the rest still run", async () => {
+            const transport = captureLogs();
+            const harness = buildSessionHarness();
+            const runs: string[] = [];
+
+            harness.session.registerCommitListener(() =>
+            {
+                throw new Error("the listener's own failure");
+            });
+            harness.session.registerCommitListener(() =>
+            {
+                runs.push("after the failing one");
+
+                return undefined;
+            });
+
+            expect(harness.session.runCommitListeners("committed")).toBe(2);
+            expect(runs).toEqual(["after the failing one"]);
+
+            await log().flush();
+
+            const failures = transport.records().filter((record) => record.level === LogLevel.ERROR);
+
+            expect(failures).toHaveLength(1);
+            expect(failures[0]?.message).toContain("A commit listener on 'session-unit' failed while settling in-memory state for the transaction's COMMIT");
+            expect(failures[0]?.context).toEqual({ connection: "session-unit", outcome: "committed", error: "the listener's own failure" });
+        });
+
+        test("registration is refused once settlement has begun, when nothing would ever run it", async () => {
+            const harness = buildSessionHarness();
+
+            await harness.session.settleWith(statement("commit"), "committed");
+
+            let refusal: unknown = null;
+
+            try
+            {
+                harness.session.registerCommitListener(() => undefined);
+            }
+            catch (thrown)
+            {
+                refusal = thrown;
+            }
+
+            expect(refusal).toBeInstanceOf(TransactionSettledError);
+        });
+    });
+
     describe("COMMIT on a connection that is already gone", () => {
         test("a connection the driver declared dead never receives the COMMIT — the transaction rolled back with its session", async () => {
             // Regression: the COMMIT was once sent anyway, failed as a

@@ -22,6 +22,7 @@ const DOMAIN_INTERNAL_PREFIX = "@voltis/modules/Domain/Internal/";
 /** Each was checked to have no runtime path back into the Database module; the path test below keeps it so. */
 const BRIDGE_RUNTIME_DOMAIN_IMPORTS = [
     "@voltis/modules/Domain/Internal/EntityIdentityProtocol",
+    "@voltis/modules/Domain/Internal/EntityOwnership",
     "@voltis/modules/Domain/Internal/StructuralEquality",
 ];
 

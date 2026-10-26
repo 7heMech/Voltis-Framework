@@ -1,20 +1,38 @@
 import { EntityIdentityProtocol } from "@voltis/modules/Domain/Internal/EntityIdentityProtocol";
+import { EntityOwnership } from "@voltis/modules/Domain/Internal/EntityOwnership";
 import { StructuralEquality } from "@voltis/modules/Domain/Internal/StructuralEquality";
+import type { EntityClaim } from "@voltis/modules/Domain/Internal/EntityOwnership";
 import type { EntityIdentityCarrier } from "@voltis/modules/Domain/Types/EntityIdentityCarrier";
 import type { EntityKey } from "@voltis/modules/Domain/Types/EntityKey";
 import type { IdentityAssignment } from "@voltis/modules/Domain/Types/IdentityAssignment";
 
 /**
  * The one place the Database module reaches into the Domain module's
- * internals: value equality, which decides whether a column changed,
- * and the identity protocol, which assigns a database-generated id to
- * an inserted entity and returns it to pending when the insert is
- * undone. Every ORM class goes through here, so the coupling stays one
- * file wide.
+ * internals: value equality, which decides whether a column changed;
+ * the identity protocol, which assigns a database-generated id to an
+ * inserted entity and returns it to pending when the insert is undone;
+ * and the ownership seam, through which an entity constructed inside a
+ * request becomes that request's own. Every ORM class goes through
+ * here, so the coupling stays one file wide.
  */
 export class DomainBridge
 {
     public static readonly displayName: string = "DomainBridge";
+
+    /**
+     * Binds how an entity is claimed by the request it is constructed
+     * in: the unit-of-work engine's claim, bound with the engine and
+     * reset with it.
+     */
+    public static bindEntityOwnership(claim: EntityClaim): void
+    {
+        EntityOwnership.bind(claim);
+    }
+
+    public static resetEntityOwnership(): void
+    {
+        EntityOwnership.reset();
+    }
 
     /**
      * Whether two column values are equal by value, as value objects and
