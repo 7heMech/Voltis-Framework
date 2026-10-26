@@ -651,7 +651,7 @@ describe("Streamed responses and the request scope (integration)", () =>
         expect(recorder.disposedOutcomes).toEqual([{ outcome: "completed" }]);
     });
 
-    test("a settled stream leaves its request-scoped instances collectable — no framework reference outlives the disposed store", async () =>
+    test("settled streams leave their request-scoped instances collectable — no framework reference outlives a disposed store", async () =>
     {
         // The leak-relevant invariant behind dispose-at-settlement: the
         // request's scoped instances are held ONLY through the request's
@@ -659,18 +659,35 @@ describe("Streamed responses and the request scope (integration)", () =>
         // nothing framework-side — the frame the engine captured, the
         // broker's release listeners, the kernel, the container or the
         // response still in hand — may retain them. The last three are
-        // held through the collections below, and the session is
-        // observed through a WeakRef alone: if it survives them, the
-        // streamed path is holding a reference it must not, and
-        // per-request memory would accumulate for the life of the server.
-        const settledRequest = await streamOneRequestReadingItsSession();
+        // held through the collections below, and each session is
+        // observed through a WeakRef alone: a session that survives them
+        // is held by the streamed path, and per-request memory would
+        // accumulate for the life of the server.
+        //
+        // The requests repeat and every one but the last is asked about,
+        // since the runtime may still hold what the most recent request
+        // touched; a reference the streamed path kept to each request's
+        // state would hold every one of them.
+        const settledRequests: SettledStreamedRequest[] = [];
 
-        expect(await GarbageCollectionProbe.collects(settledRequest.sessionReference)).toBe(true);
+        const stillHeld = await GarbageCollectionProbe.earlierRunsStillHeld(async () =>
+        {
+            const settledRequest = await streamOneRequestReadingItsSession();
+
+            settledRequests.push(settledRequest);
+
+            return settledRequest.sessionReference;
+        });
+
+        expect(stillHeld).toEqual([]);
 
         // Read after the collections, so each of them ran with all three still held.
-        expect(settledRequest.response.status).toBe(HttpStatus.OK);
-        expect(settledRequest.kernel).toBeDefined();
-        expect(settledRequest.container).toBeDefined();
+        for (const settledRequest of settledRequests)
+        {
+            expect(settledRequest.response.status).toBe(HttpStatus.OK);
+            expect(settledRequest.kernel).toBeDefined();
+            expect(settledRequest.container).toBeDefined();
+        }
     }, 15_000);
 
     test("a buffered response keeps the immediate at-return disposal — deferral is only for pending streams", async () =>

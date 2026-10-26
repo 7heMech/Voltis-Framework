@@ -242,6 +242,15 @@ New test infrastructure is welcome, but the first move is always to look for wha
 - **Shared infrastructure carries its own unit test**, the way `tests/Feature/Support/SubprocessApp.test.ts` covers `SubprocessApp`.
 - **One fake database.** A suite that needs a `DatabaseManager` without a server builds it with `FakeDatabase` (`Testing/Internal/Database/`): the container, request state, config tree and fake driver wired once, every statement recorded with its connection, side and place in the open order, and a test's own scripts always beating the fake's answering layer. The validation rules run on its `FakeRuleDatabase` layer and the ORM suites on its `FakeOrmDatabase` layer, and the live tier's `withLiveManager` shares its wiring (`DatabaseManagerTestWiring`). A suite builds a manager by hand only when the manager's construction is what it tests, and says why.
 
+### Proving something is collectable — `GarbageCollectionProbe`
+
+A test that proves nothing keeps an object — a request's instances, a tracked row, a disposed store's contents — holds it only through a `WeakRef` and asks `GarbageCollectionProbe` (`Testing/Internal/Assertions/`), never a hand-rolled `Bun.gc()` loop. The runtime itself keeps recently used objects alive for a while: the collector's conservative stack scan keeps what the most recent work touched until later work of the same shape writes over it, and a JIT compilation in progress keeps the values it has seen until it ends. So:
+
+- **Repeat the work and ask about every run but the last**, through `earlierRunsStillHeld()`. A leak holds every run's objects and fails; a case asking about the only run can fail though nothing leaks, as the streamed-request collection case once did, in most macOS runs of the Http tree.
+- **Hold to the end of the case whatever a leak would go through** — the kernel, the store, the engine, the registry — so the object can go only if that holder let go of it, and read it after the probe.
+- **Give the case an explicit timeout above the probe's window** (ten seconds by default), so a leak fails on its assertion, not on the runner's timeout.
+- **A heap snapshot is no substitute.** Bun's snapshots record no edge for a value held in a `Map` or a `Set`, so a leak through one would read as nothing holding the object.
+
 ## Test file design
 
 - One test file per meaningful component or topic

@@ -11,7 +11,9 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { GarbageCollectionProbe } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
+import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
 import type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
 import type { FakeOrmDatabaseOptions } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
@@ -22,10 +24,15 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
  * walk drops each batch from the identity map — its rows, and the rows
  * their relations loaded — before it reads the next, while an object
  * the request held before the walk, or one it staged, is kept, and an
- * object the app keeps from a released batch keeps its record; and the
+ * object the app keeps from a released batch keeps its record, while a
+ * released row the app does not keep can be collected; once a request
+ * has ended, nothing the unit of work keeps holds what it tracked, since
+ * the engine every request shares keeps each record weakly; and the
  * tracking warning fires once per scope, in every environment, when the
  * identity map passes its threshold.
  */
+
+const slowTest = test.skipIf(slowTestsEnabled() === false);
 
 const users = table("users", { id: idPrimaryKey(), name: text() });
 const posts = table("posts", { id: idPrimaryKey(), title: text(), authorId: foreignId((): ReferencedColumn => users.id) });
@@ -82,6 +89,43 @@ async function statementsDuring(database: FakeOrmDatabase, work: () => Promise<u
     await work();
 
     return database.statements().length - statementsBefore;
+}
+
+/**
+ * Walks the users one at a time and hands back a weak reference to each
+ * batch's row, keeping nothing else of the walk: once it returns, only
+ * the unit of work, if anything, can hold those rows.
+ */
+async function walkKeepingEachRowWeakly(repository: UserRepository): Promise<readonly WeakRef<object>[]>
+{
+    const rowReferences: WeakRef<object>[] = [];
+
+    for await (const batch of repository.query().chunk(1))
+    {
+        rowReferences.push(new WeakRef(batch[0] as object));
+    }
+
+    return rowReferences;
+}
+
+/**
+ * Runs a request that renames ann, for the `run`th time, and commits it,
+ * and hands back a weak reference to her row, keeping nothing else of
+ * the request: once it returns, only the unit of work, if anything, can
+ * hold the row.
+ */
+async function commitAnEditInAnEndedRequest(database: FakeOrmDatabase, repository: UserRepository, run: number): Promise<WeakRef<object>>
+{
+    return await runInEndingTestRequestScope(async () =>
+    {
+        const ann = await repository.findOrFail(1);
+
+        ann.name = `anna ${run}`;
+        repository.stage(ann);
+        await database.engine.commit();
+
+        return new WeakRef(ann);
+    });
 }
 
 /** The tracking warnings logged so far. */
@@ -239,6 +283,30 @@ describe("a chunk() walk", () => {
         });
     });
 
+    // Behind the slow gate: in a run of the module's suites the JIT is
+    // often still compiling code the walk ran when it ends, holding rows
+    // it has seen, and the probe waits the compilation out, about two
+    // seconds.
+    slowTest("lets go of released rows the app does not keep: they are collectable before the request ends, so a long walk's memory stays flat", async () => {
+        bindStoredRows();
+        const repository = new UserRepository();
+
+        // Releasing a batch drops it from the identity map; what lets its
+        // rows be collected while the request still runs is that nothing
+        // else the unit of work keeps holds them — the engine's registry
+        // keys each record weakly. Were either to hold them, a walk over
+        // a whole table would keep the whole table in memory. The last
+        // batch is not asked about, since the runtime may still hold what
+        // the most recent work touched.
+        await runInTestRequestScope(async () =>
+        {
+            const rowReferences = await walkKeepingEachRowWeakly(repository);
+
+            expect(rowReferences).toHaveLength(4);
+            expect(await GarbageCollectionProbe.stillHeld(rowReferences.slice(0, -1))).toEqual([]);
+        });
+    }, 15_000);
+
     test("the callback form releases each batch once its callback returns", async () => {
         const database = bindStoredRows();
         const repository = new UserRepository();
@@ -258,6 +326,26 @@ describe("a chunk() walk", () => {
             expect(found).not.toBe(firstUsers[0]);
         });
     });
+});
+
+describe("once a request has ended", () => {
+    test("the unit of work holds nothing it tracked: committed rows the app lets go of are collectable, since the engine every request shares keeps each record weakly", async () => {
+        const database = bindStoredRows();
+        const repository = new UserRepository();
+
+        // The engine is bound for the whole case, as an application binds
+        // it for the life of the process, and every request shares it. Its
+        // registry is a WeakMap so that a record lives only as long as its
+        // object: a strong map would keep every row every request ever
+        // read, with a copy of its cells, until the process exits — memory
+        // that grows with traffic while everything else behaves the same.
+        // The requests repeat, and the last is not asked about, since the
+        // runtime may still hold what the most recent work touched.
+        const stillHeld = await GarbageCollectionProbe.earlierRunsStillHeld((run) => commitAnEditInAnEndedRequest(database, repository, run));
+
+        expect(database.writeStatements()).toEqual(new Array(5).fill('update "users" set "name" = $1 where "users"."id" = $2'));
+        expect(stillHeld).toEqual([]);
+    }, 15_000);
 });
 
 describe("the tracking warning", () => {

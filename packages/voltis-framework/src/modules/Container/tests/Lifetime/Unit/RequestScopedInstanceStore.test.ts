@@ -1,9 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
+import { GarbageCollectionProbe } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
 
 const COMPLETED_OUTCOME: ScopeOutcome = { outcome: "completed" };
 const THREW_OUTCOME: ScopeOutcome = { outcome: "failed", reason: "threw" };
+
+/**
+ * Stores an instance only `store` holds, built in a frame that is gone
+ * once this returns, and hands back a weak reference to it.
+ */
+function storeAnInstanceOnlyTheStoreHolds(store: RequestScopedInstanceStore): WeakRef<object>
+{
+    const instance = { marker: "scoped", payload: new Array(1_000).fill("request data") };
+
+    store.set("Temporary", instance);
+
+    return new WeakRef(instance);
+}
 
 describe("RequestScopedInstanceStore", () => {
     describe("basic usage before dispose", () => {
@@ -32,16 +46,36 @@ describe("RequestScopedInstanceStore", () => {
     });
 
     describe("dispose semantics", () => {
-        test("dispose clears stored entries so a fresh store behaviour cannot leak", () => {
-            const store = new RequestScopedInstanceStore();
-            store.set("Temporary", { marker: "scoped" });
+        test("dispose lets go of every instance, so a store something keeps past its request keeps nothing of it", async () => {
+            // A disposed store can outlive its request, held by a frame a
+            // stream or a timer captured; disposal clearing the store is
+            // what keeps the request's instances from living as long. Each
+            // store is held to the end of the case, so its instance can go
+            // only if disposal let go of it. The work repeats, and the last
+            // run is not asked about, since the runtime may still hold
+            // what the most recent work touched.
+            const disposedStores: RequestScopedInstanceStore[] = [];
 
-            store.dispose(COMPLETED_OUTCOME);
+            const stillHeld = await GarbageCollectionProbe.earlierRunsStillHeld(() =>
+            {
+                const store = new RequestScopedInstanceStore();
+                const instance = storeAnInstanceOnlyTheStoreHolds(store);
 
-            expect(() => store.has("Temporary")).toThrow(
-                "Cannot use a request-scoped instance store after it has been disposed."
-            );
-        });
+                store.dispose(COMPLETED_OUTCOME);
+                disposedStores.push(store);
+
+                return instance;
+            });
+
+            expect(stillHeld).toEqual([]);
+
+            for (const store of disposedStores)
+            {
+                expect(() => store.has("Temporary")).toThrow(
+                    "Cannot use a request-scoped instance store after it has been disposed."
+                );
+            }
+        }, 15_000);
 
         test("get on a disposed store throws with a clear message", () => {
             const store = new RequestScopedInstanceStore();
