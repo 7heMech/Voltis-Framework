@@ -134,7 +134,9 @@ class FailingScopeEndReporter extends ScopeEndReporter
 /** A fresh scope's state over `registry`, which states of other scopes may share, as every request shares the engine's. */
 function stateOf(registry: PersistenceRegistry = new PersistenceRegistry(), reporter: ScopeEndReporter = new RecordingScopeEndReporter()): UnitOfWorkState
 {
-    return UnitOfWorkState.forStore(new RequestScopedInstanceStore(), registry, reporter, settings);
+    const store = new RequestScopedInstanceStore();
+
+    return UnitOfWorkState.forStore(store, store, registry, reporter, settings);
 }
 
 /** Tracks `storedRow` in `state` as a read through `binding` would, with a copy as the object handed out. */
@@ -162,8 +164,8 @@ describe("UnitOfWorkState.forStore(): one state per scope", () => {
         const registry = new PersistenceRegistry();
         const reporter = new RecordingScopeEndReporter();
 
-        const firstUse = UnitOfWorkState.forStore(store, registry, reporter, settings);
-        const laterUse = UnitOfWorkState.forStore(store, registry, reporter, settings);
+        const firstUse = UnitOfWorkState.forStore(store, store, registry, reporter, settings);
+        const laterUse = UnitOfWorkState.forStore(store, store, registry, reporter, settings);
 
         expect(laterUse).toBe(firstUse);
         expect(store.get(UnitOfWorkState.STORE_KEY)).toBe(firstUse);
@@ -178,7 +180,7 @@ describe("UnitOfWorkState.forStore(): one state per scope", () => {
         {
             await Promise.resolve();
 
-            return UnitOfWorkState.forStore(store, registry, reporter, settings);
+            return UnitOfWorkState.forStore(store, store, registry, reporter, settings);
         };
 
         const [oneUse, otherUse] = await Promise.all([firstUseLater(), firstUseLater()]);
@@ -199,7 +201,7 @@ describe("UnitOfWorkState.forStore(): one state per scope", () => {
 
         for (let use = 0; use < 3; use += 1)
         {
-            UnitOfWorkState.forStore(store, registry, reporter, settings);
+            UnitOfWorkState.forStore(store, store, registry, reporter, settings);
         }
 
         store.dispose({ outcome: "failed", reason: "disconnected" });
@@ -209,7 +211,7 @@ describe("UnitOfWorkState.forStore(): one state per scope", () => {
 
     test("the scope's end ends the state it created, though the store has dropped its instances by the time it runs", () => {
         const store = new RequestScopedInstanceStore();
-        const state = UnitOfWorkState.forStore(store, new PersistenceRegistry(), new RecordingScopeEndReporter(), settings);
+        const state = UnitOfWorkState.forStore(store, store, new PersistenceRegistry(), new RecordingScopeEndReporter(), settings);
 
         load(state, noteRows, { id: 1, body: "first" });
         store.dispose({ outcome: "completed" });

@@ -1,11 +1,13 @@
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
 import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
 import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
 import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { TableConnection } from "@voltis/modules/Database/Orm/Internal/TableConnection";
 import { PartMembership } from "@voltis/modules/Database/Orm/Parts/PartMembership";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { PersistenceRecord } from "@voltis/modules/Database/Orm/Types/PersistenceRecord";
@@ -28,6 +30,7 @@ import type { StagedEntry } from "@voltis/modules/Database/Orm/Types/StagedEntry
 import type { TransactionCommitOutcome } from "@voltis/modules/Database/Types/TransactionCommitListener";
 import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import type { RequestOwnedObjectReason } from "@voltis/modules/Database/Types/RequestOwnedObjectReason";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
@@ -42,6 +45,20 @@ type QueuedAfterCommitCallback = {
 };
 
 /**
+ * One object a scope owns: the object itself, which holds its values,
+ * the proxy the scope hands out for it, and the class name a refusal
+ * names, or `null` for a row.
+ */
+type OwnedObjectRecord = {
+    readonly ownedObject: object;
+    readonly proxy: object;
+    readonly entityName: string | null;
+};
+
+/** The hook `console.log`, `Bun.inspect` and `util.inspect` call to render an object. */
+type InspectionHook = (depth: number, options: object, inspect: (value: unknown, options: object) => string) => string;
+
+/**
  * One request scope's unit of work: the objects it tracks, its staged
  * writes and the callbacks waiting for the next commit. It lives in the
  * scope's instance store under one framework key, is created on first
@@ -50,15 +67,19 @@ type QueuedAfterCommitCallback = {
  * outside the unit of work holds a reference to it.
  *
  * Every object it hands out — a row or an entity it tracks, a row from
- * `make()`, an entity constructed in the scope — is the scope's own:
+ * `make()`, an entity constructed in the scope — is its request's own:
  * a proxy over the object that checks, on every read and write, that
- * the calling code runs in this scope, or in no scope at all while this
- * one lives, and refuses otherwise with `RequestOwnedObjectError`. So
- * an object one request put in a singleton or a cache yields nothing to
- * another request, and nothing once its own has ended. The request-end
- * report, which runs as the scope ends, reads its objects whatever frame
- * disposes the store, since it is synchronous and nothing else runs
- * meanwhile.
+ * the calling code runs in the same request, or in no scope at all
+ * while the request lives, and refuses otherwise with
+ * `RequestOwnedObjectError`. So an object one request put in a
+ * singleton or a cache yields nothing to another request, and nothing
+ * once its own request has ended. A request is a frame and the frames
+ * opened inside it: a command called in-process is part of its caller's
+ * request, so the two read each other's objects, while each stages only
+ * its own; `runInScope()` opens a frame of its own, which is a request
+ * of its own. The framework's own bookkeeping — the request-end report,
+ * a rollback's undo — reads the objects whatever frame runs it, since it
+ * is synchronous and hands nothing to that frame.
  */
 export class UnitOfWorkState
 {
@@ -67,6 +88,10 @@ export class UnitOfWorkState
     // Every request-owned proxy any state made, so an object already
     // owned is never wrapped twice.
     private static readonly OWNED_OBJECTS: WeakSet<object> = new WeakSet();
+
+    // The key `console.log`, `Bun.inspect` and `util.inspect` look up to
+    // render an object, so a proxy's empty target can carry the hook.
+    private static readonly INSPECTION_HOOK_KEY: unique symbol = Symbol.for("nodejs.util.inspect.custom");
 
     /**
      * Where the state lives in the scope's instance store. The
@@ -79,26 +104,34 @@ export class UnitOfWorkState
     public readonly stagedSet: StagedSet = new StagedSet();
 
     private readonly store: RequestScopedInstanceStore;
+
+    // The store of the request this scope belongs to: its outermost
+    // frame's, which is the scope's own store unless the scope was opened
+    // inside another, as a command called in-process is.
+    private readonly requestStore: RequestScopedInstanceStore;
+
     private readonly registry: PersistenceRegistry;
     private readonly scopeEndReporter: ScopeEndReporter;
     private readonly settings: UnitOfWorkSettings;
     private readonly pendingAfterCommitCallbacks: QueuedAfterCommitCallback[] = [];
 
-    // One handler for every object this scope owns; what a refusal
-    // names is kept per object it wraps, and the proxy per object so a
-    // refusal can find the record the registry keeps under the proxy.
+    // One handler and one inspection hook for every object this scope
+    // owns. Each object's record is found from its proxy's target, which
+    // the traps are handed, and from the proxy, which `util.inspect`
+    // hands the hook.
     private readonly ownershipHandler: ProxyHandler<object>;
-    private readonly entityNamesByOwnedObject: WeakMap<object, string | null> = new WeakMap();
-    private readonly proxiesByOwnedObject: WeakMap<object, object> = new WeakMap();
+    private readonly inspectionHook: InspectionHook;
+    private readonly ownedObjectsByTarget: WeakMap<object, OwnedObjectRecord> = new WeakMap();
+    private readonly ownedObjectsByProxy: WeakMap<object, OwnedObjectRecord> = new WeakMap();
 
-    // True while the request-end report runs, which reads this scope's
-    // objects from whatever frame disposed the store.
-    private reporting: boolean = false;
+    // Above zero while the framework's own bookkeeping runs on this
+    // scope's objects, from whatever frame runs it.
+    private ownershipCheckLiftedDepth: number = 0;
 
     // The transactions this scope has staged or queued inside, each
     // given one commit listener that drops and reports what no commit
     // inside it took.
-    private readonly transactionsSweptAtCommit: WeakSet<TransactionSession> = new WeakSet();
+    private readonly transactionsDroppingUncommittedWork: WeakSet<TransactionSession> = new WeakSet();
 
     // The objects whose rows this scope's commits deleted, until a commit
     // inserts a row for one again, so the refusals that meet one can say
@@ -115,25 +148,32 @@ export class UnitOfWorkState
 
     private constructor(
         store: RequestScopedInstanceStore,
+        requestStore: RequestScopedInstanceStore,
         registry: PersistenceRegistry,
         scopeEndReporter: ScopeEndReporter,
         settings: UnitOfWorkSettings
     )
     {
         this.store = store;
+        this.requestStore = requestStore;
         this.registry = registry;
         this.scopeEndReporter = scopeEndReporter;
         this.settings = settings;
         this.ownershipHandler = this.createOwnershipHandler();
+        this.inspectionHook = this.createInspectionHook();
     }
 
     /**
      * The state of a live store, created and registered on first use.
      * Synchronous from the lookup to the registration, so two first uses
-     * in one request can never create two states.
+     * in one request can never create two states. `requestStore` is the
+     * store of the request the scope belongs to — `store` itself for a
+     * scope that is its own request — and decides who may use the
+     * objects the state hands out.
      */
     public static forStore(
         store: RequestScopedInstanceStore,
+        requestStore: RequestScopedInstanceStore,
         registry: PersistenceRegistry,
         scopeEndReporter: ScopeEndReporter,
         settings: UnitOfWorkSettings
@@ -147,7 +187,7 @@ export class UnitOfWorkState
             return existingState as UnitOfWorkState;
         }
 
-        const state = new UnitOfWorkState(store, registry, scopeEndReporter, settings);
+        const state = new UnitOfWorkState(store, requestStore, registry, scopeEndReporter, settings);
         store.set(UnitOfWorkState.STORE_KEY, state);
 
         // Closes over the state rather than reading it back: the store
@@ -166,13 +206,59 @@ export class UnitOfWorkState
     }
 
     /**
-     * The object as this scope owns it: a proxy that lets a read or a
-     * write through only from this scope's own frame, or from no frame
-     * while the scope lives, and refuses it otherwise — so the object is
-     * usable only in its own request. One already owned, by this scope
-     * or another, comes back as it is. `entityName` is the class name a
-     * refusal names, or `null` for a row; the table is read from the
-     * record the registry holds, once the object is tracked.
+     * The store of the request a frame belongs to: its outermost frame's,
+     * reached through each frame's `parentFrame`, so a command called
+     * in-process belongs to its caller's request.
+     */
+    public static requestStoreOf(frame: RequestScopeFrame): RequestScopedInstanceStore
+    {
+        let outermostFrame = frame;
+
+        while (outermostFrame.parentFrame !== null)
+        {
+            outermostFrame = outermostFrame.parentFrame;
+        }
+
+        return outermostFrame.requestScopedInstanceStore;
+    }
+
+    /**
+     * Runs the framework's own synchronous bookkeeping on this scope's
+     * objects — the request-end report, a rollback's undo — with the
+     * ownership check lifted, since it may run from whatever frame ends
+     * the scope or rolls a transaction back, and it hands nothing to that
+     * frame. Synchronous only, so nothing else runs while the check is
+     * lifted.
+     */
+    public runWithOwnershipCheckLifted(bookkeeping: () => undefined): void
+    {
+        this.ownershipCheckLiftedDepth += 1;
+
+        try
+        {
+            bookkeeping();
+        }
+        finally
+        {
+            this.ownershipCheckLiftedDepth -= 1;
+        }
+    }
+
+    /**
+     * The object as its request owns it: a proxy that lets a read or a
+     * write through only from a frame of this scope's request, or from no
+     * frame while the request lives, and refuses it otherwise — so the
+     * object is usable only in its own request. One already owned, by
+     * this scope or another, comes back as it is. `entityName` is the
+     * class name a refusal names, or `null` for a row; the table is read
+     * from the record the registry holds, once the object is tracked.
+     *
+     * The proxy's target is an empty object with the same prototype, and
+     * every trap passes to the object itself once the check allows it, so
+     * a tool that reads a proxy's target directly instead of through its
+     * traps — `console.log`, `Bun.inspect`, `util.inspect` — finds no
+     * value there. The target carries only the inspection hook, which
+     * renders the object where it may be used and names it otherwise.
      */
     public own<ObjectType extends object>(object: ObjectType, entityName: string | null): ObjectType
     {
@@ -181,69 +267,169 @@ export class UnitOfWorkState
             return object;
         }
 
-        const ownedObject = new Proxy(object, this.ownershipHandler);
+        const target = Object.create(Object.getPrototypeOf(object) as object | null) as object;
 
-        UnitOfWorkState.OWNED_OBJECTS.add(ownedObject);
-        this.entityNamesByOwnedObject.set(object, entityName);
-        this.proxiesByOwnedObject.set(object, ownedObject);
+        Object.defineProperty(target, UnitOfWorkState.INSPECTION_HOOK_KEY, {
+            value: this.inspectionHook,
+            enumerable: false,
+            configurable: true,
+        });
 
-        return ownedObject as ObjectType;
+        const proxy = new Proxy(target, this.ownershipHandler);
+        const record: OwnedObjectRecord = { ownedObject: object, proxy: proxy, entityName: entityName };
+
+        UnitOfWorkState.OWNED_OBJECTS.add(proxy);
+        this.ownedObjectsByTarget.set(target, record);
+        this.ownedObjectsByProxy.set(proxy, record);
+
+        return proxy as ObjectType;
     }
 
     /**
-     * The one check every property of an owned object makes: refused
-     * once this scope has ended, and from another scope's frame; let
-     * through from this scope's own frame, from no frame while this
-     * scope lives, and while the request-end report runs.
+     * Why an owned object may not be used from the calling code, or
+     * `null` when it may: refused once the request has ended, and from
+     * another request's frame; let through from a frame of the request,
+     * from no frame while the request lives, and while the framework's
+     * own bookkeeping runs.
      */
-    private requireUsableHere(ownedObject: object): void
+    private ownershipRefusalReason(): RequestOwnedObjectReason | null
     {
-        if (this.ended)
+        if (this.ownershipCheckLiftedDepth > 0)
         {
-            throw this.ownershipRefusal("request-ended", ownedObject);
+            return null;
         }
 
-        if (this.reporting)
+        if (this.hasRequestEnded())
         {
-            return;
+            return "request-ended";
         }
 
         const currentFrame = RequestScope.currentFrame();
 
-        if (currentFrame !== null && currentFrame.requestScopedInstanceStore !== this.store)
+        if (currentFrame !== null && UnitOfWorkState.requestStoreOf(currentFrame) !== this.requestStore)
         {
-            throw this.ownershipRefusal("other-request", ownedObject);
+            return "other-request";
+        }
+
+        return null;
+    }
+
+    /** The one check every trap of an owned object makes, before it touches the object. */
+    private requireUsableHere(target: object): void
+    {
+        const refusalReason = this.ownershipRefusalReason();
+
+        if (refusalReason !== null)
+        {
+            throw this.ownershipRefusal(refusalReason, this.recordForTarget(target));
         }
     }
 
-    private ownershipRefusal(reason: "other-request" | "request-ended", ownedObject: object): RequestOwnedObjectError
+    /** The record of the object behind a proxy's target: every target `own()` makes has one. */
+    private recordForTarget(target: object): OwnedObjectRecord
     {
-        const proxy = this.proxiesByOwnedObject.get(ownedObject);
-        const record = proxy === undefined ? null : this.registry.recordFor(proxy);
+        const record = this.ownedObjectsByTarget.get(target);
 
-        return new RequestOwnedObjectError(
-            reason,
-            record === null ? null : PersistedSubject.tableNameOf(record.binding.table),
-            this.entityNamesByOwnedObject.get(ownedObject) ?? null
-        );
+        if (record === undefined)
+        {
+            throw new Error("A request-owned proxy's target has no record: own() registers every target it makes.");
+        }
+
+        return record;
+    }
+
+    /**
+     * Whether the request this scope belongs to has ended: the scope's own
+     * end when it is its request, and the request's store otherwise, so a
+     * command called in-process leaves its objects to its caller until
+     * the caller's request ends.
+     */
+    private hasRequestEnded(): boolean
+    {
+        return this.requestStore === this.store ? this.ended : this.requestStore.isDisposed;
+    }
+
+    private ownershipRefusal(reason: RequestOwnedObjectReason, ownedRecord: OwnedObjectRecord): RequestOwnedObjectError
+    {
+        return new RequestOwnedObjectError(reason, this.tableNameOf(ownedRecord), ownedRecord.entityName);
+    }
+
+    /** The table an owned object is written to, once the registry tracks it, or `null`. */
+    private tableNameOf(ownedRecord: OwnedObjectRecord): string | null
+    {
+        const persistenceRecord = this.registry.recordFor(ownedRecord.proxy);
+
+        return persistenceRecord === null ? null : PersistedSubject.tableNameOf(persistenceRecord.binding.table);
+    }
+
+    /**
+     * The hook every target this scope makes carries. `Bun.inspect` calls
+     * it on the target, `util.inspect` on the proxy; either way it renders
+     * the object, by a copy of its own properties under its own
+     * prototype, where the object may be used, and names it, with no
+     * value, where it may not.
+     */
+    private createInspectionHook(): InspectionHook
+    {
+        const renderForInspection = (inspected: unknown, options: object, inspect: (value: unknown, options: object) => string): string =>
+            this.renderForInspection(inspected, options, inspect);
+
+        return function(this: unknown, _depth: number, options: object, inspect: (value: unknown, options: object) => string): string
+        {
+            return renderForInspection(this, options, inspect);
+        };
+    }
+
+    private renderForInspection(inspected: unknown, options: object, inspect: (value: unknown, options: object) => string): string
+    {
+        const ownedRecord = typeof inspected === "object" && inspected !== null
+            ? this.ownedObjectsByTarget.get(inspected) ?? this.ownedObjectsByProxy.get(inspected) ?? null
+            : null;
+
+        if (ownedRecord === null)
+        {
+            return "[an object the ORM handed out]";
+        }
+
+        const refusalReason = this.ownershipRefusalReason();
+
+        if (refusalReason !== null)
+        {
+            const subject = PersistedSubject.describeOwned(this.tableNameOf(ownedRecord), ownedRecord.entityName);
+
+            return refusalReason === "other-request"
+                ? `[${subject}, which belongs to another request]`
+                : `[${subject}, whose request has ended]`;
+        }
+
+        const ownedObject = ownedRecord.ownedObject;
+        const copy = Object.assign(Object.create(Object.getPrototypeOf(ownedObject) as object | null) as object, ownedObject);
+
+        return inspect(copy, options);
     }
 
     /**
      * The traps an owned object's proxy runs: each checks the calling
-     * frame, then does what the object would. Two reads are answered
-     * without the check, since neither carries a value of the object:
-     * the marker symbol, so code that must not read the object outside
-     * its request can still tell it apart from a plain value; and
-     * `then`, which resolving a promise with the object reads, so a
-     * promise that settles with it after its request ended settles
-     * rather than rejecting with the refusal — the first read of a
-     * value is still refused. The prototype is left to the default trap,
-     * so `instanceof` and a class name read from the prototype work from
-     * any frame.
+     * frame, then does to the object what the operation asks, since the
+     * proxy's target holds none of its values. Three reads are answered
+     * without the check, since none carries a value of the object: the
+     * marker symbol, so code that must not read the object outside its
+     * request can still tell it apart from a plain value; the inspection
+     * hook, which makes its own check; and `then`, which resolving a
+     * promise with the object reads, so a promise that settles with it
+     * after its request ended settles rather than rejecting with the
+     * refusal — the first read of a value is still refused. The prototype
+     * is read from the target, which `own()` gives the object's own, so
+     * `instanceof` and a class name read from the prototype work from any
+     * frame; a change of prototype is checked and made on both. Freezing,
+     * sealing or preventing extensions is refused even in the request:
+     * the unit of work writes the object's key, version and times when a
+     * commit applies.
      */
     private createOwnershipHandler(): ProxyHandler<object>
     {
-        const requireUsableHere = (ownedObject: object): void => this.requireUsableHere(ownedObject);
+        const requireUsableHere = (target: object): void => this.requireUsableHere(target);
+        const ownedObjectOf = (target: object): object => this.recordForTarget(target).ownedObject;
 
         return {
             get: function(target, property, receiver)
@@ -253,20 +439,25 @@ export class UnitOfWorkState
                     return true;
                 }
 
+                if (property === UnitOfWorkState.INSPECTION_HOOK_KEY)
+                {
+                    return Reflect.get(target, property);
+                }
+
                 if (property === "then")
                 {
-                    return Reflect.get(target, property, receiver);
+                    return Reflect.get(ownedObjectOf(target), property, receiver);
                 }
 
                 requireUsableHere(target);
 
-                return Reflect.get(target, property, receiver);
+                return Reflect.get(ownedObjectOf(target), property, receiver);
             },
             set: function(target, property, value, receiver)
             {
                 requireUsableHere(target);
 
-                return Reflect.set(target, property, value, receiver);
+                return Reflect.set(ownedObjectOf(target), property, value, receiver);
             },
             has: function(target, property)
             {
@@ -277,31 +468,53 @@ export class UnitOfWorkState
 
                 requireUsableHere(target);
 
-                return Reflect.has(target, property);
+                return Reflect.has(ownedObjectOf(target), property);
             },
             deleteProperty: function(target, property)
             {
                 requireUsableHere(target);
 
-                return Reflect.deleteProperty(target, property);
+                return Reflect.deleteProperty(ownedObjectOf(target), property);
             },
             defineProperty: function(target, property, descriptor)
             {
                 requireUsableHere(target);
 
-                return Reflect.defineProperty(target, property, descriptor);
+                return Reflect.defineProperty(ownedObjectOf(target), property, descriptor);
             },
             ownKeys: function(target)
             {
                 requireUsableHere(target);
 
-                return Reflect.ownKeys(target);
+                return Reflect.ownKeys(ownedObjectOf(target));
             },
             getOwnPropertyDescriptor: function(target, property)
             {
                 requireUsableHere(target);
 
-                return Reflect.getOwnPropertyDescriptor(target, property);
+                return Reflect.getOwnPropertyDescriptor(ownedObjectOf(target), property);
+            },
+            setPrototypeOf: function(target, prototype)
+            {
+                requireUsableHere(target);
+
+                return Reflect.setPrototypeOf(ownedObjectOf(target), prototype) && Reflect.setPrototypeOf(target, prototype);
+            },
+            isExtensible: function(target)
+            {
+                requireUsableHere(target);
+
+                return Reflect.isExtensible(target);
+            },
+            preventExtensions: function(target)
+            {
+                requireUsableHere(target);
+
+                throw new TypeError(
+                    "An object the ORM hands out cannot be frozen, sealed or made non-extensible: the unit of work " +
+                    "writes its key, its version and its times when a commit applies. Freeze a copy instead: " +
+                    "Object.freeze({ ...object })."
+                );
             },
         };
     }
@@ -467,7 +680,7 @@ export class UnitOfWorkState
     public stage(stagedObject: object, binding: PersistenceBinding): void
     {
         this.classify(stagedObject, binding);
-        this.stageInsideTransaction(stagedObject, (session) => this.stagedSet.stage(stagedObject, binding, session));
+        this.applyStagingChange(stagedObject, binding, (session) => this.stagedSet.stage(stagedObject, binding, session));
     }
 
     /**
@@ -479,7 +692,7 @@ export class UnitOfWorkState
     {
         const persistence = this.classify(stagedObject, binding).persistence;
 
-        this.stageInsideTransaction(stagedObject, (session) => this.stagedSet.remove(stagedObject, binding, persistence, session));
+        this.applyStagingChange(stagedObject, binding, (session) => this.stagedSet.remove(stagedObject, binding, persistence, session));
     }
 
     /** Stages an object's hard DELETE on any table, or drops a new object's staged insert. */
@@ -487,7 +700,7 @@ export class UnitOfWorkState
     {
         const persistence = this.classify(stagedObject, binding).persistence;
 
-        this.stageInsideTransaction(stagedObject, (session) => this.stagedSet.hardDelete(stagedObject, binding, persistence, session));
+        this.applyStagingChange(stagedObject, binding, (session) => this.stagedSet.hardDelete(stagedObject, binding, persistence, session));
     }
 
     /** Stages a tracked object's restore: a save with its retirement cleared. */
@@ -495,22 +708,26 @@ export class UnitOfWorkState
     {
         const persistence = this.classify(stagedObject, binding).persistence;
 
-        this.stageInsideTransaction(stagedObject, (session) => this.stagedSet.restore(stagedObject, binding, persistence, session));
+        this.applyStagingChange(stagedObject, binding, (session) => this.stagedSet.restore(stagedObject, binding, persistence, session));
     }
 
     /**
-     * Runs a staging change as the transaction around it, if any, owns
-     * it: the entry it leaves is tagged with the transaction, a rollback
-     * of the work that staged it puts back what the object held before,
-     * and the transaction's COMMIT drops and reports whatever no commit
-     * inside it took. The undo is registered before the change, as the
-     * journal requires, so a change from a scope that has already rolled
-     * back is refused and never made. Outside any transaction the change
-     * is made as it is.
+     * Makes a change to the staged set as the transaction it belongs to
+     * owns it: the transaction open on the object's own connection, the
+     * only one a commit could write the object into. The entry the change
+     * leaves is tagged with that transaction; a rollback of the work that
+     * made the change puts back the entry the object held before, unless
+     * a commit has taken the change since; and the transaction's COMMIT
+     * drops and reports whatever no commit inside it took. The undo is
+     * registered before the change, as the journal requires, so a change
+     * from a scope that has already rolled back is refused and never
+     * made. With no transaction open on the object's connection — outside
+     * any, or inside one on another connection only — the change is made
+     * as it is, and waits for the next commit.
      */
-    private stageInsideTransaction(stagedObject: object, change: (session: TransactionSession | null) => void): void
+    private applyStagingChange(stagedObject: object, binding: PersistenceBinding, change: (session: TransactionSession | null) => void): void
     {
-        const session = TransactionScope.innermostActiveSession();
+        const session = UnitOfWorkState.transactionOnConnectionOf(binding);
 
         if (session === null)
         {
@@ -526,12 +743,27 @@ export class UnitOfWorkState
         {
             this.stagedSet.revertEntry(stagedObject, entryAfter, entryBefore);
         });
+        this.registerUncommittedWorkDrop(session);
 
-        this.sweepAtCommit(session);
-        
         change(session);
 
         entryAfter = this.stagedSet.entryFor(stagedObject);
+    }
+
+    /**
+     * The transaction open on the connection an object is written
+     * through, or `null`. With no transaction open at all — the common
+     * case — there is nothing to look up, so the connection's name is
+     * resolved only inside one.
+     */
+    private static transactionOnConnectionOf(binding: PersistenceBinding): TransactionSession | null
+    {
+        if (TransactionScope.innermostActiveSession() === null)
+        {
+            return null;
+        }
+
+        return TransactionScope.activeSessionFor(TableConnection.nameOf(binding.table));
     }
 
     /**
@@ -541,29 +773,30 @@ export class UnitOfWorkState
      * commit must not write it outside the transaction it belongs to —
      * and reported. A rollback drops the listener unrun, with the work.
      */
-    private sweepAtCommit(session: TransactionSession): void
+    private registerUncommittedWorkDrop(session: TransactionSession): void
     {
-        if (this.transactionsSweptAtCommit.has(session))
+        if (this.transactionsDroppingUncommittedWork.has(session))
         {
             return;
         }
 
         session.registerCommitListener((outcome) =>
         {
-            this.abandonWorkLeftIn(session, outcome);
+            this.dropUncommittedWork(session, outcome);
 
             return undefined;
         });
-        this.transactionsSweptAtCommit.add(session);
+        this.transactionsDroppingUncommittedWork.add(session);
     }
 
-    private abandonWorkLeftIn(session: TransactionSession, outcome: TransactionCommitOutcome): void
+    /**
+     * Drops what this scope staged or queued inside `session`'s
+     * transaction that no commit inside it took, and reports it. Once the
+     * scope has ended there is nothing left to drop: its end emptied the
+     * staged set and the callback queue.
+     */
+    private dropUncommittedWork(session: TransactionSession, outcome: TransactionCommitOutcome): void
     {
-        if (this.ended)
-        {
-            return;
-        }
-
         const droppedEntries = this.stagedSet.entriesStagedIn(session);
 
         for (const droppedEntry of droppedEntries)
@@ -580,7 +813,9 @@ export class UnitOfWorkState
 
     /**
      * Takes an object out of the next commit; it stays tracked. Refused
-     * for an object another scope owns, as staging it is.
+     * for an object another scope owns, as staging it is. Inside a
+     * transaction on the object's connection, a rollback of the work that
+     * unstaged it stages it again as it was.
      */
     public unstage(stagedObject: object): void
     {
@@ -591,7 +826,14 @@ export class UnitOfWorkState
             UnitOfWorkState.requireOwnedBy(stagedObject, trackedEntry.record, this);
         }
 
-        this.stagedSet.unstage(stagedObject);
+        const stagedEntry = this.stagedSet.entryFor(stagedObject);
+
+        if (stagedEntry === null)
+        {
+            return;
+        }
+
+        this.applyStagingChange(stagedObject, stagedEntry.binding, () => this.stagedSet.unstage(stagedObject));
     }
 
     /**
@@ -660,7 +902,7 @@ export class UnitOfWorkState
             {
                 this.withdrawAfterCommit(queuedCallback);
             });
-            this.sweepAtCommit(surroundingSession);
+            this.registerUncommittedWorkDrop(surroundingSession);
         }
 
         this.pendingAfterCommitCallbacks.push(queuedCallback);
@@ -703,12 +945,63 @@ export class UnitOfWorkState
     /**
      * Drops the staged writes and the waiting callbacks. Tracked objects
      * stay tracked, with any changes made to them in memory, so staging
-     * one again writes it.
+     * one again writes it. Inside a transaction, a rollback of the work
+     * that discarded puts back what it dropped, as a rollback of a
+     * staging change does: each write, if the transaction open on its
+     * object's connection rolls back, and the callbacks, if the innermost
+     * transaction does, as they belong to it.
      */
     public discard(): void
     {
+        this.recordDiscardUndo(this.stagedSet.entries(), [...this.pendingAfterCommitCallbacks]);
         this.stagedSet.clear();
         this.pendingAfterCommitCallbacks.length = 0;
+    }
+
+    /**
+     * Registers, before `discard()` drops anything, the undos that put
+     * back what it drops: one per transaction the writes belong to, and
+     * one for the callbacks. An undo puts back only what has not come
+     * back since — an object staged again keeps its fresh entry — and
+     * puts the callbacks ahead of any queued later, as they were queued
+     * first.
+     */
+    private recordDiscardUndo(droppedEntries: readonly StagedEntry[], droppedCallbacks: readonly QueuedAfterCommitCallback[]): void
+    {
+        const droppedEntriesBySession = new Map<TransactionSession, StagedEntry[]>();
+
+        for (const droppedEntry of droppedEntries)
+        {
+            const session = UnitOfWorkState.transactionOnConnectionOf(droppedEntry.binding);
+
+            if (session !== null)
+            {
+                droppedEntriesBySession.set(session, [...(droppedEntriesBySession.get(session) ?? []), droppedEntry]);
+            }
+        }
+
+        for (const [session, sessionEntries] of droppedEntriesBySession)
+        {
+            RollbackJournal.forTransaction(session, this).record(() =>
+            {
+                for (const droppedEntry of sessionEntries)
+                {
+                    this.stagedSet.revertEntry(droppedEntry.stagedObject, null, droppedEntry);
+                }
+            });
+        }
+
+        const callbackSession = droppedCallbacks.length > 0 ? TransactionScope.innermostActiveSession() : null;
+
+        if (callbackSession !== null)
+        {
+            RollbackJournal.forTransaction(callbackSession, this).record(() =>
+            {
+                const callbacksToRestore = droppedCallbacks.filter((queuedCallback) => this.pendingAfterCommitCallbacks.includes(queuedCallback) === false);
+
+                this.pendingAfterCommitCallbacks.unshift(...callbacksToRestore);
+            });
+        }
     }
 
     /**
@@ -741,15 +1034,15 @@ export class UnitOfWorkState
      */
     public end(outcome: ScopeOutcome): void
     {
-        this.reporting = true;
-
         try
         {
-            this.scopeEndReporter.report(this, outcome);
+            this.runWithOwnershipCheckLifted(() =>
+            {
+                this.scopeEndReporter.report(this, outcome);
+            });
         }
         finally
         {
-            this.reporting = false;
             this.identityMap.clear();
             this.stagedSet.clear();
             this.pendingAfterCommitCallbacks.length = 0;

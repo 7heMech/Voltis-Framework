@@ -23,8 +23,10 @@ import type { LiveManagerOptions } from "@voltis/modules/Testing/Internal/Databa
  * server can show — the identity map over real rows, the `.read` and
  * `.write` pins on their own pools, an int8 key past the numbers' safe
  * range, edits made inside jsonb, array and bytea cells, an encrypted
- * column, keys spelled another way the server reads, and a key no row
- * can hold looked up inside a transaction that still commits.
+ * column, keys spelled another way the server reads, a key no row can
+ * hold looked up inside a transaction that still commits, and a
+ * transaction's own work dropped at its real COMMIT or ROLLBACK when no
+ * commit inside it took the work.
  *
  * Runs only under the open gate (`bun run test:database:live`); under
  * `test:all` every case skips and the hooks return before any socket.
@@ -335,5 +337,43 @@ describe("table repositories against voltis_test", () => {
 
         expect([lookups.found, lookups.foundMany, lookups.refusal.operation]).toEqual([null, [], "findOrFail()"]);
         expect((await harness.adminExecute("select body from voltis_live_repo_notes")).rows).toEqual([{ body: "written beside the lookups" }]);
+    });
+});
+
+describe("a transaction owns what its work stages, against voltis_test", () => {
+    liveTest("a write staged inside transactional() with no commit() inside never reaches the table: the real COMMIT drops it, and the request's commit after writes nothing", async () => {
+        const unitOfWork = bindUnitOfWork("voltis-live-repo-uncommitted-work");
+        const repository = new NoteRepository();
+
+        await unitOfWork.inRequest(async () =>
+        {
+            await unitOfWork.engine.transactional(async () =>
+            {
+                repository.stage(repository.make({ body: "staged, never committed" }));
+            });
+            await unitOfWork.engine.commit();
+        });
+
+        expect((await harness.adminExecute("select count(*)::int as stored from voltis_live_repo_notes")).rows).toEqual([{ stored: 0 }]);
+    });
+
+    liveTest("a write staged inside transactional() that rolls back never reaches the table though the request commits afterwards, while the one staged before the transaction is written", async () => {
+        const unitOfWork = bindUnitOfWork("voltis-live-repo-rolled-back-work");
+        const repository = new NoteRepository();
+
+        await unitOfWork.inRequest(async () =>
+        {
+            repository.stage(repository.make({ body: "staged before the transaction" }));
+
+            await FailureCapture.rejection(async () => await unitOfWork.engine.transactional(async () =>
+            {
+                repository.stage(repository.make({ body: "staged inside, rolled back" }));
+
+                throw new Error("the work fails, so the transaction rolls back");
+            }));
+            await unitOfWork.engine.commit();
+        });
+
+        expect((await harness.adminExecute("select body from voltis_live_repo_notes")).rows).toEqual([{ body: "staged before the transaction" }]);
     });
 });

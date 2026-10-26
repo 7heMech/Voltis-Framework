@@ -1,6 +1,9 @@
+import { inspect } from "node:util";
+
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
 import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
 import { belongsTo } from "@voltis/modules/Database/Orm/Helpers/belongsTo";
@@ -21,9 +24,11 @@ import { ValueObject } from "@voltis/modules/Domain/ValueObject";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { Result } from "@voltis/modules/Utilities/Result/Result";
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
@@ -44,7 +49,9 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
  * runs. Outside any request scope, while the owning request still
  * runs, the object answers as it does in its own request: there is no
  * other request there to leak to, and the object still dies with its
- * own.
+ * own. A request is a frame and the frames opened inside it, so a
+ * command called in-process shares its caller's objects, while
+ * `runInScope()` opens a request of its own.
  */
 
 const authors = table("authors", { id: idPrimaryKey(), name: text() });
@@ -176,6 +183,17 @@ class SealedNote extends Entity<number>
     {
         return this.#body;
     }
+
+    /** Writes the private field alone, so only the proxy's own `set` trap stands in front of it. */
+    public set body(body: string)
+    {
+        this.#body = body;
+    }
+
+    public get body(): string
+    {
+        return this.#body;
+    }
 }
 
 const boundDatabases: FakeOrmDatabase[] = [];
@@ -210,6 +228,11 @@ const PROPERTY_ACCESSES: Record<string, (row: Record<string, unknown>) => unknow
     "a spread copy": (row) => ({ ...row }),
     "Object.getOwnPropertyDescriptor()": (row) => Object.getOwnPropertyDescriptor(row, "title"),
     "Object.defineProperty()": (row) => Object.defineProperty(row, "title", { value: "defined" }),
+    "Reflect.ownKeys()": (row) => Reflect.ownKeys(row),
+    "Object.getOwnPropertyNames()": (row) => Object.getOwnPropertyNames(row),
+    "Object.setPrototypeOf()": (row) => Object.setPrototypeOf(row, Object.prototype),
+    "Object.isExtensible()": (row) => Object.isExtensible(row),
+    "Object.freeze()": (row) => Object.freeze(row),
 };
 
 afterEach(async () =>
@@ -329,26 +352,192 @@ describe("a request-owned object from another request's scope", () => {
         expect(database.statements().length).toBe(statementCountBefore);
     });
 
-    test("a command called in-process has a scope of its own: the caller's objects are refused there, and its own are refused in the caller's", async () => {
+});
+
+describe("a command called in-process is part of its caller's request", () => {
+    test("the command reads its caller's objects and the caller reads the command's, after the command ends too, while each stages only its own", async () => {
         bindBlog();
         const repository = new PostRepository();
-        const callerStore = new RequestScopedInstanceStore();
 
         await runInTestRequestScope(async () =>
         {
             const callersPost = await repository.findOrFail(1);
-            const callerFrame = { requestScopedInstanceStore: callerStore, channel: "test" as const, channelContext: {}, parentFrame: null };
+            const callerFrame = RequestScope.currentFrame();
 
-            const commandsPost = await runInTestRequestScope(async () =>
+            const commandsPost = await runInEndingTestRequestScope(async () =>
+            {
+                expect(callersPost.title).toBe("First");
+                expect(FailureCapture.thrown(() => repository.stage(callersPost), CrossRequestEntityError).tableName).toBe("posts");
+
+                return await repository.findOrFail(1);
+            }, { outcome: "completed" }, { parentFrame: callerFrame });
+
+            // The command's scope has ended, and its unit of work with it;
+            // the row it loaded is still its request's.
+            expect(commandsPost).not.toBe(callersPost);
+            expect(commandsPost.title).toBe("First");
+            expect(FailureCapture.thrown(() => repository.stage(commandsPost), CrossRequestEntityError).tableName).toBe("posts");
+        });
+    });
+
+    test("its afterCommit() callback, handed to the caller's transaction, reads the row it made when the caller's COMMIT runs it", async () => {
+        const { database, transport } = bindBlog();
+        const repository = new PostRepository();
+        const seenTitles: string[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            const callerFrame = RequestScope.currentFrame();
+
+            await database.engine.transactional(async () =>
+            {
+                await runInEndingTestRequestScope(async () =>
+                {
+                    const post = repository.make({ title: "made by the command", authorId: 7 });
+
+                    repository.stage(post);
+                    database.engine.afterCommit(() =>
+                    {
+                        seenTitles.push(post.title);
+                    });
+                    await database.engine.commit();
+                }, { outcome: "completed" }, { parentFrame: callerFrame });
+
+                expect(seenTitles).toEqual([]);
+            });
+        });
+        await flushTestLogger();
+
+        expect(seenTitles).toEqual(["made by the command"]);
+        expect(transport.records().filter((record) => record.level >= LogLevel.ERROR)).toEqual([]);
+    });
+
+    test("the command's objects are refused once the caller's request ends, and to another request before then", async () => {
+        bindBlog();
+        const repository = new PostRepository();
+        const fromEndedRequest = await runInEndingTestRequestScope(async () =>
+        {
+            const callerFrame = RequestScope.currentFrame();
+
+            return await runInEndingTestRequestScope(async () => await repository.findOrFail(1), { outcome: "completed" }, { parentFrame: callerFrame });
+        });
+        const fromLiveRequest = await runInTestRequestScope(async () =>
+        {
+            const callerFrame = RequestScope.currentFrame();
+
+            return await runInEndingTestRequestScope(async () => await repository.findOrFail(1), { outcome: "completed" }, { parentFrame: callerFrame });
+        });
+
+        expect(FailureCapture.thrown(() => fromEndedRequest.title, RequestOwnedObjectError).reason).toBe("request-ended");
+
+        await runInTestRequestScope(async () =>
+        {
+            expect(FailureCapture.thrown(() => fromLiveRequest.title, RequestOwnedObjectError).reason).toBe("other-request");
+        });
+    });
+});
+
+describe("runInScope() opens a request of its own", () => {
+    test("its objects are refused in the request that called it, and the caller's are refused inside it", async () => {
+        bindBlog();
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const callersPost = await repository.findOrFail(1);
+
+            const scopesPost = await createTestServiceContainer().runInScope(async () =>
             {
                 expect(FailureCapture.thrown(() => callersPost.title, RequestOwnedObjectError).reason).toBe("other-request");
 
                 return await repository.findOrFail(1);
-            }, { parentFrame: callerFrame });
+            });
 
-            expect(FailureCapture.thrown(() => commandsPost.title, RequestOwnedObjectError).reason).toBe("other-request");
+            expect(FailureCapture.thrown(() => scopesPost.title, RequestOwnedObjectError).reason).toBe("request-ended");
             expect(callersPost.title).toBe("First");
-        }, { store: callerStore });
+        });
+    });
+
+    test("a callback it hands to an enclosing transaction runs after it ended, so it reads what it copied, and reading the scope's row there is refused", async () => {
+        const { database, transport } = bindBlog();
+        const repository = new PostRepository();
+        const seenTitles: string[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                await createTestServiceContainer().runInScope(async () =>
+                {
+                    const post = repository.make({ title: "made in a scope of its own", authorId: 7 });
+                    const copiedTitle = post.title;
+
+                    repository.stage(post);
+                    database.engine.afterCommit(() =>
+                    {
+                        seenTitles.push(copiedTitle);
+                        seenTitles.push(post.title);
+                    });
+                    await database.engine.commit();
+                });
+            });
+        });
+        await flushTestLogger();
+
+        const hookFailures = transport.records().filter((record) => record.level === LogLevel.ERROR);
+
+        expect(seenTitles).toEqual(["made in a scope of its own"]);
+        expect(hookFailures).toHaveLength(1);
+        expect(String((hookFailures[0]?.context as { readonly error: unknown }).error)).toContain("a row of table 'posts' belongs to a request that has ended");
+    });
+});
+
+describe("the framework's own bookkeeping on a request's objects", () => {
+    test("a rollback from the enclosing request undoes a flush that runInScope() made while it still runs: the row gives up its key, and no undo fails", async () => {
+        const { database, transport } = bindBlog();
+        const repository = new PostRepository();
+        let openGate: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) =>
+        {
+            openGate = resolve;
+        });
+        let markFlushed: () => void = () => undefined;
+        const flushed = new Promise<void>((resolve) =>
+        {
+            markFlushed = resolve;
+        });
+        let scopeReadings: Promise<readonly boolean[]> = Promise.resolve([]);
+
+        await runInTestRequestScope(async () =>
+        {
+            const enclosingFailure = await database.engine.transactional(async () =>
+            {
+                scopeReadings = createTestServiceContainer().runInScope(async () =>
+                {
+                    const post = repository.make({ title: "flushed, then rolled back", authorId: 7 });
+
+                    repository.stage(post);
+                    await database.engine.commit();
+                    markFlushed();
+                    await gate;
+
+                    return [Object.hasOwn(post, "id"), database.engine.isTracked(post)];
+                });
+                await flushed;
+
+                throw new Error("the enclosing work fails while runInScope() still runs");
+            }).then(() => null, (failure: unknown) => failure);
+
+            expect((enclosingFailure as Error).message).toBe("the enclosing work fails while runInScope() still runs");
+        });
+
+        openGate();
+
+        expect(await scopeReadings).toEqual([false, false]);
+
+        await flushTestLogger();
+
+        expect(transport.records().filter((record) => record.level >= LogLevel.ERROR)).toEqual([]);
     });
 });
 
@@ -543,6 +732,21 @@ describe("a request-owned object in its own request", () => {
             expect(FailureCapture.thrown(() => sealed.getBody(), RequestOwnedObjectError).entityName).toBe("SealedNote");
         });
     });
+
+    test("a setter that writes only a JavaScript private field is refused from another request, since the proxy's set trap stands in front of it", async () => {
+        bindBlog();
+        const sealed = await runInTestRequestScope(async () => SealedNote.reconstitute(1, "sealed"));
+
+        await runInTestRequestScope(async () =>
+        {
+            expect(FailureCapture.thrown(() =>
+            {
+                sealed.body = "written from another request";
+            }, RequestOwnedObjectError).reason).toBe("other-request");
+        });
+
+        expect(sealed.getBody()).toBe("sealed");
+    });
 });
 
 describe("a request-owned object outside any request scope", () => {
@@ -576,6 +780,26 @@ describe("logging a request-owned object", () => {
         expect(RequestOwnedObjectMarker.marks((record?.context as { post: unknown }).post)).toBe(false);
     });
 
+    test("a class instance holding a row, such as a Result, is copied at the call as well, so the record formats after the request ended", async () => {
+        const { transport } = bindBlog();
+        const repository = new PostRepository();
+
+        await runInEndingTestRequestScope(async () =>
+        {
+            const post = await repository.findOrFail(1);
+
+            log().channel("Application").info("post found", { found: Result.ok(post) });
+        });
+        await flushTestLogger();
+
+        const record = transport.records().find((candidate) => candidate.message === "post found");
+        const found = (record?.context as { readonly found: { readonly ok: boolean; readonly value: unknown; readonly error: unknown } }).found;
+
+        expect(found).toEqual({ ok: true, value: { id: 1, title: "First", authorId: 7 }, error: undefined });
+        expect(RequestOwnedObjectMarker.marks(found.value)).toBe(false);
+        expect(JSON.stringify(record?.context)).toBe('{"found":{"ok":true,"value":{"id":1,"title":"First","authorId":7}}}');
+    });
+
     test("an entity is copied the same way, by its own fields, since the marker and not its plain shape tells the capture to copy it", async () => {
         const { transport } = bindBlog();
         const repository = new OrderRepository();
@@ -595,5 +819,116 @@ describe("logging a request-owned object", () => {
         expect(capturedOrder.reference).toBe("ORD-1");
         expect((capturedOrder.lines as Record<string, unknown>[]).map((line) => RequestOwnedObjectMarker.marks(line))).toEqual([false]);
         expect(JSON.stringify(capturedOrder)).toContain('"reference":"ORD-1"');
+    });
+});
+
+describe("inspecting a request-owned object", () => {
+    test("in its own request, console.log's inspection renders the object it stands for, an entity under its class", async () => {
+        bindBlog();
+        const posts = new PostRepository();
+        const orders = new OrderRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const post = await posts.findOrFail(1);
+            const order = await orders.findOrFail(1);
+
+            expect(Bun.inspect(post)).toBe("{ id: 1, title: 'First', authorId: 7 }");
+            expect(inspect(post)).toBe("{ id: 1, title: 'First', authorId: 7 }");
+            expect(Bun.inspect(order)).toStartWith("Order {");
+            expect(Bun.inspect(order)).toContain("reference: 'ORD-1'");
+        });
+    });
+
+    test("from another request, it is named with no value, inspection hooks disabled included, since the proxy's target holds none of its values", async () => {
+        bindBlog();
+        const repository = new PostRepository();
+        const loadedElsewhere = await runInTestRequestScope(async () => await repository.findOrFail(1));
+
+        await runInTestRequestScope(async () =>
+        {
+            expect(Bun.inspect(loadedElsewhere)).toBe("[a row of table 'posts', which belongs to another request]");
+            expect(inspect(loadedElsewhere)).toBe("[a row of table 'posts', which belongs to another request]");
+            expect(Bun.inspect({ cached: loadedElsewhere })).not.toContain("First");
+            expect(inspect(loadedElsewhere, { customInspect: false })).not.toContain("First");
+            expect(inspect(loadedElsewhere, { showProxy: true, showHidden: true })).not.toContain("First");
+        });
+    });
+
+    test("a tool that reads the inspection hook through the proxy, rather than off its target, gets the hook, which names the object the same way", async () => {
+        bindBlog();
+        const repository = new PostRepository();
+        const loadedElsewhere = await runInTestRequestScope(async () => await repository.findOrFail(1));
+
+        await runInTestRequestScope(async () =>
+        {
+            const inspectionHook = (loadedElsewhere as unknown as Record<symbol, unknown>)[Symbol.for("nodejs.util.inspect.custom")];
+
+            expect(typeof inspectionHook).toBe("function");
+            expect((inspectionHook as (depth: number, options: object, render: typeof inspect) => string).call(loadedElsewhere, 2, {}, inspect))
+                .toBe("[a row of table 'posts', which belongs to another request]");
+        });
+    });
+
+    test("once its request has ended, it is named as ended, from any frame or none", async () => {
+        bindBlog();
+        const repository = new PostRepository();
+        const loadedInEndedRequest = await runInEndingTestRequestScope(async () => await repository.findOrFail(1));
+
+        expect(Bun.inspect(loadedInEndedRequest)).toBe("[a row of table 'posts', whose request has ended]");
+        expect(inspect(loadedInEndedRequest, { customInspect: false })).not.toContain("First");
+    });
+});
+
+describe("what an object the ORM hands out refuses in its own request", () => {
+    test("freezing, sealing and preventing extensions throw a TypeError saying why, and the object stays usable and committable", async () => {
+        const { database } = bindBlog();
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const post = await repository.findOrFail(1);
+
+            for (const lockObject of [Object.freeze, Object.seal, Object.preventExtensions])
+            {
+                const refusal = FailureCapture.thrown(() => lockObject(post), TypeError);
+
+                expect(refusal.message).toContain("An object the ORM hands out cannot be frozen, sealed or made non-extensible");
+            }
+
+            expect(Object.isExtensible(post)).toBe(true);
+
+            post.title = "edited after the refusals";
+            repository.stage(post);
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toHaveLength(1);
+        expect(database.writeStatements()[0]).toContain('update "posts"');
+    });
+
+    test("a change of prototype is made on the object and on its proxy alike, so what instanceof says and what its methods do agree", async () => {
+        bindBlog();
+        const repository = new OrderRepository();
+
+        const renamingPrototype: object = Object.create(Order.prototype, {
+            getReference: {
+                value: function(this: Order): string
+                {
+                    return `renamed ${Order.prototype.getReference.call(this)}`;
+                },
+            },
+        });
+
+        await runInTestRequestScope(async () =>
+        {
+            const order = await repository.findOrFail(1);
+
+            Object.setPrototypeOf(order, renamingPrototype);
+
+            expect(Object.getPrototypeOf(order)).toBe(renamingPrototype);
+            expect(order).toBeInstanceOf(Order);
+            expect(order.getReference()).toBe("renamed ORD-1");
+        });
     });
 });

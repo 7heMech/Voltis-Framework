@@ -17,8 +17,11 @@ import type { TransactionSession } from "@voltis/modules/Database/Transactions/T
  * An undo does nothing once its request scope has ended: the state it
  * would restore is gone, which happens when a nested command's unit of
  * work committed inside an outer transaction that rolls back after the
- * command finished. A commit outside any transaction stands once it
- * returns, so its journal records nothing.
+ * command finished. An undo runs with the scope's ownership check
+ * lifted: it is the framework's own bookkeeping, and the rollback that
+ * runs it may come from the frame of an enclosing scope while the
+ * nested one is still running. A commit outside any transaction stands
+ * once it returns, so its journal records nothing.
  */
 export class RollbackJournal
 {
@@ -93,7 +96,7 @@ export class RollbackJournal
         {
             if (state.isEnded === false)
             {
-                undo();
+                state.runWithOwnershipCheckLifted(undo);
             }
         });
     }

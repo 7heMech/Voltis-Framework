@@ -2,11 +2,14 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
+import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
@@ -25,28 +28,104 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
  * work of a scope released into the rolled-back one included, while
  * an object staged before the scope goes back to the entry it held.
  * Work staged before the transaction began is untouched: it waits for
- * the next commit, inside the transaction or after it. Only `commit()`
- * writes; `transactional()` never commits the unit of work itself.
+ * the next commit, inside the transaction or after it, and an
+ * `unstage()` or `discard()` inside rolled-back work is undone too.
+ * Only `commit()` writes; `transactional()` never commits the unit of
+ * work itself. A staging belongs to the transaction open on its
+ * object's connection, the only one a commit could write it into; a
+ * callback names no connection, so it belongs to the innermost one.
  */
 
 const notes = table("notes", { id: idPrimaryKey(), body: text() });
+
+const softNotes = table("soft_notes", { id: idPrimaryKey(), body: text(), ...softDeletes() }, { softDeletes: true });
 
 class NoteRepository extends TableRepository<typeof notes>
 {
     protected readonly table = notes;
 }
 
+class SoftNoteRepository extends TableRepository<typeof softNotes>
+{
+    protected readonly table = softNotes;
+}
+
+/** What a staging verb's case works with. */
+type StagingWorld = {
+    readonly database: FakeOrmDatabase;
+    readonly notes: NoteRepository;
+    readonly softNotes: SoftNoteRepository;
+};
+
+/**
+ * Every staging verb, each readied on a stored row and handed back as
+ * the call that stages its change, with the table that change writes.
+ * A restore needs a retired row, so its row is retired, and committed,
+ * first.
+ */
+const STAGING_VERBS: Readonly<Record<string, { readonly tableName: string; readonly ready: (world: StagingWorld) => Promise<() => void> }>> = {
+    "stage()": {
+        tableName: "notes",
+        ready: async (world) =>
+        {
+            const note = await world.notes.findOrFail(1);
+
+            note.body = "edited";
+
+            return () => world.notes.stage(note);
+        },
+    },
+    "remove()": {
+        tableName: "notes",
+        ready: async (world) =>
+        {
+            const note = await world.notes.findOrFail(1);
+
+            return () => world.notes.remove(note);
+        },
+    },
+    "hardDelete()": {
+        tableName: "notes",
+        ready: async (world) =>
+        {
+            const note = await world.notes.findOrFail(1);
+
+            return () => world.notes.hardDelete(note);
+        },
+    },
+    "restore()": {
+        tableName: "soft_notes",
+        ready: async (world) =>
+        {
+            const softNote = await world.softNotes.findOrFail(1);
+
+            world.softNotes.remove(softNote);
+            await world.database.engine.commit();
+
+            return () => world.softNotes.restore(softNote);
+        },
+    },
+};
+
 const boundDatabases: FakeOrmDatabase[] = [];
 const loggerRestorers: (() => void)[] = [];
 
-/** A fake holding one note, bound under a logger that captures what the unit of work writes. */
+/**
+ * A fake holding one note and one soft-deletable note, with an
+ * `archive` connection beside `primary`, bound under a logger that
+ * captures what the unit of work writes.
+ */
 function bindNotes(): { readonly database: FakeOrmDatabase; readonly transport: CapturingTransport }
 {
     const { transport, restore } = installCapturingLogger();
 
     loggerRestorers.push(restore);
 
-    const database = FakeOrmDatabase.bind().hold("notes", [{ id: 1, body: "first" }]);
+    const database = FakeOrmDatabase.bind({
+        extraConnections: { archive: { driver: "postgres", host: "archive.internal", database: "archive_db", username: "app_user" } },
+    })
+        .hold("notes", [{ id: 1, body: "first" }])
+        .hold("soft_notes", [{ id: 1, body: "live", deleted_at: null }]);
 
     boundDatabases.push(database);
 
@@ -76,6 +155,12 @@ async function requestEndWarnings(transport: CapturingTransport): Promise<readon
 async function failureOf(work: Promise<unknown>): Promise<unknown>
 {
     return await work.then(() => null, (failure: unknown) => failure);
+}
+
+/** A failure a retry may get past: the first attempt's statement meets a serialisation failure. */
+function serialisationFailure(): SerializationFailureError
+{
+    return new SerializationFailureError("could not serialize access", { sqlState: "40001", sql: "select …", parameterCount: 1 });
 }
 
 afterEach(async () =>
@@ -481,5 +566,395 @@ describe("the ownership holds across the request's end", () => {
         // the transaction's COMMIT, after that end, had nothing to sweep.
         expect(await transactionEndWarnings(transport)).toEqual([]);
         expect(await requestEndWarnings(transport)).toEqual([{ stagedWriteCount: 1, stagedWritesByTable: { notes: 1 } }]);
+    });
+});
+
+describe("every staging verb inside a transaction belongs to it", () => {
+    test.each(Object.entries(STAGING_VERBS))("%s inside work that rolls back is dropped with the work, silently, so the next commit writes nothing of it", async (_verb, { ready }) => {
+        const { database, transport } = bindNotes();
+        const world: StagingWorld = { database, notes: new NoteRepository(), softNotes: new SoftNoteRepository() };
+
+        await runInTestRequestScope(async () =>
+        {
+            const stageChange = await ready(world);
+            const writesBefore = database.writeStatements().length;
+
+            await failureOf(database.engine.transactional(async () =>
+            {
+                stageChange();
+
+                throw new Error("the work fails");
+            }));
+            await database.engine.commit();
+
+            expect(database.writeStatements().length).toBe(writesBefore);
+        });
+
+        expect(await transactionEndWarnings(transport)).toEqual([]);
+    });
+
+    test.each(Object.entries(STAGING_VERBS))("%s inside a transaction that commits with no commit() inside is dropped at the COMMIT, reported by its table, and never written later", async (_verb, { tableName, ready }) => {
+        const { database, transport } = bindNotes();
+        const world: StagingWorld = { database, notes: new NoteRepository(), softNotes: new SoftNoteRepository() };
+
+        await runInTestRequestScope(async () =>
+        {
+            const stageChange = await ready(world);
+            const writesBefore = database.writeStatements().length;
+
+            await database.engine.transactional(async () =>
+            {
+                stageChange();
+            });
+            await database.engine.commit();
+
+            expect(database.writeStatements().length).toBe(writesBefore);
+        });
+
+        expect((await transactionEndWarnings(transport)).map((warning) => warning.context)).toEqual([
+            { connection: "primary", droppedWriteCount: 1, droppedWritesByTable: { [tableName]: 1 } },
+        ]);
+    });
+});
+
+describe("a rollback puts back what the work took out of the next commit", () => {
+    test("an unstage() inside work that rolls back is undone: the object staged before is staged again, and the next commit writes it", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const note = await repository.findOrFail(1);
+
+            note.body = "staged before";
+            repository.stage(note);
+
+            await failureOf(database.engine.transactional(async () =>
+            {
+                repository.unstage(note);
+
+                throw new Error("the work fails");
+            }));
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toHaveLength(1);
+        expect(database.writeStatements()[0]).toContain('update "notes"');
+    });
+
+    test("an unstage() inside a transaction that commits sticks: the object is not written, and nothing is reported", async () => {
+        const { database, transport } = bindNotes();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const note = await repository.findOrFail(1);
+
+            note.body = "staged before";
+            repository.stage(note);
+
+            await database.engine.transactional(async () =>
+            {
+                repository.unstage(note);
+            });
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toEqual([]);
+        expect(await transactionEndWarnings(transport)).toEqual([]);
+    });
+
+    test("a discard() inside work that rolls back is undone: the writes and the callbacks waiting before it come back, and the next commit writes and runs them", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+        const ranCallbacks: string[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            const note = await repository.findOrFail(1);
+
+            note.body = "staged before";
+            repository.stage(note);
+            database.engine.afterCommit(() =>
+            {
+                ranCallbacks.push("queued before");
+            });
+
+            await failureOf(database.engine.transactional(async () =>
+            {
+                database.engine.discard();
+
+                throw new Error("the work fails");
+            }));
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toHaveLength(1);
+        expect(database.writeStatements()[0]).toContain('update "notes"');
+        expect(ranCallbacks).toEqual(["queued before"]);
+    });
+
+    test("a discard() inside work that rolls back still drops for good what that work staged and queued: only what waited before comes back", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+        const ranCallbacks: string[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            const note = await repository.findOrFail(1);
+
+            note.body = "staged before";
+            repository.stage(note);
+            database.engine.afterCommit(() =>
+            {
+                ranCallbacks.push("queued before");
+            });
+
+            await failureOf(database.engine.transactional(async () =>
+            {
+                repository.stage(repository.make({ body: "made inside" }));
+                database.engine.afterCommit(() =>
+                {
+                    ranCallbacks.push("queued inside");
+                });
+                database.engine.discard();
+
+                throw new Error("the work fails");
+            }));
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toHaveLength(1);
+        expect(database.writeStatements()[0]).toContain('update "notes"');
+        expect(ranCallbacks).toEqual(["queued before"]);
+    });
+
+    test("a discard() inside a transaction that commits sticks, and is not reported as work left over", async () => {
+        const { database, transport } = bindNotes();
+        const repository = new NoteRepository();
+        const ranCallbacks: string[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ body: "staged before" }));
+            database.engine.afterCommit(() =>
+            {
+                ranCallbacks.push("queued before");
+            });
+
+            await database.engine.transactional(async () =>
+            {
+                repository.stage(repository.make({ body: "staged inside" }));
+                database.engine.discard();
+            });
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toEqual([]);
+        expect(ranCallbacks).toEqual([]);
+        expect(await transactionEndWarnings(transport)).toEqual([]);
+    });
+});
+
+describe("a staging belongs to the transaction on its object's connection", () => {
+    test("a write for primary staged inside a transaction on archive is not that transaction's: its COMMIT leaves it staged and reports nothing, and the commit after writes it", async () => {
+        const { database, transport } = bindNotes();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                repository.stage(repository.make({ body: "for primary" }));
+            }, { connection: "archive" });
+
+            expect(database.writeStatements()).toEqual([]);
+
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toHaveLength(1);
+        expect(database.writeStatements()[0]).toContain('insert into "notes"');
+        expect(await transactionEndWarnings(transport)).toEqual([]);
+    });
+
+    test("nor does the archive transaction's rollback drop it: like a builder write for another connection, it stands apart from that transaction, and the commit after writes it", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            await failureOf(database.engine.transactional(async () =>
+            {
+                repository.stage(repository.make({ body: "for primary" }));
+
+                throw new Error("the archive work fails");
+            }, { connection: "archive" }));
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toHaveLength(1);
+        expect(database.writeStatements()[0]).toContain('insert into "notes"');
+    });
+
+    test("inside a transaction on primary, a write staged within a transaction opened on archive belongs to the primary one, whose commit() writes it into it", async () => {
+        const { database, transport } = bindNotes();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                await db("archive").transaction(async () =>
+                {
+                    repository.stage(repository.make({ body: "staged inside the archive block" }));
+                });
+
+                expect(database.writeStatements()).toEqual([]);
+
+                await database.engine.commit();
+            });
+        });
+
+        expect(database.writeStatements()).toHaveLength(1);
+        expect(database.writeStatements()[0]).toContain('insert into "notes"');
+        expect(await transactionEndWarnings(transport)).toEqual([]);
+    });
+
+    test("a discard() inside a transaction on archive is not undone for a write on primary, which that transaction could never take, when the archive work rolls back", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ body: "staged before, for primary" }));
+
+            await failureOf(database.engine.transactional(async () =>
+            {
+                database.engine.discard();
+
+                throw new Error("the archive work fails");
+            }, { connection: "archive" }));
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toEqual([]);
+    });
+
+    test("an afterCommit() callback names no connection, so it belongs to the innermost transaction: queued inside one on archive that no commit takes it from, it is dropped at that COMMIT and reported", async () => {
+        const { database, transport } = bindNotes();
+        const ranCallbacks: string[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                database.engine.afterCommit(() =>
+                {
+                    ranCallbacks.push("queued inside the archive transaction");
+                });
+            }, { connection: "archive" });
+            await database.engine.commit();
+        });
+
+        expect(ranCallbacks).toEqual([]);
+        expect((await transactionEndWarnings(transport)).map((warning) => warning.context)).toEqual([
+            { connection: "archive", droppedCallbackCount: 1 },
+        ]);
+    });
+});
+
+describe("what a commit inside the transaction took", () => {
+    test("is not put back by the rollback, even for an object staged before and staged again inside: the commit made the write the transaction's, and the rollback undid it", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const note = await repository.findOrFail(1);
+
+            note.body = "staged before";
+            repository.stage(note);
+
+            await failureOf(database.engine.transactional(async () =>
+            {
+                note.body = "staged again inside";
+                repository.stage(note);
+                await database.engine.commit();
+
+                throw new Error("the work fails after its commit");
+            }));
+
+            const writesAfterTheRollback = database.writeStatements().length;
+
+            await database.engine.commit();
+
+            expect(database.writeStatements().length).toBe(writesAfterTheRollback);
+        });
+    });
+});
+
+describe("retries and the drop of uncommitted work", () => {
+    test("each attempt of a retried transactional() owns its own staging: the failed attempt's leaves with its rollback, and the attempt that commits reports only its own", async () => {
+        const { database, transport } = bindNotes();
+        const repository = new NoteRepository();
+        let attemptCount = 0;
+
+        database.failNextStatementContaining('from "notes"', serialisationFailure());
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                attemptCount += 1;
+                repository.stage(repository.make({ body: `staged by attempt ${attemptCount}` }));
+                await repository.find(2);
+            }, { retries: 1 });
+            await database.engine.commit();
+        });
+
+        expect(attemptCount).toBe(2);
+        expect(database.writeStatements()).toEqual([]);
+        expect((await transactionEndWarnings(transport)).map((warning) => warning.context)).toEqual([
+            { connection: "primary", droppedWriteCount: 1, droppedWritesByTable: { notes: 1 } },
+        ]);
+    });
+
+    test("one transaction registers one drop of its uncommitted work, however much its work stages and queues", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+        let registrationCount = 0;
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                const session = TransactionScope.activeSessionFor("primary");
+
+                if (session === null)
+                {
+                    throw new Error("unreachable: transactional() opens a transaction on primary");
+                }
+
+                const registerCommitListener = session.registerCommitListener.bind(session);
+
+                session.registerCommitListener = (listener) =>
+                {
+                    registrationCount += 1;
+                    registerCommitListener(listener);
+                };
+
+                for (const body of ["first", "second", "third"])
+                {
+                    repository.stage(repository.make({ body: body }));
+                }
+
+                database.engine.afterCommit(() => undefined);
+                database.engine.afterCommit(() => undefined);
+                await database.engine.commit();
+            });
+        });
+
+        expect(registrationCount).toBe(1);
     });
 });

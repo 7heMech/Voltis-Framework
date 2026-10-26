@@ -110,7 +110,9 @@ function scopeUnder(options: { readonly isProductionEnvironment?: boolean; reado
     );
     const reporter = new ScopeEndReporter(settings);
 
-    return { state: UnitOfWorkState.forStore(new RequestScopedInstanceStore(), new PersistenceRegistry(), reporter, settings), reporter: reporter };
+    const store = new RequestScopedInstanceStore();
+
+    return { state: UnitOfWorkState.forStore(store, store, new PersistenceRegistry(), reporter, settings), reporter: reporter };
 }
 
 /** Tracks `storedRow` in `state` as a read through `binding` would, handing out a copy. */

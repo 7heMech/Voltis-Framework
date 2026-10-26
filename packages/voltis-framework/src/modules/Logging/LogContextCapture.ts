@@ -10,10 +10,14 @@
  * which refuses a read outside its request — is captured as a plain
  * copy of its own enumerable properties, read here while the request
  * runs, so formatting the record later, in another request's turn or
- * after this one has ended, reads nothing from it. The marker is the
- * one the Database module's `RequestOwnedObjectMarker` defines, read
- * through the same `Symbol.for` key since Logging imports nothing from
- * Database.
+ * after this one has ended, reads nothing from it. So is a class
+ * instance that holds one through its own enumerable properties, such
+ * as a page of rows or a `Result` holding a row, since the formatters
+ * read those properties when they write the record. An `Error` is kept
+ * whatever it holds: the formatters read only its name, message, stack
+ * and cause. The marker is the one the Database module's
+ * `RequestOwnedObjectMarker` defines, read through the same `Symbol.for`
+ * key since Logging imports nothing from Database.
  */
 export class LogContextCapture
 {
@@ -54,7 +58,11 @@ export class LogContextCapture
             return arrayCopy;
         }
 
-        if (LogContextCapture.isPlainObject(value) || LogContextCapture.REQUEST_OWNED_MARKER in value)
+        if (
+            LogContextCapture.isPlainObject(value)
+            || LogContextCapture.REQUEST_OWNED_MARKER in value
+            || LogContextCapture.holdsRequestOwnedObject(value, new Set())
+        )
         {
             const objectCopy: Record<string, unknown> = {};
 
@@ -69,6 +77,37 @@ export class LogContextCapture
         }
 
         return value;
+    }
+
+    /**
+     * Whether an object reaches one a request owns through its own
+     * enumerable properties, at any depth. An `Error` never does, as the
+     * formatters read none of its own properties; the marker answers
+     * without the owning request's check, so asking never reads a value.
+     */
+    private static holdsRequestOwnedObject(value: object, visitedObjects: Set<object>): boolean
+    {
+        if (value instanceof Error || visitedObjects.has(value))
+        {
+            return false;
+        }
+
+        visitedObjects.add(value);
+
+        for (const propertyValue of Object.values(value))
+        {
+            if (typeof propertyValue !== "object" || propertyValue === null)
+            {
+                continue;
+            }
+
+            if (LogContextCapture.REQUEST_OWNED_MARKER in propertyValue || LogContextCapture.holdsRequestOwnedObject(propertyValue, visitedObjects))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static isPlainObject(value: object): boolean

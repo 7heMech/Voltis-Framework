@@ -62,7 +62,8 @@ const settings = UnitOfWorkSettings.fromConfig(undefined, undefined, false);
  */
 function trackARowInAnEndedRequest(registry: PersistenceRegistry): WeakRef<object>
 {
-    const state = UnitOfWorkState.forStore(new RequestScopedInstanceStore(), registry, new ScopeEndReporter(settings), settings);
+    const store = new RequestScopedInstanceStore();
+    const state = UnitOfWorkState.forStore(store, store, registry, new ScopeEndReporter(settings), settings);
     const storedRow = { id: 1, body: "first" };
     const key = noteRows.readKey(storedRow);
 

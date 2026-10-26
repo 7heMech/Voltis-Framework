@@ -52,7 +52,8 @@ const labelRows = new LabelRepository().trackingBinding();
 const noteEntities: PersistenceBinding = { ...noteRows, mapping: NoteEntityMapping };
 
 const settings = UnitOfWorkSettings.fromConfig(undefined, undefined, false);
-const owningState = UnitOfWorkState.forStore(new RequestScopedInstanceStore(), new PersistenceRegistry(), new ScopeEndReporter(settings), settings);
+const owningStore = new RequestScopedInstanceStore();
+const owningState = UnitOfWorkState.forStore(owningStore, owningStore, new PersistenceRegistry(), new ScopeEndReporter(settings), settings);
 
 /** An entry tracking a fresh object, recorded under `normalisedKey`; the identity map never reads the record. */
 function entryFor(normalisedKey: string, binding: PersistenceBinding = noteRows): TrackedObjectEntry

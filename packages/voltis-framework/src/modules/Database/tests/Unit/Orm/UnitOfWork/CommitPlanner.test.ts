@@ -116,7 +116,8 @@ const COMMIT_TIME = Instant.fromEpochMilliseconds(1_760_000_000_000);
 function freshScope(): { readonly state: UnitOfWorkState; readonly registry: PersistenceRegistry }
 {
     const registry = new PersistenceRegistry();
-    const state = UnitOfWorkState.forStore(new RequestScopedInstanceStore(), registry, new ScopeEndReporter(settings), settings);
+    const store = new RequestScopedInstanceStore();
+    const state = UnitOfWorkState.forStore(store, store, registry, new ScopeEndReporter(settings), settings);
 
     return { state: state, registry: registry };
 }

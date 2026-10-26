@@ -811,7 +811,7 @@ singletons and caches.
 |---|---|
 | `code` | `"database-request-owned-object"` |
 | Fields | `reason: RequestOwnedObjectReason` (a union type from `voltis/database`) — `"other-request"` or `"request-ended"`; `tableName: string \| null` — the table the object is tracked under, or `null` for one not tracked yet; `entityName: string \| null` — the entity's class name, or `null` for a row |
-| Fires when | A property of an object the ORM handed out — a row or an entity a repository loaded, a row from `make()`, an entity constructed inside a request — is read or written outside the request that owns it: from another request's scope (`other-request`), typically through a singleton field or a cache the first request put it in, or after its own request has ended (`request-ended`), from a timer or a promise that outlived it. Every object the ORM hands out belongs to its request: the refusal is the object's own, at the property, before any value leaves it, so one request's data never reaches another's response. Outside any request scope, while the owning request still runs, the object answers as it does in its own request. |
+| Fires when | A property of an object the ORM handed out — a row or an entity a repository loaded, a row from `make()`, an entity constructed inside a request — is read or written outside the request that owns it: from another request's scope (`other-request`), typically through a singleton field or a cache the first request put it in, or after its own request has ended (`request-ended`), from a timer or a promise that outlived it. Every object the ORM hands out belongs to its request: the refusal is the object's own, at the property, before any value leaves it, so one request's data never reaches another's response. A command called in-process is part of its caller's request, so the two use each other's objects; `container.runInScope()` opens a request of its own, so a callback it hands to an enclosing transaction, which runs after it ended, cannot read its objects. Outside any request scope, while the owning request still runs, the object answers as it does in its own request. `console.log()` and `util.inspect()` print such an object where it may be used, and only a placeholder naming it elsewhere — `[a row of table 'users', which belongs to another request]` — since its values are kept off what they read. |
 
 ```
 a row of table 'users' belongs to the request that loaded it, and this is
@@ -827,7 +827,7 @@ never after it. Copy what you need while the request runs, or find it again
 in the request that needs it.
 ```
 
-**Resolution:** find the object again in the request that needs it. What a later request or a background task needs from an object is copied out while its request runs — a value, a spread, a DTO — never the object itself.
+**Resolution:** find the object again in the request that needs it. What a later request, a background task or an after-commit callback queued by `runInScope()` needs from an object is copied out while its request runs — a value, a spread, a DTO — never the object itself.
 
 ### `UntrackedRowError`
 

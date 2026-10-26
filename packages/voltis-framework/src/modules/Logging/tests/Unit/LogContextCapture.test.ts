@@ -8,7 +8,9 @@ import { LogContextCapture } from "@voltis/modules/Logging/LogContextCapture";
  * class instance, a `Map` or a `Date` travels by reference, since a
  * copy would lose what it is. An object carrying the request-owned
  * marker — a row or an entity the ORM handed out — is captured as a
- * plain copy of its own enumerable properties, read at the call.
+ * plain copy of its own enumerable properties, read at the call, and
+ * so is a class instance holding one, which the formatters would read
+ * later; an `Error` is kept whatever it holds.
  */
 
 const REQUEST_OWNED_MARKER: unique symbol = Symbol.for("voltis.framework.RequestOwnedObject.marker");
@@ -65,6 +67,22 @@ function requestOwnedStandIn(fields: OwnedRow, state: { ended: boolean }): objec
             return Reflect.getOwnPropertyDescriptor(target, property);
         },
     });
+}
+
+/** A class whose instances hold what they are given, as a page holds its rows. */
+class Envelope
+{
+    public constructor(public readonly items: readonly unknown[], public readonly label: string) {}
+}
+
+/** An error carrying a field, as a domain exception may carry what it was about. */
+class OrderRejectedError extends Error
+{
+    public constructor(public readonly order: object)
+    {
+        super("The order was rejected.");
+        this.name = "OrderRejectedError";
+    }
 }
 
 describe("LogContextCapture", () => {
@@ -138,5 +156,38 @@ describe("LogContextCapture", () => {
         expect(captured.nested.row).toEqual({ id: 1, title: "First" });
         expect(REQUEST_OWNED_MARKER in captured.row).toBe(false);
         expect(JSON.stringify(captured)).toBe('{"row":{"id":1,"title":"First"},"nested":{"row":{"id":1,"title":"First"}}}');
+    });
+
+    test("captures a class instance that holds a request-owned object, at any depth, as a plain copy of its own properties, so nothing reads the row later", () => {
+        const state = { ended: false };
+        const row = requestOwnedStandIn(new OwnedRow(1, "First"), state);
+        const envelope = new Envelope([{ wrapped: row }], "page one");
+
+        const captured = LogContextCapture.capture({ envelope }) as { readonly envelope: unknown };
+
+        state.ended = true;
+
+        expect(captured.envelope).not.toBeInstanceOf(Envelope);
+        expect(captured.envelope).toEqual({ items: [{ wrapped: { id: 1, title: "First" } }], label: "page one" });
+        expect(JSON.stringify(captured)).toBe('{"envelope":{"items":[{"wrapped":{"id":1,"title":"First"}}],"label":"page one"}}');
+    });
+
+    test("keeps a class instance that holds no request-owned object by reference, cycles included", () => {
+        const envelope = new Envelope([new Money(5)], "no rows");
+        const loopingEnvelope = new Envelope([], "loops");
+
+        (loopingEnvelope.items as unknown[]).push(loopingEnvelope);
+
+        const captured = LogContextCapture.capture({ envelope, loopingEnvelope }) as Record<string, unknown>;
+
+        expect(captured.envelope).toBe(envelope);
+        expect(captured.loopingEnvelope).toBe(loopingEnvelope);
+    });
+
+    test("keeps an Error by reference even when a field holds a request-owned object, as the formatters read only its name, message, stack and cause", () => {
+        const row = requestOwnedStandIn(new OwnedRow(1, "First"), { ended: false });
+        const error = new OrderRejectedError(row);
+
+        expect((LogContextCapture.capture({ error }) as { readonly error: unknown }).error).toBe(error);
     });
 });

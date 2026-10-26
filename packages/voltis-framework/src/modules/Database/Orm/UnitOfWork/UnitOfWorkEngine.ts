@@ -2,6 +2,7 @@ import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScop
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
 import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { TableConnection } from "@voltis/modules/Database/Orm/Internal/TableConnection";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
 import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
@@ -15,7 +16,6 @@ import { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead
 import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { WriteOrder } from "@voltis/modules/Database/Orm/UnitOfWork/WriteOrder";
-import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 import type { UnitOfWorkOperation } from "@voltis/modules/Database/Types/UnitOfWorkOperation";
@@ -49,10 +49,11 @@ type UnitOfWorkScope =
  * ended, so what one request put in a singleton yields nothing to
  * another.
  *
- * A transaction owns what the work inside it stages and queues: a
- * `commit()` inside it writes that work into it, a rollback drops what
- * no commit took, and its COMMIT drops and reports the rest, so a
- * later commit never writes it outside the transaction it belongs to.
+ * A transaction owns what the work inside it stages for its connection
+ * and the callbacks the work queues: a `commit()` inside it writes that
+ * work into it, a rollback drops what no commit took, and its COMMIT
+ * drops and reports the rest, so a later commit never writes it outside
+ * the transaction it belongs to.
  *
  * Outside any request scope (a module's `boot()`, the `serve` process,
  * a command declaring `runsInRequestScope = false`), there is no state
@@ -248,7 +249,7 @@ export class UnitOfWorkEngine
             // Planned when its turn comes, so it takes what is staged by
             // then; anything staged later waits for the next commit. Every
             // time it stamps is this one reading of the framework clock.
-            const plan = this.commitPlanner.plan(state.stagedSet.entries(), state, UnitOfWorkEngine.connectionNameOf, Clock.now());
+            const plan = this.commitPlanner.plan(state.stagedSet.entries(), state, TableConnection.nameOf, Clock.now());
 
             await this.commitExecutor.run(plan, state);
         });
@@ -331,15 +332,6 @@ export class UnitOfWorkEngine
         scope.state.clear();
     }
 
-    /**
-     * The connection a table's writes go through: its own setting, or
-     * the default connection.
-     */
-    private static connectionNameOf(table: TableDefinition): string
-    {
-        return table.connection ?? getGlobalDatabaseManager().defaultConnectionName();
-    }
-
     private requireLiveState(operation: UnitOfWorkOperation): UnitOfWorkState
     {
         const scope = this.resolveScope();
@@ -376,6 +368,9 @@ export class UnitOfWorkEngine
             return { status: "ended" };
         }
 
-        return { status: "live", state: UnitOfWorkState.forStore(store, this.registry, this.scopeEndReporter, this.settings) };
+        return {
+            status: "live",
+            state: UnitOfWorkState.forStore(store, UnitOfWorkState.requestStoreOf(frame), this.registry, this.scopeEndReporter, this.settings),
+        };
     }
 }
