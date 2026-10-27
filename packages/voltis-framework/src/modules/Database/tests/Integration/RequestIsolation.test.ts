@@ -460,6 +460,26 @@ describe("inside their own request, objects are the objects they stand for", () 
         });
     });
 
+    test("__proto__ read through an object answers its prototype, as Object.getPrototypeOf() does, since no request owns a prototype, while a key named __proto__ is a value, handed out owned", async () => {
+        bindDatabase();
+
+        await runInTestRequestScope(async () =>
+        {
+            const row = await documentRepository.findOrFail(1);
+            const team = secretTeam();
+            const holders: readonly object[] = [row, row.settings, row.tags, team, team.getMembers(), team.getRoles()];
+
+            expect(holders.map((holder) => Reflect.get(holder, "__proto__") === Object.getPrototypeOf(holder))).toEqual([true, true, true, true, true, true]);
+            expect(holders.map((holder) => RequestOwnedObjectMarker.marks(Reflect.get(holder, "__proto__")))).toEqual([false, false, false, false, false, false]);
+
+            row.settings = JSON.parse('{ "colour": "plain", "labels": [], "__proto__": { "planted": true } }') as { colour: string; labels: string[] };
+
+            const plantedValue = Reflect.get(row.settings, "__proto__") as { readonly planted: boolean };
+
+            expect([plantedValue.planted, RequestOwnedObjectMarker.marks(plantedValue), Object.getPrototypeOf(row.settings) === Object.prototype]).toEqual([true, true, true]);
+        });
+    });
+
     test("a bytes cell is handed out as a copy each read, so an edit to a copy writes nothing, and a new value assigned is written", async () => {
         const database = bindDatabase();
 

@@ -387,12 +387,21 @@ export class UnitOfWorkState
      * in for a typed array or a date, so bytes are copied, and change
      * only by assigning a new value, and a `Date` is copied with setters
      * that write through to the held date (`handOutDate()`). An object
-     * already owned, a primitive and any other instance — a value object,
-     * a temporal value — come back as they are.
+     * already owned, a primitive, the holder's own prototype — which
+     * `__proto__` reads, and which every object of its class shares, so no
+     * request owns it — and any other instance — a value object, a
+     * temporal value — come back as they are.
      */
     private handOut(value: unknown, holderTarget: object): unknown
     {
         if (typeof value !== "object" || value === null || UnitOfWorkState.OWNERS.has(value))
+        {
+            return value;
+        }
+
+        // The proxy's target carries the holder's prototype, kept in step
+        // with the holder's own.
+        if (value === Reflect.getPrototypeOf(holderTarget))
         {
             return value;
         }
