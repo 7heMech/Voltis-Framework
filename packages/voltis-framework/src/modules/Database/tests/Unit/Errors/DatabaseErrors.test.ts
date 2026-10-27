@@ -23,6 +23,7 @@ import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/Request
 import { RowNotPersistedError } from "@voltis/modules/Database/Errors/RowNotPersistedError";
 import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
 import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
+import { UncopyableEntityError } from "@voltis/modules/Database/Errors/UncopyableEntityError";
 import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { UpsertRaceError } from "@voltis/modules/Database/Errors/UpsertRaceError";
@@ -343,6 +344,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: AfterCommitHookError,
         expectedCode: "database-after-commit-hook-failed",
         construct: (options) => new AfterCommitHookError("primary", 1, options),
+    },
+    {
+        className: "UncopyableEntityError",
+        errorClass: UncopyableEntityError,
+        expectedCode: "database-uncopyable-entity",
+        construct: (options) => new UncopyableEntityError("Order", options),
     },
     {
         className: "UnitOfWorkUnavailableError",

@@ -20,6 +20,7 @@ import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
 import { Entity } from "@voltis/modules/Domain/Entity";
 import { Identity } from "@voltis/modules/Domain/Identity";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
@@ -38,10 +39,13 @@ import type { RequestOwnedObjectReason } from "@voltis/modules/Database/Types/Re
  * access must be refused, or answer with nothing of the object, and
  * nothing written from outside may reach the owning request. Inside its
  * own request, and in work that request runs outside its frame, the
- * object is the object it stands for. The verbs that take an object are
- * covered by `RepositoryOwnershipGate`, and the hostile property names
- * by `RequestOwnedObjects`; this suite is the one place every crossing
- * point is tried together.
+ * object is the object it stands for. The way in is tried too: a value
+ * stored on an object — assigned to it, given to `make()`, set in an
+ * entity's constructor — is stored as a copy, so nothing another request
+ * holds is ever part of an object it does not own. The verbs that take
+ * an object are covered by `RepositoryOwnershipGate`, and the hostile
+ * property names by `RequestOwnedObjects`; this suite is the one place
+ * every crossing point is tried together.
  */
 
 const authors = table("authors", { id: idPrimaryKey(), name: text().unique() });
@@ -191,6 +195,19 @@ function bindDatabase(): FakeOrmDatabase
 type OwnedObjects = Readonly<Record<string, object>>;
 
 /** The objects, made in a request over `owningStore`, which is ended afterwards when `ends` says so. */
+/** The UPDATE a commit sent for the documents table, which a case asserts was sent. */
+function documentUpdateSent(database: FakeOrmDatabase): { readonly text: string; readonly parameters: readonly unknown[] }
+{
+    const [update] = database.statements().filter((statement) => statement.text.startsWith('update "documents"'));
+
+    if (update === undefined)
+    {
+        throw new Error("The commit sent no UPDATE of documents.");
+    }
+
+    return update;
+}
+
 async function objectsOwnedByOneRequest(owningStore: RequestScopedInstanceStore, ends: boolean): Promise<OwnedObjects>
 {
     const obtain = async (): Promise<OwnedObjects> =>
@@ -395,6 +412,7 @@ describe("inside their own request, objects are the objects they stand for", () 
             const firstRead = row.payload;
 
             expect(firstRead).not.toBe(row.payload);
+            // @ts-expect-error — a bytes cell is typed read-only, since an edit made in place changes only the copy
             firstRead[0] = 0;
             expect([...row.payload]).toEqual([83, 69, 67]);
 
@@ -408,5 +426,207 @@ describe("inside their own request, objects are the objects they stand for", () 
         });
 
         expect(database.writeStatements().filter((statementText) => statementText.startsWith('update "documents"'))).toHaveLength(1);
+    });
+
+    test("a value stored on a row is stored as a copy, so the caller's own object, edited afterwards, leaves the row as it was", async () => {
+        const database = bindDatabase();
+
+        await runInTestRequestScope(async () =>
+        {
+            const row = await documentRepository.findOrFail(1);
+            const settings = { colour: "STORED", labels: ["STORED"] };
+            const tags = ["STORED"];
+            const payload = new Uint8Array([1, 2, 3]);
+
+            row.settings = settings;
+            row.tags = tags;
+            row.payload = payload;
+            settings.colour = "EDITED-AFTER";
+            settings.labels.push("EDITED-AFTER");
+            tags.push("EDITED-AFTER");
+            payload[0] = 99;
+
+            expect([row.settings, [...row.tags], [...row.payload]]).toEqual([{ colour: "STORED", labels: ["STORED"] }, ["STORED"], [1, 2, 3]]);
+
+            documentRepository.stage(row);
+            await database.engine.commit();
+        });
+
+        const update = documentUpdateSent(database);
+
+        expect(JSON.stringify(update.parameters)).toContain("STORED");
+        expect(JSON.stringify(update.parameters)).not.toContain("EDITED-AFTER");
+        expect(update.parameters.find((parameter) => parameter instanceof Uint8Array)).toEqual(new Uint8Array([1, 2, 3]));
+    });
+
+    test("a document read off one row and stored on another is copied, so an edit made through one leaves the other", async () => {
+        bindDatabase();
+
+        await runInTestRequestScope(async () =>
+        {
+            const row = await documentRepository.findOrFail(1);
+            const made = documentRepository.make({ title: "Made", authorId: 7, settings: row.settings, tags: row.tags, payload: new Uint8Array() });
+
+            made.settings.colour = "EDITED-ON-THE-MADE-ROW";
+            made.settings.labels.push("EDITED-ON-THE-MADE-ROW");
+
+            expect(row.settings).toEqual({ colour: "SECRET-COLOUR", labels: ["SECRET-LABEL"] });
+            expect(made.settings).not.toBe(row.settings);
+        });
+    });
+
+    test("a row or an entity of the request keeps its identity wherever it is stored: a part given to another root is that part", async () => {
+        bindDatabase();
+
+        await runInTestRequestScope(async () =>
+        {
+            const order = await orderRepository.findOrFail(1);
+            const line = order.getLines()[0] as OrderLine;
+            const anotherRoot = Order.reconstitute(2, "SECRET-REFERENCE", [line]);
+
+            expect(anotherRoot.getLines()[0]).toBe(line);
+            expect(anotherRoot.getLines()).not.toBe(order.getLines());
+        });
+    });
+
+    test("request input, which is frozen, is stored as a copy the row can edit in place", async () => {
+        const database = bindDatabase();
+
+        await runInTestRequestScope(async () =>
+        {
+            const row = await documentRepository.findOrFail(1);
+            const input = Object.freeze({ colour: "FROM-INPUT", labels: Object.freeze(["FROM-INPUT"]) as string[] });
+
+            row.settings = input;
+            row.settings.colour = "EDITED-IN-PLACE";
+            row.settings.labels.push("EDITED-IN-PLACE");
+
+            expect(input).toEqual({ colour: "FROM-INPUT", labels: ["FROM-INPUT"] });
+
+            documentRepository.stage(row);
+            await database.engine.commit();
+        });
+
+        expect(JSON.stringify(documentUpdateSent(database).parameters)).toContain("EDITED-IN-PLACE");
+    });
+});
+
+describe("nothing another request holds is part of an object it does not own", () => {
+    test("a document, an array and bytes stored on a row are copies, so another request changing the objects the owner kept changes nothing its commit writes", async () => {
+        const database = bindDatabase();
+        const owningStore = new RequestScopedInstanceStore();
+        // What the owner keeps, where another request reaches it: a cache, say.
+        const kept = { settings: { colour: "OWNER-COLOUR", labels: ["OWNER-LABEL"] }, tags: ["OWNER-TAG"], payload: new Uint8Array([1, 2, 3]) };
+
+        await runInTestRequestScope(async () =>
+        {
+            const row = await documentRepository.findOrFail(1);
+
+            row.settings = kept.settings;
+            row.tags = kept.tags;
+            row.payload = kept.payload;
+            documentRepository.stage(row);
+        }, { store: owningStore });
+
+        await runInTestRequestScope(() =>
+        {
+            kept.settings.colour = "WRITTEN-BY-ANOTHER-REQUEST";
+            kept.settings.labels.push("WRITTEN-BY-ANOTHER-REQUEST");
+            kept.tags.push("WRITTEN-BY-ANOTHER-REQUEST");
+            kept.payload[0] = 99;
+        });
+
+        await runInTestRequestScope(async () => await database.engine.commit(), { store: owningStore });
+
+        const update = documentUpdateSent(database);
+
+        expect(JSON.stringify(update.parameters)).toContain("OWNER-COLOUR");
+        expect(JSON.stringify(update.parameters)).not.toContain("WRITTEN-BY-ANOTHER-REQUEST");
+        expect(update.parameters.find((parameter) => parameter instanceof Uint8Array)).toEqual(new Uint8Array([1, 2, 3]));
+    });
+
+    test("make() stores copies of the values it is given, so its INSERT carries them as they were given", async () => {
+        const database = bindDatabase();
+        const owningStore = new RequestScopedInstanceStore();
+        const kept = { settings: { colour: "OWNER-COLOUR", labels: [] as string[] }, payload: new Uint8Array([4, 5]) };
+
+        await runInTestRequestScope(() =>
+        {
+            documentRepository.stage(documentRepository.make({ title: "Made", authorId: 7, settings: kept.settings, tags: [], payload: kept.payload }));
+        }, { store: owningStore });
+
+        await runInTestRequestScope(() =>
+        {
+            kept.settings.colour = "WRITTEN-BY-ANOTHER-REQUEST";
+            kept.payload[0] = 99;
+        });
+
+        await runInTestRequestScope(async () => await database.engine.commit(), { store: owningStore });
+
+        const [insert] = database.statements().filter((statement) => statement.text.startsWith('insert into "documents"'));
+
+        expect(JSON.stringify(insert?.parameters)).toContain("OWNER-COLOUR");
+        expect(JSON.stringify(insert?.parameters)).not.toContain("WRITTEN-BY-ANOTHER-REQUEST");
+        expect(insert?.parameters.find((parameter) => parameter instanceof Uint8Array)).toEqual(new Uint8Array([4, 5]));
+    });
+
+    test("an entity's constructor stores a copy of what it is given, so another request changing the caller's array leaves the entity as it was", async () => {
+        bindDatabase();
+        const owningStore = new RequestScopedInstanceStore();
+        const keptLines: OrderLine[] = [];
+
+        const order = await runInTestRequestScope(() =>
+        {
+            keptLines.push(OrderLine.create("SECRET-SKU"));
+
+            return Order.reconstitute(3, "SECRET-REFERENCE", keptLines);
+        }, { store: owningStore });
+
+        await runInTestRequestScope(() =>
+        {
+            keptLines.length = 0;
+        });
+
+        expect(await runInTestRequestScope(() => order.getLines().length, { store: owningStore })).toBe(1);
+    });
+
+    test("a shared default stored on a row and edited through the row stays as it was for every later request", async () => {
+        bindDatabase();
+        const sharedDefault = { colour: "DEFAULT", labels: [] as string[] };
+
+        await runInTestRequestScope(async () =>
+        {
+            const row = await documentRepository.findOrFail(1);
+
+            row.settings = sharedDefault;
+            row.settings.colour = "EDITED-THROUGH-THE-ROW";
+            row.settings.labels.push("EDITED-THROUGH-THE-ROW");
+        });
+
+        expect(sharedDefault).toEqual({ colour: "DEFAULT", labels: [] });
+    });
+
+    test("another request's row, or a document read off one, is refused on its way into a row of this request, and nothing is stored", async () => {
+        bindDatabase();
+        const owned = await objectsOwnedByOneRequest(new RequestScopedInstanceStore(), false);
+
+        const outcome = await runInTestRequestScope(async () =>
+        {
+            const row = await documentRepository.with(documentRepository.relations.author).findOrFail(1);
+            // A loaded relation is read-only by type, so the way in is an untyped one.
+            const intoRelation = FailureCapture.thrown(() => Reflect.set(row, "author", owned["a relation's row"]), RequestOwnedObjectError);
+            const intoDocument = FailureCapture.thrown(() =>
+            {
+                row.settings = owned["a jsonb document"] as typeof row.settings;
+            }, RequestOwnedObjectError);
+
+            return { reasons: [intoRelation.reason, intoDocument.reason], settings: JSON.stringify(row.settings), authorName: row.author.name };
+        });
+
+        expect(outcome).toEqual({
+            reasons: ["other-request", "other-request"],
+            settings: JSON.stringify({ colour: "SECRET-COLOUR", labels: ["SECRET-LABEL"] }),
+            authorName: "SECRET-AUTHOR",
+        });
     });
 });

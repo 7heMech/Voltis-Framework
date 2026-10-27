@@ -26,6 +26,7 @@ import type { UpsertValuesArgument } from "@voltis/modules/Database/Orm/Types/Up
 import type { WithRelations } from "@voltis/modules/Database/Orm/Types/WithRelations";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 import type { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
+import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 
@@ -76,14 +77,16 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
      * staged and committed; columns the database fills stay absent until
      * then, and `persisted(row)` hands the row back typed in full after.
      * A key the table does not write — a generated column, an unknown
-     * property — is a compile error. Inside a request the row is that
-     * request's own, usable only there, as a loaded row is.
+     * property — is a compile error. The row holds a copy of each value,
+     * as a value assigned to it is stored, so a document, an array or
+     * bytes the caller keeps are not the row's. Inside a request the row
+     * is that request's own, usable only there, as a loaded row is.
      */
     public make<Values extends InferInsert<TableType>>(
         values: Values & { readonly [ColumnPropertyName in Exclude<keyof Values, keyof InferInsert<TableType>>]: never }
     ): NewRow<TableType, Values>
     {
-        const row: Record<string, unknown> = { ...values };
+        const row: Record<string, unknown> = UnitOfWorkState.copyIn({ ...values });
         const defaultedUuidKeyName = this.defaultedUuidKeyName;
 
         if (defaultedUuidKeyName !== null && row[defaultedUuidKeyName] === undefined)

@@ -812,7 +812,7 @@ through this one's repositories.
 |---|---|
 | `code` | `"database-request-owned-object"` |
 | Fields | `reason: RequestOwnedObjectReason` (a union type from `voltis/database`) — `"other-request"`, `"outside-request"` or `"request-ended"`; `tableName: string \| null` — the table the object is tracked under, or `null` for one not tracked yet; `entityName: string \| null` — the entity's class name, or `null` for a row |
-| Fires when | A property of an object the ORM handed out — a row or an entity a repository loaded, a row from `make()`, an entity constructed inside a request — is read or written outside the request that owns it: from another request's scope, or work another request runs outside its frame through `RequestScope.runOutside()` (`other-request`), typically through a singleton field or a cache the first request put it in; from code no request runs, such as a timer or a listener set at boot (`outside-request`); or after its own request has ended (`request-ended`), from a timer or a promise that outlived it. A plain object or an array the object holds — a jsonb document, a list cell, a loaded relation's rows — is handed out owned by the same request, at any depth, so it refuses the same way; a bytes cell is handed out as a copy. Every object the ORM hands out belongs to its request: the refusal is the object's own, at the property, before any value leaves it, so one request's data never reaches another's response. A command called in-process is part of its caller's request, so the two use each other's objects; `container.runInScope()` opens a request of its own, so a callback it hands to an enclosing transaction, which runs after it ended, cannot read its objects. Every repository call that takes an object — `stage()`, `remove()`, `hardDelete()`, `restore()`, `unstage()`, `versionOf()`, `expectVersion()`, `load()` and `persisted()` — checks the object first, tracked or not, so another request's object is refused before any SQL and never enters this request's unit of work. Work the owning request runs outside its frame through `runOutside()` is still that request's, so the object answers there. `console.log()` and `util.inspect()` print such an object where it may be used, and only a placeholder naming it elsewhere — `[a row of table 'users', which belongs to another request]` — since its values are kept off what they read; a log call's context records the same placeholder, so logging one never throws. |
+| Fires when | A property of an object the ORM handed out — a row or an entity a repository loaded, a row from `make()`, an entity constructed inside a request — is read or written outside the request that owns it: from another request's scope, or work another request runs outside its frame through `RequestScope.runOutside()` (`other-request`), typically through a singleton field or a cache the first request put it in; from code no request runs, such as a timer or a listener set at boot (`outside-request`); or after its own request has ended (`request-ended`), from a timer or a promise that outlived it. A plain object or an array the object holds — a jsonb document, a list cell, a loaded relation's rows — is handed out owned by the same request, at any depth, so it refuses the same way; a bytes cell is handed out as a copy. A value stored on such an object — assigned to it, given to `make()`, set in an entity's constructor — is stored as a copy, so nothing the caller or another request keeps is part of it, and one that is another request's row or entity, or a value read off one, is refused on its way in. Every object the ORM hands out belongs to its request: the refusal is the object's own, at the property, before any value leaves it, so one request's data never reaches another's response. A command called in-process is part of its caller's request, so the two use each other's objects; `container.runInScope()` opens a request of its own, so a callback it hands to an enclosing transaction, which runs after it ended, cannot read its objects. Every repository call that takes an object — `stage()`, `remove()`, `hardDelete()`, `restore()`, `unstage()`, `versionOf()`, `expectVersion()`, `load()` and `persisted()` — checks the object first, tracked or not, so another request's object is refused before any SQL and never enters this request's unit of work. Work the owning request runs outside its frame through `runOutside()` is still that request's, so the object answers there. `console.log()` and `util.inspect()` print such an object where it may be used, and only a placeholder naming it elsewhere — `[a row of table 'users', which belongs to another request]` — since its values are kept off what they read; a log call's context records the same placeholder, so logging one never throws. |
 
 ```
 a row of table 'users' belongs to the request it was loaded or made in, and
@@ -835,7 +835,7 @@ never after it. Copy what you need while the request runs, or find it again
 in the request that needs it.
 ```
 
-**Resolution:** find the object again in the request that needs it. What a later request, a background task or an after-commit callback queued by `runInScope()` needs from an object is copied out while its request runs — a value, a spread, a DTO — never the object itself.
+**Resolution:** find the object again in the request that needs it. What a later request, a background task or an after-commit callback queued by `runInScope()` needs from an object is copied out while its request runs — with `copyOf()`, or as a value or a DTO — never the object itself: a spread copies one level only, so the documents and relation rows it holds stay their request's own.
 
 ### `UntrackedRowError`
 
@@ -873,6 +873,22 @@ outside any request scope. Call commit() first, then persisted(row).
 ```
 
 **Resolution:** call `commit()` first. Until then the row's database-filled columns — a generated key, defaults — do not exist, so the stored row's type would be a lie. A row a repository loaded inside a request needs no `persisted()`: it is typed in full already.
+
+### `UncopyableEntityError`
+
+| | |
+|---|---|
+| `code` | `"database-uncopyable-entity"` |
+| Fields | `entityName: string` — the entity's class name |
+| Fires when | `copyOf()` meets an entity the ORM hands out — an aggregate root or one of its parts — as the value it is asked to copy or inside it, such as a root's parts placed in a DTO. `copyOf()` copies a row and the values read off it, and a copy of an entity's fields would not be the entity, so nothing is handed back. The message names the class, never a value the entity holds. |
+
+```
+copyOf() copies a row and the values read off it, not an entity of class
+'Order': a copy of its fields would carry none of its rules and none of its
+#private state. Hand its data on as a DTO built from what the entity exposes.
+```
+
+**Resolution:** build a DTO from what the entity exposes — its getters, or a read model's answer — and hand that on, or hand on the entity's id and find it again where it is needed.
 
 ### `ImmutableColumnChangedError`
 
@@ -1185,6 +1201,7 @@ The `InvalidCursorError` branch serves the options form of `paginate()`. The req
 | `RequestOwnedObjectError` | `database-request-owned-object` |
 | `UntrackedRowError` | `database-untracked-row` |
 | `RowNotPersistedError` | `database-row-not-persisted` |
+| `UncopyableEntityError` | `database-uncopyable-entity` |
 | `ImmutableColumnChangedError` | `database-immutable-column-changed` |
 | `StaleEntityError` | `database-stale-entity` |
 | `CommitSpansConnectionsError` | `database-commit-spans-connections` |

@@ -23,6 +23,8 @@ export { DatabaseSsl } from "@voltis/modules/Database/Config/DatabaseSsl";
 // through the shared bases, staging with stage() / remove() and writing
 // with commit(). parts() / ownsMany() / ownsOne() declare an aggregate's
 // parts, and duplicateOf() turns a unique violation into the app's error.
+// copyOf() copies a row, or anything read off one, into plain data no
+// request owns, to hand on to a cache or past the end of the request.
 // A module's repository contract, in its Application/Contracts/, extends
 // AggregateRepositoryContract from voltis/application, which every
 // AggregateRepository implements.
@@ -32,6 +34,7 @@ export { parts } from "@voltis/modules/Database/Orm/Helpers/parts";
 export { ownsMany } from "@voltis/modules/Database/Orm/Helpers/ownsMany";
 export { ownsOne } from "@voltis/modules/Database/Orm/Helpers/ownsOne";
 export { duplicateOf } from "@voltis/modules/Database/Orm/Helpers/duplicateOf";
+export { copyOf } from "@voltis/modules/Database/Orm/Helpers/copyOf";
 export { relations } from "@voltis/modules/Database/Orm/Helpers/relations";
 export { belongsTo } from "@voltis/modules/Database/Orm/Helpers/belongsTo";
 export { hasOne } from "@voltis/modules/Database/Orm/Helpers/hasOne";
@@ -102,6 +105,7 @@ export { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRe
 export { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
 export { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 export { RowNotPersistedError } from "@voltis/modules/Database/Errors/RowNotPersistedError";
+export { UncopyableEntityError } from "@voltis/modules/Database/Errors/UncopyableEntityError";
 export { ImmutableColumnChangedError } from "@voltis/modules/Database/Errors/ImmutableColumnChangedError";
 export { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
 export { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";

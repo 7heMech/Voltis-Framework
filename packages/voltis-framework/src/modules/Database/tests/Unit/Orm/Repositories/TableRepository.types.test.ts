@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { alias, bigint, idPrimaryKey, integer, table, TableRepository, text, uuid, uuidPrimaryKey } from "@voltis/modules/Database/main";
+import { alias, bigint, bytea, copyOf, idPrimaryKey, integer, table, TableRepository, text, uuid, uuidPrimaryKey } from "@voltis/modules/Database/main";
 import type { InferRow, MutableRow, NewRow, RepositoryKey, TableReference } from "@voltis/modules/Database/main";
 import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
 
@@ -13,7 +13,9 @@ import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/
  * absent until `persisted()` hands the row back typed in full. A finder
  * takes the key column's cell, or an object of the key's cells
  * (`RepositoryKey`), which `voltis/database` exports so a repository's
- * `notFoundError()` override can name its key.
+ * `notFoundError()` override can name its key. A bytes cell is read as a
+ * copy, so a row types it read-only: an edit made in place would change
+ * only the copy, and the cell changes by assignment.
  *
  * The teeth are in `bun run typecheck`: the runtime test at the bottom
  * only proves the file loaded.
@@ -32,6 +34,7 @@ const memberships = table(
 const codes = table("codes", { code: integer(), label: text() }, { primaryKey: ["code"] });
 const codeAlias = alias(codes, "code_alias");
 type UnmarkedCodes = TableReference<"codes", typeof codes.$definitions>;
+const files = table("files", { id: idPrimaryKey(), name: text(), payload: bytea(), thumbnail: bytea().nullable(), chunks: bytea().array() });
 
 class OrderRepository extends TableRepository<typeof orders>
 {
@@ -46,6 +49,11 @@ class MemberRepository extends TableRepository<typeof members>
 class TokenRepository extends TableRepository<typeof tokens>
 {
     protected readonly table = tokens;
+}
+
+class FileRepository extends TableRepository<typeof files>
+{
+    protected readonly table = files;
 }
 
 class SeatMissingError extends Error
@@ -191,6 +199,47 @@ function aKeyFinderRefusesAnotherKind(orderRows: OrderRepository): void
     void orderRows.findMany([null]);
 }
 
+function aBytesCellIsReadOnlySinceEachReadIsACopy(fileRows: FileRepository, loaded: MutableRow<typeof files>): void
+{
+    const made = fileRows.make({ name: "a.bin", payload: new Uint8Array([1]), chunks: [] });
+    const copied = copyOf(loaded);
+
+    type _Pins = [
+        Expect<Equal<MutableRow<typeof files>["payload"], Readonly<Uint8Array>>>,
+        Expect<Equal<MutableRow<typeof files>["thumbnail"], Readonly<Uint8Array> | null>>,
+        Expect<Equal<MutableRow<typeof files>["chunks"], readonly Readonly<Uint8Array>[]>>,
+        Expect<Equal<typeof made["payload"], Readonly<Uint8Array>>>,
+        // The builder's rows hold the arrays themselves, so they keep the declared type.
+        Expect<Equal<InferRow<typeof files>["payload"], Uint8Array>>,
+        // copyOf() hands back the type it was given.
+        Expect<Equal<typeof copied, MutableRow<typeof files>>>,
+    ];
+
+    const pinned: _Pins | null = null;
+
+    void pinned;
+
+    // @ts-expect-error — an edit made in place would change only the copy the read handed out
+    loaded.payload[0] = 1;
+
+    // @ts-expect-error — so would one through an element of an array of bytes
+    loaded.chunks[0]![0] = 1;
+
+    // @ts-expect-error — a make() row's bytes are read as copies too
+    made.payload[0] = 2;
+
+    // A new array assigned is how the cell changes.
+    loaded.payload = loaded.payload.with(0, 1);
+    loaded.thumbnail = null;
+    made.payload = new Uint8Array([2]);
+
+    // And the cell still goes to anything that takes bytes.
+    const lengthOf = (bytes: Uint8Array): number => bytes.length;
+
+    void lengthOf(loaded.payload);
+    void new TextDecoder().decode(loaded.payload);
+}
+
 describe("a table repository's row types", () => {
     test("the file loads", () => {
         expect(aLoadedRowIsWritableAndTheBuildersIsNot).toBeInstanceOf(Function);
@@ -199,6 +248,7 @@ describe("a table repository's row types", () => {
         expect(persistedTakesARowTheRepositoryStages).toBeInstanceOf(Function);
         expect(aFinderTakesTheKeysCellOrAnObjectOfItsCells).toBeInstanceOf(Function);
         expect(aKeyFinderRefusesAnotherKind).toBeInstanceOf(Function);
+        expect(aBytesCellIsReadOnlySinceEachReadIsACopy).toBeInstanceOf(Function);
         expect(SeatRepository).toBeInstanceOf(Function);
     });
 });

@@ -181,6 +181,74 @@ class OrderRepository extends AggregateRepository<typeof orders, Order, OrderPar
     }
 }
 
+/**
+ * An aggregate root keeping its lines in a JavaScript private field,
+ * which no proxy trap sees: a part reaches it without passing the way
+ * into the root, so the commit's own check is what refuses another
+ * request's part.
+ */
+class SealedOrder extends AggregateRoot<number>
+{
+    readonly #reference: string;
+    readonly #lines: OrderLine[];
+
+    private constructor(identity: Identity<number>, reference: string, lines: OrderLine[])
+    {
+        super(identity);
+        this.#reference = reference;
+        this.#lines = lines;
+    }
+
+    public static draft(reference: string): SealedOrder
+    {
+        return new SealedOrder(Identity.pending(), reference, []);
+    }
+
+    public static reconstitute(id: number, reference: string, lines: OrderLine[]): SealedOrder
+    {
+        return new SealedOrder(Identity.of(id), reference, lines);
+    }
+
+    public getReference(): string
+    {
+        return this.#reference;
+    }
+
+    public getLines(): readonly OrderLine[]
+    {
+        return this.#lines;
+    }
+
+    public addLine(line: OrderLine): void
+    {
+        this.#lines.push(line);
+    }
+}
+
+class SealedOrderRepository extends AggregateRepository<typeof orders, SealedOrder, OrderParts>
+{
+    protected readonly table = orders;
+
+    protected override readonly parts = parts(orders, {
+        lines: ownsMany(orderLines, {
+            via: orderLines.orderId,
+            children: (order: SealedOrder) => order.getLines(),
+            toDomain: (row) => OrderLine.reconstitute(row.id, row.sku),
+            toRow: (line) => ({ sku: line.getSku().getValue() }),
+        }),
+    });
+
+    protected toDomain(row: InferRow<typeof orders>, orderParts: OrderParts): SealedOrder
+    {
+        return SealedOrder.reconstitute(row.id, row.reference, orderParts.lines);
+    }
+
+    protected toRow(order: SealedOrder): InferInsert<typeof orders>
+    {
+        return { reference: order.getReference() };
+    }
+}
+
 /** An entity keeping a JavaScript private field, installed on whatever object its constructor goes on with. */
 class SealedNote extends Entity<number>
 {
@@ -1179,14 +1247,35 @@ describe("a unit of work holds only objects that belong to its request", () => {
         expect(database.writeStatements()).toEqual([]);
     });
 
-    test("a root of this request holding a part another request built is refused at the commit before any SQL, and the part is never read", async () => {
+    test("a part another request built is refused on its way into a root of this request, before any SQL, and the part is never read", async () => {
         const { database } = bindBlog();
-        const repository = new OrderRepository();
+        const lineBuiltElsewhere = await runInTestRequestScope(() => OrderLine.create("SKU-ELSEWHERE"));
+
+        const refusal = await runInTestRequestScope(async () =>
+        {
+            const order = Order.draft("ORD-2");
+            const refused = FailureCapture.thrown(() => order.addLine(lineBuiltElsewhere), RequestOwnedObjectError);
+
+            expect(order.getLines()).toHaveLength(0);
+            await database.engine.commit();
+
+            return refused;
+        });
+
+        expect(refusal.reason).toBe("other-request");
+        expect(refusal.entityName).toBe("OrderLine");
+        expect(refusal.message).not.toContain("SKU-ELSEWHERE");
+        expect(database.writeStatements()).toEqual([]);
+    });
+
+    test("a root keeping its parts in a #private field, which the way in cannot see, holding a part another request built is refused at the commit before any SQL, and the part is never read", async () => {
+        const { database } = bindBlog();
+        const repository = new SealedOrderRepository();
         const lineBuiltElsewhere = await runInTestRequestScope(() => OrderLine.create("SKU-ELSEWHERE"));
 
         const outcome = await runInTestRequestScope(async () =>
         {
-            const order = Order.draft("ORD-2");
+            const order = SealedOrder.draft("ORD-2");
 
             order.addLine(lineBuiltElsewhere);
             repository.stage(order);

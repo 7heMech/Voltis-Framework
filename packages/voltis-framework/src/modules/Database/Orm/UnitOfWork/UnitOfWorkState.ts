@@ -9,13 +9,16 @@ import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowE
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { TableConnection } from "@voltis/modules/Database/Orm/Internal/TableConnection";
 import { PartMembership } from "@voltis/modules/Database/Orm/Parts/PartMembership";
+import type { OwnedObjectLookup } from "@voltis/modules/Database/Orm/Types/OwnedObjectLookup";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { PersistenceRecord } from "@voltis/modules/Database/Orm/Types/PersistenceRecord";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
+import type { RequestOwnership } from "@voltis/modules/Database/Orm/Types/RequestOwnership";
 import type { StagingClassification } from "@voltis/modules/Database/Orm/Types/StagingClassification";
 import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
 import { IdentityMap } from "@voltis/modules/Database/Orm/UnitOfWork/IdentityMap";
 import { ManagedCellReader } from "@voltis/modules/Database/Orm/UnitOfWork/ManagedCellReader";
+import { OwnedValueCopier } from "@voltis/modules/Database/Orm/UnitOfWork/OwnedValueCopier";
 import type { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import { RequestOwnedObjectMarker } from "@voltis/modules/Database/Orm/UnitOfWork/RequestOwnedObjectMarker";
 import { RollbackJournal } from "@voltis/modules/Database/Orm/UnitOfWork/RollbackJournal";
@@ -46,13 +49,15 @@ type QueuedAfterCommitCallback = {
 
 /**
  * One object a scope owns: the object itself, which holds its values,
- * the proxy the scope hands out for it, and the class name a refusal
- * names, or `null` for a row.
+ * the proxy the scope hands out for it, the class name a refusal names,
+ * or `null` for a row, and whether it is held as an object the ORM
+ * hands out as itself or as a value read off one.
  */
 type OwnedObjectRecord = {
     readonly ownedObject: object;
     readonly proxy: object;
     readonly entityName: string | null;
+    readonly heldAs: Exclude<RequestOwnership, "none">;
 };
 
 /** The hook `console.log`, `Bun.inspect` and `util.inspect` call to render an object. */
@@ -69,11 +74,16 @@ type InspectionHook = (depth: number, options: object, inspect: (value: unknown,
  * Every object it hands out — a row or an entity it tracks, a row from
  * `make()`, an entity constructed in the scope — is its request's own:
  * a proxy over the object that checks, on every read and write, that
- * the calling code runs in the same request, or in no scope at all
- * while the request lives, and refuses otherwise with
- * `RequestOwnedObjectError`. So an object one request put in a
+ * the calling code runs in the same request, or is work that request
+ * runs outside its frame through `runOutside()`, and refuses otherwise
+ * with `RequestOwnedObjectError`. So an object one request put in a
  * singleton or a cache yields nothing to another request, and nothing
- * once its own request has ended. A request is a frame and the frames
+ * once its own request has ended. What is read off such an object is
+ * owned the same way or copied, and a value stored on it is copied in,
+ * a row or an entity aside, which keeps its identity, so the object
+ * shares no mutable value with code another request can reach; an
+ * entity's `#private` fields take no trap, and are the one exception.
+ * A request is a frame and the frames
  * opened inside it: a command called in-process is part of its caller's
  * request, so the two read each other's objects, while each stages only
  * its own; `runInScope()` opens a frame of its own, which is a request
@@ -91,9 +101,20 @@ export class UnitOfWorkState
     // use it.
     private static readonly OWNERS: WeakMap<object, UnitOfWorkState> = new WeakMap();
 
-    // %TypedArray%.prototype.slice, which copies whatever typed array it is
-    // called on; Buffer overrides slice() with a view that shares memory.
-    private static readonly TYPED_ARRAY_SLICE: unknown = (Object.getPrototypeOf(Uint8Array.prototype) as { readonly slice: unknown }).slice;
+    // What the value copier asks about each object it meets, answered
+    // from the owners every state shares.
+    private static readonly OWNED_OBJECT_LOOKUP: OwnedObjectLookup = {
+        ownershipOf: function(candidate: object): RequestOwnership
+        {
+            const owner = UnitOfWorkState.OWNERS.get(candidate);
+
+            return owner === undefined ? "none" : owner.recordForProxy(candidate).heldAs;
+        },
+        requireUsable: function(candidate: object): void
+        {
+            UnitOfWorkState.requireUsableObject(candidate);
+        },
+    };
 
     // The key `console.log`, `Bun.inspect` and `util.inspect` look up to
     // render an object, so a proxy's empty target can carry the hook.
@@ -275,6 +296,23 @@ export class UnitOfWorkState
      */
     public own<ObjectType extends object>(object: ObjectType, entityName: string | null): ObjectType
     {
+        return this.wrapOwned(object, entityName, "object");
+    }
+
+    /**
+     * A plain object or an array read off an object this scope owns — a
+     * jsonb document, a list cell, a relation's rows — owned the same
+     * way, so it refuses any other request as its owner does and keeps
+     * taking edits in its own; a value assigned from it is copied, as
+     * any plain value is.
+     */
+    private ownReadValue(value: object): object
+    {
+        return this.wrapOwned(value, null, "value");
+    }
+
+    private wrapOwned<ObjectType extends object>(object: ObjectType, entityName: string | null, heldAs: OwnedObjectRecord["heldAs"]): ObjectType
+    {
         if (UnitOfWorkState.OWNERS.has(object))
         {
             return object;
@@ -297,7 +335,7 @@ export class UnitOfWorkState
         });
 
         const proxy = new Proxy(target, this.ownershipHandler);
-        const record: OwnedObjectRecord = { ownedObject: object, proxy: proxy, entityName: entityName };
+        const record: OwnedObjectRecord = { ownedObject: object, proxy: proxy, entityName: entityName, heldAs: heldAs };
 
         UnitOfWorkState.OWNERS.set(proxy, this);
         this.ownedObjectsByTarget.set(target, record);
@@ -340,7 +378,7 @@ export class UnitOfWorkState
 
         if (ArrayBuffer.isView(value))
         {
-            return UnitOfWorkState.copyOfBytes(value);
+            return OwnedValueCopier.copyOfBytes(value);
         }
 
         if (value instanceof ArrayBuffer)
@@ -352,25 +390,37 @@ export class UnitOfWorkState
 
         if (Array.isArray(value) || prototype === Object.prototype || prototype === null)
         {
-            return this.own(value, null);
+            return this.ownReadValue(value);
         }
 
         return value;
     }
 
     /**
-     * A copy of a typed array or a `DataView`, of the same kind. Through
-     * `%TypedArray%.prototype.slice`, which copies, never `Buffer`'s own
-     * `slice()`, which shares memory with the original.
+     * `value` as an object a request owns stores it, which is how a value
+     * reaches one through a property — assigned, defined, passed to
+     * `make()`, set in an entity's constructor: its plain objects, arrays
+     * and bytes copied at any depth, a document or an array read off
+     * another owned object included, so nothing the caller keeps, and
+     * nothing code of another request holds, is the owned object's value.
+     * A row or an entity the ORM hands out is kept, since it has an
+     * identity, and refused with its own `RequestOwnedObjectError` where
+     * the calling code may not use it. A `#private` field takes no trap,
+     * so what an entity stores there is kept as given.
      */
-    private static copyOfBytes(view: ArrayBufferView): ArrayBufferView
+    public static copyIn<ValueType>(value: ValueType): ValueType
     {
-        if (view instanceof DataView)
-        {
-            return new DataView(view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength));
-        }
+        return OwnedValueCopier.copyIn(value, UnitOfWorkState.OWNED_OBJECT_LOOKUP);
+    }
 
-        return (UnitOfWorkState.TYPED_ARRAY_SLICE as (this: ArrayBufferView) => ArrayBufferView).call(view);
+    /**
+     * A copy of `value` with nothing of any request in it — what
+     * `copyOf()` hands back — read through the objects the ORM hands out,
+     * in their own request.
+     */
+    public static copyOut<ValueType>(value: ValueType): ValueType
+    {
+        return OwnedValueCopier.copyOut(value, UnitOfWorkState.OWNED_OBJECT_LOOKUP);
     }
 
     /**
@@ -608,13 +658,19 @@ export class UnitOfWorkState
      * frame; a change of prototype is checked and made on both. Freezing,
      * sealing or preventing extensions is refused even in the request:
      * the unit of work writes the object's key, version and times when a
-     * commit applies.
+     * commit applies. A value stored on the object is stored as
+     * `copyIn()` hands it back, so the object keeps its own values: an
+     * assignment to a data property arrives at the `defineProperty` trap
+     * too, since the `set` trap passes the proxy on as the receiver, and
+     * a setter's own writes arrive there in turn. A `#private` field
+     * takes no trap at all.
      */
     private createOwnershipHandler(): ProxyHandler<object>
     {
         const requireUsableHere = (target: object): void => this.requireUsableHere(target);
         const isUsableHere = (): boolean => this.ownershipRefusalReason() === null;
         const handOut = (value: unknown): unknown => this.handOut(value);
+        const takeIn = (value: unknown): unknown => UnitOfWorkState.copyIn(value);
         const ownedObjectOf = (target: object): object => this.recordForTarget(target).ownedObject;
         const refusalPlaceholderOf = (target: object): string | null => this.refusalPlaceholderFor(this.recordForTarget(target));
 
@@ -672,7 +728,9 @@ export class UnitOfWorkState
             {
                 requireUsableHere(target);
 
-                return Reflect.defineProperty(ownedObjectOf(target), property, descriptor);
+                const storedDescriptor = "value" in descriptor ? { ...descriptor, value: takeIn(descriptor.value) } : descriptor;
+
+                return Reflect.defineProperty(ownedObjectOf(target), property, storedDescriptor);
             },
             ownKeys: function(target)
             {

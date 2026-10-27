@@ -20,6 +20,7 @@ import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/Repos
 import { RowNotPersistedError } from "@voltis/modules/Database/Errors/RowNotPersistedError";
 import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
 import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
+import { UncopyableEntityError } from "@voltis/modules/Database/Errors/UncopyableEntityError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
@@ -27,6 +28,7 @@ import { UpsertRaceError } from "@voltis/modules/Database/Errors/UpsertRaceError
 import { WriteOrderCycleError } from "@voltis/modules/Database/Errors/WriteOrderCycleError";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { belongsTo } from "@voltis/modules/Database/Orm/Helpers/belongsTo";
+import { copyOf } from "@voltis/modules/Database/Orm/Helpers/copyOf";
 import { ownsMany } from "@voltis/modules/Database/Orm/Helpers/ownsMany";
 import { parts } from "@voltis/modules/Database/Orm/Helpers/parts";
 import { relations } from "@voltis/modules/Database/Orm/Helpers/relations";
@@ -692,6 +694,16 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
             FailureCapture.thrown(() => world.notes.persisted(world.notes.make(plantedNote(world, world.planted.missingKey))))
         ),
     },
+    "UncopyableEntityError, from copyOf() of an aggregate root holding planted values": {
+        fires: { kind: "error", errorClass: UncopyableEntityError, fields: { entityName: "Order" } },
+        sendsPlantedValues: false,
+        run: async (world) => await runInTestRequestScope(async () =>
+        {
+            const order = await world.orders.findOrFail(1);
+
+            return FailureCapture.thrown(() => copyOf(order));
+        }),
+    },
     "ImmutableColumnChangedError, primary-key, from a loaded row's key changed": {
         fires: { kind: "error", errorClass: ImmutableColumnChangedError, fields: { columnKind: "primary-key", columnName: "slug", isNewObject: false } },
         sendsPlantedValues: true,
@@ -1137,6 +1149,7 @@ const ORM_ERROR_CLASSES: readonly ErrorClass[] = [
     RowNotPersistedError,
     StagedWritesPendingError,
     StaleEntityError,
+    UncopyableEntityError,
     UniqueViolationError,
     UnitOfWorkUnavailableError,
     UntrackedRowError,

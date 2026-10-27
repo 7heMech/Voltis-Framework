@@ -237,11 +237,9 @@ describe("table repositories against voltis_test", () => {
             document.profile.address.city = "York";
             // The cell is typed readonly; an edit made in place anyway still counts.
             (document.scores as number[]).push(3);
-            // A bytes cell is handed out as a copy, so it changes by assignment.
-            const payload = document.payload;
-
-            payload[0] = 0xff;
-            document.payload = payload;
+            // A bytes cell is handed out as a copy, typed read-only, so it
+            // changes by assignment.
+            document.payload = document.payload.with(0, 0xff);
             repository.stage(document);
             await unitOfWork.engine.commit();
         });
