@@ -15,14 +15,17 @@ type CopyDirection = "in" | "out";
  * request can reach: an object the request owns keeps its own values,
  * and what leaves it is the caller's own.
  *
- * Plain objects and arrays are copied at any depth, a value read off an
- * owned object included, and so are bytes; every other instance — a
- * temporal value, a value object — is kept as it is, since the framework
- * treats those as immutable. An object met twice is copied once, so a
- * shared reference stays shared in the copy and a cycle ends. Keys are
- * copied as JSON and structured cloning copy them, the own enumerable
- * string keys, and defined rather than assigned, so a key named
- * `__proto__` stays a key. A row or an entity the ORM hands out is kept
+ * Plain objects, arrays, `Map`s and `Set`s are copied at any depth, a
+ * value read off an owned object included, and so are bytes and a
+ * `Date`; every other instance — a temporal value, a value object — is
+ * kept as it is, since the framework treats those as immutable. A
+ * `Map`'s keys and a `Set`'s members are kept as they are, since a
+ * collection finds them by identity, and its values are copied. An
+ * object met twice is copied once, so a shared reference stays shared in
+ * the copy and a cycle ends. Keys are copied as JSON and structured
+ * cloning copy them, the own enumerable string keys, and defined rather
+ * than assigned, so a key named `__proto__` stays a key. A copy keeps its
+ * source's prototype. A row or an entity the ORM hands out is kept
  * on the way in, after a refusal of one the calling code may not use,
  * since it is an object with an identity, not a value; on the way out a
  * row is copied through, and an entity is refused, since a copy of its
@@ -74,6 +77,24 @@ export class OwnedValueCopier
     }
 
     /**
+     * A copy of a `Date`, of the same class, holding the same time:
+     * cloned, since the framework constructs dates in its datetime
+     * module alone.
+     */
+    public static copyOfDate(date: Date): Date
+    {
+        const dateCopy = structuredClone(date);
+        const prototype = Object.getPrototypeOf(date) as object | null;
+
+        if (prototype !== Date.prototype)
+        {
+            Object.setPrototypeOf(dateCopy, prototype);
+        }
+
+        return dateCopy;
+    }
+
+    /**
      * A copy of a typed array or a `DataView`, of the same kind. Through
      * `%TypedArray%.prototype.slice`, which copies, never `Buffer`'s own
      * `slice()`, which shares memory with the original.
@@ -117,11 +138,26 @@ export class OwnedValueCopier
             return this.remember(value, value.slice(0));
         }
 
+        if (value instanceof Date)
+        {
+            return this.remember(value, OwnedValueCopier.copyOfDate(value));
+        }
+
         const prototype = Object.getPrototypeOf(value) as object | null;
 
         if (Array.isArray(value))
         {
             return this.copyArray(value, prototype);
+        }
+
+        if (value instanceof Map)
+        {
+            return this.copyMap(value, prototype);
+        }
+
+        if (value instanceof Set)
+        {
+            return this.copySet(value, prototype);
         }
 
         if (prototype === Object.prototype || prototype === null)
@@ -171,6 +207,49 @@ export class OwnedValueCopier
         this.copyPropertiesInto(source, arrayCopy);
 
         return arrayCopy;
+    }
+
+    /**
+     * A `Map` of the same class, its keys kept and its values copied;
+     * read through iteration, which a `Map` a request owns answers too.
+     */
+    private copyMap(source: ReadonlyMap<unknown, unknown>, prototype: object | null): Map<unknown, unknown>
+    {
+        const mapCopy = new Map<unknown, unknown>();
+
+        if (prototype !== Map.prototype)
+        {
+            Object.setPrototypeOf(mapCopy, prototype);
+        }
+
+        this.remember(source, mapCopy);
+
+        for (const [key, entryValue] of source)
+        {
+            Map.prototype.set.call(mapCopy, key, this.copy(entryValue));
+        }
+
+        return mapCopy;
+    }
+
+    /** A `Set` of the same class, holding the same members. */
+    private copySet(source: ReadonlySet<unknown>, prototype: object | null): Set<unknown>
+    {
+        const setCopy = new Set<unknown>();
+
+        if (prototype !== Set.prototype)
+        {
+            Object.setPrototypeOf(setCopy, prototype);
+        }
+
+        this.remember(source, setCopy);
+
+        for (const member of source)
+        {
+            Set.prototype.add.call(setCopy, member);
+        }
+
+        return setCopy;
     }
 
     private copyPlainObject(source: object, prototype: object | null): object

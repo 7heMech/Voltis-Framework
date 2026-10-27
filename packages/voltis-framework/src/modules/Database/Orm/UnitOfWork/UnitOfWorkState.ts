@@ -18,6 +18,7 @@ import type { StagingClassification } from "@voltis/modules/Database/Orm/Types/S
 import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
 import { IdentityMap } from "@voltis/modules/Database/Orm/UnitOfWork/IdentityMap";
 import { ManagedCellReader } from "@voltis/modules/Database/Orm/UnitOfWork/ManagedCellReader";
+import { OwnedCollectionAccess } from "@voltis/modules/Database/Orm/UnitOfWork/OwnedCollectionAccess";
 import { OwnedValueCopier } from "@voltis/modules/Database/Orm/UnitOfWork/OwnedValueCopier";
 import type { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import { RequestOwnedObjectMarker } from "@voltis/modules/Database/Orm/UnitOfWork/RequestOwnedObjectMarker";
@@ -154,6 +155,10 @@ export class UnitOfWorkState
     // The proxy this scope made for each object it owns, so a document or
     // a list read twice off a row is the same proxy both times.
     private readonly proxiesByOwnedObject: WeakMap<object, object> = new WeakMap();
+
+    // How each Map or Set this scope owns answers through its proxy, by the
+    // proxy's target: a collection's methods need the collection itself.
+    private readonly collectionAccessByTarget: WeakMap<object, OwnedCollectionAccess> = new WeakMap();
 
     // Above zero while the framework's own bookkeeping runs on this
     // scope's objects, from whatever frame runs it.
@@ -300,11 +305,11 @@ export class UnitOfWorkState
     }
 
     /**
-     * A plain object or an array read off an object this scope owns — a
-     * jsonb document, a list cell, a relation's rows — owned the same
-     * way, so it refuses any other request as its owner does and keeps
-     * taking edits in its own; a value assigned from it is copied, as
-     * any plain value is.
+     * A plain object, an array, a `Map` or a `Set` read off an object this
+     * scope owns — a jsonb document, a list cell, a relation's rows, an
+     * entity's collection — owned the same way, so it refuses any other
+     * request as its owner does and keeps taking edits in its own; a value
+     * assigned from it is copied, as any plain value is.
      */
     private ownReadValue(value: object): object
     {
@@ -342,6 +347,17 @@ export class UnitOfWorkState
         this.ownedObjectsByProxy.set(proxy, record);
         this.proxiesByOwnedObject.set(object, proxy);
 
+        if (object instanceof Map || object instanceof Set)
+        {
+            this.collectionAccessByTarget.set(target, new OwnedCollectionAccess(
+                object,
+                proxy,
+                () => this.requireUsableHere(target),
+                (value) => this.handOut(value),
+                (value) => UnitOfWorkState.copyIn(value)
+            ));
+        }
+
         return proxy as ObjectType;
     }
 
@@ -363,11 +379,12 @@ export class UnitOfWorkState
      * so nothing mutable leaves the request unowned: a plain object or an
      * array — a jsonb document, a list cell, an entity's collection — is
      * handed out owned by this request, at any depth, so it refuses any
-     * other request as its owner does and keeps taking edits in its own;
-     * bytes are copied, since a proxy cannot stand in for a typed array,
-     * so a bytes cell changes only by assigning a new value. An object
-     * already owned, a primitive and any other instance — a value object,
-     * a temporal value — come back as they are.
+     * other request as its owner does and keeps taking edits in its own,
+     * and so is a `Map` or a `Set`, whose methods check the calling code on
+     * each call; bytes and a `Date` are copied, since a proxy cannot stand
+     * in for a typed array or a date, so either changes only by assigning
+     * a new value. An object already owned, a primitive and any other
+     * instance — a value object, a temporal value — come back as they are.
      */
     private handOut(value: unknown): unknown
     {
@@ -386,9 +403,14 @@ export class UnitOfWorkState
             return value.slice(0);
         }
 
+        if (value instanceof Date)
+        {
+            return OwnedValueCopier.copyOfDate(value);
+        }
+
         const prototype: unknown = Object.getPrototypeOf(value);
 
-        if (Array.isArray(value) || prototype === Object.prototype || prototype === null)
+        if (Array.isArray(value) || value instanceof Map || value instanceof Set || prototype === Object.prototype || prototype === null)
         {
             return this.ownReadValue(value);
         }
@@ -633,10 +655,29 @@ export class UnitOfWorkState
             return refusalPlaceholder;
         }
 
-        const ownedObject = ownedRecord.ownedObject;
-        const copy = Object.assign(Object.create(Object.getPrototypeOf(ownedObject) as object | null) as object, ownedObject);
+        return inspect(UnitOfWorkState.copyForInspection(ownedRecord.ownedObject), options);
+    }
 
-        return inspect(copy, options);
+    /**
+     * A shallow copy of an owned object for the inspection hook to render
+     * where the object may be used: a `Map` or a `Set` with its entries, any
+     * other object with its own properties, under the object's prototype.
+     */
+    private static copyForInspection(ownedObject: object): object
+    {
+        const prototype = Object.getPrototypeOf(ownedObject) as object | null;
+
+        if (ownedObject instanceof Map)
+        {
+            return Object.setPrototypeOf(new Map(ownedObject), prototype) as object;
+        }
+
+        if (ownedObject instanceof Set)
+        {
+            return Object.setPrototypeOf(new Set(ownedObject), prototype) as object;
+        }
+
+        return Object.assign(Object.create(prototype) as object, ownedObject);
     }
 
     /**
@@ -658,7 +699,9 @@ export class UnitOfWorkState
      * frame; a change of prototype is checked and made on both. Freezing,
      * sealing or preventing extensions is refused even in the request:
      * the unit of work writes the object's key, version and times when a
-     * commit applies. A value stored on the object is stored as
+     * commit applies. A `Map` or a `Set` answers a read through its
+     * `OwnedCollectionAccess`, since its methods need the collection
+     * itself. A value stored on the object is stored as
      * `copyIn()` hands it back, so the object keeps its own values: an
      * assignment to a data property arrives at the `defineProperty` trap
      * too, since the `set` trap passes the proxy on as the receiver, and
@@ -672,6 +715,7 @@ export class UnitOfWorkState
         const handOut = (value: unknown): unknown => this.handOut(value);
         const takeIn = (value: unknown): unknown => UnitOfWorkState.copyIn(value);
         const ownedObjectOf = (target: object): object => this.recordForTarget(target).ownedObject;
+        const collectionAccessOf = (target: object): OwnedCollectionAccess | undefined => this.collectionAccessByTarget.get(target);
         const refusalPlaceholderOf = (target: object): string | null => this.refusalPlaceholderFor(this.recordForTarget(target));
 
         return {
@@ -699,7 +743,11 @@ export class UnitOfWorkState
 
                 requireUsableHere(target);
 
-                return handOut(Reflect.get(ownedObjectOf(target), property, receiver));
+                const collectionAccess = collectionAccessOf(target);
+
+                return collectionAccess === undefined
+                    ? handOut(Reflect.get(ownedObjectOf(target), property, receiver))
+                    : collectionAccess.memberNamed(property);
             },
             set: function(target, property, value, receiver)
             {

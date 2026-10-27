@@ -8,8 +8,9 @@
  *
  * An object a request owns — a row or an entity the ORM handed out,
  * which refuses a read outside its request — is captured as a plain
- * copy of its own enumerable properties, read here while the request
- * runs, so formatting the record later, in another request's turn or
+ * copy of its own enumerable properties, a `Map` or a `Set` as a copy
+ * of its entries, read here while the request runs, so formatting the
+ * record later, in another request's turn or
  * after this one has ended, reads nothing from it; one the calling code
  * may not read is captured as the placeholder that names it, as
  * `console.log` prints it, so a log call never throws for it. So is a
@@ -70,6 +71,11 @@ export class LogContextCapture
             {
                 return refusalPlaceholder;
             }
+
+            if (value instanceof Map || value instanceof Set)
+            {
+                return LogContextCapture.copyCollection(value, copiesMade);
+            }
         }
 
         if (
@@ -91,6 +97,34 @@ export class LogContextCapture
         }
 
         return value;
+    }
+
+    /**
+     * A `Map` or a `Set` a request owns, as a plain one: a `Map`'s values
+     * copied as the context's other values are, its keys and a `Set`'s
+     * members kept, since they are how the collection is looked up.
+     */
+    private static copyCollection(collection: Map<unknown, unknown> | Set<unknown>, copiesMade: Map<object, unknown>): unknown
+    {
+        if (collection instanceof Set)
+        {
+            const setCopy = new Set<unknown>(collection);
+
+            copiesMade.set(collection, setCopy);
+
+            return setCopy;
+        }
+
+        const mapCopy = new Map<unknown, unknown>();
+
+        copiesMade.set(collection, mapCopy);
+
+        for (const [key, entryValue] of collection)
+        {
+            mapCopy.set(key, LogContextCapture.copyValue(entryValue, copiesMade));
+        }
+
+        return mapCopy;
     }
 
     /**

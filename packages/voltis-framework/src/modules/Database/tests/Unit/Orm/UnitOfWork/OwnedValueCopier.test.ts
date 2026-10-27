@@ -55,6 +55,16 @@ class TagList extends Array<string>
 {
 }
 
+/** A Map subclass, whose copy keeps its prototype. */
+class RoleBook extends Map<string, { since: string }>
+{
+}
+
+/** A Date subclass, whose copy keeps its prototype. */
+class Deadline extends Date
+{
+}
+
 type LookupOverMap = {
     readonly lookup: OwnedObjectLookup;
     readonly usabilityChecks: object[];
@@ -240,15 +250,71 @@ describe("copyIn(), the way into an object a request owns", () => {
         expect(Object.isFrozen(stored.tags)).toBe(false);
     });
 
-    test("any other instance is kept as it is: a value object, a Map, a Date", () => {
+    test("any other instance is kept as it is: a value object, a WeakMap", () => {
         const sku = new Sku("SKU-1");
-        const lookupTable = new Map([["a", 1]]);
-        const when = new Date(0);
-        const stored = OwnedValueCopier.copyIn({ sku: sku, lookupTable: lookupTable, when: when }, NOTHING_OWNED);
+        const cache = new WeakMap<object, number>();
+        const stored = OwnedValueCopier.copyIn({ sku: sku, cache: cache }, NOTHING_OWNED);
 
         expect(stored.sku).toBe(sku);
-        expect(stored.lookupTable).toBe(lookupTable);
-        expect(stored.when).toBe(when);
+        expect(stored.cache).toBe(cache);
+    });
+
+    test("a Map is copied, its values copied and its keys kept, so the copy still finds every key", () => {
+        const keyObject = { id: 1 };
+        const lead = { since: "2020" };
+        const source = new Map<unknown, unknown>([[keyObject, lead], ["tags", ["a"]]]);
+        const stored = OwnedValueCopier.copyIn(source, NOTHING_OWNED);
+
+        lead.since = "changed";
+        (source.get("tags") as string[]).push("b");
+        source.set("added", 1);
+
+        expect(stored).not.toBe(source);
+        expect([...stored.keys()]).toEqual([keyObject, "tags"]);
+        expect(stored.get(keyObject)).toEqual({ since: "2020" });
+        expect(stored.get(keyObject)).not.toBe(lead);
+        expect(stored.get("tags")).toEqual(["a"]);
+    });
+
+    test("a Set is copied with its members kept as they are, so the copy still finds every member", () => {
+        const memberObject = { id: 1 };
+        const source = new Set<unknown>(["ann", memberObject]);
+        const stored = OwnedValueCopier.copyIn(source, NOTHING_OWNED);
+
+        source.add("ben");
+
+        expect(stored).not.toBe(source);
+        expect([...stored]).toEqual(["ann", memberObject]);
+        expect(stored.has(memberObject)).toBe(true);
+    });
+
+    test("a Map's and a Date's class is kept in the copy", () => {
+        const roles = new RoleBook([["lead", { since: "2020" }]]);
+        const deadline = new Deadline(Date.UTC(1999, 11, 31));
+        const stored = OwnedValueCopier.copyIn({ roles: roles, deadline: deadline }, NOTHING_OWNED);
+
+        expect(stored.roles).toBeInstanceOf(RoleBook);
+        expect(stored.deadline).toBeInstanceOf(Deadline);
+        expect(stored.deadline.getTime()).toBe(Date.UTC(1999, 11, 31));
+    });
+
+    test("a Date is copied, so changing the caller's date changes nothing stored, and an invalid date stays invalid", () => {
+        const when = new Date(Date.UTC(1999, 11, 31));
+        const stored = OwnedValueCopier.copyIn({ when: when, never: new Date(Number.NaN) }, NOTHING_OWNED);
+
+        when.setUTCFullYear(2000);
+
+        expect(stored.when).not.toBe(when);
+        expect(stored.when.getUTCFullYear()).toBe(1999);
+        expect(Number.isNaN(stored.never.getTime())).toBe(true);
+    });
+
+    test("a Map read off an owned object is copied through it, like any value read off one", () => {
+        const readRoles = new Map([["lead", { since: "2020" }]]);
+        const stored = OwnedValueCopier.copyIn(readRoles, lookupOver(new Map([[readRoles, "value"]])).lookup);
+
+        expect(stored).not.toBe(readRoles);
+        expect(stored.get("lead")).not.toBe(readRoles.get("lead"));
     });
 
     test("a row or an entity a request owns is kept as it is, once the unit of work says the calling code may use it", () => {
@@ -334,6 +400,17 @@ describe("copyOut(), the copy copyOf() hands back", () => {
         const sku = new Sku("SKU-1");
 
         expect(OwnedValueCopier.copyOut({ sku: sku }, NOTHING_OWNED).sku).toBe(sku);
+    });
+
+    test("a Map, a Set and a Date are copied on the way out as well", () => {
+        const roles = new Map([["lead", { since: "2020" }]]);
+        const members = new Set(["ann"]);
+        const formedOn = new Date(0);
+        const copied = OwnedValueCopier.copyOut({ roles: roles, members: members, formedOn: formedOn }, NOTHING_OWNED);
+
+        expect([copied.roles === roles, copied.members === members, copied.formedOn === formedOn]).toEqual([false, false, false]);
+        expect(copied.roles.get("lead")).not.toBe(roles.get("lead"));
+        expect([...copied.members]).toEqual(["ann"]);
     });
 
     test("bytes are copied on the way out as well", () => {

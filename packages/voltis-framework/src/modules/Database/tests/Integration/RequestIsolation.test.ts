@@ -6,11 +6,13 @@ import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/R
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
 import { belongsTo } from "@voltis/modules/Database/Orm/Helpers/belongsTo";
+import { copyOf } from "@voltis/modules/Database/Orm/Helpers/copyOf";
 import { ownsMany } from "@voltis/modules/Database/Orm/Helpers/ownsMany";
 import { parts } from "@voltis/modules/Database/Orm/Helpers/parts";
 import { relations } from "@voltis/modules/Database/Orm/Helpers/relations";
 import { AggregateRepository } from "@voltis/modules/Database/Orm/Repositories/AggregateRepository";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
+import { RequestOwnedObjectMarker } from "@voltis/modules/Database/Orm/UnitOfWork/RequestOwnedObjectMarker";
 import { bytea } from "@voltis/modules/Database/Schema/Helpers/bytea";
 import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
@@ -20,8 +22,10 @@ import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
 import { Entity } from "@voltis/modules/Domain/Entity";
 import { Identity } from "@voltis/modules/Domain/Identity";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
@@ -32,7 +36,8 @@ import type { RequestOwnedObjectReason } from "@voltis/modules/Database/Types/Re
  * The isolation suite: every kind of object the ORM hands out — a row, a
  * relation's row, a jsonb document and the arrays inside it, an array
  * cell, an aggregate root and its part, a row from `make()`, a row an
- * upsert handed back, an entity built in the request — tried with every
+ * upsert handed back, an entity built in the request, and a `Map` or a
+ * `Set` an entity holds, with a value read out of the `Map` — tried with every
  * kind of access from every place code can run outside its request:
  * another request, code no request runs, another request's
  * `runOutside()` work, and anywhere once the request has ended. Each
@@ -126,6 +131,53 @@ class Order extends AggregateRoot<number>
     }
 }
 
+/** An entity holding a Set, a Map and a Date, as domain code holds collections and times. */
+class Team extends Entity<number>
+{
+    private readonly members: Set<string>;
+    private readonly roles: Map<string, { since: string }>;
+    private formedOn: Date;
+
+    private constructor(identity: Identity<number>, members: Set<string>, roles: Map<string, { since: string }>, formedOn: Date)
+    {
+        super(identity);
+        this.members = members;
+        this.roles = roles;
+        this.formedOn = formedOn;
+    }
+
+    public static form(members: Set<string>, roles: Map<string, { since: string }>, formedOn: Date): Team
+    {
+        return new Team(Identity.of(1), members, roles, formedOn);
+    }
+
+    public getMembers(): Set<string>
+    {
+        return this.members;
+    }
+
+    public getRoles(): Map<string, { since: string }>
+    {
+        return this.roles;
+    }
+
+    public getFormedOn(): Date
+    {
+        return this.formedOn;
+    }
+
+    public refound(formedOn: Date): void
+    {
+        this.formedOn = formedOn;
+    }
+}
+
+/** A team whose every value is a secret, built in the calling code's request. */
+function secretTeam(): Team
+{
+    return Team.form(new Set(["SECRET-MEMBER"]), new Map([["SECRET-ROLE", { since: "SECRET-SINCE" }]]), new Date(Date.UTC(1999, 11, 31)));
+}
+
 type OrderParts = { readonly lines: OrderLine[] };
 
 class OrderRepository extends AggregateRepository<typeof orders, Order, OrderParts>
@@ -155,7 +207,7 @@ class OrderRepository extends AggregateRepository<typeof orders, Order, OrderPar
 /** Every value the objects hold, none of which may reach code outside their request. */
 const SECRETS: readonly string[] = [
     "SECRET-TITLE", "SECRET-AUTHOR", "SECRET-COLOUR", "SECRET-LABEL", "SECRET-TAG", "SECRET-REFERENCE",
-    "SECRET-SKU", "SECRET-MADE", "SECRET-UPSERTED", "SECRET-BUILT", "83, 69, 67",
+    "SECRET-SKU", "SECRET-MADE", "SECRET-UPSERTED", "SECRET-BUILT", "83, 69, 67", "SECRET-MEMBER", "SECRET-ROLE", "SECRET-SINCE",
 ];
 
 const documentRepository = new DocumentRepository();
@@ -214,6 +266,7 @@ async function objectsOwnedByOneRequest(owningStore: RequestScopedInstanceStore,
     {
         const row = await documentRepository.with(documentRepository.relations.author).findOrFail(1);
         const order = await orderRepository.findOrFail(1);
+        const team = secretTeam();
 
         return {
             "a loaded row": row,
@@ -226,6 +279,9 @@ async function objectsOwnedByOneRequest(owningStore: RequestScopedInstanceStore,
             "a row from make()": documentRepository.make({ title: "SECRET-MADE", authorId: 7, settings: { colour: "SECRET-MADE", labels: [] }, tags: [], payload: new Uint8Array() }),
             "a row an upsert handed back": await authorRepository.firstOrCreate({ name: "SECRET-UPSERTED" }),
             "an entity built in the request": OrderLine.create("SECRET-BUILT"),
+            "a Set an entity holds": team.getMembers(),
+            "a Map an entity holds": team.getRoles(),
+            "a value read out of an entity's Map": team.getRoles().get("SECRET-ROLE") as object,
         };
     };
 
@@ -628,5 +684,249 @@ describe("nothing another request holds is part of an object it does not own", (
             settings: JSON.stringify({ colour: "SECRET-COLOUR", labels: ["SECRET-LABEL"] }),
             authorName: "SECRET-AUTHOR",
         });
+    });
+});
+
+describe("an entity's Map and Set, and its Date", () => {
+    /** Every operation a Map or a Set offers, each run on the collection an entity of another request holds. */
+    const COLLECTION_OPERATIONS: Readonly<Record<string, (team: Team) => unknown>> = {
+        "Set add()": (team) => team.getMembers().add("SNEAKED"),
+        "Set has()": (team) => team.getMembers().has("SECRET-MEMBER"),
+        "Set delete()": (team) => team.getMembers().delete("SECRET-MEMBER"),
+        "Set clear()": (team) => team.getMembers().clear(),
+        "Set size": (team) => team.getMembers().size,
+        "Set spread": (team) => [...team.getMembers()],
+        "Set forEach()": (team) => team.getMembers().forEach(() => undefined),
+        "Set union()": (team) => team.getMembers().union(new Set(["other"])),
+        "Map get()": (team) => team.getRoles().get("SECRET-ROLE"),
+        "Map set()": (team) => team.getRoles().set("SNEAKED", { since: "now" }),
+        "Map has()": (team) => team.getRoles().has("SECRET-ROLE"),
+        "Map delete()": (team) => team.getRoles().delete("SECRET-ROLE"),
+        "Map size": (team) => team.getRoles().size,
+        "Map entries()": (team) => [...team.getRoles().entries()],
+        "Map forEach()": (team) => team.getRoles().forEach(() => undefined),
+    };
+
+    test.each(Object.entries(COLLECTION_OPERATIONS))("%s is refused from another request, and once the request has ended, and the entity's collections stay as they were", async (_operation, operate) => {
+        bindDatabase();
+        const owningStore = new RequestScopedInstanceStore();
+        const team = await runInTestRequestScope(() => secretTeam(), { store: owningStore });
+
+        const fromAnotherRequest = await runInTestRequestScope(() => FailureCapture.thrown(() => operate(team), RequestOwnedObjectError));
+        const asHeld = await runInTestRequestScope(() => [[...team.getMembers()], [...team.getRoles().keys()]], { store: owningStore });
+
+        owningStore.dispose({ outcome: "completed" });
+
+        const afterTheRequestEnded = FailureCapture.thrown(() => operate(team), RequestOwnedObjectError);
+
+        expect([fromAnotherRequest.reason, afterTheRequestEnded.reason]).toEqual(["other-request", "request-ended"]);
+        expect(asHeld).toEqual([["SECRET-MEMBER"], ["SECRET-ROLE"]]);
+    });
+
+    test("a method or an iterator taken from a collection while its request ran is refused when used from another request", async () => {
+        bindDatabase();
+        const owningStore = new RequestScopedInstanceStore();
+        const taken = await runInTestRequestScope(() =>
+        {
+            const team = secretTeam();
+
+            return {
+                add: team.getMembers().add,
+                get: team.getRoles().get,
+                set: team.getRoles().set,
+                forEach: team.getRoles().forEach,
+                entries: team.getRoles().entries,
+                keys: team.getMembers().keys,
+                iterator: team.getRoles().values(),
+            };
+        }, { store: owningStore });
+
+        const refusals = await runInTestRequestScope(() => [
+            FailureCapture.thrown(() => taken.add("SNEAKED"), RequestOwnedObjectError).reason,
+            FailureCapture.thrown(() => taken.get("SECRET-ROLE"), RequestOwnedObjectError).reason,
+            FailureCapture.thrown(() => taken.set("SNEAKED", { since: "now" }), RequestOwnedObjectError).reason,
+            FailureCapture.thrown(() => taken.forEach(() => undefined), RequestOwnedObjectError).reason,
+            FailureCapture.thrown(() => taken.entries(), RequestOwnedObjectError).reason,
+            FailureCapture.thrown(() => taken.keys(), RequestOwnedObjectError).reason,
+            FailureCapture.thrown(() => taken.iterator.next(), RequestOwnedObjectError).reason,
+        ]);
+
+        expect(refusals).toEqual(["other-request", "other-request", "other-request", "other-request", "other-request", "other-request", "other-request"]);
+    });
+
+    test("inside their request they work as a Map and a Set do", async () => {
+        bindDatabase();
+
+        await runInTestRequestScope(() =>
+        {
+            const team = secretTeam();
+            const members = team.getMembers();
+            const roles = team.getRoles();
+            const visited: unknown[] = [];
+
+            expect([members instanceof Set, roles instanceof Map, Object.prototype.toString.call(roles)]).toEqual([true, true, "[object Map]"]);
+            expect([members.constructor, roles.constructor]).toEqual([Set, Map]);
+            expect(members).toBe(team.getMembers());
+            expect(members.add("ben")).toBe(members);
+            expect(roles.set("dev", { since: "2021" })).toBe(roles);
+            expect([members.size, roles.size, members.has("ben"), roles.has("dev")]).toEqual([2, 2, true, true]);
+            expect([...members]).toEqual(["SECRET-MEMBER", "ben"]);
+            expect(Array.from(roles.keys())).toEqual(["SECRET-ROLE", "dev"]);
+            expect([...new Set(members)]).toEqual(["SECRET-MEMBER", "ben"]);
+            expect([...members.union(new Set(["cal"]))]).toEqual(["SECRET-MEMBER", "ben", "cal"]);
+
+            members.forEach((member, sameMember, collection) =>
+            {
+                visited.push([member, sameMember, collection === members]);
+            });
+
+            expect(visited).toEqual([["SECRET-MEMBER", "SECRET-MEMBER", true], ["ben", "ben", true]]);
+            expect(inspect(roles)).toContain("SECRET-ROLE");
+            expect(members.delete("ben")).toBe(true);
+            expect([...team.getMembers()]).toEqual(["SECRET-MEMBER"]);
+        });
+    });
+
+    test("a value read out of an entity's Map is owned like any value read off it, so an edit made in place reaches the entity, and a value put in is a copy", async () => {
+        bindDatabase();
+
+        await runInTestRequestScope(() =>
+        {
+            const team = secretTeam();
+            const lead = team.getRoles().get("SECRET-ROLE") as { since: string };
+            const given = { since: "2021" };
+
+            const [[, byEntries]] = [...team.getRoles().entries()] as [[string, object]];
+            const [byValues] = [...team.getRoles().values()];
+            const byForEach: unknown[] = [];
+
+            team.getRoles().forEach((role) =>
+            {
+                byForEach.push(role);
+            });
+
+            lead.since = "EDITED-IN-PLACE";
+            team.getRoles().set("dev", given);
+            given.since = "EDITED-AFTER";
+
+            expect(team.getRoles().get("SECRET-ROLE")).toEqual({ since: "EDITED-IN-PLACE" });
+            expect(team.getRoles().get("dev")).toEqual({ since: "2021" });
+            expect([lead, byEntries, byValues, byForEach[0]].map((role) => RequestOwnedObjectMarker.marks(role))).toEqual([true, true, true, true]);
+        });
+    });
+
+    test("a Map's keys and a Set's members come back as they were given, so the collection still finds each one", async () => {
+        bindDatabase();
+
+        await runInTestRequestScope(() =>
+        {
+            const memberObject = { name: "ann" };
+            const keyObject = { role: "lead" };
+            const members = Team.form(new Set(), new Map(), new Date(0)).getMembers() as unknown as Set<object>;
+            const roles = Team.form(new Set(), new Map(), new Date(0)).getRoles() as unknown as Map<object, { since: string }>;
+
+            members.add(memberObject);
+            roles.set(keyObject, { since: "2020" });
+
+            const [memberRead] = [...members];
+            const [keyRead] = [...roles.keys()];
+            const [[keyByEntries]] = [...roles.entries()];
+
+            expect([memberRead, keyRead, keyByEntries]).toEqual([memberObject, keyObject, keyObject]);
+            expect([memberRead === memberObject, keyRead === keyObject, keyByEntries === keyObject]).toEqual([true, true, true]);
+            expect([members.has(memberObject), roles.get(keyObject)?.since]).toEqual([true, "2020"]);
+        });
+    });
+
+    test("a Set and a Map given to an entity's constructor are copies, so another request changing the caller's collections leaves the entity as it was", async () => {
+        bindDatabase();
+        const owningStore = new RequestScopedInstanceStore();
+        // What the caller keeps, where another request reaches it.
+        const kept = { members: new Set(["ann"]), roles: new Map([["lead", { since: "2020" }]]) };
+
+        const team = await runInTestRequestScope(() => Team.form(kept.members, kept.roles, new Date(0)), { store: owningStore });
+
+        await runInTestRequestScope(() =>
+        {
+            kept.members.add("WRITTEN-BY-ANOTHER-REQUEST");
+            kept.roles.set("WRITTEN-BY-ANOTHER-REQUEST", { since: "now" });
+            (kept.roles.get("lead") as { since: string }).since = "WRITTEN-BY-ANOTHER-REQUEST";
+        });
+
+        const asHeld = await runInTestRequestScope(() => JSON.stringify([[...team.getMembers()], [...team.getRoles()]]), { store: owningStore });
+
+        expect(asHeld).toBe(JSON.stringify([["ann"], [["lead", { since: "2020" }]]]));
+    });
+
+    test("copyOf() copies a DTO holding an entity's Map, Set and Date into plain ones, usable once the request has ended", async () => {
+        bindDatabase();
+
+        const copied = await runInEndingTestRequestScope(() =>
+        {
+            const team = secretTeam();
+
+            return copyOf({ members: team.getMembers(), roles: team.getRoles(), formedOn: team.getFormedOn() });
+        });
+
+        expect([...copied.members]).toEqual(["SECRET-MEMBER"]);
+        expect(copied.roles.get("SECRET-ROLE")).toEqual({ since: "SECRET-SINCE" });
+        expect(copied.formedOn.getUTCFullYear()).toBe(1999);
+        expect([RequestOwnedObjectMarker.marks(copied.members), RequestOwnedObjectMarker.marks(copied.roles)]).toEqual([false, false]);
+    });
+
+    test("an entity's Map and Set are logged as copies of their entries taken at the call, so the record formats once the request has ended", async () => {
+        bindDatabase();
+        const { transport, restore } = installCapturingLogger();
+
+        try
+        {
+            await runInEndingTestRequestScope(() =>
+            {
+                const team = secretTeam();
+
+                log().channel("Application").info("team read", { members: team.getMembers(), roles: team.getRoles() });
+            });
+            await flushTestLogger();
+
+            const record = transport.records().find((candidate) => candidate.message === "team read");
+            const context = record?.context as { readonly members: Set<string>; readonly roles: Map<string, unknown> };
+
+            expect([...context.members]).toEqual(["SECRET-MEMBER"]);
+            expect([...context.roles.entries()]).toEqual([["SECRET-ROLE", { since: "SECRET-SINCE" }]]);
+            expect([RequestOwnedObjectMarker.marks(context.members), RequestOwnedObjectMarker.marks(context.roles)]).toEqual([false, false]);
+        }
+        finally
+        {
+            restore();
+        }
+    });
+
+    test("a Date an entity holds is read as a copy, so changing one, in the request or anywhere else, changes nothing the entity holds, and a Date given to it is stored as a copy", async () => {
+        bindDatabase();
+        const owningStore = new RequestScopedInstanceStore();
+        const given = new Date(Date.UTC(2001, 0, 1));
+
+        const [team, readInTheRequest] = await runInTestRequestScope(() =>
+        {
+            const built = secretTeam();
+
+            return [built, built.getFormedOn()] as const;
+        }, { store: owningStore });
+
+        readInTheRequest.setUTCFullYear(2050);
+        await runInTestRequestScope(() => readInTheRequest.setUTCFullYear(2060));
+
+        const [heldYear, readTwiceIsTwoCopies, refoundYear] = await runInTestRequestScope(() =>
+        {
+            const year = team.getFormedOn().getUTCFullYear();
+            const twoCopies = team.getFormedOn() !== team.getFormedOn();
+
+            team.refound(given);
+            given.setUTCFullYear(2070);
+
+            return [year, twoCopies, team.getFormedOn().getUTCFullYear()];
+        }, { store: owningStore });
+
+        expect([heldYear, readTwiceIsTwoCopies, refoundYear]).toEqual([1999, true, 2001]);
     });
 });

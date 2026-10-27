@@ -10,7 +10,8 @@ import { LogContextCapture } from "@voltis/modules/Logging/LogContextCapture";
  * marker — a row or an entity the ORM handed out — is captured as a
  * plain copy of its own enumerable properties, read at the call, and
  * so is a class instance holding one, which the formatters would read
- * later; one the calling code may not read is captured as the
+ * later, and a `Map` or a `Set` it owns is captured as a copy of its
+ * entries; one the calling code may not read is captured as the
  * placeholder it answers for its refusal key, so the call never
  * throws; an `Error` is kept whatever it holds.
  */
@@ -84,6 +85,15 @@ function requestOwnedStandIn(fields: OwnedRow, state: { ended: boolean; refusal?
     });
 }
 
+/**
+ * A Map or a Set that answers the request-owned marker, and the refusal
+ * key with `refusal`, as a collection an entity of a request holds does.
+ */
+function markedCollection<CollectionType extends Map<unknown, unknown> | Set<unknown>>(collection: CollectionType, refusal: string | null): CollectionType
+{
+    return Object.assign(collection, { [REQUEST_OWNED_MARKER]: true, [REQUEST_OWNED_REFUSAL]: refusal });
+}
+
 /** A class whose instances hold what they are given, as a page holds its rows. */
 class Envelope
 {
@@ -136,6 +146,30 @@ describe("LogContextCapture", () => {
         expect(captured.set).toBe(set);
         expect(captured.date).toBe(date);
         expect(captured.bytes).toBe(bytes);
+    });
+
+    test("captures a request-owned Map or Set as a copy of its entries, a Map's values copied and its keys and a Set's members kept", () => {
+        const keyObject = { id: 1 };
+        const value = { since: "2020" };
+        const roles = markedCollection(new Map<unknown, unknown>([[keyObject, value]]), null);
+        const members = markedCollection(new Set<unknown>(["ann", keyObject]), null);
+
+        const captured = LogContextCapture.capture({ roles, members }) as { readonly roles: Map<unknown, unknown>; readonly members: Set<unknown> };
+
+        value.since = "changed";
+        roles.clear();
+        members.clear();
+
+        expect([...captured.roles.keys()]).toEqual([keyObject]);
+        expect(captured.roles.get(keyObject)).toEqual({ since: "2020" });
+        expect([...captured.members]).toEqual(["ann", keyObject]);
+        expect(REQUEST_OWNED_MARKER in captured.roles).toBe(false);
+    });
+
+    test("captures a request-owned Map or Set the calling code may not read as the placeholder it answers", () => {
+        const roles = markedCollection(new Map([["lead", "ann"]]), PLACEHOLDER);
+
+        expect(LogContextCapture.capture({ roles })).toEqual({ roles: PLACEHOLDER });
     });
 
     test("copies a cycle once, so a self-referencing context is captured without recursing forever", () => {
