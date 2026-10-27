@@ -158,6 +158,10 @@ export class UnitOfWorkState
     // a list read twice off a row is the same proxy both times.
     private readonly proxiesByOwnedObject: WeakMap<object, object> = new WeakMap();
 
+    // The copy this scope handed out for each date an object it owns
+    // holds, so a date read twice is the same date both times.
+    private readonly handedOutDatesByHeldDate: WeakMap<Date, Date> = new WeakMap();
+
     // How each Map or Set this scope owns answers through its proxy, by the
     // proxy's target: a collection's methods need the collection itself.
     private readonly collectionAccessByTarget: WeakMap<object, OwnedCollectionAccess> = new WeakMap();
@@ -435,15 +439,24 @@ export class UnitOfWorkState
      * A date the owned object behind `holderTarget` holds, handed out as a
      * real `Date` whose setters write through to it once the calling code
      * may use the object, as any write to the object requires, and refuse
-     * as the object would otherwise. The object is held weakly, only to be
-     * named by a refusal, so a date kept once its request has ended keeps
-     * alive the date it writes to, and nothing else of the object.
+     * as the object would otherwise. The scope hands out one copy for each
+     * held date, brought level with it each time, so a date read twice is
+     * the same date and shows every edit made through it. The object is
+     * held weakly, only to be named by a refusal, so a date kept once its
+     * request has ended keeps alive the date it writes to, and nothing else
+     * of the object.
      */
     private handOutDate(heldDate: Date, holderTarget: object): Date
     {
-        const holderTargetReference = new WeakRef(holderTarget);
+        const handedOutBefore = this.handedOutDatesByHeldDate.get(heldDate);
 
-        return HandedOutDate.of(heldDate, () =>
+        if (handedOutBefore !== undefined)
+        {
+            return HandedOutDate.levelled(handedOutBefore);
+        }
+
+        const holderTargetReference = new WeakRef(holderTarget);
+        const handedOut = HandedOutDate.of(heldDate, () =>
         {
             const refusalReason = this.ownershipRefusalReason();
 
@@ -458,6 +471,10 @@ export class UnitOfWorkState
                 ? new RequestOwnedObjectError(refusalReason, null, null)
                 : this.ownershipRefusal(refusalReason, this.recordForTarget(heldTarget));
         });
+
+        this.handedOutDatesByHeldDate.set(heldDate, handedOut);
+
+        return handedOut;
     }
 
     /**

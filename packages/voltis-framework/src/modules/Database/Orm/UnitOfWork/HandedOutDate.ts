@@ -25,11 +25,11 @@ type WriteThroughTarget = {
  * read off, in that object's request, and is refused anywhere else,
  * while the copy itself is a real `Date`.
  *
- * Each read is a copy of its own: two copies read before an edit made
- * through one of them do not both show it, and a setter called on a
- * copy through `Date.prototype` changes that copy alone. The setters are
- * the copy's own properties, none of them enumerable, so the copy keeps
- * its class's prototype.
+ * The held date stays the one truth: a setter called on a copy through
+ * `Date.prototype` changes that copy alone, and `levelled()`, which a
+ * copy handed out again goes through, sets the copy back to the held
+ * date's time. The setters are the copy's own properties, none of them
+ * enumerable, so the copy keeps its class's prototype.
  */
 export class HandedOutDate
 {
@@ -60,6 +60,28 @@ export class HandedOutDate
         HandedOutDate.TARGETS.set(handedOut, { heldDate: heldDate, requireUsable: requireUsable });
 
         return handedOut;
+    }
+
+    /**
+     * `handedOut` brought level with the date it writes to, undoing
+     * whatever a setter called through `Date.prototype` set on the copy
+     * alone; a date no object handed out comes back as it is.
+     */
+    public static levelled(handedOut: Date): Date
+    {
+        const target = HandedOutDate.TARGETS.get(handedOut);
+
+        if (target !== undefined)
+        {
+            HandedOutDate.bringLevel(handedOut, target.heldDate);
+        }
+
+        return handedOut;
+    }
+
+    private static bringLevel(handedOut: Date, heldDate: Date): void
+    {
+        Date.prototype.setTime.call(handedOut, Date.prototype.getTime.call(heldDate));
     }
 
     private static describeWriteThroughSetters(): PropertyDescriptorMap
@@ -103,7 +125,7 @@ export class HandedOutDate
             const heldSetter = Reflect.get(target.heldDate, setterName) as DateSetter;
             const heldTime = Reflect.apply(heldSetter, target.heldDate, setterArguments);
 
-            Date.prototype.setTime.call(this, Date.prototype.getTime.call(target.heldDate));
+            HandedOutDate.bringLevel(this, target.heldDate);
 
             return heldTime;
         };

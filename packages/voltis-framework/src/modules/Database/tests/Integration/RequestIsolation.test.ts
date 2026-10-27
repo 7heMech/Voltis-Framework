@@ -926,7 +926,7 @@ describe("an entity's Map and Set, and its Date", () => {
         }
     });
 
-    test("a Date an entity holds edits in place in its request, as a plain Date does: a setter called on a date read off the entity sets the entity's date", async () => {
+    test("a Date an entity holds edits in place in its request, as a plain Date does: a date read twice is the same date, and a setter called on it sets the entity's date", async () => {
         bindDatabase();
 
         const outcome = await runInTestRequestScope(() =>
@@ -938,12 +938,29 @@ describe("an entity's Map and Set, and its Date", () => {
             formedOn.setUTCMonth(5);
             team.getFormedOn().setUTCHours(9, 30);
 
-            // Each read is a copy of its own, so the date read first does not
-            // show the edit made through the one read after it.
-            return [formedOn.toISOString(), team.getFormedOn().toISOString(), team.getFormedOn() === team.getFormedOn()];
+            return [formedOn.toISOString(), team.getFormedOn().toISOString(), team.getFormedOn() === formedOn];
         });
 
-        expect(outcome).toEqual(["1999-06-15T00:00:00.000Z", "1999-06-15T09:30:00.000Z", false]);
+        expect(outcome).toEqual(["1999-06-15T09:30:00.000Z", "1999-06-15T09:30:00.000Z", true]);
+    });
+
+    test("a setter called through Date.prototype on a date read off an entity changes that date alone, and the next read sets it back to the entity's date", async () => {
+        bindDatabase();
+
+        const outcome = await runInTestRequestScope(() =>
+        {
+            const team = secretTeam();
+            const formedOn = team.getFormedOn();
+
+            Date.prototype.setUTCFullYear.call(formedOn, 2050);
+
+            const yearBeforeTheNextRead = formedOn.getUTCFullYear();
+            const readAgain = team.getFormedOn();
+
+            return [yearBeforeTheNextRead, readAgain === formedOn, readAgain.getUTCFullYear(), copyOf({ formedOn: readAgain }).formedOn.getUTCFullYear()];
+        });
+
+        expect(outcome).toEqual([2050, true, 1999, 1999]);
     });
 
     test("an edit through a date read off an entity is refused, naming the entity, from another request, from code no request runs and once the request has ended, and the entity's date stays as it was", async () => {

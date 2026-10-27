@@ -177,13 +177,24 @@ describe("HandedOutDate", () => {
         expect([otherDate.getUTCFullYear(), held.getTime(), handedOut.getTime(), owner.calls()]).toEqual([2030, HELD_TIME, HELD_TIME, 0]);
     });
 
-    test("a setter called on the copy through Date.prototype changes the copy alone", () => {
+    test("a setter called on the copy through Date.prototype changes the copy alone, until it is levelled", () => {
         const held = new Date(HELD_TIME);
         const handedOut = HandedOutDate.of(held, countingCheck().check);
 
         Date.prototype.setUTCFullYear.call(handedOut, 2030);
 
         expect([held.getUTCFullYear(), handedOut.getUTCFullYear()]).toEqual([1999, 2030]);
+    });
+
+    test("levelled() sets a copy back to the held date's time, undoing a setter called through Date.prototype, and hands a plain date back as it is", () => {
+        const held = new Date(HELD_TIME);
+        const handedOut = HandedOutDate.of(held, countingCheck().check);
+        const plain = new Date(0);
+
+        Date.prototype.setUTCFullYear.call(handedOut, 2030);
+
+        expect([HandedOutDate.levelled(handedOut), handedOut.getTime(), held.getTime()]).toEqual([handedOut, HELD_TIME, HELD_TIME]);
+        expect([HandedOutDate.levelled(plain), plain.getTime()]).toEqual([plain, 0]);
     });
 
     test("a copy the value copier makes of it is a plain date, which writes through to nothing", () => {
