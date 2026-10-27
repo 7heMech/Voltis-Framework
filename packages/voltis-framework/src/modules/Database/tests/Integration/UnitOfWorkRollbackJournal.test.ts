@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
@@ -17,8 +18,10 @@ import type { SeededRandom } from "@voltis/modules/Testing/Internal/ModelCheck/S
  * rolls back. What a commit inside a transaction applies — keys,
  * snapshots, tracking — is undone when a rollback undoes its writes,
  * the newest change first, so an object changed by two commits returns
- * to what it was before either. An undo does nothing once its request
- * scope has ended. A seeded model check drives random sequences of
+ * to what it was before either. An undo runs while the request its
+ * scope belongs to lives — an in-process command's changes are undone
+ * after the command ended — and does nothing once that request has
+ * ended. A seeded model check drives random sequences of
  * edits, new objects, commits and nested scopes that release or roll
  * back, one scope at a time as savepoint scopes run, and compares what
  * the unit of work holds with what the database holds afterwards.
@@ -289,7 +292,44 @@ describe("the rollback journal", () => {
         expect(updatesOf(database)).toEqual([["v1", 1], ["v2", 1], ["v1", 1]]);
     });
 
-    test("does nothing once its request scope has ended: a nested scope's commit inside a transaction that rolls back after that scope ended keeps what it applied", async () => {
+    test("runs while the request lives: an in-process command's commit inside its caller's transaction, rolled back after the command ended, is undone, so the caller holds no key the database never kept", async () => {
+        const database = bindDatabase();
+        const repository = new NoteRepository();
+
+        const outcome = await runInTestRequestScope(async () =>
+        {
+            const callerFrame = RequestScope.currentFrame();
+            let commandsNote: Note | null = null;
+            let heldKeyInsideTheTransaction = false;
+
+            await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+            {
+                commandsNote = await runInEndingTestRequestScope(async () =>
+                {
+                    const madeNote = repository.make({ body: "written by an in-process command" });
+
+                    repository.stage(madeNote);
+                    await database.engine.commit();
+
+                    return madeNote as Note;
+                }, { outcome: "completed" }, { parentFrame: callerFrame });
+
+                heldKeyInsideTheTransaction = Object.hasOwn(commandsNote, "id");
+
+                throw new Error("the caller's work fails after the command ended");
+            }));
+
+            // The command belongs to the caller's request, so the caller reads its row.
+            const note = commandsNote as unknown as Note;
+
+            return { heldKeyInsideTheTransaction, holdsKey: Object.hasOwn(note, "id"), tracked: database.engine.isTracked(note), body: note.body };
+        });
+
+        expect(outcome).toEqual({ heldKeyInsideTheTransaction: true, holdsKey: false, tracked: false, body: "written by an in-process command" });
+        expect(database.statements().map((statement) => statement.text).at(-1)).toBe("rollback");
+    });
+
+    test("does nothing once its request has ended: a scope that is a request of its own, committing inside a transaction that rolls back after it ended, keeps what it applied", async () => {
         const database = bindDatabase();
         const repository = new NoteRepository();
         let nestedNote: Note | null = null;
@@ -311,11 +351,11 @@ describe("the rollback journal", () => {
             }));
         });
 
-        // The nested scope's unit of work ended with it, so the undo of its
-        // INSERT found nothing to restore: the note stays recorded as
-        // stored, where the undo would have forgotten it. The note itself
-        // belongs to the ended scope, so it answers nothing — the record
-        // is read through the engine, which reads no property of it.
+        // The nested scope was a request of its own, which ended with it,
+        // so no code may read the note an undo would restore, and the undo
+        // of its INSERT did nothing: the note stays recorded as stored. The
+        // note answers nothing — the record is read through the engine,
+        // which reads no property of it.
         expect(nestedNote).not.toBeNull();
         expect(database.engine.isTracked(nestedNote as unknown as object)).toBe(true);
         expect(FailureCapture.thrown(() => (nestedNote as Note | null)?.id, RequestOwnedObjectError).reason).toBe("request-ended");

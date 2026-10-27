@@ -14,14 +14,19 @@ import type { TransactionSession } from "@voltis/modules/Database/Transactions/T
  * is made, since a scope that has already rolled back refuses the
  * registration, and then nothing is changed.
  *
- * An undo does nothing once its request scope has ended: the state it
- * would restore is gone, which happens when a nested command's unit of
- * work committed inside an outer transaction that rolls back after the
- * command finished. An undo runs with the scope's ownership check
- * lifted: it is the framework's own bookkeeping, and the rollback that
- * runs it may come from the frame of an enclosing scope while the
- * nested one is still running. A commit outside any transaction stands
- * once it returns, so its journal records nothing.
+ * An undo runs while the request the scope belongs to lives, not only
+ * while the scope does: a command called in-process that committed
+ * inside its caller's transaction, and ended before that transaction
+ * rolled back, has its changes undone, so the caller, which may read the
+ * command's objects, never holds a key or a version the database does
+ * not. Once the request has ended, no code may read the objects an undo
+ * would restore, so it does nothing: a scope that is a request of its
+ * own, as `runInScope()` opens, keeps what it applied when an enclosing
+ * transaction rolls back after it ended. An undo runs with the scope's
+ * ownership check lifted: it is the framework's own bookkeeping, and the
+ * rollback that runs it may come from the frame of an enclosing scope
+ * while the nested one is still running. A commit outside any
+ * transaction stands once it returns, so its journal records nothing.
  */
 export class RollbackJournal
 {
@@ -64,8 +69,8 @@ export class RollbackJournal
      * has already rolled back, or once the transaction is settling, the
      * registration throws, and the change is then never made. `undo` must
      * be synchronous: it runs during the rollback, and nothing would
-     * await a promise it returned. It does nothing once the request
-     * scope's unit of work has ended, and a journal made with
+     * await a promise it returned. It does nothing once the request the
+     * scope belongs to has ended, and a journal made with
      * `forStandingCommit()` records nothing, since that commit stands once
      * it returns.
      *
@@ -96,7 +101,7 @@ export class RollbackJournal
         // that has already rolled back says that, not how it is undone.
         this.session.registerRollbackListener(() =>
         {
-            if (state.isEnded === false)
+            if (state.hasRequestEnded() === false)
             {
                 state.runWithOwnershipCheckLifted(undo);
             }

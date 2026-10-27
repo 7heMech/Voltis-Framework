@@ -249,6 +249,32 @@ class SealedOrderRepository extends AggregateRepository<typeof orders, SealedOrd
     }
 }
 
+/** A base entity keeping a JavaScript private field, read by a method its subclasses inherit. */
+class SealedAccount extends Entity<number>
+{
+    #balance: number;
+
+    protected constructor(identity: Identity<number>, balance: number)
+    {
+        super(identity);
+        this.#balance = balance;
+    }
+
+    public getBalance(): number
+    {
+        return this.#balance;
+    }
+}
+
+/** A subclass adding nothing, so its balance is read only through the method it inherits. */
+class SealedSavingsAccount extends SealedAccount
+{
+    public static open(balance: number): SealedSavingsAccount
+    {
+        return new SealedSavingsAccount(Identity.of(1), balance);
+    }
+}
+
 /** An entity keeping a JavaScript private field, installed on whatever object its constructor goes on with. */
 class SealedNote extends Entity<number>
 {
@@ -1293,5 +1319,72 @@ describe("a unit of work holds only objects that belong to its request", () => {
         expect(outcome.entityName).toBe("OrderLine");
         expect(outcome.message).not.toContain("SKU-ELSEWHERE");
         expect(database.writeStatements()).toEqual([]);
+    });
+});
+
+describe("an entity's methods and accessors check the entity they run on", () => {
+    /** The note's body accessor, as its class defines it. */
+    function bodyAccessor(): PropertyDescriptor
+    {
+        return Object.getOwnPropertyDescriptor(SealedNote.prototype, "body") as PropertyDescriptor;
+    }
+
+    test("a member borrowed from an entity's prototype and called on another request's entity is refused, so its #private fields are never read", async () => {
+        bindBlog();
+        const [noteElsewhere, accountElsewhere] = await runInTestRequestScope(() => [SealedNote.reconstitute(1, "SECRET-BODY"), SealedSavingsAccount.open(1234)] as const);
+
+        const refusals = await runInTestRequestScope(() => [
+            FailureCapture.thrown(() => SealedNote.prototype.getBody.call(noteElsewhere), RequestOwnedObjectError),
+            FailureCapture.thrown(() => bodyAccessor().get?.call(noteElsewhere), RequestOwnedObjectError),
+            FailureCapture.thrown(() => bodyAccessor().set?.call(noteElsewhere, "SNEAKED"), RequestOwnedObjectError),
+            FailureCapture.thrown(() => SealedAccount.prototype.getBalance.call(accountElsewhere), RequestOwnedObjectError),
+        ]);
+
+        expect(refusals.map((refusal) => [refusal.reason, refusal.entityName])).toEqual([
+            ["other-request", "SealedNote"],
+            ["other-request", "SealedNote"],
+            ["other-request", "SealedNote"],
+            ["other-request", "SealedSavingsAccount"],
+        ]);
+        expect(refusals.map((refusal) => refusal.message).join(" ")).not.toContain("SECRET-BODY");
+        expect(refusals.map((refusal) => refusal.message).join(" ")).not.toContain("1234");
+        expect(await runInTestRequestScope(() => FailureCapture.thrown(() => noteElsewhere.body, RequestOwnedObjectError).reason)).toBe("other-request");
+    });
+
+    test("one borrowed by code no request runs, or after the entity's request has ended, is refused the same way", async () => {
+        bindBlog();
+        const noteOfALiveRequest = await runInTestRequestScope(() => SealedNote.reconstitute(1, "SECRET-BODY"));
+        const noteOfAnEndedRequest = await runInEndingTestRequestScope(() => SealedNote.reconstitute(2, "SECRET-BODY"));
+
+        expect([
+            FailureCapture.thrown(() => SealedNote.prototype.getBody.call(noteOfALiveRequest), RequestOwnedObjectError).reason,
+            FailureCapture.thrown(() => SealedNote.prototype.getBody.call(noteOfAnEndedRequest), RequestOwnedObjectError).reason,
+        ]).toEqual(["outside-request", "request-ended"]);
+    });
+
+    test("in the entity's own request its members work as written: called through it, borrowed, inherited, read and written as accessors, with their names and arity kept", async () => {
+        bindBlog();
+
+        await runInTestRequestScope(() =>
+        {
+            const note = SealedNote.reconstitute(1, "body");
+            const account = SealedSavingsAccount.open(50);
+
+            expect([note.getBody(), SealedNote.prototype.getBody.call(note), account.getBalance(), SealedAccount.prototype.getBalance.call(account)]).toEqual(["body", "body", 50, 50]);
+
+            note.body = "changed";
+
+            expect([note.body, note.getBody(), note.getId()]).toEqual(["changed", "changed", 1]);
+            expect(note.getBody).toBe(SealedNote.prototype.getBody);
+            expect([SealedNote.prototype.getBody.name, SealedNote.prototype.getBody.length, SealedAccount.prototype.getBalance.name]).toEqual(["getBody", 0, "getBalance"]);
+            expect([bodyAccessor().set?.name, bodyAccessor().set?.length]).toEqual(["set body", 1]);
+        });
+    });
+
+    test("an entity made outside any request is no request's, so its guarded members run on it unchecked", () => {
+        bindBlog();
+        const madeOutside = SealedNote.reconstitute(3, "made outside any request");
+
+        expect([SealedNote.prototype.getBody.call(madeOutside), madeOutside.body]).toEqual(["made outside any request", "made outside any request"]);
     });
 });

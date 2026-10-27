@@ -44,12 +44,10 @@ const GATEWAY_DATABASE_CLOSURE = [
     "Database/Errors/UnitOfWorkUnavailableError.ts",
     "Database/Internal/GlobalUnitOfWorkEngineAccessor.ts",
     "Database/Orm/Internal/DomainBridge.ts",
-    "Database/Orm/Internal/PersistedSubject.ts",
     "Database/Orm/UnitOfWork/UnitOfWorkGateway.ts",
     "Domain/Internal/EntityIdentityProtocol.ts",
     "Domain/Internal/EntityOwnership.ts",
     "Domain/Internal/StructuralEquality.ts",
-    "ExceptionHandling/readConstructorName.ts",
 ];
 
 const ENGINE_SPECIFIERS = [

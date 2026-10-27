@@ -2,6 +2,7 @@ import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScop
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
 import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { TableConnection } from "@voltis/modules/Database/Orm/Internal/TableConnection";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { RepositoryReadOperation } from "@voltis/modules/Database/Orm/Types/RepositoryReadOperation";
@@ -10,6 +11,7 @@ import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/Tr
 import { CommitApplier } from "@voltis/modules/Database/Orm/UnitOfWork/CommitApplier";
 import { CommitExecutor } from "@voltis/modules/Database/Orm/UnitOfWork/CommitExecutor";
 import { CommitPlanner } from "@voltis/modules/Database/Orm/UnitOfWork/CommitPlanner";
+import { EntityMethodGuard } from "@voltis/modules/Database/Orm/UnitOfWork/EntityMethodGuard";
 import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
 import { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead";
@@ -127,6 +129,20 @@ export class UnitOfWorkEngine
         const scope = this.resolveScope();
 
         return scope.status === "live" ? scope.state.own(object, entityName) : object;
+    }
+
+    /**
+     * Hands an entity `Entity`'s constructor is making to the calling
+     * code's request, as `claim()` does, once its class's methods and
+     * accessors check the entity they run on (`EntityMethodGuard`), so a
+     * member borrowed from its prototype cannot read another request's
+     * entity either.
+     */
+    public claimEntity<EntityType extends object>(entity: EntityType): EntityType
+    {
+        EntityMethodGuard.guard(entity);
+
+        return this.claim(entity, PersistedSubject.classNameOf(entity));
     }
 
     /**

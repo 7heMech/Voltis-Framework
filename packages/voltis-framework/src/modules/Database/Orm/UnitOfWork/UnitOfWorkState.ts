@@ -574,7 +574,7 @@ export class UnitOfWorkState
      * command called in-process leaves its objects to its caller until
      * the caller's request ends.
      */
-    private hasRequestEnded(): boolean
+    public hasRequestEnded(): boolean
     {
         return this.requestStore === this.store ? this.ended : this.requestStore.isDisposed;
     }

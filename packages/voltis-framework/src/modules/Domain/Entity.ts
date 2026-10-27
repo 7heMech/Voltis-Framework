@@ -38,10 +38,12 @@ import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConst
  * every object a repository hands out does. A subclass's constructor
  * and field initialisers go on from `super()` on that object, so its
  * fields, JavaScript `#private` ones included, live on the request's
- * own object. Keep fields TypeScript-private: a `#private` field is
- * guarded only through the methods that read it, so a method borrowed
- * from the class's prototype and called on another request's entity
- * reads it unchecked.
+ * own object, and once the Database module is bound its class's methods
+ * and accessors check the entity they run on, so one borrowed from the
+ * prototype is refused on another request's entity too. Keep fields
+ * TypeScript-private all the same: a function held in a field, such as
+ * an arrow function, closes over the entity, and reads a `#private`
+ * field unchecked when another request calls it.
  */
 export abstract class Entity<IdType extends EntityKey>
 {

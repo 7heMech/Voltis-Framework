@@ -1,6 +1,5 @@
 import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
-import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import type { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
 
 /**
@@ -34,7 +33,7 @@ const unitOfWorkEngineSlot = new GlobalServiceSlot<UnitOfWorkEngine>({
 export function setGlobalUnitOfWorkEngine(unitOfWorkEngine: UnitOfWorkEngine): void
 {
     unitOfWorkEngineSlot.bind(unitOfWorkEngine);
-    DomainBridge.bindEntityOwnership((entity) => unitOfWorkEngine.claim(entity, PersistedSubject.classNameOf(entity)));
+    DomainBridge.bindEntityOwnership((entity) => unitOfWorkEngine.claimEntity(entity));
 }
 
 export function getGlobalUnitOfWorkEngine(): UnitOfWorkEngine
