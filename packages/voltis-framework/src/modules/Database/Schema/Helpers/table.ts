@@ -18,7 +18,10 @@ import type { TableOptions } from "@voltis/modules/Database/Schema/Types/TableOp
  * `belongsTo()` to it always loads its row; without `timestamps`, a
  * `NoTimestampsTable`, which `withTimestamps()` has nothing to stamp
  * on; and without `versionColumn`, a `NoVersionColumnTable`, whose
- * repository has no version for `versionOf()` / `expectVersion()`.
+ * repository has no version for `versionOf()` / `expectVersion()`. A
+ * table declared with the `primaryKey` option is marked with its key's
+ * names (`DeclaredPrimaryKeyTable`), so a repository's finders take its
+ * key as they take one flagged with `.primaryKey()`.
  *
  * Two phases when the options carry a constraint callback: the table
  * is built from its columns first, the callbacks run against that
@@ -33,7 +36,8 @@ export function table<
     Definitions extends ColumnDefinitions,
     SoftDeleteSetting extends true | (keyof Definitions & string) | undefined = undefined,
     TimestampsSetting extends true | { readonly createdAt: string; readonly updatedAt: string } | undefined = undefined,
-    VersionSetting extends true | (keyof Definitions & string) | undefined = undefined
+    VersionSetting extends true | (keyof Definitions & string) | undefined = undefined,
+    const PrimaryKeySetting extends readonly (keyof Definitions & string)[] | undefined = undefined
 >(
     name: Name,
     definitions: Definitions,
@@ -41,8 +45,9 @@ export function table<
         readonly softDeletes?: SoftDeleteSetting;
         readonly timestamps?: TimestampsSetting & OnlyTimestampKeys<TimestampsSetting>;
         readonly versionColumn?: VersionSetting;
+        readonly primaryKey?: PrimaryKeySetting;
     } = {}
-): Table<Name, Definitions> & TableMarks<SoftDeleteSetting, TimestampsSetting, VersionSetting>
+): Table<Name, Definitions> & TableMarks<SoftDeleteSetting, TimestampsSetting, VersionSetting, PrimaryKeySetting>
 {
     const { indexes, uniques, checks, foreignKeys, ...declarationOptions } = options;
     const provisional = new TableDefinition(name, definitions, declarationOptions);
@@ -54,12 +59,12 @@ export function table<
     if (indexes === undefined && uniques === undefined && checks === undefined && foreignKeys === undefined)
     {
         return new TableReference(provisional, name) as unknown as Table<Name, Definitions>
-            & TableMarks<SoftDeleteSetting, TimestampsSetting, VersionSetting>;
+            & TableMarks<SoftDeleteSetting, TimestampsSetting, VersionSetting, PrimaryKeySetting>;
     }
 
     const provisionalReference = new TableReference(provisional, name) as unknown as Table<Name, Definitions>;
     const tableLevelConstraints = new TableConstraintResolver(provisionalReference).resolve(options);
 
     return new TableReference(provisional.withConstraints(tableLevelConstraints), name) as unknown as Table<Name, Definitions>
-        & TableMarks<SoftDeleteSetting, TimestampsSetting, VersionSetting>;
+        & TableMarks<SoftDeleteSetting, TimestampsSetting, VersionSetting, PrimaryKeySetting>;
 }
