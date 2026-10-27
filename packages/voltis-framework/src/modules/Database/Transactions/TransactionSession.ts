@@ -949,12 +949,17 @@ export class TransactionSession
      * settlement has begun, when nothing would ever run it, and from a
      * scope that has already rolled back, whose rollback has already
      * run its listeners — so a participant registers before it
-     * changes the state the listener undoes.
+     * changes the state the listener undoes. `work` is what that
+     * refusal names: the unit of work passes `"unit-of-work change"`,
+     * so its message says what the calling code did.
      */
-    public registerRollbackListener(listener: TransactionRollbackListener): void
+    public registerRollbackListener(
+        listener: TransactionRollbackListener,
+        work: Extract<SavepointScopeWork, "rollback listener" | "unit-of-work change"> = "rollback listener"
+    ): void
     {
         this.assertNotSettledForRegistration();
-        this.rollbackListeners.push(this.registeredInCallerScope(listener, "rollback listener"));
+        this.rollbackListeners.push(this.registeredInCallerScope(listener, work));
     }
 
     /**

@@ -1,7 +1,7 @@
 import type { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
 
 /** The kind of work a savepoint-scope conflict refused. */
-export type SavepointScopeWork = "statement" | "stream" | "savepoint scope" | "hook" | "rollback listener";
+export type SavepointScopeWork = "statement" | "stream" | "savepoint scope" | "hook" | "rollback listener" | "unit-of-work change";
 
 /**
  * What a `SavepointScopeConflictError` reports for each conflict:
