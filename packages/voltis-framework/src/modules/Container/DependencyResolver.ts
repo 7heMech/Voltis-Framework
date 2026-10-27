@@ -17,6 +17,7 @@ import type { ParameterMetadata } from "@voltis/modules/Container/Types/Paramete
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import type { ServiceFactory } from "@voltis/modules/Container/Types/ServiceFactory";
 import type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken";
+import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 
 /**
  * Callback the DependencyResolver uses to invoke a user-supplied factory.
@@ -250,12 +251,14 @@ export class DependencyResolver
         // that fix it.
         if (classKey === null && this.compiledClassRegistry !== null)
         {
+            const className = readConstructorName(concreteConstructor);
+
             throw new Error(
-                `Cannot resolve class '${concreteConstructor.name}' from the compiled class registry: ` +
+                `Cannot resolve class '${className}' from the compiled class registry: ` +
                 `no entry was found for this constructor reference. ` +
                 `In production builds, every dependency-injected class must have a static export path the bundler can follow. ` +
-                `Add an export form that the registry can import — for example 'export class ${concreteConstructor.name} { … }', ` +
-                `'export { ${concreteConstructor.name} };', or 'export const alias = ${concreteConstructor.name};' — then re-run 'voltis build'.`
+                `Add an export form that the registry can import — for example 'export class ${className} { … }', ` +
+                `'export { ${className} };', or 'export const alias = ${className};' — then re-run 'voltis build'.`
             );
         }
 

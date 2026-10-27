@@ -1,5 +1,6 @@
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import {
     controllerActionReferenceBrand,
     type ControllerActionReference,
@@ -83,7 +84,7 @@ export function bindController<ControllerInstance extends object>(
             if (disallowedPropertyKeys.has(propertyKey))
             {
                 throw new Error(
-                    `Property '${propertyKey}' on '${controllerClass.name}' is not a valid controller action reference.`
+                    `Property '${propertyKey}' on '${readConstructorName(controllerClass)}' is not a valid controller action reference.`
                 );
             }
 

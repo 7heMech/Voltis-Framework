@@ -166,6 +166,60 @@ describe("DependencyResolver — compiled registry (production path)", () => {
         });
     });
 
+    describe("naming the class in the missing-registry-entry error", () => {
+        test("names a class by its own static displayName wherever the error mentions it, when a minifier has mangled its class name", async () => {
+            class InvoiceRepository
+            {
+                public static readonly displayName = "InvoiceRepository";
+            }
+
+            // A minifier renames class identifiers but leaves string literals alone: the
+            // bundled class reports a mangled `.name` such as `a`, and only its
+            // displayName still reads as the class it was written as.
+            Object.defineProperty(InvoiceRepository, "name", { value: "a" });
+            expect(InvoiceRepository.name).toBe("a");
+
+            const classKey = "modules/Invoices/InvoiceRepository.ts#InvoiceRepository";
+            const metadata = createTestClassMetadata({ className: "InvoiceRepository", classKey: classKey });
+            const container = makeContainerWithRegistry([metadata], makeRegistryWith([]));
+
+            await expect(
+                container.resolve(InvoiceRepository as ServiceConstructor<InvoiceRepository>)
+            ).rejects.toThrow(
+                "Cannot resolve class 'InvoiceRepository' from the compiled class registry: " +
+                "no entry was found for this constructor reference. " +
+                "In production builds, every dependency-injected class must have a static export path the bundler can follow. " +
+                "Add an export form that the registry can import — for example 'export class InvoiceRepository { … }', " +
+                "'export { InvoiceRepository };', or 'export const alias = InvoiceRepository;' — then re-run 'voltis build'."
+            );
+        });
+
+        test("names a class without its own displayName by its class name, never by a displayName inherited from its base class", async () => {
+            // Statics are inherited, so every subclass can see the base's displayName;
+            // only a displayName the class declares itself may name it.
+            abstract class Repository
+            {
+                public static readonly displayName = "Repository";
+            }
+
+            class InvoiceRepository extends Repository {}
+
+            const classKey = "modules/Invoices/InvoiceRepository.ts#InvoiceRepository";
+            const metadata = createTestClassMetadata({ className: "InvoiceRepository", classKey: classKey });
+            const container = makeContainerWithRegistry([metadata], makeRegistryWith([]));
+
+            await expect(
+                container.resolve(InvoiceRepository as ServiceConstructor<InvoiceRepository>)
+            ).rejects.toThrow(
+                "Cannot resolve class 'InvoiceRepository' from the compiled class registry: " +
+                "no entry was found for this constructor reference. " +
+                "In production builds, every dependency-injected class must have a static export path the bundler can follow. " +
+                "Add an export form that the registry can import — for example 'export class InvoiceRepository { … }', " +
+                "'export { InvoiceRepository };', or 'export const alias = InvoiceRepository;' — then re-run 'voltis build'."
+            );
+        });
+    });
+
     describe("findClassKeyForConstructor — identity only, no .name fallback", () => {
         test("resolves a constructor via identity when the registry is installed", async () => {
             class RegisteredService {}

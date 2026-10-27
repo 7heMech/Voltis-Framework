@@ -128,6 +128,59 @@ describe("MiddlewareGlobalRegistry", () => {
         });
     });
 
+    describe("naming the middleware in the duplicate-registration error", () => {
+        test("names a middleware class by its own static displayName when a minifier has mangled its class name", () => {
+            class AuditMiddleware extends Middleware
+            {
+                public static readonly displayName = "AuditMiddleware";
+
+                public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    return next();
+                }
+            }
+
+            // A minifier renames class identifiers but leaves string literals alone: the
+            // bundled middleware reports a mangled `.name` such as `a`, and only its
+            // displayName still reads as the class it was written as.
+            Object.defineProperty(AuditMiddleware, "name", { value: "a" });
+            expect(AuditMiddleware.name).toBe("a");
+
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+
+            middlewareGlobalRegistry.registerBeforeMiddleware(AuditMiddleware);
+
+            expect(() => {
+                middlewareGlobalRegistry.registerAfterMiddleware(AuditMiddleware);
+            }).toThrow("Global middleware AuditMiddleware has already been registered");
+        });
+
+        test("names a middleware class without its own displayName by its class name, never by a displayName inherited from its base middleware", () => {
+            // Statics are inherited, so every subclass can see the base's displayName;
+            // only a displayName the middleware declares itself may name it.
+            abstract class ApiMiddleware extends Middleware
+            {
+                public static readonly displayName = "ApiMiddleware";
+            }
+
+            class AuditMiddleware extends ApiMiddleware
+            {
+                public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    return next();
+                }
+            }
+
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+
+            middlewareGlobalRegistry.registerBeforeMiddleware(AuditMiddleware);
+
+            expect(() => {
+                middlewareGlobalRegistry.registerAfterMiddleware(AuditMiddleware);
+            }).toThrow("Global middleware AuditMiddleware has already been registered");
+        });
+    });
+
     describe("getter behaviour", () => {
         test("returns copies of the internal middleware arrays", () => {
             const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();

@@ -1,3 +1,4 @@
+import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import {
     resolveMiddlewareIdentity,
     type MiddlewareReference,
@@ -56,7 +57,7 @@ export class MiddlewareGlobalRegistry
         if (isDuplicate)
         {
             const middlewareDescription = typeof middlewareIdentity === "function"
-                ? middlewareIdentity.name
+                ? readConstructorName(middlewareIdentity)
                 : "the provided middleware instance";
 
             throw new Error(

@@ -60,6 +60,44 @@ describe("ControllerBinder", () => {
         });
     });
 
+    describe("naming the controller in the disallowed-key error", () => {
+        test("names a controller by its own static displayName when a minifier has mangled its class name", () => {
+            class InvoiceController extends Controller
+            {
+                public static readonly displayName = "InvoiceController";
+            }
+
+            // A minifier renames class identifiers but leaves string literals alone: the
+            // bundled controller reports a mangled `.name` such as `a`, and only its
+            // displayName still reads as the class it was written as.
+            Object.defineProperty(InvoiceController, "name", { value: "a" });
+            expect(InvoiceController.name).toBe("a");
+
+            const bound = bindController(InvoiceController) as unknown as Record<string, unknown>;
+
+            expect(() => bound["constructor"]).toThrow(
+                "Property 'constructor' on 'InvoiceController' is not a valid controller action reference."
+            );
+        });
+
+        test("names a controller without its own displayName by its class name, never by a displayName inherited from its base controller", () => {
+            // Statics are inherited, so every subclass can see the base's displayName;
+            // only a displayName the controller declares itself may name it.
+            abstract class ApiController extends Controller
+            {
+                public static readonly displayName = "ApiController";
+            }
+
+            class InvoiceController extends ApiController {}
+
+            const bound = bindController(InvoiceController) as unknown as Record<string, unknown>;
+
+            expect(() => bound["constructor"]).toThrow(
+                "Property 'constructor' on 'InvoiceController' is not a valid controller action reference."
+            );
+        });
+    });
+
     describe("non-method string keys (typos)", () => {
         test("returns undefined (does not throw) for a non-method string key — regression for Promise.resolve compatibility", () => {
             const bound = bindController(SampleController) as unknown as Record<string, unknown>;
