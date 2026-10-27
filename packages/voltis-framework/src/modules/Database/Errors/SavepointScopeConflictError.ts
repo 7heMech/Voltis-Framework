@@ -90,6 +90,9 @@ export class SavepointScopeConflictError extends DatabaseError
                 return "A hook was registered";
             case "rollback listener":
                 return "A rollback listener was registered";
+            case "unit-of-work change":
+                return "An object was staged, removed, restored or unstaged, the staged writes discarded, or an " +
+                    "after-commit callback queued,";
             default:
                 return SavepointScopeConflictError.unknownWork(work);
         }

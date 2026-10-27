@@ -211,13 +211,29 @@ export class CommitApplier
      * stamped update time, the soft-delete column, the next version —
      * as its binding decides, and its snapshot becomes what was written,
      * with the next version, and whether it is retired now, assigned on
-     * its one entry, which the identity map and the registry share.
+     * its one entry, which the identity map and the registry share. A
+     * retirement whose row was already retired or gone takes nothing: the
+     * object is held as retired, its values and snapshot as loaded.
      */
     private static applyUpdate(updated: ExecutedUpdate, undoSteps: (() => void)[]): void
     {
         const write = updated.write;
         const entry = write.entry;
         const recordBefore = entry.record;
+
+        // A retirement that found no live row: the row is retired or gone,
+        // so the object is held as retired, with nothing written applied.
+        if (updated.updatedRow === false)
+        {
+            entry.record = { ...recordBefore, isRetired: true };
+            undoSteps.push(() =>
+            {
+                entry.record = recordBefore;
+            });
+
+            return;
+        }
+
         const versioning = write.versioning;
         const writtenManagedValues: WriteShape = versioning === null
             ? write.managedValues

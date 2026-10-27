@@ -92,12 +92,14 @@ export class RollbackJournal
 
         const state = this.state;
 
+        // Named for what the calling code did, so a refusal from a scope
+        // that has already rolled back says that, not how it is undone.
         this.session.registerRollbackListener(() =>
         {
             if (state.isEnded === false)
             {
                 state.runWithOwnershipCheckLifted(undo);
             }
-        });
+        }, "unit-of-work change");
     }
 }

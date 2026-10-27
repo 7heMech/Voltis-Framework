@@ -380,6 +380,27 @@ export class UnitOfWorkState
         };
     }
 
+    /**
+     * The placeholder that names an owned object, with no value, where the
+     * calling code may not read it — `[a row of table 'posts', which
+     * belongs to another request]` — or `null` where it may.
+     */
+    private refusalPlaceholderFor(ownedRecord: OwnedObjectRecord): string | null
+    {
+        const refusalReason = this.ownershipRefusalReason();
+
+        if (refusalReason === null)
+        {
+            return null;
+        }
+
+        const subject = PersistedSubject.describeOwned(this.tableNameOf(ownedRecord), ownedRecord.entityName);
+
+        return refusalReason === "other-request"
+            ? `[${subject}, which belongs to another request]`
+            : `[${subject}, whose request has ended]`;
+    }
+
     private renderForInspection(inspected: unknown, options: object, inspect: (value: unknown, options: object) => string): string
     {
         const ownedRecord = typeof inspected === "object" && inspected !== null
@@ -391,15 +412,11 @@ export class UnitOfWorkState
             return "[an object the ORM handed out]";
         }
 
-        const refusalReason = this.ownershipRefusalReason();
+        const refusalPlaceholder = this.refusalPlaceholderFor(ownedRecord);
 
-        if (refusalReason !== null)
+        if (refusalPlaceholder !== null)
         {
-            const subject = PersistedSubject.describeOwned(this.tableNameOf(ownedRecord), ownedRecord.entityName);
-
-            return refusalReason === "other-request"
-                ? `[${subject}, which belongs to another request]`
-                : `[${subject}, whose request has ended]`;
+            return refusalPlaceholder;
         }
 
         const ownedObject = ownedRecord.ownedObject;
@@ -411,11 +428,13 @@ export class UnitOfWorkState
     /**
      * The traps an owned object's proxy runs: each checks the calling
      * frame, then does to the object what the operation asks, since the
-     * proxy's target holds none of its values. Three reads are answered
+     * proxy's target holds none of its values. Four reads are answered
      * without the check, since none carries a value of the object: the
      * marker symbol, so code that must not read the object outside its
-     * request can still tell it apart from a plain value; the inspection
-     * hook, which makes its own check; and `then`, which resolving a
+     * request can still tell it apart from a plain value; the refusal
+     * symbol, which says whether the calling code may read it and names it
+     * if not; the inspection hook, which makes its own check; and `then`,
+     * which resolving a
      * promise with the object reads, so a promise that settles with it
      * after its request ended settles rather than rejecting with the
      * refusal — the first read of a value is still refused. The prototype
@@ -430,6 +449,7 @@ export class UnitOfWorkState
     {
         const requireUsableHere = (target: object): void => this.requireUsableHere(target);
         const ownedObjectOf = (target: object): object => this.recordForTarget(target).ownedObject;
+        const refusalPlaceholderOf = (target: object): string | null => this.refusalPlaceholderFor(this.recordForTarget(target));
 
         return {
             get: function(target, property, receiver)
@@ -437,6 +457,11 @@ export class UnitOfWorkState
                 if (property === RequestOwnedObjectMarker.KEY)
                 {
                     return true;
+                }
+
+                if (property === RequestOwnedObjectMarker.REFUSAL_KEY)
+                {
+                    return refusalPlaceholderOf(target);
                 }
 
                 if (property === UnitOfWorkState.INSPECTION_HOOK_KEY)

@@ -437,6 +437,7 @@ export class CommitPlanner
             managedValues: managedValues,
             versioning: versioning,
             writeShape: writeShape,
+            isRetirement: false,
         }];
     }
 
@@ -472,7 +473,10 @@ export class CommitPlanner
      * the version moved on, unchecked — a removal takes whatever is
      * there. None of the object's own changes is written, so its snapshot
      * stays the one it was loaded with, apart from what the UPDATE sets.
-     * A row already retired is left as it is.
+     * It retires only a live row: an object this request holds as retired
+     * plans nothing, a row another request retired since the load keeps
+     * the time it was retired at, and a row retired or deleted since is no
+     * failure — the object is then held as retired.
      */
     private planRetirement(
         persistedObject: object,
@@ -506,6 +510,7 @@ export class CommitPlanner
             managedValues: managedValues,
             versioning: CommitPlanner.versioningOf(persistedObject, binding, record, false),
             writeShape: record.snapshot,
+            isRetirement: true,
         });
     }
 

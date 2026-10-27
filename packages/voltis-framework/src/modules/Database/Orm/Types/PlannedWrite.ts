@@ -78,6 +78,15 @@ export type PlannedWrite =
          * snapshot as loaded.
          */
         readonly writeShape: WriteShape;
+
+        /**
+         * Whether the UPDATE retires the row. A retirement retires only a
+         * row still live, so a row another request retired since the load
+         * keeps the time it was retired at; and a row retired or deleted
+         * since is no failure: the commit holds the object as retired and
+         * applies nothing to it.
+         */
+        readonly isRetirement: boolean;
     }
     | {
         readonly operation: "delete";

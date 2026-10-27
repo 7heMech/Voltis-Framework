@@ -418,8 +418,16 @@ export class CommitExecutor
                         "update"
                     );
 
+                    // A retirement retires only a live row, so no row means the
+                    // row was retired or deleted since the load: nothing to do.
+                    if (statement.write.isRetirement && affectedRowCount === 0)
+                    {
+                        executedWrites.push({ operation: "update", write: statement.write, updatedRow: false });
+                        break;
+                    }
+
                     CommitExecutor.requireOneUpdatedRow(statement.write, affectedRowCount, insideTransaction);
-                    executedWrites.push({ operation: "update", write: statement.write });
+                    executedWrites.push({ operation: "update", write: statement.write, updatedRow: true });
                     break;
                 }
                 case "delete-rows":
@@ -684,12 +692,22 @@ export class CommitExecutor
      * columns and the values the commit writes itself, and on a versioned
      * repository the version moved on — `version + 1`, so it never moves
      * back — with the loaded version required when the write is checked.
+     * A retirement also requires the row to be live, so it never moves
+     * the time a row was retired at.
      */
     private static prepareUpdate(write: PlannedUpdate, connection: DatabaseConnection): CommitStatement
     {
         const versioning = write.versioning;
         const assignments: Record<string, unknown> = { ...write.changedValues, ...write.managedValues };
+        const softDeletePropertyName = write.binding.managedColumns.softDelete;
         let condition = write.binding.whereKey(write.entry.record.key);
+
+        if (write.isRetirement && softDeletePropertyName !== null)
+        {
+            const softDeleteColumn = Reflect.get(write.binding.tableReference, softDeletePropertyName) as Expression<unknown, string>;
+
+            condition = and(condition, softDeleteColumn.isNull());
+        }
 
         if (versioning !== null)
         {

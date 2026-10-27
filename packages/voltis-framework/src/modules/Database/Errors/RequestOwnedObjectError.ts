@@ -45,7 +45,7 @@ export class RequestOwnedObjectError extends DatabaseError
         switch (reason)
         {
             case "other-request":
-                return `${subject} belongs to the request that loaded it, and this is another request: an object ` +
+                return `${subject} belongs to the request it was loaded or made in, and this is another request: an object ` +
                     `the ORM hands out is usable only in its own request. Find it again in this request, and keep ` +
                     `per-request objects out of singletons and caches.`;
             case "request-ended":
