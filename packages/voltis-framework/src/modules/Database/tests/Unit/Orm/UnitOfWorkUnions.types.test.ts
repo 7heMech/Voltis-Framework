@@ -67,6 +67,7 @@ function unionsHoldTheirMembers(): void
         Expect<Equal<UnitOfWorkUnavailableReason, "no-scope" | "scope-ended">>,
         Expect<Equal<
             UntrackedRowReason,
+            | "not-request-owned"
             | "carries-generated-key"
             | "tracked-elsewhere"
             | "part-owned-elsewhere"

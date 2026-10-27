@@ -528,11 +528,18 @@ function bindDatabase(): FakeOrmDatabase
     return database;
 }
 
-/** What staging, then committing, the case's object raises; `null` when both succeed. */
-async function refusalOf(refusalCase: RefusalCase, database: FakeOrmDatabase): Promise<unknown>
+/**
+ * What staging, then committing, the case's object raises; `null` when
+ * both succeed. The case is built inside the request, as application
+ * code builds an entity, since the unit of work tracks only objects that
+ * belong to their request.
+ */
+async function refusalOf(buildCase: () => RefusalCase, database: FakeOrmDatabase): Promise<unknown>
 {
     return await runInTestRequestScope(async () =>
     {
+        const refusalCase = buildCase();
+
         try
         {
             refusalCase.repository.stage(refusalCase.stagedObject as never);
@@ -570,7 +577,7 @@ describe("declarations the commit could not rely on are refused when the reposit
         ["two duplicateOf() over one key", () => ({ repository: new TwiceTranslatedKeyRepository(), stagedObject: Order.create("R-1") }), "two duplicateOf() declarations name the unique key"],
     ])("%s is refused, naming the fix, before any SQL", async (_label, buildCase, expectedPhrase) => {
         const database = bindDatabase();
-        const refusal = await refusalOf(buildCase(), database);
+        const refusal = await refusalOf(buildCase, database);
 
         expect(refusal).toBeInstanceOf(RepositoryDefinitionError);
         expect((refusal as Error).message).toContain(expectedPhrase);
@@ -580,7 +587,7 @@ describe("declarations the commit could not rely on are refused when the reposit
     test("a duplicateOf() over the primary key names a declared key, so it is accepted", async () => {
         const database = bindDatabase();
 
-        expect(await refusalOf({ repository: new PrimaryKeyTranslationRepository(), stagedObject: Order.create("R-1") }, database)).toBeNull();
+        expect(await refusalOf(() => ({ repository: new PrimaryKeyTranslationRepository(), stagedObject: Order.create("R-1") }), database)).toBeNull();
     });
 });
 
@@ -677,7 +684,7 @@ describe("new entities the database could not hand a key to are refused at the c
         ["a pending id over a key column the database does not fill", () => ({ repository: new ProductRepository(), stagedObject: Product.createWithoutId("p") }), "neither generated nor given a default"],
     ])("%s is refused, naming the fix, before any SQL", async (_label, buildCase, expectedPhrase) => {
         const database = bindDatabase();
-        const refusal = await refusalOf(buildCase(), database);
+        const refusal = await refusalOf(buildCase, database);
 
         expect(refusal).toBeInstanceOf(RepositoryDefinitionError);
         expect((refusal as Error).message).toContain(expectedPhrase);
@@ -688,7 +695,7 @@ describe("new entities the database could not hand a key to are refused at the c
 describe("a toRow() returning a property its table does not declare is refused at the mapping", () => {
     test("a new root's mapping is refused at its first commit, naming the repository and the property, before any SQL", async () => {
         const database = bindDatabase();
-        const refusal = await refusalOf({ repository: new MisspeltColumnRepository(), stagedObject: Order.create("R-SENTINEL-9182") }, database);
+        const refusal = await refusalOf(() => ({ repository: new MisspeltColumnRepository(), stagedObject: Order.create("R-SENTINEL-9182") }), database);
 
         expect(refusal).toBeInstanceOf(RepositoryDefinitionError);
         expect((refusal as RepositoryDefinitionError).repositoryName).toBe("MisspeltColumnRepository");

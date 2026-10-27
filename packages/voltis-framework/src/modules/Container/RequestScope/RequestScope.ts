@@ -13,6 +13,9 @@ const REQUEST_SCOPE_STORAGE_KEY = Symbol.for("voltis.framework.RequestScope.stor
 
 type RequestScopeStorageBox = {
     readonly storage: AsyncLocalStorage<RequestScopeFrame>;
+
+    /** The frame each `runOutside()` was called from, for the frameless work it runs. */
+    readonly leftFrameStorage: AsyncLocalStorage<RequestScopeFrame>;
 };
 
 /**
@@ -77,11 +80,34 @@ export abstract class RequestScope
      * when an HTTP handler or another command calls it in-process, so it
      * never reaches its caller's frame: staging inside it is refused as
      * it is outside any scope, and never lands in the caller's unit of
-     * work.
+     * work. The frame it was called from is remembered, for
+     * {@link frameLeftByRunOutside}: the work is still that request's
+     * own, so the objects that request's ORM handed out stay usable in
+     * it, and no other request's are.
      */
     public static runOutside<ReturnType>(callback: () => ReturnType): ReturnType
     {
-        return RequestScope.readStorage().exit(callback);
+        const box = RequestScope.readBox();
+        const leftFrame = box.storage.getStore() ?? box.leftFrameStorage.getStore() ?? null;
+
+        return box.storage.exit(() =>
+            leftFrame === null ? box.leftFrameStorage.exit(callback) : box.leftFrameStorage.run(leftFrame, callback)
+        );
+    }
+
+    /**
+     * The frame `runOutside()` was called from, for work that runs
+     * outside any frame because a request stepped out of its own; `null`
+     * inside a frame, and for work no request started — boot, or a timer
+     * set at boot. This is what tells a request's own frameless work
+     * from any other code: an object the ORM handed out is usable in the
+     * first and refused in the second.
+     */
+    public static frameLeftByRunOutside(): RequestScopeFrame | null
+    {
+        const box = RequestScope.readBox();
+
+        return box.storage.getStore() === undefined ? box.leftFrameStorage.getStore() ?? null : null;
     }
 
     /**
@@ -170,20 +196,26 @@ export abstract class RequestScope
 
     private static readStorage(): AsyncLocalStorage<RequestScopeFrame>
     {
+        return RequestScope.readBox().storage;
+    }
+
+    private static readBox(): RequestScopeStorageBox
+    {
         const globalRecord = globalThis as Record<PropertyKey, unknown>;
         const existingBox = globalRecord[REQUEST_SCOPE_STORAGE_KEY] as RequestScopeStorageBox | undefined;
 
         if (existingBox !== undefined)
         {
-            return existingBox.storage;
+            return existingBox;
         }
 
         const freshBox: RequestScopeStorageBox = {
             storage: new AsyncLocalStorage<RequestScopeFrame>(),
+            leftFrameStorage: new AsyncLocalStorage<RequestScopeFrame>(),
         };
 
         globalRecord[REQUEST_SCOPE_STORAGE_KEY] = freshBox;
 
-        return freshBox.storage;
+        return freshBox;
     }
 }

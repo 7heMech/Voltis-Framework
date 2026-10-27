@@ -102,11 +102,14 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
      * commit, or one read with the query builder or outside any request
      * scope — since its stored columns are not known. A row a commit of
      * this request deleted is refused with `UntrackedRowError`
-     * (`deleted-by-commit`), since it has none left.
+     * (`deleted-by-commit`), since it has none left, and another
+     * request's row with its own `RequestOwnedObjectError`.
      */
     public persisted(row: StageableRow<TableType>): MutableRow<TableType>
     {
         const engine = getGlobalUnitOfWorkEngine();
+
+        engine.requireUsableObject(row);
 
         if (engine.isTracked(row) === false)
         {

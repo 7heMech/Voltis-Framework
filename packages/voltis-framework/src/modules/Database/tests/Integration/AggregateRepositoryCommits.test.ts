@@ -668,17 +668,17 @@ describe("writing a new aggregate", () => {
     test("its parts are inserted after their owner, each via cell holding the key its owner's INSERT returned, and recommitting it sends nothing", async () => {
         const database = bindStoredOrders();
         const repository = new OrderRepository();
-        const order = Order.create("R-3");
-        const firstLine = OrderLine.create("d", 2);
-        const secondLine = OrderLine.create("e", 1);
-        const adjustment = Adjustment.create(-5);
 
-        firstLine.addAdjustment(adjustment);
-        order.addLine(firstLine);
-        order.addLine(secondLine);
-
-        await runInTestRequestScope(async () =>
+        const assignedIds = await runInTestRequestScope(async () =>
         {
+            const order = Order.create("R-3");
+            const firstLine = OrderLine.create("d", 2);
+            const secondLine = OrderLine.create("e", 1);
+            const adjustment = Adjustment.create(-5);
+
+            firstLine.addAdjustment(adjustment);
+            order.addLine(firstLine);
+            order.addLine(secondLine);
             repository.stage(order);
             await database.engine.commit();
 
@@ -686,6 +686,8 @@ describe("writing a new aggregate", () => {
             // committing it unchanged finds them its own and writes nothing.
             repository.stage(order);
             await database.engine.commit();
+
+            return [order.getId(), firstLine.getId(), secondLine.getId(), adjustment.getId()];
         });
 
         const [orderRow, firstLineRow, secondLineRow, adjustmentRow] = database.insertedRowsSoFar();
@@ -695,7 +697,7 @@ describe("writing a new aggregate", () => {
         expect(database.insertedRowsSoFar().map((inserted) => inserted.tableName)).toEqual(["orders", "order_lines", "order_lines", "line_adjustments"]);
         expect([firstLineRow?.cells.get("order_id"), secondLineRow?.cells.get("order_id")]).toEqual([orderRow?.key, orderRow?.key]);
         expect(adjustmentRow?.cells.get("line_id")).toBe(firstLineRow?.key as number);
-        expect<readonly unknown[]>([order.getId(), firstLine.getId(), secondLine.getId(), adjustment.getId()]).toEqual([
+        expect<readonly unknown[]>(assignedIds).toEqual([
             orderRow?.key, firstLineRow?.key, secondLineRow?.key, adjustmentRow?.key,
         ]);
         expect(database.writeStatements()).toHaveLength(4);
@@ -704,19 +706,22 @@ describe("writing a new aggregate", () => {
     test("its parts' INSERTs are built on each attempt from the key that attempt's owner INSERT returned, so a retried commit fills the via cell with the key that stood", async () => {
         const database = bindStoredOrders({ transactions: { defaultRetries: 1 } });
         const repository = new OrderRepository();
-        const order = Order.create("R-3");
-        const line = OrderLine.create("d", 2);
 
-        order.addLine(line);
         database.failNextStatementContaining('insert into "order_lines"', new SerializationFailureError(
             "could not serialize access",
             { sqlState: "40001", sql: "insert into …", parameterCount: 3 }
         ));
 
-        await runInTestRequestScope(async () =>
+        const assignedIds = await runInTestRequestScope(async () =>
         {
+            const order = Order.create("R-3");
+            const line = OrderLine.create("d", 2);
+
+            order.addLine(line);
             repository.stage(order);
             await database.engine.commit();
+
+            return [order.getId(), line.getId()];
         });
 
         const lineInserts = database.statements().filter((statement) => statement.text.startsWith('insert into "order_lines"'));
@@ -730,31 +735,37 @@ describe("writing a new aggregate", () => {
         // The first attempt's owner INSERT returned 101 before its part's
         // INSERT failed; the attempt that stood returned 102.
         expect(sentOwnerKeys).toEqual([101, 102]);
-        expect([order.getId(), line.getId()]).toEqual([102, 103]);
+        expect(assignedIds).toEqual([102, 103]);
     });
 
     test("a commit rolled back with its transaction returns every id it assigned to pending", async () => {
         const database = bindStoredOrders();
         const repository = new OrderRepository();
-        const order = Order.create("R-3");
-        const line = OrderLine.create("d", 1);
 
-        order.addLine(line);
-
-        const failure = await runInTestRequestScope(async () => await failureOf(database.engine.transactional(async () =>
+        const outcome = await runInTestRequestScope(async () =>
         {
-            repository.stage(order);
-            await database.engine.commit();
+            const order = Order.create("R-3");
+            const line = OrderLine.create("d", 1);
 
-            expect([order.hasId(), line.hasId()]).toEqual([true, true]);
+            order.addLine(line);
 
-            throw new Error("the use case failed after its commit");
-        })));
+            const failure = await failureOf(database.engine.transactional(async () =>
+            {
+                repository.stage(order);
+                await database.engine.commit();
+
+                expect([order.hasId(), line.hasId()]).toEqual([true, true]);
+
+                throw new Error("the use case failed after its commit");
+            }));
+
+            return { failure: failure, idsAfterRollback: [order.hasId(), line.hasId()] };
+        });
 
         // The rows went with the transaction, so a key left on the objects
         // would point at nothing and their next commit would skip them.
-        expect((failure as Error).message).toBe("the use case failed after its commit");
-        expect([order.hasId(), line.hasId()]).toEqual([false, false]);
+        expect((outcome.failure as Error).message).toBe("the use case failed after its commit");
+        expect(outcome.idsAfterRollback).toEqual([false, false]);
     });
 });
 
@@ -765,20 +776,23 @@ describe("a new aggregate over a serial() key", () => {
     test("takes the key its sequence fills, since the database fills it", async () => {
         const database = FakeOrmDatabase.bind();
         const repository = new TicketRepository();
-        const ticket = Ticket.create("printer jam");
 
         boundDatabases.push(database);
 
-        await runInTestRequestScope(async () =>
+        const assignedId = await runInTestRequestScope(async () =>
         {
+            const ticket = Ticket.create("printer jam");
+
             repository.stage(ticket);
             await database.engine.commit();
+
+            return ticket.getId();
         });
 
         const [ticketRow] = database.insertedRowsSoFar();
 
         expect(database.writeStatements()).toEqual(['insert into "tickets" ("subject") values ($1) returning "tickets"."id" as "c0", "tickets"."subject" as "c1"']);
-        expect(ticket.getId()).toBe(ticketRow?.key as number);
+        expect(assignedId).toBe(ticketRow?.key as number);
     });
 });
 
@@ -1228,15 +1242,15 @@ describe("a part belongs to one owner", () => {
     test("one new part held by two new owners is refused as owned elsewhere, before any statement is sent", async () => {
         const database = bindStoredOrders();
         const repository = new OrderRepository();
-        const sharedLine = OrderLine.create("shared", 1);
-        const firstOrder = Order.create("R-3");
-        const secondOrder = Order.create("R-4");
-
-        firstOrder.addLine(sharedLine);
-        secondOrder.addLine(sharedLine);
 
         const failure = await runInTestRequestScope(async () =>
         {
+            const sharedLine = OrderLine.create("shared", 1);
+            const firstOrder = Order.create("R-3");
+            const secondOrder = Order.create("R-4");
+
+            firstOrder.addLine(sharedLine);
+            secondOrder.addLine(sharedLine);
             repository.stage(firstOrder);
             repository.stage(secondOrder);
 

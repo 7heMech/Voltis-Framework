@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
 import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
@@ -12,6 +13,7 @@ import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { RedactionSentinels } from "@voltis/modules/Testing/Internal/Assertions/RedactionSentinels";
 import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { inTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { ScopeFailureReason } from "@voltis/modules/Container/Types/ScopeOutcome";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
@@ -112,7 +114,8 @@ function scopeUnder(options: { readonly isProductionEnvironment?: boolean; reado
 
     const store = new RequestScopedInstanceStore();
 
-    return { state: UnitOfWorkState.forStore(store, store, new PersistenceRegistry(), reporter, settings), reporter: reporter };
+    // A store of its own, in the request the test runs as.
+    return { state: UnitOfWorkState.forStore(store, RequestScope.requireFrame().requestScopedInstanceStore, new PersistenceRegistry(), reporter, settings), reporter: reporter };
 }
 
 /** Tracks `storedRow` in `state` as a read through `binding` would, handing out a copy. */
@@ -167,11 +170,11 @@ function queueCallback(state: UnitOfWorkState, ranCallbacks: string[], label: st
 }
 
 describe("ScopeEndReporter: staged writes never committed", () => {
-    test("one staged write is reported when the scope completes, by table, in the singular, pointing at commit(), and at discard() then clear() to drop it", async () => {
+    test("one staged write is reported when the scope completes, by table, in the singular, pointing at commit(), and at discard() then clear() to drop it", inTestRequestScope(async () => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder();
 
-        state.stage({ body: "unsaved" }, noteRows);
+        state.stage(state.own({ body: "unsaved" }, null), noteRows);
         reporter.report(state, { outcome: "completed" });
 
         // discard() keeps an edited object's changes in memory, so the
@@ -183,9 +186,9 @@ describe("ScopeEndReporter: staged writes never committed", () => {
                 "Call commit() to write staged changes; to drop them on purpose, call discard() and then clear().",
             context: { stagedWriteCount: 1, stagedWritesByTable: { notes: 1 } },
         }]);
-    });
+    }));
 
-    test("following the advice, discard() and then clear(), leaves nothing to report, while discard() alone leaves an edited row reported as changed", async () => {
+    test("following the advice, discard() and then clear(), leaves nothing to report, while discard() alone leaves an edited row reported as changed", inTestRequestScope(async () => {
         const discardOnly = captureLogs();
         const onlyDiscarded = scopeUnder();
         const noteKeptByDiscard = load(onlyDiscarded.state, noteRows, { id: 1, body: "first" });
@@ -208,40 +211,40 @@ describe("ScopeEndReporter: staged writes never committed", () => {
         cleared.reporter.report(cleared.state, { outcome: "completed" });
 
         expect(await warningsWritten(discardThenClear)).toEqual([]);
-    });
+    }));
 
-    test("every staged write counts, a removal as much as a save, by the table each is written to, in the plural", async () => {
+    test("every staged write counts, a removal as much as a save, by the table each is written to, in the plural", inTestRequestScope(async () => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder();
         const loadedNote = load(state, noteRows, { id: 1, body: "first" });
 
-        state.stage({ body: "unsaved" }, noteRows);
+        state.stage(state.own({ body: "unsaved" }, null), noteRows);
         state.remove(loadedNote, noteRows);
-        state.stage({ name: "urgent" }, labelRows);
+        state.stage(state.own({ name: "urgent" }, null), labelRows);
         reporter.report(state, { outcome: "completed" });
 
         const [stagedWarning] = await warningsWritten(transport);
 
         expect(stagedWarning?.message).toStartWith("The unit of work ended with 3 staged writes that were never committed");
         expect(stagedWarning?.context).toEqual({ stagedWriteCount: 3, stagedWritesByTable: { notes: 2, labels: 1 } });
-    });
+    }));
 
     test.each([
         [false, false],
         [false, true],
         [true, false],
         [true, true],
-    ] as const)("is reported whatever the environment and setting (production: %p, unstaged changes in production: %p)", async (isProductionEnvironment, warnUnstagedChangesInProduction) => {
+    ] as const)("is reported whatever the environment and setting (production: %p, unstaged changes in production: %p)", inTestRequestScope(async (isProductionEnvironment, warnUnstagedChangesInProduction) => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder({ isProductionEnvironment, warnUnstagedChangesInProduction });
 
-        state.stage({ body: "unsaved" }, noteRows);
+        state.stage(state.own({ body: "unsaved" }, null), noteRows);
         reporter.report(state, { outcome: "completed" });
 
         expect(await stagedWriteReports(transport)).toEqual([{ stagedWriteCount: 1, stagedWritesByTable: { notes: 1 } }]);
-    });
+    }));
 
-    test("a scope with nothing staged and nothing changed writes nothing at all", async () => {
+    test("a scope with nothing staged and nothing changed writes nothing at all", inTestRequestScope(async () => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder();
 
@@ -249,11 +252,11 @@ describe("ScopeEndReporter: staged writes never committed", () => {
         reporter.report(state, { outcome: "completed" });
 
         expect(await warningsWritten(transport)).toEqual([]);
-    });
+    }));
 });
 
 describe("ScopeEndReporter: tracked objects changed but never staged", () => {
-    test("one changed object is reported outside production, by table, in the singular", async () => {
+    test("one changed object is reported outside production, by table, in the singular", inTestRequestScope(async () => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder();
         const loadedNote = load(state, noteRows, { id: 1, body: "first" });
@@ -266,9 +269,9 @@ describe("ScopeEndReporter: tracked objects changed but never staged", () => {
                 "Stage each object whose changes should be written before committing.",
             context: { changedObjectCount: 1, changedObjectsByTable: { notes: 1 } },
         }]);
-    });
+    }));
 
-    test("changed objects are counted by table, in the plural, and unchanged ones are not counted", async () => {
+    test("changed objects are counted by table, in the plural, and unchanged ones are not counted", inTestRequestScope(async () => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder();
         const firstNote = load(state, noteRows, { id: 1, body: "first" });
@@ -285,14 +288,14 @@ describe("ScopeEndReporter: tracked objects changed but never staged", () => {
 
         expect(changedWarning?.message).toStartWith("The unit of work ended with 3 tracked objects changed but never staged");
         expect(changedWarning?.context).toEqual({ changedObjectCount: 3, changedObjectsByTable: { notes: 2, labels: 1 } });
-    });
+    }));
 
     test.each([
         [false, false, true],
         [false, true, true],
         [true, false, false],
         [true, true, true],
-    ] as const)("production: %p, unstaged changes in production: %p — reported: %p", async (isProductionEnvironment, warnUnstagedChangesInProduction, isReported) => {
+    ] as const)("production: %p, unstaged changes in production: %p — reported: %p", inTestRequestScope(async (isProductionEnvironment, warnUnstagedChangesInProduction, isReported) => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder({ isProductionEnvironment, warnUnstagedChangesInProduction });
         const loadedNote = load(state, noteRows, { id: 1, body: "first" });
@@ -301,9 +304,9 @@ describe("ScopeEndReporter: tracked objects changed but never staged", () => {
         reporter.report(state, { outcome: "completed" });
 
         expect(await unstagedChangeReports(transport)).toEqual(isReported ? [{ changedObjectCount: 1, changedObjectsByTable: { notes: 1 } }] : []);
-    });
+    }));
 
-    test("a changed object that is staged is reported only among the staged writes, never as changed but never staged", async () => {
+    test("a changed object that is staged is reported only among the staged writes, never as changed but never staged", inTestRequestScope(async () => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder();
         const loadedNote = load(state, noteRows, { id: 1, body: "first" });
@@ -314,9 +317,9 @@ describe("ScopeEndReporter: tracked objects changed but never staged", () => {
 
         expect(await unstagedChangeReports(transport)).toEqual([]);
         expect(await stagedWriteReports(transport)).toEqual([{ stagedWriteCount: 1, stagedWritesByTable: { notes: 1 } }]);
-    });
+    }));
 
-    test("a change undone before the scope ends leaves nothing to report, since the object is compared with its snapshot", async () => {
+    test("a change undone before the scope ends leaves nothing to report, since the object is compared with its snapshot", inTestRequestScope(async () => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder();
         const loadedNote = load(state, noteRows, { id: 1, body: "first" });
@@ -326,11 +329,11 @@ describe("ScopeEndReporter: tracked objects changed but never staged", () => {
         reporter.report(state, { outcome: "completed" });
 
         expect(await warningsWritten(transport)).toEqual([]);
-    });
+    }));
 });
 
 describe("ScopeEndReporter: after-commit callbacks no commit took", () => {
-    test("one callback still waiting when the scope completes is reported in the singular, pointing at commit() and transactional()'s option", async () => {
+    test("one callback still waiting when the scope completes is reported in the singular, pointing at commit() and transactional()'s option", inTestRequestScope(async () => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder();
         const ranCallbacks: string[] = [];
@@ -345,9 +348,9 @@ describe("ScopeEndReporter: after-commit callbacks no commit took", () => {
             context: { waitingCallbackCount: 1 },
         }]);
         expect(ranCallbacks).toEqual([]);
-    });
+    }));
 
-    test("every waiting callback counts, in the plural", async () => {
+    test("every waiting callback counts, in the plural", inTestRequestScope(async () => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder();
         const ranCallbacks: string[] = [];
@@ -361,14 +364,14 @@ describe("ScopeEndReporter: after-commit callbacks no commit took", () => {
         expect(callbackWarning?.message).toStartWith("The unit of work ended with 2 after-commit callbacks still waiting, so they never ran");
         expect(callbackWarning?.message).toContain("no commit followed them");
         expect(callbackWarning?.context).toEqual({ waitingCallbackCount: 2 });
-    });
+    }));
 
     test.each([
         [false, false],
         [false, true],
         [true, false],
         [true, true],
-    ] as const)("is reported whatever the environment and setting (production: %p, unstaged changes in production: %p)", async (isProductionEnvironment, warnUnstagedChangesInProduction) => {
+    ] as const)("is reported whatever the environment and setting (production: %p, unstaged changes in production: %p)", inTestRequestScope(async (isProductionEnvironment, warnUnstagedChangesInProduction) => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder({ isProductionEnvironment, warnUnstagedChangesInProduction });
 
@@ -376,9 +379,9 @@ describe("ScopeEndReporter: after-commit callbacks no commit took", () => {
         reporter.report(state, { outcome: "completed" });
 
         expect(await waitingCallbackReports(transport)).toEqual([{ waitingCallbackCount: 1 }]);
-    });
+    }));
 
-    test("a callback a commit took has left the queue, so nothing is reported", async () => {
+    test("a callback a commit took has left the queue, so nothing is reported", inTestRequestScope(async () => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder();
 
@@ -387,9 +390,9 @@ describe("ScopeEndReporter: after-commit callbacks no commit took", () => {
         reporter.report(state, { outcome: "completed" });
 
         expect(await warningsWritten(transport)).toEqual([]);
-    });
+    }));
 
-    test("discard() drops the waiting callbacks on purpose, so nothing is reported", async () => {
+    test("discard() drops the waiting callbacks on purpose, so nothing is reported", inTestRequestScope(async () => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder();
 
@@ -398,9 +401,9 @@ describe("ScopeEndReporter: after-commit callbacks no commit took", () => {
         reporter.report(state, { outcome: "completed" });
 
         expect(await warningsWritten(transport)).toEqual([]);
-    });
+    }));
 
-    test("clear() keeps the waiting callbacks for the next commit, so with none following they are still reported", async () => {
+    test("clear() keeps the waiting callbacks for the next commit, so with none following they are still reported", inTestRequestScope(async () => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder();
 
@@ -409,33 +412,33 @@ describe("ScopeEndReporter: after-commit callbacks no commit took", () => {
         reporter.report(state, { outcome: "completed" });
 
         expect(await waitingCallbackReports(transport)).toEqual([{ waitingCallbackCount: 1 }]);
-    });
+    }));
 });
 
 describe("ScopeEndReporter: a scope that failed", () => {
-    test.each([...FAILURE_REASONS])("reports nothing when the scope failed with %s, though writes were staged, objects changed and callbacks left waiting", async (reason) => {
+    test.each([...FAILURE_REASONS])("reports nothing when the scope failed with %s, though writes were staged, objects changed and callbacks left waiting", inTestRequestScope(async (reason) => {
         const transport = captureLogs();
         const { state, reporter } = scopeUnder();
         const loadedNote = load(state, noteRows, { id: 1, body: "first" });
 
         loadedNote.body = "edited";
-        state.stage({ body: "unsaved" }, noteRows);
+        state.stage(state.own({ body: "unsaved" }, null), noteRows);
         queueCallback(state, [], "the welcome email");
         reporter.report(state, { outcome: "failed", reason: reason });
 
         expect(await warningsWritten(transport)).toEqual([]);
-    });
+    }));
 });
 
 describe("ScopeEndReporter: what the warnings carry", () => {
-    test("names tables and counts, never a key, a cell or a snapshot value", async () => {
+    test("names tables and counts, never a key, a cell or a snapshot value", inTestRequestScope(async () => {
         const transport = captureLogs();
         const sentinels = new RedactionSentinels();
         const { state, reporter } = scopeUnder();
         const loadedCode = load(state, codeRows, { code: sentinels.plant("loaded key"), meaning: sentinels.plant("loaded cell") });
 
         loadedCode.meaning = sentinels.plant("changed cell");
-        state.stage({ code: sentinels.plant("staged key"), meaning: sentinels.plant("staged cell") }, codeRows);
+        state.stage(state.own({ code: sentinels.plant("staged key"), meaning: sentinels.plant("staged cell") }, null), codeRows);
         queueCallback(state, [], "the welcome email");
         reporter.report(state, { outcome: "completed" });
 
@@ -444,5 +447,5 @@ describe("ScopeEndReporter: what the warnings carry", () => {
         expect(await unstagedChangeReports(transport)).toEqual([{ changedObjectCount: 1, changedObjectsByTable: { codes: 1 } }]);
         expect(await waitingCallbackReports(transport)).toEqual([{ waitingCallbackCount: 1 }]);
         sentinels.assertAbsentFromLogRecords(transport.records());
-    });
+    }));
 });

@@ -292,17 +292,20 @@ describe("a key finder when no row matches", () => {
         bindDatabase();
         let notFoundCalls = 0;
 
-        const found = await runInTestRequestScope(async () => await new AccountRowRepository().findOrFail(1, {
-            notFound: () =>
-            {
-                notFoundCalls += 1;
+        await runInTestRequestScope(async () =>
+        {
+            const found = await (async () => await new AccountRowRepository().findOrFail(1, {
+                notFound: () =>
+                {
+                    notFoundCalls += 1;
 
-                return new Error("Never thrown.");
-            },
-        }));
+                    return new Error("Never thrown.");
+                },
+            }))();
 
-        expect(found.id).toBe(1);
-        expect(notFoundCalls).toBe(0);
+            expect(found.id).toBe(1);
+            expect(notFoundCalls).toBe(0);
+        });
     });
 
     test("EntityNotFoundError never carries the key it looked for", async () => {
@@ -323,27 +326,33 @@ describe("findMany() and all()", () => {
         const database = bindDatabase();
         const repository = new AccountRowRepository();
 
-        const { held, found } = await runInTestRequestScope(async () =>
+        await runInTestRequestScope(async () =>
         {
-            const heldAccount = await repository.findOrFail(2);
+            const { held, found } = await (async () =>
+            {
+                const heldAccount = await repository.findOrFail(2);
 
-            return { held: heldAccount, found: await repository.findMany([3, 2]) };
+                return { held: heldAccount, found: await repository.findMany([3, 2]) };
+            })();
+
+            const [, manyRead] = selectsFrom(database, "accounts");
+
+            expect(manyRead?.text).toEndWith(' where "accounts"."id" = any($1) order by "accounts"."id" asc');
+            expect(manyRead?.parameters).toEqual([[3, 2]]);
+            expect(found.find((account) => account.id === 2)).toBe(held);
         });
-
-        const [, manyRead] = selectsFrom(database, "accounts");
-
-        expect(manyRead?.text).toEndWith(' where "accounts"."id" = any($1) order by "accounts"."id" asc');
-        expect(manyRead?.parameters).toEqual([[3, 2]]);
-        expect(found.find((account) => account.id === 2)).toBe(held);
     });
 
     test("findMany() hands back one object per row, a key repeated or spelled twice included, and skips the keys no row has", async () => {
         bindDatabase();
         const repository = new AccountRowRepository();
 
-        const found = await runInTestRequestScope(async () => await repository.findMany([1, untypedKey<number>("1"), 1, 404]));
+        await runInTestRequestScope(async () =>
+        {
+            const found = await repository.findMany([1, untypedKey<number>("1"), 1, 404]);
 
-        expect(found.map((account) => account.id)).toEqual([1]);
+            expect(found.map((account) => account.id)).toEqual([1]);
+        });
     });
 
     test("findMany() of no keys is an empty list, with no query", async () => {
@@ -357,18 +366,21 @@ describe("findMany() and all()", () => {
         const database = bindDatabase();
         const repository = new AccountRowRepository();
 
-        const { everyAccount, found } = await runInTestRequestScope(async () =>
+        await runInTestRequestScope(async () =>
         {
-            const readAccounts = await repository.all();
+            const { everyAccount, found } = await (async () =>
+            {
+                const readAccounts = await repository.all();
 
-            return { everyAccount: readAccounts, found: await repository.find(3) };
+                return { everyAccount: readAccounts, found: await repository.find(3) };
+            })();
+
+            expect(selectsFrom(database, "accounts").map((select) => select.text)).toEqual([
+                'select "accounts"."id" as "c0", "accounts"."email" as "c1" from "accounts" order by "accounts"."id" asc',
+            ]);
+            expect(everyAccount.map((account) => account.id)).toEqual([1, 2, 3]);
+            expect(found).toBe(everyAccount[2] as typeof found);
         });
-
-        expect(selectsFrom(database, "accounts").map((select) => select.text)).toEqual([
-            'select "accounts"."id" as "c0", "accounts"."email" as "c1" from "accounts" order by "accounts"."id" asc',
-        ]);
-        expect(everyAccount.map((account) => account.id)).toEqual([1, 2, 3]);
-        expect(found).toBe(everyAccount[2] as typeof found);
     });
 });
 

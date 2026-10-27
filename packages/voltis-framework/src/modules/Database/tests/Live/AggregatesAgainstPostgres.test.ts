@@ -634,12 +634,9 @@ describe("writing an aggregate under real foreign keys", () => {
         const unitOfWork = bindUnitOfWork("voltis-live-agg-retry");
         const repository = new OrderRepository();
         const rival = await harness.openConnection({ applicationName: "voltis-live-agg-retry-rival" });
-        const order = Order.create("ORD-RETRIED");
         const keysAfterEachFlush: number[] = [];
 
         rivalSessions.push(rival);
-        order.addLine(OrderLine.create("first", 1));
-        order.addLine(OrderLine.create("second", 2));
 
         await harness.adminExecuteRaw("insert into voltis_live_agg_duty (id, on_duty) values (1, true), (2, true)");
         // A write skew: the rival reads row 2 and writes row 1, the
@@ -648,8 +645,13 @@ describe("writing an aggregate under real foreign keys", () => {
         await rival.execute({ text: "select on_duty from voltis_live_agg_duty where id = 2", parameters: [] });
         await rival.execute({ text: "update voltis_live_agg_duty set on_duty = false where id = 1", parameters: [] });
 
-        await unitOfWork.inRequest(async () =>
+        const finalKey = await unitOfWork.inRequest(async () =>
         {
+            const order = Order.create("ORD-RETRIED");
+
+            order.addLine(OrderLine.create("first", 1));
+            order.addLine(OrderLine.create("second", 2));
+
             await unitOfWork.engine.transactional(async () =>
             {
                 repository.stage(order);
@@ -664,13 +666,15 @@ describe("writing an aggregate under real foreign keys", () => {
                     await rival.execute({ text: "commit", parameters: [] });
                 }
             }, { isolation: "serializable", retries: 1 });
+
+            return order.getId();
         });
 
         const [firstAttemptKey, secondAttemptKey] = keysAfterEachFlush;
 
         expect(keysAfterEachFlush).toHaveLength(2);
         expect(secondAttemptKey).not.toBe(firstAttemptKey);
-        expect(order.getId()).toBe(secondAttemptKey as number);
+        expect(finalKey).toBe(secondAttemptKey as number);
         expect((await harness.adminExecute("select id from voltis_live_agg_orders")).rows).toEqual([{ id: String(secondAttemptKey) }]);
         expect(await storedLines()).toEqual([
             { orderId: secondAttemptKey as number, sku: "first" },

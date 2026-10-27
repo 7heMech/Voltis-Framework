@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
 import { CommitIntegrityError } from "@voltis/modules/Database/Errors/CommitIntegrityError";
 import { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";
@@ -542,16 +543,31 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
             );
         },
     },
-    "CrossRequestEntityError, from staging a row another request loaded": {
+    "CrossRequestEntityError, from a command called in-process staging its caller's row": {
         fires: { kind: "error", errorClass: CrossRequestEntityError, fields: { tableName: "notes", entityName: null } },
+        sendsPlantedValues: true,
+        run: async (world) => await runInTestRequestScope(async () =>
+        {
+            const callersNote = await world.notes.findOrFail(world.planted.key);
+
+            callersNote.title = world.planted.editedCell;
+
+            // A frame naming its caller's is a command called in-process:
+            // the same request, with a unit of work of its own.
+            return await runInTestRequestScope(
+                async () => FailureCapture.thrown(() => world.notes.stage(callersNote)),
+                { parentFrame: RequestScope.currentFrame() }
+            );
+        }),
+    },
+    "RequestOwnedObjectError, outside-request, from code no request runs reading a loaded row": {
+        fires: { kind: "error", errorClass: RequestOwnedObjectError, fields: { reason: "outside-request", tableName: "notes", entityName: null } },
         sendsPlantedValues: true,
         run: async (world) =>
         {
-            const loadedElsewhere = await runInTestRequestScope(async () => await world.notes.findOrFail(world.planted.key));
+            const loadedInRequest = await runInTestRequestScope(async () => await world.notes.findOrFail(world.planted.key));
 
-            loadedElsewhere.title = world.planted.editedCell;
-
-            return await runInTestRequestScope(async () => FailureCapture.thrown(() => world.notes.stage(loadedElsewhere)));
+            return FailureCapture.thrown(() => loadedInRequest.title);
         },
     },
     "RequestOwnedObjectError, other-request, from another request reading a loaded row": {
@@ -573,6 +589,13 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
 
             return FailureCapture.thrown(() => loadedInEndedRequest.title);
         },
+    },
+    "UntrackedRowError, not-request-owned, from staging a plain object holding planted values": {
+        fires: { kind: "error", errorClass: UntrackedRowError, fields: { reason: "not-request-owned", tableName: "notes" } },
+        sendsPlantedValues: false,
+        run: async (world) => await runInTestRequestScope(async () =>
+            FailureCapture.thrown(() => world.notes.stage({ slug: world.planted.key, title: world.planted.cell }))
+        ),
     },
     "UntrackedRowError, carries-generated-key, from a new row given a key the database generates": {
         fires: { kind: "error", errorClass: UntrackedRowError, fields: { reason: "carries-generated-key", tableName: "entries" } },
@@ -1201,6 +1224,7 @@ const EVERY_REASON: {
     readonly requestOwnedObject: Readonly<Record<RequestOwnedObjectReason, true>>;
 } = {
     untrackedRow: {
+        "not-request-owned": true,
         "carries-generated-key": true,
         "tracked-elsewhere": true,
         "part-owned-elsewhere": true,
@@ -1212,7 +1236,7 @@ const EVERY_REASON: {
     commitSpansConnections: { "staged-writes": true, "ambient-transaction": true },
     unitOfWorkUnavailable: { "no-scope": true, "scope-ended": true },
     immutableColumn: { "primary-key": true, "generated": true, "version": true },
-    requestOwnedObject: { "other-request": true, "request-ended": true },
+    requestOwnedObject: { "other-request": true, "outside-request": true, "request-ended": true },
 };
 
 /** The value each scenario of `errorClass` declares it fires under `fieldName`. */

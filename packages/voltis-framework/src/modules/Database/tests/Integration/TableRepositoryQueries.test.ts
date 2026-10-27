@@ -506,16 +506,19 @@ describe("a repository query's finishing calls hand back the repository's tracke
         const database = bindDatabase();
         const repository = new ArticleRepository();
 
-        const { rows, found } = await runInTestRequestScope(async () =>
+        await runInTestRequestScope(async () =>
         {
-            const readRows = await repository.query().get();
+            const { rows, found } = await (async () =>
+            {
+                const readRows = await repository.query().get();
 
-            return { rows: readRows, found: await repository.find(2) };
+                return { rows: readRows, found: await repository.find(2) };
+            })();
+
+            expect(rows.map((row) => row.id)).toEqual([1, 2, 3]);
+            expect(found).toBe(rows[1] as typeof found);
+            expect(readsOf(database, "articles")).toHaveLength(1);
         });
-
-        expect(rows.map((row) => row.id)).toEqual([1, 2, 3]);
-        expect(found).toBe(rows[1] as typeof found);
-        expect(readsOf(database, "articles")).toHaveLength(1);
     });
 
     test("get() hands back a row the request already holds as the object it holds, its edits kept", async () => {
@@ -627,20 +630,23 @@ describe("a repository query's finishing calls hand back the repository's tracke
         const database = bindDatabase();
         const repository = new ArticleRepository();
 
-        const { everyLive, oneByKey, found } = await runInTestRequestScope(async () => ({
-            everyLive: await repository.query().count(),
-            oneByKey: await repository.query().where(articles.id.eq(2)).count(),
-            found: await repository.find(2),
-        }));
+        await runInTestRequestScope(async () =>
+        {
+            const { everyLive, oneByKey, found } = await (async () => ({
+                everyLive: await repository.query().count(),
+                oneByKey: await repository.query().where(articles.id.eq(2)).count(),
+                found: await repository.find(2),
+            }))();
 
-        expect([everyLive, oneByKey]).toEqual([3, 1]);
-        expect(readsOf(database, "articles").map((read) => read.text)).toEqual([
-            'select count(*) as "c0" from "articles" where "articles"."deleted_at" is null',
-            'select count(*) as "c0" from "articles" where "articles"."id" = $1 and "articles"."deleted_at" is null',
-            // The count tracked nothing, so the finder had to read the row.
-            expect.stringContaining('select "articles"."id" as "c0"'),
-        ]);
-        expect(found?.id).toBe(2);
+            expect([everyLive, oneByKey]).toEqual([3, 1]);
+            expect(readsOf(database, "articles").map((read) => read.text)).toEqual([
+                'select count(*) as "c0" from "articles" where "articles"."deleted_at" is null',
+                'select count(*) as "c0" from "articles" where "articles"."id" = $1 and "articles"."deleted_at" is null',
+                // The count tracked nothing, so the finder had to read the row.
+                expect.stringContaining('select "articles"."id" as "c0"'),
+            ]);
+            expect(found?.id).toBe(2);
+        });
     });
 
     test("exists() answers whether any row matches, through the repository's view of retired rows, and tracks nothing", async () => {
@@ -682,35 +688,41 @@ describe("a repository query's finishing calls hand back the repository's tracke
         const database = bindDatabase();
         const repository = new ArticleRepository();
 
-        const { page, found } = await runInTestRequestScope(async () =>
+        await runInTestRequestScope(async () =>
         {
-            const firstPage = await repository.query().paginate({ size: 2 });
+            const { page, found } = await (async () =>
+            {
+                const firstPage = await repository.query().paginate({ size: 2 });
 
-            return { page: firstPage, found: await repository.find(2) };
+                return { page: firstPage, found: await repository.find(2) };
+            })();
+
+            expect(page.items.map((row) => row.id)).toEqual([1, 2]);
+            expect(page.hasNext).toBe(true);
+            expect(page.nextCursor).not.toBeNull();
+            expect(found).toBe(page.items[1] as typeof found);
+            // One page read, asking a row past the page to know there is a next.
+            expect(readsOf(database, "articles").map((read) => read.parameters)).toEqual([[3]]);
         });
-
-        expect(page.items.map((row) => row.id)).toEqual([1, 2]);
-        expect(page.hasNext).toBe(true);
-        expect(page.nextCursor).not.toBeNull();
-        expect(found).toBe(page.items[1] as typeof found);
-        // One page read, asking a row past the page to know there is a next.
-        expect(readsOf(database, "articles").map((read) => read.parameters)).toEqual([[3]]);
     });
 
     test("paginateByOffset() hands back a numbered page of tracked rows, with the total its count found", async () => {
         bindDatabase();
         const repository = new ArticleRepository();
 
-        const { page, found } = await runInTestRequestScope(async () =>
+        await runInTestRequestScope(async () =>
         {
-            const firstPage = await repository.query().paginateByOffset({ page: 1, size: 2, withTotal: true });
+            const { page, found } = await (async () =>
+            {
+                const firstPage = await repository.query().paginateByOffset({ page: 1, size: 2, withTotal: true });
 
-            return { page: firstPage, found: await repository.find(1) };
+                return { page: firstPage, found: await repository.find(1) };
+            })();
+
+            expect(page.items.map((row) => row.id)).toEqual([1, 2]);
+            expect(page.total).toBe(3);
+            expect(found).toBe(page.items[0] as typeof found);
         });
-
-        expect(page.items.map((row) => row.id)).toEqual([1, 2]);
-        expect(page.total).toBe(3);
-        expect(found).toBe(page.items[0] as typeof found);
     });
 
     test("chunk() as a generator hands back each batch of tracked rows, a row the request held as the object it holds, walking the table by key", async () => {

@@ -221,7 +221,7 @@ describe("table repositories against voltis_test", () => {
         ]);
     });
 
-    liveTest("edits made inside a jsonb document, an array and a bytea cell are changes: the commit writes each, and the server holds them", async () => {
+    liveTest("edits made inside a jsonb document and an array are changes, and a bytea cell changes by assignment, since it is handed out as a copy: the commit writes each, and the server holds them", async () => {
         const unitOfWork = bindUnitOfWork("voltis-live-repo-cells");
         const repository = new DocumentRepository();
         const inserted = await harness.adminExecute(
@@ -237,7 +237,11 @@ describe("table repositories against voltis_test", () => {
             document.profile.address.city = "York";
             // The cell is typed readonly; an edit made in place anyway still counts.
             (document.scores as number[]).push(3);
-            document.payload[0] = 0xff;
+            // A bytes cell is handed out as a copy, so it changes by assignment.
+            const payload = document.payload;
+
+            payload[0] = 0xff;
+            document.payload = payload;
             repository.stage(document);
             await unitOfWork.engine.commit();
         });

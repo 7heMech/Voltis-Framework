@@ -10,6 +10,7 @@ import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { GarbageCollectionProbe } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
+import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 
 /**
@@ -72,7 +73,8 @@ function trackARowInAnEndedRequest(registry: PersistenceRegistry): WeakRef<objec
         throw new Error("A stored row in this suite always holds its key.");
     }
 
-    const trackedRow = state.trackLoaded(noteRows, key, storedRow, () => ({ ...storedRow }));
+    // Tracked as the request's own code reads a row: in a frame of its store.
+    const trackedRow = runInTestRequestScope(() => state.trackLoaded(noteRows, key, storedRow, () => ({ ...storedRow })), { store });
 
     if (registry.recordFor(trackedRow) === null)
     {

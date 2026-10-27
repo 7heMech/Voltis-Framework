@@ -130,11 +130,12 @@ export class UnitOfWorkEngine
     }
 
     /**
-     * Refuses objects another scope's unit of work owns, for a read that
-     * changes the objects it is handed without staging them: `load()`
-     * sets their relation properties, which would attach one request's
-     * rows to another request's object. An untracked object passes, as
-     * an untracked one does at staging. Called before the read's first
+     * Refuses, for a read that changes the objects it is handed without
+     * staging them, another request's object, tracked or not, and one
+     * another unit of work owns: `load()` sets their relation
+     * properties, which would attach one request's rows to another
+     * request's object. A plain object passes, since `load()` serves rows
+     * read with the query builder. Called before the read's first
      * statement, so a refused read sends nothing.
      */
     public requireOwnObjects(persistedObjects: readonly object[], read: TrackedRead): void
@@ -143,6 +144,8 @@ export class UnitOfWorkEngine
 
         for (const persistedObject of persistedObjects)
         {
+            UnitOfWorkState.requireUsableObject(persistedObject);
+
             const record = this.registry.recordFor(persistedObject);
 
             if (record !== null)
@@ -150,6 +153,16 @@ export class UnitOfWorkEngine
                 UnitOfWorkState.requireOwnedBy(persistedObject, record, askingState);
             }
         }
+    }
+
+    /**
+     * Refuses another request's object, or one whose request has ended,
+     * with its own `RequestOwnedObjectError`, for a call that takes an
+     * object but goes through none of the unit of work's other checks.
+     */
+    public requireUsableObject(persistedObject: object): void
+    {
+        UnitOfWorkState.requireUsableObject(persistedObject);
     }
 
     /**

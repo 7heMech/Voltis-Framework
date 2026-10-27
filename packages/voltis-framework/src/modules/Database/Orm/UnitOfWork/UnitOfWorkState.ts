@@ -85,9 +85,15 @@ export class UnitOfWorkState
 {
     public static readonly displayName: string = "UnitOfWorkState";
 
-    // Every request-owned proxy any state made, so an object already
-    // owned is never wrapped twice.
-    private static readonly OWNED_OBJECTS: WeakSet<object> = new WeakSet();
+    // Every request-owned proxy any state made, with the state that made
+    // it: an object already owned is never wrapped twice, and the gate
+    // every verb starts with asks the owner whether the calling code may
+    // use it.
+    private static readonly OWNERS: WeakMap<object, UnitOfWorkState> = new WeakMap();
+
+    // %TypedArray%.prototype.slice, which copies whatever typed array it is
+    // called on; Buffer overrides slice() with a view that shares memory.
+    private static readonly TYPED_ARRAY_SLICE: unknown = (Object.getPrototypeOf(Uint8Array.prototype) as { readonly slice: unknown }).slice;
 
     // The key `console.log`, `Bun.inspect` and `util.inspect` look up to
     // render an object, so a proxy's empty target can carry the hook.
@@ -123,6 +129,10 @@ export class UnitOfWorkState
     private readonly inspectionHook: InspectionHook;
     private readonly ownedObjectsByTarget: WeakMap<object, OwnedObjectRecord> = new WeakMap();
     private readonly ownedObjectsByProxy: WeakMap<object, OwnedObjectRecord> = new WeakMap();
+
+    // The proxy this scope made for each object it owns, so a document or
+    // a list read twice off a row is the same proxy both times.
+    private readonly proxiesByOwnedObject: WeakMap<object, object> = new WeakMap();
 
     // Above zero while the framework's own bookkeeping runs on this
     // scope's objects, from whatever frame runs it.
@@ -246,14 +256,17 @@ export class UnitOfWorkState
 
     /**
      * The object as its request owns it: a proxy that lets a read or a
-     * write through only from a frame of this scope's request, or from no
-     * frame while the request lives, and refuses it otherwise — so the
-     * object is usable only in its own request. One already owned, by
-     * this scope or another, comes back as it is. `entityName` is the
-     * class name a refusal names, or `null` for a row; the table is read
-     * from the record the registry holds, once the object is tracked.
+     * write through only from a frame of this scope's request, or from
+     * work that request ran outside its frame through `runOutside()`,
+     * and refuses it everywhere else — so the object is usable only in
+     * its own request. One already owned, by this scope or another,
+     * comes back as it is, and an object this scope owns already comes
+     * back as the same proxy. `entityName` is the class name a refusal
+     * names, or `null` for a row; the table is read from the record the
+     * registry holds, once the object is tracked.
      *
-     * The proxy's target is an empty object with the same prototype, and
+     * The proxy's target is an empty object with the same prototype — an
+     * empty array, for an array, so `Array.isArray()` still holds — and
      * every trap passes to the object itself once the check allows it, so
      * a tool that reads a proxy's target directly instead of through its
      * traps — `console.log`, `Bun.inspect`, `util.inspect` — finds no
@@ -262,12 +275,20 @@ export class UnitOfWorkState
      */
     public own<ObjectType extends object>(object: ObjectType, entityName: string | null): ObjectType
     {
-        if (UnitOfWorkState.OWNED_OBJECTS.has(object))
+        if (UnitOfWorkState.OWNERS.has(object))
         {
             return object;
         }
 
-        const target = Object.create(Object.getPrototypeOf(object) as object | null) as object;
+        const proxyMadeBefore = this.proxiesByOwnedObject.get(object);
+
+        if (proxyMadeBefore !== undefined)
+        {
+            return proxyMadeBefore as ObjectType;
+        }
+
+        const prototype = Object.getPrototypeOf(object) as object | null;
+        const target = Array.isArray(object) ? UnitOfWorkState.emptyArrayWith(prototype) : Object.create(prototype) as object;
 
         Object.defineProperty(target, UnitOfWorkState.INSPECTION_HOOK_KEY, {
             value: this.inspectionHook,
@@ -278,19 +299,89 @@ export class UnitOfWorkState
         const proxy = new Proxy(target, this.ownershipHandler);
         const record: OwnedObjectRecord = { ownedObject: object, proxy: proxy, entityName: entityName };
 
-        UnitOfWorkState.OWNED_OBJECTS.add(proxy);
+        UnitOfWorkState.OWNERS.set(proxy, this);
         this.ownedObjectsByTarget.set(target, record);
         this.ownedObjectsByProxy.set(proxy, record);
+        this.proxiesByOwnedObject.set(object, proxy);
 
         return proxy as ObjectType;
     }
 
+    /** An empty array under `prototype`: the target an owned array's proxy needs. */
+    private static emptyArrayWith(prototype: object | null): object
+    {
+        const emptyArray: unknown[] = [];
+
+        if (prototype !== Array.prototype)
+        {
+            Object.setPrototypeOf(emptyArray, prototype);
+        }
+
+        return emptyArray;
+    }
+
+    /**
+     * A value read off an owned object, as the calling code may hold it,
+     * so nothing mutable leaves the request unowned: a plain object or an
+     * array — a jsonb document, a list cell, an entity's collection — is
+     * handed out owned by this request, at any depth, so it refuses any
+     * other request as its owner does and keeps taking edits in its own;
+     * bytes are copied, since a proxy cannot stand in for a typed array,
+     * so a bytes cell changes only by assigning a new value. An object
+     * already owned, a primitive and any other instance — a value object,
+     * a temporal value — come back as they are.
+     */
+    private handOut(value: unknown): unknown
+    {
+        if (typeof value !== "object" || value === null || UnitOfWorkState.OWNERS.has(value))
+        {
+            return value;
+        }
+
+        if (ArrayBuffer.isView(value))
+        {
+            return UnitOfWorkState.copyOfBytes(value);
+        }
+
+        if (value instanceof ArrayBuffer)
+        {
+            return value.slice(0);
+        }
+
+        const prototype: unknown = Object.getPrototypeOf(value);
+
+        if (Array.isArray(value) || prototype === Object.prototype || prototype === null)
+        {
+            return this.own(value, null);
+        }
+
+        return value;
+    }
+
+    /**
+     * A copy of a typed array or a `DataView`, of the same kind. Through
+     * `%TypedArray%.prototype.slice`, which copies, never `Buffer`'s own
+     * `slice()`, which shares memory with the original.
+     */
+    private static copyOfBytes(view: ArrayBufferView): ArrayBufferView
+    {
+        if (view instanceof DataView)
+        {
+            return new DataView(view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength));
+        }
+
+        return (UnitOfWorkState.TYPED_ARRAY_SLICE as (this: ArrayBufferView) => ArrayBufferView).call(view);
+    }
+
     /**
      * Why an owned object may not be used from the calling code, or
-     * `null` when it may: refused once the request has ended, and from
-     * another request's frame; let through from a frame of the request,
-     * from no frame while the request lives, and while the framework's
-     * own bookkeeping runs.
+     * `null` when it may. It is let through only from the request's own
+     * work — a frame of the request, or work the request ran outside its
+     * frame through `runOutside()` — and while the framework's own
+     * bookkeeping runs. It is refused once the request has ended, from
+     * another request's frame or `runOutside()` work, and from code no
+     * request runs, such as a timer or a listener set at boot: that code
+     * could carry the object's values anywhere, so it never reads them.
      */
     private ownershipRefusalReason(): RequestOwnedObjectReason | null
     {
@@ -304,14 +395,14 @@ export class UnitOfWorkState
             return "request-ended";
         }
 
-        const currentFrame = RequestScope.currentFrame();
+        const workingFrame = RequestScope.currentFrame() ?? RequestScope.frameLeftByRunOutside();
 
-        if (currentFrame !== null && UnitOfWorkState.requestStoreOf(currentFrame) !== this.requestStore)
+        if (workingFrame === null)
         {
-            return "other-request";
+            return "outside-request";
         }
 
-        return null;
+        return UnitOfWorkState.requestStoreOf(workingFrame) === this.requestStore ? null : "other-request";
     }
 
     /** The one check every trap of an owned object makes, before it touches the object. */
@@ -323,6 +414,73 @@ export class UnitOfWorkState
         {
             throw this.ownershipRefusal(refusalReason, this.recordForTarget(target));
         }
+    }
+
+    /**
+     * Refuses an object the ORM handed out to another request, or to a
+     * request that has ended, with the object's own
+     * `RequestOwnedObjectError`, before anything else looks at it. Every
+     * verb that takes an object starts here, so a unit of work never
+     * holds, changes or reads another request's object, whether a unit
+     * of work tracks it or not. An object of the calling code's request,
+     * and a plain object, pass.
+     */
+    public static requireUsableObject(candidate: object): void
+    {
+        const owner = UnitOfWorkState.OWNERS.get(candidate);
+
+        if (owner === undefined)
+        {
+            return;
+        }
+
+        const refusalReason = owner.ownershipRefusalReason();
+
+        if (refusalReason !== null)
+        {
+            throw owner.ownershipRefusal(refusalReason, owner.recordForProxy(candidate));
+        }
+    }
+
+    /**
+     * Refuses a plain object — one no repository handed out in a request:
+     * a literal, a copy, a row read with the query builder or outside any
+     * request scope, an entity built outside any request, or a domain
+     * object that does not extend `Entity` — since the unit of work
+     * tracks only objects that belong to their request, and a plain
+     * object, once tracked, would be readable from any request.
+     */
+    private static requireRequestOwned(stagedObject: object, binding: PersistenceBinding): void
+    {
+        if (UnitOfWorkState.OWNERS.has(stagedObject))
+        {
+            return;
+        }
+
+        // A domain object the database must hand a key to, but which
+        // does not extend Entity, gets its own, more precise refusal:
+        // extending Entity is also what makes one built in a request
+        // belong to it.
+        binding.requireInsertable(stagedObject);
+
+        throw new UntrackedRowError(
+            "not-request-owned",
+            PersistedSubject.tableNameOf(binding.table),
+            PersistedSubject.entityNameOf(stagedObject, binding.mapping)
+        );
+    }
+
+    /** The record of the object behind a proxy: every proxy `own()` makes has one. */
+    private recordForProxy(proxy: object): OwnedObjectRecord
+    {
+        const record = this.ownedObjectsByProxy.get(proxy);
+
+        if (record === undefined)
+        {
+            throw new Error("A request-owned proxy has no record: own() registers every proxy it makes.");
+        }
+
+        return record;
     }
 
     /** The record of the object behind a proxy's target: every target `own()` makes has one. */
@@ -396,9 +554,15 @@ export class UnitOfWorkState
 
         const subject = PersistedSubject.describeOwned(this.tableNameOf(ownedRecord), ownedRecord.entityName);
 
-        return refusalReason === "other-request"
-            ? `[${subject}, which belongs to another request]`
-            : `[${subject}, whose request has ended]`;
+        switch (refusalReason)
+        {
+            case "other-request":
+                return `[${subject}, which belongs to another request]`;
+            case "outside-request":
+                return `[${subject}, which belongs to a request this code runs outside]`;
+            case "request-ended":
+                return `[${subject}, whose request has ended]`;
+        }
     }
 
     private renderForInspection(inspected: unknown, options: object, inspect: (value: unknown, options: object) => string): string
@@ -429,15 +593,16 @@ export class UnitOfWorkState
      * The traps an owned object's proxy runs: each checks the calling
      * frame, then does to the object what the operation asks, since the
      * proxy's target holds none of its values. Four reads are answered
-     * without the check, since none carries a value of the object: the
-     * marker symbol, so code that must not read the object outside its
-     * request can still tell it apart from a plain value; the refusal
-     * symbol, which says whether the calling code may read it and names it
-     * if not; the inspection hook, which makes its own check; and `then`,
-     * which resolving a
-     * promise with the object reads, so a promise that settles with it
-     * after its request ended settles rather than rejecting with the
-     * refusal — the first read of a value is still refused. The prototype
+     * without the refusal, and none hands out anything of the object
+     * where it may not be read: the marker symbol, so code that must not
+     * read the object outside its request can still tell it apart from a
+     * plain value; the refusal symbol, which says whether the calling
+     * code may read it and names it if not; the inspection hook, which
+     * makes its own check; and `then`, which resolving a promise with the
+     * object reads. `then` answers the object's own property only where
+     * the object may be read, and `undefined` elsewhere, so a promise
+     * that settles with it from another request, or after its own ended,
+     * settles with the object and learns nothing of it. The prototype
      * is read from the target, which `own()` gives the object's own, so
      * `instanceof` and a class name read from the prototype work from any
      * frame; a change of prototype is checked and made on both. Freezing,
@@ -448,6 +613,8 @@ export class UnitOfWorkState
     private createOwnershipHandler(): ProxyHandler<object>
     {
         const requireUsableHere = (target: object): void => this.requireUsableHere(target);
+        const isUsableHere = (): boolean => this.ownershipRefusalReason() === null;
+        const handOut = (value: unknown): unknown => this.handOut(value);
         const ownedObjectOf = (target: object): object => this.recordForTarget(target).ownedObject;
         const refusalPlaceholderOf = (target: object): string | null => this.refusalPlaceholderFor(this.recordForTarget(target));
 
@@ -471,12 +638,12 @@ export class UnitOfWorkState
 
                 if (property === "then")
                 {
-                    return Reflect.get(ownedObjectOf(target), property, receiver);
+                    return isUsableHere() ? Reflect.get(ownedObjectOf(target), property, receiver) : undefined;
                 }
 
                 requireUsableHere(target);
 
-                return Reflect.get(ownedObjectOf(target), property, receiver);
+                return handOut(Reflect.get(ownedObjectOf(target), property, receiver));
             },
             set: function(target, property, value, receiver)
             {
@@ -517,7 +684,9 @@ export class UnitOfWorkState
             {
                 requireUsableHere(target);
 
-                return Reflect.getOwnPropertyDescriptor(ownedObjectOf(target), property);
+                const descriptor = Reflect.getOwnPropertyDescriptor(ownedObjectOf(target), property);
+
+                return descriptor !== undefined && "value" in descriptor ? { ...descriptor, value: handOut(descriptor.value) } : descriptor;
             },
             setPrototypeOf: function(target, prototype)
             {
@@ -837,13 +1006,16 @@ export class UnitOfWorkState
     }
 
     /**
-     * Takes an object out of the next commit; it stays tracked. Refused
-     * for an object another scope owns, as staging it is. Inside a
-     * transaction on the object's connection, a rollback of the work that
-     * unstaged it stages it again as it was.
+     * Takes an object out of the next commit; it stays tracked. Refused,
+     * as staging it is, for another request's object, and for one another
+     * unit of work of this request tracks. Inside a transaction on the
+     * object's connection, a rollback of the work that unstaged it stages
+     * it again as it was.
      */
     public unstage(stagedObject: object): void
     {
+        UnitOfWorkState.requireUsableObject(stagedObject);
+
         const trackedEntry = this.registry.entryFor(stagedObject);
 
         if (trackedEntry !== null)
@@ -1078,15 +1250,24 @@ export class UnitOfWorkState
     /**
      * Whether an object being staged, removed or committed is new to the
      * unit of work or tracked by this scope, with the entry this scope
-     * holds for a tracked one. Refuses an object another scope owns, one
-     * this scope tracks or has staged somewhere other than the binding
-     * names, and an untracked object that already holds a key only the
-     * database could have given it — as `deleted-by-commit` when a commit
-     * of this scope deleted its row, since such a key cannot be inserted
-     * again.
+     * holds for a tracked one. Refuses, in this order:
+     *  - another request's object, or one whose request has ended, with
+     *    its own `RequestOwnedObjectError`;
+     *  - a plain object, which no repository handed out in a request
+     *    (`not-request-owned`);
+     *  - an object another unit of work of this request tracks;
+     *  - one this scope tracks or has staged somewhere other than the
+     *    binding names;
+     *  - an untracked object that already holds a key only the database
+     *    could have given it, as `deleted-by-commit` when a commit of
+     *    this scope deleted its row, since such a key cannot be inserted
+     *    again.
      */
     public classify(stagedObject: object, binding: PersistenceBinding): StagingClassification
     {
+        UnitOfWorkState.requireUsableObject(stagedObject);
+        UnitOfWorkState.requireRequestOwned(stagedObject, binding);
+
         const trackedEntry = this.registry.entryFor(stagedObject);
 
         if (trackedEntry !== null)
@@ -1125,11 +1306,14 @@ export class UnitOfWorkState
      * with `UntrackedRowError` for an object this request holds no record
      * of — new, before the commit that inserts it, or read outside any
      * scope (`not-tracked`), or deleted by one of its commits
-     * (`deleted-by-commit`) — and, as at staging, for one another scope
-     * owns or this scope holds somewhere other than the binding names.
+     * (`deleted-by-commit`) — and, as at staging, for another request's
+     * object, one another unit of work of this request tracks, or one
+     * this scope holds somewhere other than the binding names.
      */
     public requireTrackedEntry(trackedObject: object, binding: PersistenceBinding): TrackedObjectEntry
     {
+        UnitOfWorkState.requireUsableObject(trackedObject);
+
         const trackedEntry = this.registry.entryFor(trackedObject);
 
         if (trackedEntry === null)
@@ -1151,7 +1335,10 @@ export class UnitOfWorkState
      * record the registry holds for it: an object belongs to the scope
      * that tracked it, whether that scope is still running or has ended.
      * `askingState` is the calling code's scope, or `null` outside any,
-     * where every tracked object is another scope's.
+     * where every tracked object is another scope's. Another request's
+     * object never reaches this check: `requireUsableObject()` refuses it
+     * first, so what is refused here is another unit of work of the same
+     * request — a command called in-process, or its caller.
      */
     public static requireOwnedBy(persistedObject: object, record: PersistenceRecord, askingState: UnitOfWorkState | null): void
     {

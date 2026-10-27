@@ -179,12 +179,15 @@ describe("whereHas() and whereDoesntHave()", () => {
         const database = bindStoredPosts();
         const repository = new PostRepository();
 
-        const rows = await runInTestRequestScope(async () => await repository.query().whereHas(repository.relations.comments).get());
-        const statementText = onlyStatementText(database);
+        await runInTestRequestScope(async () =>
+        {
+            const rows = await repository.query().whereHas(repository.relations.comments).get();
+            const statementText = onlyStatementText(database);
 
-        expect(statementText).toContain('from "posts" where exists (select ');
-        expect(statementText).toContain('from "comments" where "comments"."post_id" = "posts"."id" and "comments"."deleted_at" is null)');
-        expect(rows.map((row) => Object.hasOwn(row, "comments"))).toEqual([false, false]);
+            expect(statementText).toContain('from "posts" where exists (select ');
+            expect(statementText).toContain('from "comments" where "comments"."post_id" = "posts"."id" and "comments"."deleted_at" is null)');
+            expect(rows.map((row) => Object.hasOwn(row, "comments"))).toEqual([false, false]);
+        });
     });
 
     test("whereDoesntHave() is the same subquery under NOT EXISTS", async () => {

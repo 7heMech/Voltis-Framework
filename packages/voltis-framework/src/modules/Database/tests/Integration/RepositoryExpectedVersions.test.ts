@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
+import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
@@ -557,14 +557,14 @@ describe("what versionOf() and expectVersion() refuse, before any SQL", () => {
         });
     });
 
-    test("an object another request loaded, with CrossRequestEntityError", async () => {
+    test("an object another request loaded, with its own RequestOwnedObjectError (other-request)", async () => {
         bindStoredRows();
         const repository = new ArticleRepository();
         const otherRequestsArticle = await runInTestRequestScope(async () => await repository.findOrFail(1));
 
         await runInTestRequestScope(async () =>
         {
-            expect(await failureOf(() => repository.expectVersion(otherRequestsArticle, 4))).toBeInstanceOf(CrossRequestEntityError);
+            expect((await failureOf(() => repository.expectVersion(otherRequestsArticle, 4)) as RequestOwnedObjectError | null)?.reason).toBe("other-request");
         });
     });
 

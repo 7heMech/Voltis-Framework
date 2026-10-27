@@ -1,9 +1,13 @@
 /**
  * Why the unit of work refused an object it does not track as given:
  *
- * - `carries-generated-key`: the object is untracked but already holds
- *   a database-generated key — a row read with the query builder, or a
- *   copy of one.
+ * - `not-request-owned`: the object is plain — no repository handed it
+ *   out in a request: a literal, a copy, a row read with the query
+ *   builder or outside any request scope, an entity built outside any
+ *   request, or a domain object that does not extend `Entity`. The unit
+ *   of work tracks only objects that belong to their request.
+ * - `carries-generated-key`: the object belongs to this request and is
+ *   untracked, but already holds a database-generated key.
  * - `tracked-elsewhere`: this request tracks the object under another
  *   repository or table.
  * - `part-owned-elsewhere`: an aggregate holds, as one of its parts, an
@@ -25,6 +29,7 @@
  *   its row again.
  */
 export type UntrackedRowReason =
+    | "not-request-owned"
     | "carries-generated-key"
     | "tracked-elsewhere"
     | "part-owned-elsewhere"

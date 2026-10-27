@@ -205,7 +205,8 @@ describe("a string holding SQL's own syntax, against voltis_test", () => {
             const upserted = await repository.firstOrCreate({ slug: SQL_SYNTAX }, { title: "never written", document: {}, labels: [] });
 
             return {
-                found: [found.slug, found.title, found.document, found.labels],
+                // Copied out: the document and the array are the request's own.
+                found: [found.slug, found.title, { ...found.document }, [...found.labels]],
                 filteredIsFound: filtered.length === 1 && filtered[0] === found,
                 upsertedIsFound: upserted === found,
             };

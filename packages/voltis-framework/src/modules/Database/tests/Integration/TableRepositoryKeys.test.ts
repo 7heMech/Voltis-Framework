@@ -420,14 +420,17 @@ describe("a readable spelling of a held row's key finds the object the request h
         const database = bindDatabase().hold("codes", [{ code: "1", label: "one" }, { code: "01", label: "zero one" }]);
         const repository = withAnyKey(new CodeRepository());
 
-        const { one, zeroOne } = await runInTestRequestScope(async () => ({
-            one: await repository.find("1" as never) as { readonly label: string } | null,
-            zeroOne: await repository.find("01" as never) as { readonly label: string } | null,
-        }));
+        await runInTestRequestScope(async () =>
+        {
+            const { one, zeroOne } = await (async () => ({
+                one: await repository.find("1" as never) as { readonly label: string } | null,
+                zeroOne: await repository.find("01" as never) as { readonly label: string } | null,
+            }))();
 
-        expect(one?.label).toBe("one");
-        expect(zeroOne?.label).toBe("zero one");
-        expect(zeroOne).not.toBe(one);
-        expect(database.statements().map((statement) => statement.parameters[0])).toEqual(["1", "01"]);
+            expect(one?.label).toBe("one");
+            expect(zeroOne?.label).toBe("zero one");
+            expect(zeroOne).not.toBe(one);
+            expect(database.statements().map((statement) => statement.parameters[0])).toEqual(["1", "01"]);
+        });
     });
 });

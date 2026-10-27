@@ -6,6 +6,7 @@ import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/R
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
 import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
+import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { belongsTo } from "@voltis/modules/Database/Orm/Helpers/belongsTo";
 import { ownsMany } from "@voltis/modules/Database/Orm/Helpers/ownsMany";
 import { parts } from "@voltis/modules/Database/Orm/Helpers/parts";
@@ -46,12 +47,12 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
  * object is the plain object it stands for: it is read, written,
  * compared, serialised, copied by spread, tracked and committed as one.
  * What a later request needs from it is copied out while its request
- * runs. Outside any request scope, while the owning request still
- * runs, the object answers as it does in its own request: there is no
- * other request there to leak to, and the object still dies with its
- * own. A request is a frame and the frames opened inside it, so a
- * command called in-process shares its caller's objects, while
- * `runInScope()` opens a request of its own.
+ * runs. Code no request runs is refused as well, since it could carry
+ * the object's values anywhere; work the owning request runs outside
+ * its frame through `runOutside()` is still that request's. A request
+ * is a frame and the frames opened inside it, so a command called
+ * in-process shares its caller's objects, while `runInScope()` opens a
+ * request of its own.
  */
 
 const authors = table("authors", { id: idPrimaryKey(), name: text() });
@@ -62,12 +63,19 @@ const posts = table("posts", {
 });
 const orders = table("orders", { id: idPrimaryKey(), reference: text() });
 const orderLines = table("order_lines", { id: idPrimaryKey(), orderId: foreignId((): ReferencedColumn => orders.id), sku: text() });
+// A column named `then`, the one property a promise reads off an object it settles with.
+const signals = table("signals", { id: idPrimaryKey(), then: text(), label: text() });
 
 class PostRepository extends TableRepository<typeof posts>
 {
     protected readonly table = posts;
 
     public readonly relations = relations(posts, { author: belongsTo(authors, posts.authorId) });
+}
+
+class SignalRepository extends TableRepository<typeof signals>
+{
+    protected readonly table = signals;
 }
 
 class Sku extends ValueObject<string>
@@ -86,6 +94,11 @@ class OrderLine extends Entity<number>
     {
         super(identity);
         this.sku = sku;
+    }
+
+    public static create(sku: string): OrderLine
+    {
+        return new OrderLine(Identity.pending(), Sku.of(sku));
     }
 
     public static reconstitute(id: number, sku: string): OrderLine
@@ -134,6 +147,11 @@ class Order extends AggregateRoot<number>
     public rename(reference: string): void
     {
         this.reference = reference;
+    }
+
+    public addLine(line: OrderLine): void
+    {
+        this.lines.push(line);
     }
 }
 
@@ -196,6 +214,23 @@ class SealedNote extends Entity<number>
     }
 }
 
+/** An entity with a member named `then`, as a domain class may have. */
+class Beacon extends Entity<number>
+{
+    public readonly then: string;
+
+    private constructor(identity: Identity<number>, then: string)
+    {
+        super(identity);
+        this.then = then;
+    }
+
+    public static create(then: string): Beacon
+    {
+        return new Beacon(Identity.pending(), then);
+    }
+}
+
 const boundDatabases: FakeOrmDatabase[] = [];
 const loggerRestorers: (() => void)[] = [];
 
@@ -210,7 +245,8 @@ function bindBlog(): { readonly database: FakeOrmDatabase; readonly transport: C
         .hold("authors", [{ id: 7, name: "Ada" }])
         .hold("posts", [{ id: 1, title: "First", author_id: 7 }])
         .hold("orders", [{ id: 1, reference: "ORD-1" }])
-        .hold("order_lines", [{ id: 11, order_id: 1, sku: "SKU-1" }]);
+        .hold("order_lines", [{ id: 11, order_id: 1, sku: "SKU-1" }])
+        .hold("signals", [{ id: 1, then: "SECRET-THEN", label: "SECRET-LABEL" }]);
 
     boundDatabases.push(database);
 
@@ -234,6 +270,54 @@ const PROPERTY_ACCESSES: Record<string, (row: Record<string, unknown>) => unknow
     "Object.isExtensible()": (row) => Object.isExtensible(row),
     "Object.freeze()": (row) => Object.freeze(row),
 };
+
+/** The values the signal row and the beacon hold, none of which may reach code outside their request. */
+const SECRETS: readonly string[] = ["SECRET-THEN", "SECRET-LABEL", "SECRET-BEACON"];
+
+/**
+ * Every read a hostile name or a language mechanism makes of an object:
+ * the property a promise reads, the conversion hooks, the prototype's
+ * members, iteration, serialisation and copying. Outside the object's
+ * request each must throw, or answer with nothing of the object.
+ */
+type HostileRead = (owned: Record<PropertyKey, unknown>) => unknown;
+
+const HOSTILE_READS: Record<string, HostileRead> = {
+    "then": (owned: Record<PropertyKey, unknown>) => owned["then"],
+    "toJSON": (owned: Record<PropertyKey, unknown>) => owned["toJSON"],
+    "valueOf": (owned: Record<PropertyKey, unknown>) => owned["valueOf"],
+    "toString": (owned: Record<PropertyKey, unknown>) => owned["toString"],
+    "constructor": (owned: Record<PropertyKey, unknown>) => owned["constructor"],
+    "__proto__": (owned: Record<PropertyKey, unknown>) => owned["__proto__"],
+    "catch": (owned: Record<PropertyKey, unknown>) => owned["catch"],
+    "finally": (owned: Record<PropertyKey, unknown>) => owned["finally"],
+    "Symbol.toPrimitive": (owned: Record<PropertyKey, unknown>) => owned[Symbol.toPrimitive],
+    "Symbol.iterator": (owned: Record<PropertyKey, unknown>) => owned[Symbol.iterator],
+    "`then` in": (owned: Record<PropertyKey, unknown>) => "then" in owned,
+    "String()": (owned: Record<PropertyKey, unknown>) => String(owned),
+    "a template literal": (owned: Record<PropertyKey, unknown>) => `${owned as unknown as string}`,
+    "JSON.stringify()": (owned: Record<PropertyKey, unknown>) => JSON.stringify(owned),
+    "a spread copy": (owned: Record<PropertyKey, unknown>) => ({ ...owned }),
+    "Object.entries()": (owned: Record<PropertyKey, unknown>) => Object.entries(owned),
+    "Object.assign()": (owned: Record<PropertyKey, unknown>) => Object.assign({}, owned),
+    "structuredClone()": (owned: Record<PropertyKey, unknown>) => structuredClone(owned),
+    "inspect()": (owned: Record<PropertyKey, unknown>) => inspect(owned),
+};
+
+/** What a read outside the object's request gave, rendered so a leaked secret would show in it. */
+function renderedOutcomeOf(read: () => unknown, owned: object): string
+{
+    try
+    {
+        const value = read();
+
+        return value === owned ? "the object itself" : inspect(value, { depth: 6 });
+    }
+    catch (failure)
+    {
+        return failure instanceof Error ? `${failure.name}: ${failure.message}` : String(failure);
+    }
+}
 
 afterEach(async () =>
 {
@@ -266,8 +350,12 @@ describe("a request-owned object from another request's scope", () => {
     test("an entity another request loaded is refused naming its class and table, and its parts are refused as their own objects", async () => {
         bindBlog();
         const repository = new OrderRepository();
-        const loadedElsewhere = await runInTestRequestScope(async () => await repository.findOrFail(1));
-        const lineLoadedElsewhere = loadedElsewhere.getLines()[0];
+        const [loadedElsewhere, lineLoadedElsewhere] = await runInTestRequestScope(async () =>
+        {
+            const order = await repository.findOrFail(1);
+
+            return [order, order.getLines()[0]] as const;
+        });
 
         await runInTestRequestScope(async () =>
         {
@@ -282,7 +370,12 @@ describe("a request-owned object from another request's scope", () => {
     test("a row a relation loaded belongs to the request as the row it hangs from does", async () => {
         bindBlog();
         const repository = new PostRepository();
-        const post = await runInTestRequestScope(async () => await repository.with(repository.relations.author).findOrFail(1));
+        const [post, author] = await runInTestRequestScope(async () =>
+        {
+            const loadedPost = await repository.with(repository.relations.author).findOrFail(1);
+
+            return [loadedPost, loadedPost.author] as const;
+        });
 
         await runInTestRequestScope(async () =>
         {
@@ -290,8 +383,6 @@ describe("a request-owned object from another request's scope", () => {
             // author through it is refused at the post.
             expect(FailureCapture.thrown(() => post.author, RequestOwnedObjectError).tableName).toBe("posts");
         });
-
-        const author = post.author;
 
         await runInTestRequestScope(async () =>
         {
@@ -337,7 +428,7 @@ describe("a request-owned object from another request's scope", () => {
         });
     });
 
-    test("the ORM's own refusal comes first: staging another request's object is CrossRequestEntityError, with nothing sent", async () => {
+    test("the object's own refusal comes first: staging or loading another request's object is RequestOwnedObjectError, with nothing sent", async () => {
         const { database } = bindBlog();
         const repository = new PostRepository();
         const loadedElsewhere = await runInTestRequestScope(async () => await repository.findOrFail(1));
@@ -345,8 +436,8 @@ describe("a request-owned object from another request's scope", () => {
 
         await runInTestRequestScope(async () =>
         {
-            expect(FailureCapture.thrown(() => repository.stage(loadedElsewhere), CrossRequestEntityError).tableName).toBe("posts");
-            await expect(repository.load(loadedElsewhere, repository.relations.author)).rejects.toBeInstanceOf(CrossRequestEntityError);
+            expect(FailureCapture.thrown(() => repository.stage(loadedElsewhere), RequestOwnedObjectError).reason).toBe("other-request");
+            expect((await FailureCapture.rejection(async () => await repository.load(loadedElsewhere, repository.relations.author), RequestOwnedObjectError)).reason).toBe("other-request");
         });
 
         expect(database.statements().length).toBe(statementCountBefore);
@@ -372,7 +463,7 @@ describe("a command called in-process is part of its caller's request", () => {
 
                 // The same request, another unit of work: the message says so.
                 expect(refusal.tableName).toBe("posts");
-                expect(refusal.message).toContain("that another unit of work tracks — another request's, or a command's called in-process");
+                expect(refusal.message).toContain("that another unit of work tracks — a command's called in-process, or its caller's");
 
                 return await repository.findOrFail(1);
             }, { outcome: "completed" }, { parentFrame: callerFrame });
@@ -740,7 +831,8 @@ describe("a request-owned object in its own request", () => {
 
     test("a setter that writes only a JavaScript private field is refused from another request, since the proxy's set trap stands in front of it", async () => {
         bindBlog();
-        const sealed = await runInTestRequestScope(async () => SealedNote.reconstitute(1, "sealed"));
+        const owningStore = new RequestScopedInstanceStore();
+        const sealed = await runInTestRequestScope(async () => SealedNote.reconstitute(1, "sealed"), { store: owningStore });
 
         await runInTestRequestScope(async () =>
         {
@@ -750,18 +842,21 @@ describe("a request-owned object in its own request", () => {
             }, RequestOwnedObjectError).reason).toBe("other-request");
         });
 
-        expect(sealed.getBody()).toBe("sealed");
+        expect(runInTestRequestScope(() => sealed.getBody(), { store: owningStore })).toBe("sealed");
     });
 });
 
 describe("a request-owned object outside any request scope", () => {
-    test("answers while its request lives — there is no other request there to leak to — and refuses once it has ended", async () => {
+    // Regression: code outside any request could read a live request's
+    // object, so a timer or a listener set at boot — or another request
+    // stepping outside its frame — could carry its values anywhere.
+    test("is refused while its request lives, since no request runs that code (outside-request), and once its request has ended (request-ended)", async () => {
         bindBlog();
         const repository = new PostRepository();
         const stillOwned = await runInTestRequestScope(async () => await repository.findOrFail(1));
         const ended = await runInEndingTestRequestScope(async () => await repository.findOrFail(1));
 
-        expect(stillOwned.title).toBe("First");
+        expect(FailureCapture.thrown(() => stillOwned.title, RequestOwnedObjectError).reason).toBe("outside-request");
         expect(FailureCapture.thrown(() => ended.title, RequestOwnedObjectError).reason).toBe("request-ended");
     });
 });
@@ -976,5 +1071,138 @@ describe("what an object the ORM hands out refuses in its own request", () => {
             expect(order).toBeInstanceOf(Order);
             expect(order.getReference()).toBe("renamed ORD-1");
         });
+    });
+});
+
+describe("no read hands out anything of an object outside its request", () => {
+    /** The row and the entity, made in a request that `endsFirst` says has ended or still runs. */
+    async function ownedElsewhere(endsFirst: boolean): Promise<readonly [Record<PropertyKey, unknown>, Record<PropertyKey, unknown>]>
+    {
+        const repository = new SignalRepository();
+        const load = async (): Promise<readonly [Record<PropertyKey, unknown>, Record<PropertyKey, unknown>]> =>
+            [await repository.findOrFail(1) as Record<PropertyKey, unknown>, Beacon.create("SECRET-BEACON") as unknown as Record<PropertyKey, unknown>];
+
+        return endsFirst ? await runInEndingTestRequestScope(load) : await runInTestRequestScope(load);
+    }
+
+    describe.each([
+        ["from another request", false],
+        ["after their own request ended", true],
+    ] as const)("%s", (_where, endsFirst) => {
+        test.each(Object.entries(HOSTILE_READS))("%s throws or answers with nothing of a row or an entity", async (_name, read) => {
+            bindBlog();
+            const [signal, beacon] = await ownedElsewhere(endsFirst);
+
+            const rendered = await runInTestRequestScope(() => [renderedOutcomeOf(() => read(signal), signal), renderedOutcomeOf(() => read(beacon), beacon)]);
+
+            for (const outcome of rendered)
+            {
+                for (const secret of SECRETS)
+                {
+                    expect(outcome).not.toContain(secret);
+                }
+            }
+        });
+
+        test("`then` answers undefined, so a promise settles with the object and learns nothing of it", async () => {
+            bindBlog();
+            const [signal, beacon] = await ownedElsewhere(endsFirst);
+
+            await runInTestRequestScope(async () =>
+            {
+                expect([signal["then"], beacon["then"]]).toEqual([undefined, undefined]);
+                expect(await Promise.resolve(signal)).toBe(signal);
+                expect(await Promise.resolve(beacon)).toBe(beacon);
+            });
+        });
+    });
+
+    test("in their own request, `then` is the object's own: the column's value, and the entity's member", async () => {
+        bindBlog();
+        const repository = new SignalRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const signal = await repository.findOrFail(1) as Record<PropertyKey, unknown>;
+            const beacon = Beacon.create("SECRET-BEACON") as unknown as Record<PropertyKey, unknown>;
+
+            expect([signal["then"], beacon["then"]]).toEqual(["SECRET-THEN", "SECRET-BEACON"]);
+            // A string `then` is no thenable, so awaiting the object settles with it.
+            expect(await Promise.resolve(signal)).toBe(signal);
+        });
+    });
+});
+
+describe("a unit of work holds only objects that belong to its request", () => {
+    test("a row made, committed and found again in its request is the same object, still the request's own", async () => {
+        const { database } = bindBlog();
+        const repository = new PostRepository();
+
+        const madeRow = await runInTestRequestScope(async () =>
+        {
+            const made = repository.make({ title: "Made here", authorId: 7 });
+
+            repository.stage(made);
+            await database.engine.commit();
+
+            const found = await repository.findOrFail(repository.persisted(made).id);
+
+            expect(found as object).toBe(made as object);
+            expect(RequestOwnedObjectMarker.KEY in found).toBe(true);
+
+            return found;
+        });
+
+        await runInTestRequestScope(() =>
+        {
+            expect(FailureCapture.thrown(() => madeRow.title, RequestOwnedObjectError).reason).toBe("other-request");
+        });
+    });
+
+    // Regression: a plain object was staged and, once committed, tracked
+    // as it was, so the identity map handed it to the request's later
+    // reads unowned, and a request it was cached for could read and
+    // change it.
+    test("a plain object is refused before it can be tracked, so no unowned object ever enters the identity map", async () => {
+        const { database } = bindBlog();
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const literal = { title: "A literal", authorId: 7 };
+
+            expect(FailureCapture.thrown(() => repository.stage(literal), UntrackedRowError).reason).toBe("not-request-owned");
+
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toEqual([]);
+    });
+
+    test("a root of this request holding a part another request built is refused at the commit before any SQL, and the part is never read", async () => {
+        const { database } = bindBlog();
+        const repository = new OrderRepository();
+        const lineBuiltElsewhere = await runInTestRequestScope(() => OrderLine.create("SKU-ELSEWHERE"));
+
+        const outcome = await runInTestRequestScope(async () =>
+        {
+            const order = Order.draft("ORD-2");
+
+            order.addLine(lineBuiltElsewhere);
+            repository.stage(order);
+
+            const refusal = await FailureCapture.rejection(async () => await database.engine.commit(), RequestOwnedObjectError);
+
+            // The root is this request's own, so the request can drop it.
+            database.engine.discard();
+            await database.engine.commit();
+
+            return { reason: refusal.reason, entityName: refusal.entityName, message: refusal.message };
+        });
+
+        expect(outcome.reason).toBe("other-request");
+        expect(outcome.entityName).toBe("OrderLine");
+        expect(outcome.message).not.toContain("SKU-ELSEWHERE");
+        expect(database.writeStatements()).toEqual([]);
     });
 });

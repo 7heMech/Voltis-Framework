@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
+import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
+import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { belongsTo } from "@voltis/modules/Database/Orm/Helpers/belongsTo";
 import { relations } from "@voltis/modules/Database/Orm/Helpers/relations";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
@@ -15,18 +16,21 @@ import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
-import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { RequestOwnedObjectReason } from "@voltis/modules/Database/Types/RequestOwnedObjectReason";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * The one ownership gate every repository call that takes an object
- * goes through: `UnitOfWorkState.requireOwnedBy()`, which refuses an
- * object another request's unit of work owns with
- * `CrossRequestEntityError`, before any SQL and before the object's
- * own refusal. Each public method of the repository bases is
- * classified here as taking an object the application holds, or not,
- * so a method added to a base fails this suite until it is classified
- * — and, if it takes an object, shown to refuse another request's.
+ * goes through: `UnitOfWorkState.requireUsableObject()`, which refuses
+ * another request's object, tracked or not, and one whose request has
+ * ended, with the object's own `RequestOwnedObjectError`, before any
+ * SQL and before the unit of work holds or changes anything. Each
+ * public method of the repository bases is classified here as taking
+ * an object the application holds, or not, so a method added to a base
+ * fails this suite until it is classified — and, if it takes an object,
+ * shown to refuse another request's, whichever way that request came
+ * by it.
  */
 
 const agents = table("agents", { id: idPrimaryKey(), name: text() });
@@ -73,9 +77,6 @@ const PUBLIC_METHODS: Readonly<Record<string, MethodClassification>> = {
     make: { takesObject: false },
     firstOrCreate: { takesObject: false },
     updateOrCreate: { takesObject: false },
-    // `persisted()` answers whether an object is held as stored, by any
-    // request, and reads nothing of it: a question, not a use.
-    persisted: { takesObject: false },
     // Every verb that acts on an object the application holds.
     stage: { takesObject: true, call: (repository, foreignTicket) => repository.stage(foreignTicket) },
     remove: { takesObject: true, call: (repository, foreignTicket) => repository.remove(foreignTicket) },
@@ -85,7 +86,19 @@ const PUBLIC_METHODS: Readonly<Record<string, MethodClassification>> = {
     versionOf: { takesObject: true, call: (repository, foreignTicket) => repository.versionOf(foreignTicket) },
     expectVersion: { takesObject: true, call: (repository, foreignTicket) => repository.expectVersion(foreignTicket, 1) },
     load: { takesObject: true, call: async (repository, foreignTicket) => await repository.load(foreignTicket, repository.relations.agent) },
+    persisted: { takesObject: true, call: (repository, foreignTicket) => repository.persisted(foreignTicket) },
 };
+
+/** How another request came by the object a case hands over, and the refusal that names it. */
+const FOREIGN_ORIGINS: readonly (readonly [string, (repository: TicketRepository) => Promise<Ticket>, RequestOwnedObjectReason])[] = [
+    ["loaded by another request", async (repository) => await runInTestRequestScope(async () => await repository.findOrFail(1)), "other-request"],
+    ["made by another request, which no unit of work tracks yet", async (repository) => await runInTestRequestScope(() => repository.make({ subject: "Made elsewhere", agentId: 7 }) as Ticket), "other-request"],
+    ["loaded by a request that has ended", async (repository) => await runInEndingTestRequestScope(async () => await repository.findOrFail(1)), "request-ended"],
+];
+
+const OBJECT_TAKING_METHODS = Object.entries(PUBLIC_METHODS).flatMap(([name, classification]) =>
+    classification.takesObject ? [[name, classification.call] as const] : []
+);
 
 /**
  * The public instance members a repository base declares, read from
@@ -134,22 +147,58 @@ describe("the repository ownership gate", () => {
         expect(declaredNames).toEqual(Object.keys(PUBLIC_METHODS).sort());
     });
 
-    test.each(Object.entries(PUBLIC_METHODS).filter(([, classification]) => classification.takesObject))("%s() refuses an object another request loaded with CrossRequestEntityError, before any SQL and before the object's own refusal", async (_name, classification) => {
+    describe.each(FOREIGN_ORIGINS)("an object %s", (_origin, obtainForeignTicket, expectedReason) => {
+        test.each(OBJECT_TAKING_METHODS)("%s() refuses it with its own RequestOwnedObjectError, before any SQL, and this request's unit of work holds nothing of it", async (_name, call) => {
+            const database = bindTickets();
+            const repository = new TicketRepository();
+            const foreignTicket = await obtainForeignTicket(repository);
+            const statementCountBefore = database.statements().length;
+
+            const nextCommitStatements = await runInTestRequestScope(async () =>
+            {
+                const refusal = await FailureCapture.rejection(async () => await call(repository, foreignTicket), RequestOwnedObjectError);
+
+                expect(refusal.reason).toBe(expectedReason);
+
+                // Nothing of the object entered this request's unit of
+                // work: its next commit has nothing to write, and runs.
+                await database.engine.commit();
+
+                return database.statements().length - statementCountBefore;
+            });
+
+            expect(nextCommitStatements).toBe(0);
+        });
+    });
+});
+
+describe("the unit of work holds only objects that belong to its request", () => {
+    test.each(["stage", "remove", "hardDelete", "restore"] as const)("%s() of a plain object is refused as not-request-owned, before any SQL, and nothing is staged", async (verb) => {
         const database = bindTickets();
         const repository = new TicketRepository();
-        const foreignTicket = await runInTestRequestScope(async () => await repository.findOrFail(1));
-        const statementCountBefore = database.statements().length;
 
-        if (classification.takesObject === false)
+        const outcome = await runInTestRequestScope(async () =>
         {
-            throw new Error("unreachable: only object-taking methods are run");
-        }
+            const refusal = FailureCapture.thrown(() => repository[verb]({ id: 1, subject: "A literal", agentId: 7 } as never), UntrackedRowError);
 
-        const refusal = await runInTestRequestScope(async () =>
-            await FailureCapture.rejection(async () => await classification.call(repository, foreignTicket), CrossRequestEntityError)
-        );
+            await database.engine.commit();
 
-        expect(refusal.tableName).toBe("tickets");
-        expect(database.statements().length).toBe(statementCountBefore);
+            return { reason: refusal.reason, tableName: refusal.tableName, statements: database.statements().length };
+        });
+
+        expect(outcome).toEqual({ reason: "not-request-owned", tableName: "tickets", statements: 0 });
+    });
+
+    test("a row the repository made in this request is staged and written, as the refusal of a plain one advises", async () => {
+        const database = bindTickets();
+        const repository = new TicketRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ subject: "Made here", agentId: 7 }));
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements().filter((statementText) => statementText.startsWith('insert into "tickets"'))).toHaveLength(1);
     });
 });

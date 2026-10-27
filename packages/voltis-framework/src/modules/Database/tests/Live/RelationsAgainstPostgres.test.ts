@@ -307,7 +307,8 @@ describe("relation loads", () => {
             everyComment: idsOf((await repository.with(postComments.withTrashed()).findOrFail(2)).comments),
             liveAuthor: (await repository.with(author).findOrFail(3)).author,
             anyAuthor: (await repository.with(author.withTrashed()).findOrFail(3)).author?.name ?? null,
-            tagsThroughRetiredPivot: (await repository.with(postTags.withTrashed()).findOrFail(2)).tags,
+            // Copied out: the loaded array is the request's own.
+            tagsThroughRetiredPivot: [...(await repository.with(postTags.withTrashed()).findOrFail(2)).tags],
         }));
 
         expect(loaded).toEqual({ liveComments: [], everyComment: [4], liveAuthor: null, anyAuthor: "Cyd", tagsThroughRetiredPivot: [] });

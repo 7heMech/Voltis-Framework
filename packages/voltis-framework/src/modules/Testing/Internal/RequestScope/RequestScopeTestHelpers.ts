@@ -48,6 +48,21 @@ export function runInTestRequestScope<ReturnType>(
 }
 
 /**
+ * A test body that runs as code of one request runs: each call opens a
+ * fresh `RequestScopeChannel.TEST` frame around `body`, so the objects
+ * the ORM hands out inside it are usable there, since such an object is
+ * usable only in its own request. For a test that builds units of work
+ * by hand over the frame's store, read through
+ * `RequestScope.requireFrame()`.
+ */
+export function inTestRequestScope<ArgumentTypes extends unknown[], ResultType>(
+    body: (...args: ArgumentTypes) => ResultType
+): (...args: ArgumentTypes) => ResultType
+{
+    return (...args) => runInTestRequestScope(() => body(...args));
+}
+
+/**
  * Runs `work` in a `RequestScopeChannel.TEST` frame over a store of its
  * own, then ends the scope as a kernel ends a request: the store is
  * disposed with the `outcome` the test states, so its disposal

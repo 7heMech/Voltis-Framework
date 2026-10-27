@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
+import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
@@ -142,12 +142,14 @@ describe("fifty request scopes running at once over the same rows", () => {
                 await firstScopeCommitted.promise;
                 expect(await repository.findOrFail(1)).toBe(note);
 
-                return note;
+                // The title is read here, in the scope's own request: the
+                // object refuses any code outside it.
+                return { note: note, title: note.title };
             })
         ));
 
-        expect(new Set(heldObjects).size).toBe(SCOPE_COUNT);
-        expect(heldObjects.map((note) => note.title)).toEqual(Array.from({ length: SCOPE_COUNT }, (_unused, scopeIndex) => titleOf(scopeIndex)));
+        expect(new Set(heldObjects.map((held) => held.note)).size).toBe(SCOPE_COUNT);
+        expect(heldObjects.map((held) => held.title)).toEqual(Array.from({ length: SCOPE_COUNT }, (_unused, scopeIndex) => titleOf(scopeIndex)));
 
         const updateParameters = database.statements()
             .filter((statement) => statement.text.startsWith("update "))
@@ -212,7 +214,7 @@ describe("fifty request scopes running at once over the same rows", () => {
             runInTestRequestScope(async () =>
             {
                 const noteFromElsewhere = await loaded.promise;
-                const crossRequestRefusal = FailureCapture.thrown(() => repository.stage(noteFromElsewhere), CrossRequestEntityError);
+                const crossRequestRefusal = FailureCapture.thrown(() => repository.stage(noteFromElsewhere), RequestOwnedObjectError);
 
                 refused.resolve();
                 return crossRequestRefusal;
@@ -231,7 +233,7 @@ describe("fifty request scopes running at once over the same rows", () => {
             }),
         ]);
 
-        expect((refusal as CrossRequestEntityError).tableName).toBe("notes");
+        expect([(refusal as RequestOwnedObjectError).reason, (refusal as RequestOwnedObjectError).tableName]).toEqual(["other-request", "notes"]);
         expect(database.statements().filter((statement) => statement.text.startsWith("update ")).map((statement) => statement.parameters)).toEqual([
             ["the loading scope's change", 1],
         ]);

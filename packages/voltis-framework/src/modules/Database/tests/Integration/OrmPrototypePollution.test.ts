@@ -268,12 +268,15 @@ describe("relations carrying keys that would rewrite a prototype", () => {
         const repository = new PostRepository();
         const fingerprintBefore = prototypeFingerprint();
 
-        const post = await runInTestRequestScope(async () => await repository.with(repository.relations.author).findOrFail(1));
+        await runInTestRequestScope(async () =>
+        {
+            const post = await repository.with(repository.relations.author).findOrFail(1);
 
-        expect(Object.hasOwn(post, "author")).toBe(true);
-        expect(Object.hasOwn(post.author.profile as object, "__proto__")).toBe(true);
-        expect(Object.getPrototypeOf(post.author.profile)).toBe(Object.prototype);
-        expectPrototypeUntouched(fingerprintBefore);
+            expect(Object.hasOwn(post, "author")).toBe(true);
+            expect(Object.hasOwn(post.author.profile as object, "__proto__")).toBe(true);
+            expect(Object.getPrototypeOf(post.author.profile)).toBe(Object.prototype);
+            expectPrototypeUntouched(fingerprintBefore);
+        });
     });
 
     test("a relation a repository names constructor is the row's own property, shadowing the inherited one and leaving the row's prototype alone", async () => {
@@ -281,11 +284,14 @@ describe("relations carrying keys that would rewrite a prototype", () => {
         const repository = new ConstructorRelationPostRepository();
         const fingerprintBefore = prototypeFingerprint();
 
-        const post = await runInTestRequestScope(async () => await repository.with(repository.relations.constructor).findOrFail(1));
+        await runInTestRequestScope(async () =>
+        {
+            const post = await repository.with(repository.relations.constructor).findOrFail(1);
 
-        expect(Object.hasOwn(post, "constructor")).toBe(true);
-        expect(Object.getPrototypeOf(post)).toBe(Object.prototype);
-        expect(Reflect.get(post, "constructor")).toMatchObject({ id: 1 });
-        expectPrototypeUntouched(fingerprintBefore);
+            expect(Object.hasOwn(post, "constructor")).toBe(true);
+            expect(Object.getPrototypeOf(post)).toBe(Object.prototype);
+            expect(Reflect.get(post, "constructor")).toMatchObject({ id: 1 });
+            expectPrototypeUntouched(fingerprintBefore);
+        });
     });
 });

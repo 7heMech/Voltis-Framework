@@ -3,10 +3,13 @@ import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/Persiste
 import type { UntrackedRowReason } from "@voltis/modules/Database/Types/UntrackedRowReason";
 
 /**
- * The unit of work refused an object it cannot place: an untracked
- * object that already carries a database-generated key (a row read with
- * the query builder or outside any request scope, or a copy of one), an
- * object this request already holds through another repository or
+ * The unit of work refused an object it cannot place: a plain object,
+ * which no repository handed out in a request (a literal, a copy, a row
+ * read with the query builder or outside any request scope, an entity
+ * built outside any request, or a domain object that does not extend
+ * `Entity`), an untracked object of this
+ * request that already carries a database-generated key, an object
+ * this request already holds through another repository or
  * table, a part an aggregate holds that belongs to another owner, a new
  * object whose INSERT collided with a stored row's primary key, an
  * object this request holds no record of, given to a call that reads
@@ -43,11 +46,17 @@ export class UntrackedRowError extends DatabaseError
     {
         switch (reason)
         {
+            case "not-request-owned":
+                return `The unit of work cannot track ${subject}: it is a plain object, which no repository ` +
+                    `handed out in this request — a literal, a copy, a row read with the query builder or outside ` +
+                    `any request scope, an entity built outside any request, or a domain object that does not ` +
+                    `extend Entity — and the unit of work tracks only objects that belong to their request. Make a ` +
+                    `new row with make(), find a stored one through its repository, or build the entity, extending ` +
+                    `Entity, inside the request.`;
             case "carries-generated-key":
                 return `The unit of work cannot write ${subject} that carries a database-generated key but was ` +
-                    `not loaded by this request: a row read with the query builder or outside any request scope, or ` +
-                    `a copy of one. Find it through the repository and change that object instead, or create a new ` +
-                    `one.`;
+                    `not loaded by this request — a new row given such a key by hand, say. Find it through the ` +
+                    `repository and change that object instead, or create a new one.`;
             case "tracked-elsewhere":
                 return `The unit of work cannot write ${subject} through this repository: this request already ` +
                     `holds the object through another repository or table, where it was loaded or staged, and an ` +

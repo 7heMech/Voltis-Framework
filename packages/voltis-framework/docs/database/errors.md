@@ -794,31 +794,38 @@ opens a scope of its own and ends it when the work settles.
 |---|---|
 | `code` | `"database-cross-request-entity"` |
 | Fields | `tableName: string`, `entityName: string \| null` — the entity's class name, or `null` for a row |
-| Fires when | An object another unit of work tracks is handed to this one — staged, removed, restored, unstaged, asked for its version, or given to `load()`. The other unit of work is typically another request's, whose entity was cached in a singleton field and reused by a later request; inside one request, it is a command's called in-process, which uses its caller's objects but stages only its own. Refused before any SQL: setting a cached row's relations would attach this request's rows to another request's object. |
+| Fires when | An object another unit of work of the same request tracks is handed to this one — staged, removed, restored, unstaged, asked for its version, or given to `load()`: a command called in-process and its caller use each other's objects, but each stages only the objects its own unit of work tracks. Outside any request scope, a request's object is refused the same way. Another request's object never gets this far: its own [`RequestOwnedObjectError`](#requestownedobjecterror) refuses it first. Refused before any SQL. |
 
 ```
 The unit of work cannot use an entity of class 'Order' (table 'orders') that
-another unit of work tracks — another request's, or a command's called
-in-process, which has a unit of work of its own: each stages only the objects
-it tracks. Find it again through this unit of work's repositories, and keep
-per-request objects out of singletons and caches.
+another unit of work tracks — a command's called in-process, or its caller's,
+since a command has a unit of work of its own: each stages only the objects it
+tracks. Stage it through the unit of work that loaded it, or find it again
+through this one's repositories.
 ```
 
-**Resolution:** load the object again in the request that writes it. Per-request objects belong in the unit of work, request-scoped services or method arguments — never in singleton fields.
+**Resolution:** stage the object through the unit of work that loaded it — the caller's, or the command's — or find it again through this one's repositories.
 
 ### `RequestOwnedObjectError`
 
 | | |
 |---|---|
 | `code` | `"database-request-owned-object"` |
-| Fields | `reason: RequestOwnedObjectReason` (a union type from `voltis/database`) — `"other-request"` or `"request-ended"`; `tableName: string \| null` — the table the object is tracked under, or `null` for one not tracked yet; `entityName: string \| null` — the entity's class name, or `null` for a row |
-| Fires when | A property of an object the ORM handed out — a row or an entity a repository loaded, a row from `make()`, an entity constructed inside a request — is read or written outside the request that owns it: from another request's scope (`other-request`), typically through a singleton field or a cache the first request put it in, or after its own request has ended (`request-ended`), from a timer or a promise that outlived it. Every object the ORM hands out belongs to its request: the refusal is the object's own, at the property, before any value leaves it, so one request's data never reaches another's response. A command called in-process is part of its caller's request, so the two use each other's objects; `container.runInScope()` opens a request of its own, so a callback it hands to an enclosing transaction, which runs after it ended, cannot read its objects. Outside any request scope, while the owning request still runs, the object answers as it does in its own request. `console.log()` and `util.inspect()` print such an object where it may be used, and only a placeholder naming it elsewhere — `[a row of table 'users', which belongs to another request]` — since its values are kept off what they read; a log call's context records the same placeholder, so logging one never throws. |
+| Fields | `reason: RequestOwnedObjectReason` (a union type from `voltis/database`) — `"other-request"`, `"outside-request"` or `"request-ended"`; `tableName: string \| null` — the table the object is tracked under, or `null` for one not tracked yet; `entityName: string \| null` — the entity's class name, or `null` for a row |
+| Fires when | A property of an object the ORM handed out — a row or an entity a repository loaded, a row from `make()`, an entity constructed inside a request — is read or written outside the request that owns it: from another request's scope, or work another request runs outside its frame through `RequestScope.runOutside()` (`other-request`), typically through a singleton field or a cache the first request put it in; from code no request runs, such as a timer or a listener set at boot (`outside-request`); or after its own request has ended (`request-ended`), from a timer or a promise that outlived it. A plain object or an array the object holds — a jsonb document, a list cell, a loaded relation's rows — is handed out owned by the same request, at any depth, so it refuses the same way; a bytes cell is handed out as a copy. Every object the ORM hands out belongs to its request: the refusal is the object's own, at the property, before any value leaves it, so one request's data never reaches another's response. A command called in-process is part of its caller's request, so the two use each other's objects; `container.runInScope()` opens a request of its own, so a callback it hands to an enclosing transaction, which runs after it ended, cannot read its objects. Every repository call that takes an object — `stage()`, `remove()`, `hardDelete()`, `restore()`, `unstage()`, `versionOf()`, `expectVersion()`, `load()` and `persisted()` — checks the object first, tracked or not, so another request's object is refused before any SQL and never enters this request's unit of work. Work the owning request runs outside its frame through `runOutside()` is still that request's, so the object answers there. `console.log()` and `util.inspect()` print such an object where it may be used, and only a placeholder naming it elsewhere — `[a row of table 'users', which belongs to another request]` — since its values are kept off what they read; a log call's context records the same placeholder, so logging one never throws. |
 
 ```
 a row of table 'users' belongs to the request it was loaded or made in, and
 this is another request: an object the ORM hands out is usable only in its own
 request. Find it again in this request, and keep per-request objects out of
 singletons and caches.
+```
+
+```
+a row of table 'users' belongs to the request it was loaded or made in, and
+this code runs outside any request: an object the ORM hands out is usable only
+in its own request. Read what you need inside the request, and hand on a copy,
+never the object.
 ```
 
 ```
@@ -835,17 +842,20 @@ in the request that needs it.
 | | |
 |---|---|
 | `code` | `"database-untracked-row"` |
-| Fields | `reason: UntrackedRowReason` (a union type from `voltis/database`) — `"carries-generated-key"`, `"tracked-elsewhere"`, `"part-owned-elsewhere"`, `"primary-key-collision"`, `"not-tracked"` or `"deleted-by-commit"`; `tableName: string`; `entityName: string \| null` |
-| Fires when | The unit of work cannot place an object: an untracked object that already carries a database-generated key — a row read with the query builder or outside any request scope, or a copy of one (`carries-generated-key`); an object this request already holds, loaded or staged, through another repository or table (`tracked-elsewhere`); a part an aggregate holds that was loaded as a part of another owner, or of another of its owner's parts, or that the commit already writes as a part (`part-owned-elsewhere`); a new object whose INSERT collided with a stored row's primary key (`primary-key-collision`); an object this request holds no record of, such as a new one before the commit that inserts it or one read outside any request scope, given to `versionOf()` or `expectVersion()`, which read what the unit of work recorded for it (`not-tracked`); or an object whose row a commit of this request deleted, staged again on a table whose key the database generates — a key that cannot be inserted again — or given to `versionOf()`, `expectVersion()` or `persisted()` (`deleted-by-commit`). On a table whose key the application assigns, such an object is new again: staging it inserts its row again, and removing it does nothing. |
+| Fields | `reason: UntrackedRowReason` (a union type from `voltis/database`) — `"not-request-owned"`, `"carries-generated-key"`, `"tracked-elsewhere"`, `"part-owned-elsewhere"`, `"primary-key-collision"`, `"not-tracked"` or `"deleted-by-commit"`; `tableName: string`; `entityName: string \| null` |
+| Fires when | The unit of work cannot place an object: a plain object, which no repository handed out in a request — a literal, a copy, a row read with the query builder or outside any request scope, an entity built outside any request, or a domain object that does not extend `Entity` — since the unit of work tracks only objects that belong to their request (`not-request-owned`); an untracked object of this request that already carries a database-generated key, such as a new row given one by hand (`carries-generated-key`); an object this request already holds, loaded or staged, through another repository or table (`tracked-elsewhere`); a part an aggregate holds that was loaded as a part of another owner, or of another of its owner's parts, or that the commit already writes as a part (`part-owned-elsewhere`); a new object whose INSERT collided with a stored row's primary key (`primary-key-collision`); an object this request holds no record of, such as a new one before the commit that inserts it or one read outside any request scope, given to `versionOf()` or `expectVersion()`, which read what the unit of work recorded for it (`not-tracked`); or an object whose row a commit of this request deleted, staged again on a table whose key the database generates — a key that cannot be inserted again — or given to `versionOf()`, `expectVersion()` or `persisted()` (`deleted-by-commit`). On a table whose key the application assigns, such an object is new again: staging it inserts its row again, and removing it does nothing. |
 
 ```
-The unit of work cannot write a row of table 'users' that carries a
-database-generated key but was not loaded by this request: a row read with the
-query builder or outside any request scope, or a copy of one. Find it through
-the repository and change that object instead, or create a new one.
+The unit of work cannot track a row of table 'users': it is a plain object,
+which no repository handed out in this request — a literal, a copy, a row read
+with the query builder or outside any request scope, an entity built outside
+any request, or a domain object that does not extend Entity — and the unit of
+work tracks only objects that belong to their request. Make a new row with
+make(), find a stored one through its repository, or build the entity,
+extending Entity, inside the request.
 ```
 
-**Resolution:** change the object the repository loaded, not a copy, and write an object through the repository that holds it. To move a part to another owner, remove it from the owner that holds it and give the new owner a new part. For a collision, find the stored row and change it, or give the new object a key of its own. For `not-tracked`, load the object through its repository in this request, or commit a new one first. For `deleted-by-commit`, create a new object to store the deleted row's values again.
+**Resolution:** for `not-request-owned`, make a new row with `make()`, find a stored one through its repository, or build the entity inside the request. Otherwise, change the object the repository loaded, not a copy, and write an object through the repository that holds it. To move a part to another owner, remove it from the owner that holds it and give the new owner a new part. For a collision, find the stored row and change it, or give the new object a key of its own. For `not-tracked`, load the object through its repository in this request, or commit a new one first. For `deleted-by-commit`, create a new object to store the deleted row's values again.
 
 ### `RowNotPersistedError`
 

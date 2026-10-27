@@ -7,10 +7,12 @@ import type { RequestOwnedObjectReason } from "@voltis/modules/Database/Types/Re
  * loaded, a row from `make()`, an entity created inside a request —
  * was read or written outside the request that owns it: from another
  * request's scope (`other-request`), typically through a singleton
- * field or a cache the first request put it in, or after its own
- * request had ended (`request-ended`), from a timer or a promise that
- * outlived it. The object refuses at the property, before any value
- * leaves it, so one request's data never reaches another's response.
+ * field or a cache the first request put it in; from code no request
+ * runs, such as a timer or a listener set at boot (`outside-request`);
+ * or after its own request had ended (`request-ended`), from a timer or
+ * a promise that outlived it. The object refuses at the property,
+ * before any value leaves it, so one request's data never reaches
+ * another's response, or any code outside the request.
  * Names the object's class and table, never a value.
  */
 export class RequestOwnedObjectError extends DatabaseError
@@ -48,6 +50,10 @@ export class RequestOwnedObjectError extends DatabaseError
                 return `${subject} belongs to the request it was loaded or made in, and this is another request: an object ` +
                     `the ORM hands out is usable only in its own request. Find it again in this request, and keep ` +
                     `per-request objects out of singletons and caches.`;
+            case "outside-request":
+                return `${subject} belongs to the request it was loaded or made in, and this code runs outside any ` +
+                    `request: an object the ORM hands out is usable only in its own request. Read what you need ` +
+                    `inside the request, and hand on a copy, never the object.`;
             case "request-ended":
                 return `${subject} belongs to a request that has ended: an object the ORM hands out is usable only ` +
                     `in its own request, and never after it. Copy what you need while the request runs, or find it ` +

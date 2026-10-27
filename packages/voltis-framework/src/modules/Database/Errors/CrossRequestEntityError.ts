@@ -2,14 +2,16 @@ import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 
 /**
- * An object another unit of work tracks was handed to this one —
- * staged, removed, restored, unstaged, asked for its version, or given
- * to `load()`: typically an entity cached in a singleton field and
- * reused by a later request, or an object a command called in-process
+ * An object another unit of work of the same request tracks was handed
+ * to this one — staged, removed, restored, unstaged, asked for its
+ * version, or given to `load()`: an object a command called in-process
  * shares with its caller, which may read it but has a unit of work of
- * its own. Every tracked object records the unit of work that owns it,
- * so the call is refused instead of writing it through the wrong unit
- * of work, or attaching one's rows to another's object.
+ * its own, or a request's object handed to code outside any request
+ * scope. Every tracked object records the unit of work that owns it, so
+ * the call is refused instead of writing it through the wrong unit of
+ * work, or attaching one's rows to another's object. Another request's
+ * object never gets this far: its own `RequestOwnedObjectError` refuses
+ * it first.
  */
 export class CrossRequestEntityError extends DatabaseError
 {
@@ -25,9 +27,9 @@ export class CrossRequestEntityError extends DatabaseError
     {
         super(
             `The unit of work cannot use ${PersistedSubject.describe(tableName, entityName)} that another unit of ` +
-            `work tracks — another request's, or a command's called in-process, which has a unit of work of its ` +
-            `own: each stages only the objects it tracks. Find it again through this unit of work's ` +
-            `repositories, and keep per-request objects out of singletons and caches.`,
+            `work tracks — a command's called in-process, or its caller's, since a command has a unit of work of ` +
+            `its own: each stages only the objects it tracks. Stage it through the unit of work that loaded it, ` +
+            `or find it again through this one's repositories.`,
             options
         );
         this.name = "CrossRequestEntityError";

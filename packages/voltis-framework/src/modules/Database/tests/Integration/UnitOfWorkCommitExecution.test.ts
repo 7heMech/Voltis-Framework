@@ -219,23 +219,26 @@ describe("the transaction shape a commit takes", () => {
         const notesRepository = new NoteRepository();
         const codesRepository = new CodeRepository();
 
-        const note = await runInTestRequestScope(async () =>
+        await runInTestRequestScope(async () =>
         {
-            const newNote = notesRepository.make({ body: "first" });
+            const note = await (async () =>
+            {
+                const newNote = notesRepository.make({ body: "first" });
 
-            notesRepository.stage(newNote);
-            codesRepository.stage(codesRepository.make({ code: "C-2", label: "second" }));
-            database.failNextStatementContaining('insert into "codes"', serialisationFailure());
-            await database.engine.commit();
+                notesRepository.stage(newNote);
+                codesRepository.stage(codesRepository.make({ code: "C-2", label: "second" }));
+                database.failNextStatementContaining('insert into "codes"', serialisationFailure());
+                await database.engine.commit();
 
-            return newNote;
+                return newNote;
+            })();
+
+            // The first attempt's INSERT returned 101 before the failure; the
+            // object holds what the attempt that stood returned.
+            expect((note as { id?: number }).id).toBe(102);
+            expect(writesAndTransactionsOf(database).filter((statementText) => statementText === "begin" || statementText === "rollback" || statementText === "commit"))
+                .toEqual(["begin", "rollback", "begin", "commit"]);
         });
-
-        // The first attempt's INSERT returned 101 before the failure; the
-        // object holds what the attempt that stood returned.
-        expect((note as { id?: number }).id).toBe(102);
-        expect(writesAndTransactionsOf(database).filter((statementText) => statementText === "begin" || statementText === "rollback" || statementText === "commit"))
-            .toEqual(["begin", "rollback", "begin", "commit"]);
     });
 
     test("inside a transaction on its connection, a commit flushes into it: its writes in a savepoint, released, and the transaction's own COMMIT", async () => {
