@@ -260,7 +260,7 @@ describe("firstOrCreate()", () => {
 
             held.colour = "edited in memory";
 
-            await failureOf(async () => await database.engine.transactional(async () =>
+            const failure = await failureOf(async () => await database.engine.transactional(async () =>
             {
                 await repository.firstOrCreate({ name: "news" });
                 expect(held.colour).toBe("red");
@@ -268,6 +268,7 @@ describe("firstOrCreate()", () => {
                 throw rolledBack;
             }));
 
+            expect(failure).toBe(rolledBack);
             expect(held.colour).toBe("edited in memory");
         });
     });
@@ -279,16 +280,18 @@ describe("firstOrCreate()", () => {
         await runInTestRequestScope(async () =>
         {
             let insertedTag: object | null = null;
+            const rolledBack = new Error("the work after the upsert failed");
 
-            await failureOf(async () => await database.engine.transactional(async () =>
+            const failure = await failureOf(async () => await database.engine.transactional(async () =>
             {
                 insertedTag = await repository.firstOrCreate({ name: "sport" }, { colour: "blue" });
 
                 expect(database.engine.isTracked(insertedTag)).toBe(true);
 
-                throw new Error("the work after the upsert failed");
+                throw rolledBack;
             }));
 
+            expect(failure).toBe(rolledBack);
             expect(database.engine.isTracked(insertedTag as unknown as object)).toBe(false);
         });
     });

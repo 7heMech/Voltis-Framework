@@ -259,7 +259,7 @@ describe("a request-owned object from another request's scope", () => {
         expect(refusal.reason).toBe("other-request");
         expect(refusal.tableName).toBe("posts");
         expect(refusal.entityName).toBeNull();
-        expect(refusal.message).toContain("a row of table 'posts' belongs to the request that loaded it, and this is another request");
+        expect(refusal.message).toContain("a row of table 'posts' belongs to the request it was loaded or made in, and this is another request");
         expect(refusal.message).not.toContain("First");
     });
 
@@ -309,7 +309,7 @@ describe("a request-owned object from another request's scope", () => {
             const refusal = FailureCapture.thrown(() => madeElsewhere.title, RequestOwnedObjectError);
 
             expect([refusal.reason, refusal.tableName, refusal.entityName]).toEqual(["other-request", null, null]);
-            expect(refusal.message).toContain("an object belongs to the request that loaded it");
+            expect(refusal.message).toContain("an object belongs to the request it was loaded or made in");
         });
     });
 
@@ -322,7 +322,7 @@ describe("a request-owned object from another request's scope", () => {
             const refusal = FailureCapture.thrown(() => draftedElsewhere.getReference(), RequestOwnedObjectError);
 
             expect([refusal.reason, refusal.tableName, refusal.entityName]).toEqual(["other-request", null, "Order"]);
-            expect(refusal.message).toContain("an entity of class 'Order' belongs to the request that loaded it");
+            expect(refusal.message).toContain("an entity of class 'Order' belongs to the request it was loaded or made in");
         });
     });
 
@@ -367,7 +367,12 @@ describe("a command called in-process is part of its caller's request", () => {
             const commandsPost = await runInEndingTestRequestScope(async () =>
             {
                 expect(callersPost.title).toBe("First");
-                expect(FailureCapture.thrown(() => repository.stage(callersPost), CrossRequestEntityError).tableName).toBe("posts");
+
+                const refusal = FailureCapture.thrown(() => repository.stage(callersPost), CrossRequestEntityError);
+
+                // The same request, another unit of work: the message says so.
+                expect(refusal.tableName).toBe("posts");
+                expect(refusal.message).toContain("that another unit of work tracks — another request's, or a command's called in-process");
 
                 return await repository.findOrFail(1);
             }, { outcome: "completed" }, { parentFrame: callerFrame });
@@ -819,6 +824,47 @@ describe("logging a request-owned object", () => {
         expect(capturedOrder.reference).toBe("ORD-1");
         expect((capturedOrder.lines as Record<string, unknown>[]).map((line) => RequestOwnedObjectMarker.marks(line))).toEqual([false]);
         expect(JSON.stringify(capturedOrder)).toContain('"reference":"ORD-1"');
+    });
+
+    test("another request's row is logged as the placeholder console.log shows for it, and the log call does not throw", async () => {
+        const { transport } = bindBlog();
+        const repository = new PostRepository();
+        const loadedElsewhere = await runInTestRequestScope(async () => await repository.findOrFail(1));
+
+        await runInTestRequestScope(async () =>
+        {
+            log().channel("Application").info("cached post", { post: loadedElsewhere, page: [loadedElsewhere], found: Result.ok(loadedElsewhere) });
+        });
+        await flushTestLogger();
+
+        const record = transport.records().find((candidate) => candidate.message === "cached post");
+        const placeholder = "[a row of table 'posts', which belongs to another request]";
+
+        expect(record?.context).toEqual({ post: placeholder, page: [placeholder], found: { ok: true, value: placeholder, error: undefined } });
+        expect(JSON.stringify(record?.context)).not.toContain("First");
+    });
+
+    test("a row, or an entity, whose request has ended is logged as its placeholder, from a frame or none", async () => {
+        const { transport } = bindBlog();
+        const postRepository = new PostRepository();
+        const orderRepository = new OrderRepository();
+        const [endedPost, endedOrder] = await runInEndingTestRequestScope(async () => [await postRepository.findOrFail(1), await orderRepository.findOrFail(1)] as const);
+
+        log().channel("Application").info("ended, frameless", { post: endedPost, order: endedOrder });
+        await runInTestRequestScope(async () =>
+        {
+            log().channel("Application").info("ended, in a request", { post: endedPost });
+        });
+        await flushTestLogger();
+
+        const frameless = transport.records().find((candidate) => candidate.message === "ended, frameless");
+        const inRequest = transport.records().find((candidate) => candidate.message === "ended, in a request");
+
+        expect(frameless?.context).toEqual({
+            post: "[a row of table 'posts', whose request has ended]",
+            order: "[an entity of class 'Order' (table 'orders'), whose request has ended]",
+        });
+        expect(inRequest?.context).toEqual({ post: "[a row of table 'posts', whose request has ended]" });
     });
 });
 

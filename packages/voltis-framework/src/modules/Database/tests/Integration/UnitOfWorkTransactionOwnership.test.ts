@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
+import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
@@ -12,7 +13,6 @@ import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
-import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
@@ -155,6 +155,54 @@ async function requestEndWarnings(transport: CapturingTransport): Promise<readon
 async function failureOf(work: Promise<unknown>): Promise<unknown>
 {
     return await work.then(() => null, (failure: unknown) => failure);
+}
+
+/**
+ * What `stragglerWork` threw, run by work a nested scope started and did
+ * not await, released only once that scope has rolled back — a straggler,
+ * which keeps the scope it was started in — inside a transaction that
+ * then commits, followed by the request's own commit; `null` if it threw
+ * nothing.
+ */
+async function stragglerOutcomeAfterItsScopeRolledBack(database: FakeOrmDatabase, stragglerWork: () => void): Promise<unknown>
+{
+    let releaseStraggler: () => void = () => undefined;
+    const stragglerMayRun = new Promise<void>((resolve) =>
+    {
+        releaseStraggler = resolve;
+    });
+    let straggler: Promise<unknown> = Promise.resolve(null);
+    let stragglerOutcome: unknown = null;
+
+    await runInTestRequestScope(async () =>
+    {
+        await database.engine.transactional(async () =>
+        {
+            const scopeFailure = new Error("the nested scope fails");
+            const nestedFailure = await failureOf(database.engine.transactional(async () =>
+            {
+                straggler = (async () =>
+                {
+                    await stragglerMayRun;
+                    stragglerWork();
+                })().then(() => null, (stragglerFailure: unknown) => stragglerFailure);
+
+                throw scopeFailure;
+            }));
+
+            if (nestedFailure !== scopeFailure)
+            {
+                throw new Error("expected the nested scope to fail with its own failure");
+            }
+
+            releaseStraggler();
+            stragglerOutcome = await straggler;
+        });
+
+        await database.engine.commit();
+    });
+
+    return stragglerOutcome;
 }
 
 /** A failure a retry may get past: the first attempt's statement meets a serialisation failure. */
@@ -495,33 +543,42 @@ describe("what a rollback does with work staged inside the rolled-back scope", (
         expect(database.writeStatements()[0]).toContain('update "notes"');
     });
 
-    test("staging from a scope that has already rolled back is refused, and nothing is staged", async () => {
+    test("staging from a scope that has already rolled back is refused, naming the change, and nothing is staged", async () => {
         const { database } = bindNotes();
         const repository = new NoteRepository();
-        let lateStaging: () => void = () => undefined;
-
-        await runInTestRequestScope(async () =>
+        const refusal = await stragglerOutcomeAfterItsScopeRolledBack(database, () =>
         {
-            await failureOf(database.engine.transactional(async () =>
-            {
-                await failureOf(database.engine.transactional(async () =>
-                {
-                    lateStaging = () => repository.stage(repository.make({ body: "a straggler" }));
-
-                    throw new Error("the nested scope fails");
-                }));
-
-                // The nested scope is rolled back; its work stages nothing now:
-                // the journal refuses the undo's registration, before the change.
-                expect(FailureCapture.thrown(() => lateStaging())).toBeInstanceOf(SavepointScopeConflictError);
-
-                throw new Error("the outer work fails too");
-            }));
-
-            await database.engine.commit();
+            repository.stage(repository.make({ body: "a straggler" }));
         });
 
+        // The journal refuses the undo's registration, before the change,
+        // and the message names the change, never the rollback listener
+        // the journal registers behind it.
+        expect(refusal).toBeInstanceOf(SavepointScopeConflictError);
+        expect((refusal as SavepointScopeConflictError).conflict).toBe(SavepointScopeConflict.ScopeEnded);
+        expect((refusal as SavepointScopeConflictError).message).toStartWith(
+            "An object was staged, removed, restored or unstaged, the staged writes discarded, or an after-commit callback queued, on connection"
+        );
+        expect((refusal as SavepointScopeConflictError).message).not.toContain("rollback listener");
         expect(database.writeStatements()).toEqual([]);
+    });
+
+    test("an after-commit callback queued from a scope that has already rolled back is refused the same way, and never runs", async () => {
+        const { database } = bindNotes();
+        let calls = 0;
+        const refusal = await stragglerOutcomeAfterItsScopeRolledBack(database, () =>
+        {
+            database.engine.afterCommit(() =>
+            {
+                calls += 1;
+            });
+        });
+
+        expect(refusal).toBeInstanceOf(SavepointScopeConflictError);
+        expect((refusal as SavepointScopeConflictError).message).toStartWith(
+            "An object was staged, removed, restored or unstaged, the staged writes discarded, or an after-commit callback queued,"
+        );
+        expect(calls).toBe(0);
     });
 });
 

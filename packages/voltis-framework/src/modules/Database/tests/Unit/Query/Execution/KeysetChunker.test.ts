@@ -243,7 +243,7 @@ describe("KeysetChunker", () => {
             expect(error.message).toContain(
                 "chunk() runs the query once per batch, so the write in its with clause would run again with every batch — " +
                 "stream() runs it once and hands its rows over in pieces; or run the write on its own first, with execute() " +
-                "or returning(), and chunk a query that only reads"
+                "or returning(), and chunk a query that only reads; or, for a write in every batch, make it in chunk()'s callback"
             );
             expect(target.executedStatements).toHaveLength(0);
         });

@@ -290,8 +290,11 @@ describe("versionOf()", () => {
         await runInTestRequestScope(async () =>
         {
             const article = await repository.findOrFail(1);
+            const useCaseFailure = new Error("the use case failed after its commit");
 
-            await failureOf(async () => await database.engine.transactional(async () =>
+            // The failure is compared, so an assertion failing inside the
+            // work cannot pass as the work's own failure.
+            const failure = await failureOf(async () => await database.engine.transactional(async () =>
             {
                 article.title = "renamed";
                 repository.stage(article);
@@ -299,9 +302,10 @@ describe("versionOf()", () => {
 
                 expect(repository.versionOf(article)).toBe("5");
 
-                throw new Error("the use case failed after its commit");
+                throw useCaseFailure;
             }));
 
+            expect(failure).toBe(useCaseFailure);
             expect(repository.versionOf(article)).toBe("4");
         });
     });

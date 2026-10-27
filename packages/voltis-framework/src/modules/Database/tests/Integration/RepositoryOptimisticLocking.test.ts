@@ -335,7 +335,28 @@ describe("a versioned table repository", () => {
         });
 
         expect(updatesOf(database)).toEqual([{
-            text: 'update "posts" set "deleted_at" = $1, "version" = "posts"."version" + $2 where "posts"."id" = $3',
+            text: 'update "posts" set "deleted_at" = $1, "version" = "posts"."version" + $2 where "posts"."id" = $3 and "posts"."deleted_at" is null',
+            parameters: [COMMIT_TIME, 1, 1],
+        }]);
+    });
+
+    test("a retirement that matches no live row moves no version and is no StaleEntityError: the version stays as loaded", async () => {
+        const database = bindStoredRows().answerNoRowsToNextStatementContaining('update "posts"');
+        const repository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const post = await repository.findOrFail(1);
+
+            repository.remove(post);
+            await database.engine.commit();
+
+            expect(post.version).toBe(3);
+            expect(post.deletedAt).toBeNull();
+        });
+
+        expect(updatesOf(database)).toEqual([{
+            text: 'update "posts" set "deleted_at" = $1, "version" = "posts"."version" + $2 where "posts"."id" = $3 and "posts"."deleted_at" is null',
             parameters: [COMMIT_TIME, 1, 1],
         }]);
     });

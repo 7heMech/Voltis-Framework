@@ -946,7 +946,7 @@ describe("an object whose row a commit of this request deleted", () => {
         {
             const article = await repository.findOrFail(1);
 
-            await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+            const failure = await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
             {
                 repository.remove(article);
                 await database.engine.commit();
@@ -954,7 +954,9 @@ describe("an object whose row a commit of this request deleted", () => {
                 expect(unitOfWorkStateIn(store).wasDeletedByCommit(article)).toBe(true);
 
                 throw new Error("The work after the deletion failed, so its transaction rolls back.");
-            }));
+            }), Error);
+
+            expect(failure.message).toBe("The work after the deletion failed, so its transaction rolls back.");
 
             expect(database.engine.isTracked(article)).toBe(true);
             expect(unitOfWorkStateIn(store).wasDeletedByCommit(article)).toBe(false);

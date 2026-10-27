@@ -4,6 +4,7 @@ import { DB } from "@voltis/modules/Database/DB";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { UnrestrictedWriteError } from "@voltis/modules/Database/Errors/UnrestrictedWriteError";
 import { backendStates, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
@@ -489,6 +490,58 @@ describe("query-builder writes against Postgres", () => {
 
             expect(refusal.message).toContain("the named query 'outer' cannot carry a WITH clause that writes");
             expect(await rowsOf("voltis_live_qb_writes_members")).toHaveLength(1);
+        });
+
+        // A select builder spliced into a template writes its statement
+        // whole, and the builder cannot see where the template puts it:
+        // these cases pin the server's half of what the docs state.
+        liveTest("such a select interpolated as the whole of a tagged template runs its write once, its WITH clause standing at the top", async () => {
+            await harness.adminExecute("insert into voltis_live_qb_writes_members (email, score) values ('ada@example.com', 1), ('grace@example.com', 9)");
+
+            const moved = await withConnection(async (connection) => {
+                const removed = connection.delete(members).where(members.score.lt(2)).returning(members.email).as("removed");
+
+                return await connection.sql`${connection.with(removed).from(removed)}`;
+            });
+
+            expect(moved).toEqual([{ email: "ada@example.com" }] as never);
+            expect((await rowsOf("voltis_live_qb_writes_members")).map((row) => row["email"])).toEqual(["grace@example.com"]);
+        });
+
+        liveTest("such a select nested inside a tagged template is refused by the SERVER as 0A000, and nothing is written", async () => {
+            await harness.adminExecute("insert into voltis_live_qb_writes_members (email, score) values ('ada@example.com', 1)");
+
+            const rejection = await withConnection(async (connection) => {
+                const removed = connection.delete(members).where(members.score.lt(2)).returning(members.email).as("removed");
+
+                return await FailureCapture.rejection(
+                    async () => await connection.sql`select count(*) as moved from (${connection.with(removed).from(removed)}) as moved_rows`,
+                    QueryExecutionError
+                );
+            });
+
+            expect(rejection.sqlState).toBe("0A000");
+            expect(await rowsOf("voltis_live_qb_writes_members")).toHaveLength(1);
+        });
+
+        liveTest("the server's refusal of such a nested select aborts the transaction it runs in, rolling back the work before it", async () => {
+            const rejection = await withConnection(async (connection) => await FailureCapture.rejection(
+                () => connection.transaction(async (transaction) => {
+                    await transaction.insert(members).values({ email: "ada@example.com" }).execute();
+
+                    const removed = transaction.delete(members).where(members.score.lt(2)).returning(members.email).as("removed");
+
+                    await FailureCapture.rejection(
+                        async () => await transaction.sql`select count(*) as moved from (${transaction.with(removed).from(removed)}) as moved_rows`,
+                        QueryExecutionError
+                    );
+                }),
+                TransactionAbortedError
+            ));
+
+            expect(rejection.cause).toBeInstanceOf(QueryExecutionError);
+            expect((rejection.cause as QueryExecutionError).sqlState).toBe("0A000");
+            expect(await rowsOf("voltis_live_qb_writes_members")).toHaveLength(0);
         });
 
         liveTest("such a select runs on the WRITE side of a split connection — the server says which backend ran it", async () => {

@@ -841,7 +841,7 @@ describe("once the writes stand, the objects take what was written", () => {
             const loadedNote = await repository.findOrFail(1);
             const newNote = repository.make({ body: "new" });
 
-            await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+            const failure = await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
             {
                 loadedNote.body = "Edited";
                 repository.stage(loadedNote);
@@ -851,7 +851,9 @@ describe("once the writes stand, the objects take what was written", () => {
                 expect([(newNote as { id?: number }).id, database.engine.isTracked(newNote)]).toEqual([101, true]);
 
                 throw new Error("the work after the commit fails, so its transaction rolls back");
-            }));
+            }), Error);
+
+            expect(failure.message).toBe("the work after the commit fails, so its transaction rolls back");
 
             expect([Object.hasOwn(newNote, "id"), database.engine.isTracked(newNote)]).toEqual([false, false]);
 

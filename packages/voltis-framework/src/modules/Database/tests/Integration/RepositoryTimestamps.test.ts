@@ -271,7 +271,7 @@ describe("a table repository declaring timestamps", () => {
             expect([draft.createdAt, draft.updatedAt, draft.deletedAt]).toEqual([STORED_TIME, COMMIT_TIME, COMMIT_TIME]);
         });
 
-        expect(database.writeStatements()).toEqual(['update "drafts" set "deleted_at" = $1, "updated_at" = $2 where "drafts"."id" = $3']);
+        expect(database.writeStatements()).toEqual(['update "drafts" set "deleted_at" = $1, "updated_at" = $2 where "drafts"."id" = $3 and "drafts"."deleted_at" is null']);
         expect(parametersOf(database, "update")).toEqual([COMMIT_TIME, COMMIT_TIME, 1]);
     });
 

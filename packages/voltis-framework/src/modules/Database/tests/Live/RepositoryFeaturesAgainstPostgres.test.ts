@@ -509,6 +509,57 @@ describe("requests that race", () => {
         });
     });
 
+    liveTest("a retirement over one another request made since the load is no failure, and the row keeps the time it was first retired at", async () => {
+        const unitOfWork = bindUnitOfWork("voltis-live-feature-retire-twice");
+        const repository = new ArticleRepository();
+        const articleId = await storedArticleId("First");
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const article = await repository.findOrFail(articleId);
+
+            Clock.bind(new FrozenClock(FIRST_TIME));
+            await unitOfWork.inRequest(async () =>
+            {
+                repository.remove(await repository.findOrFail(articleId));
+                await unitOfWork.engine.commit();
+            });
+
+            Clock.bind(new FrozenClock(SECOND_TIME));
+            repository.remove(article);
+            await unitOfWork.engine.commit();
+
+            expect(article.deletedAt).toBeNull();
+            expect(await repository.find(articleId)).toBeNull();
+        });
+
+        expect(await onlyRow("select version, deleted_at, updated_at from voltis_live_feature_articles")).toEqual({
+            version: 2,
+            deleted_at: FIRST_TIME,
+            updated_at: FIRST_TIME,
+        });
+    });
+
+    liveTest("a retirement of a row deleted since the load is no failure either, as a DELETE of a row already gone is none", async () => {
+        const unitOfWork = bindUnitOfWork("voltis-live-feature-retire-gone");
+        const repository = new ArticleRepository();
+        const articleId = await storedArticleId("First");
+
+        Clock.bind(new FrozenClock(FIRST_TIME));
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const article = await repository.findOrFail(articleId);
+
+            await harness.adminExecute("delete from voltis_live_feature_articles where id = $1", [articleId]);
+
+            repository.remove(article);
+            await unitOfWork.engine.commit();
+        });
+
+        expect((await harness.adminExecute("select id from voltis_live_feature_articles")).rows).toEqual([]);
+    });
+
     liveTest("two firstOrCreate() calls meeting another session's INSERT of their key both hand back that session's row, and one row is stored", async () => {
         const applicationName = "voltis-live-feature-upsert-race";
         const unitOfWork = bindUnitOfWork(applicationName);

@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
+import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
 import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
+import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
+import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
 import { exists } from "@voltis/modules/Database/Query/Helpers/exists";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
@@ -23,7 +26,10 @@ import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/
  * statement — lift the clause onto their own top, so they run as
  * written; every other place one statement stands inside another
  * refuses it before any SQL, naming where it stood. A read-only WITH
- * clause stays where the statement put it.
+ * clause stays where the statement put it. A select builder spliced
+ * into a tagged template is written whole, its clause included, and
+ * the builder cannot see where the template puts it: that position is
+ * the server's to judge.
  *
  * The refusals are the MVP's answer; VOLT-605 is to support every
  * nested position by lifting the clause instead.
@@ -199,6 +205,31 @@ describe("a WITH clause that writes", () => {
 
             expect(refusal.message).toContain("the named query 'outer' cannot carry a WITH clause that writes");
             expect(target.executedStatements).toEqual([]);
+        });
+    });
+
+    describe("a tagged template splices such a select whole, and cannot see where it stands", () => {
+        const compiler = new TaggedSqlCompiler(new PostgresDialect());
+
+        test("as the whole template, its clause stands at the top of the statement", () => {
+            const compiled = compiler.compile(new SqlFragment(["", ""], [readOfTouched() as never]));
+
+            expect(compiled.text).toBe(`${TOUCHED} select "touched"."id" as "id" from "touched"`);
+        });
+
+        test("inside the template's own SQL it is spliced unrefused, nested where the server refuses it", () => {
+            const compiled = compiler.compile(new SqlFragment(["select count(*) from (", ") as moved"], [readOfTouched() as never]));
+
+            expect(compiled.text).toBe(`select count(*) from (${TOUCHED} select "touched"."id" as "id" from "touched") as moved`);
+        });
+
+        test("a named query is a row source, so one whose clause writes is refused when the template compiles", () => {
+            const refusal = FailureCapture.thrown(
+                () => compiler.compile(new SqlFragment(["select * from ", ""], [readOfTouched().as("outer") as never])),
+                QueryBuildError
+            );
+
+            expect(refusal.message).toContain("the named query 'outer' cannot carry a WITH clause that writes");
         });
     });
 

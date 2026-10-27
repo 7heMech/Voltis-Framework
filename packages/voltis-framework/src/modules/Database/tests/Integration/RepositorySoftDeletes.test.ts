@@ -225,7 +225,7 @@ describe("removing an object of a table with the softDeletes option", () => {
             expect(database.engine.isTracked(ann)).toBe(true);
         });
 
-        expect(database.writeStatements()).toEqual(['update "users" set "deleted_at" = $1 where "users"."id" = $2']);
+        expect(database.writeStatements()).toEqual(['update "users" set "deleted_at" = $1 where "users"."id" = $2 and "users"."deleted_at" is null']);
         expect(database.statements().at(-1)?.parameters).toEqual([COMMIT_TIME, 1]);
     });
 
@@ -340,6 +340,60 @@ describe("removing an object of a table with the softDeletes option", () => {
     });
 });
 
+describe("retiring a row that is no longer live", () => {
+    // The fake answers the retirement's UPDATE with no row, as Postgres
+    // does when the row was retired or deleted since the load; the live
+    // suite tells the two apart.
+    test("a retirement that matches no live row is no failure: the object is held as retired, with its values as loaded", async () => {
+        const database = bindStoredRows().answerNoRowsToNextStatementContaining('update "users"');
+        const repository = new UserRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const ann = await repository.findOrFail(1);
+
+            repository.remove(ann);
+            await database.engine.commit();
+
+            // The row's retirement time is not this commit's, so the
+            // object keeps the value it was loaded with.
+            expect(ann.deletedAt).toBeNull();
+            expect(database.engine.isTracked(ann)).toBe(true);
+            expect(await statementsDuring(database, async () => expect(await repository.onlyTrashed().find(1)).toBe(ann))).toEqual([]);
+            expect(await statementsDuring(database, async () => await database.engine.commit())).toEqual([]);
+        });
+
+        expect(database.writeStatements()).toEqual(['update "users" set "deleted_at" = $1 where "users"."id" = $2 and "users"."deleted_at" is null']);
+    });
+
+    test("beside other writes, it fails none of them: the commit's transaction commits, and the other object takes what was written", async () => {
+        const database = bindStoredRows().answerNoRowsToNextStatementContaining('update "users"');
+        const userRepository = new UserRepository();
+        const noteRepository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const ann = await userRepository.findOrFail(1);
+            const note = await noteRepository.findOrFail(1);
+
+            userRepository.remove(ann);
+            note.body = "edited";
+            noteRepository.stage(note);
+            await database.engine.commit();
+
+            // The note's edit was written, so staging it again writes nothing.
+            noteRepository.stage(note);
+            expect(await statementsDuring(database, async () => await database.engine.commit())).toEqual([]);
+        });
+
+        const sent = database.statements().map((statement) => statement.text);
+
+        expect(sent).toContain('update "users" set "deleted_at" = $1 where "users"."id" = $2 and "users"."deleted_at" is null');
+        expect(sent).toContain('update "notes" set "body" = $1 where "notes"."id" = $2');
+        expect(sent.at(-1)).toBe("commit");
+    });
+});
+
 describe("restoring a retired object", () => {
     test("saves it with its soft-delete column cleared and its other changes, and find() answers it as held again", async () => {
         const database = bindStoredRows();
@@ -412,7 +466,7 @@ describe("restoring a retired object", () => {
 
         expect(database.writeStatements()).toEqual([
             'update "users" set "deleted_at" = $1 where "users"."id" = $2',
-            'update "users" set "deleted_at" = $1 where "users"."id" = $2',
+            'update "users" set "deleted_at" = $1 where "users"."id" = $2 and "users"."deleted_at" is null',
         ]);
         expect(database.statements().filter((statement) => statement.text.startsWith("update")).map((statement) => statement.parameters[0]))
             .toEqual([null, COMMIT_TIME]);
@@ -502,7 +556,7 @@ describe("an aggregate on soft-delete tables", () => {
             await database.engine.commit();
         });
 
-        expect(database.writeStatements()).toEqual(['update "orders" set "deleted_at" = $1 where "orders"."id" = $2']);
+        expect(database.writeStatements()).toEqual(['update "orders" set "deleted_at" = $1 where "orders"."id" = $2 and "orders"."deleted_at" is null']);
     });
 
     test("hardDelete() deletes the parts first, then the root", async () => {
@@ -537,6 +591,6 @@ describe("an aggregate on soft-delete tables", () => {
             expect(database.engine.isTracked(firstLine as OrderLine)).toBe(true);
         });
 
-        expect(database.writeStatements()).toEqual(['update "order_lines" set "deleted_at" = $1 where "order_lines"."id" = $2']);
+        expect(database.writeStatements()).toEqual(['update "order_lines" set "deleted_at" = $1 where "order_lines"."id" = $2 and "order_lines"."deleted_at" is null']);
     });
 });

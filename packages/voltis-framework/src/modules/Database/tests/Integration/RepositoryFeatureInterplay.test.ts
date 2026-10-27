@@ -96,7 +96,7 @@ describe("a table with soft deletes, timestamps and a version column", () => {
         });
 
         expect(updatesSent(database)).toEqual([[
-            'update "entries" set "deleted_at" = $1, "updated_at" = $2, "version" = "entries"."version" + $3 where "entries"."id" = $4',
+            'update "entries" set "deleted_at" = $1, "updated_at" = $2, "version" = "entries"."version" + $3 where "entries"."id" = $4 and "entries"."deleted_at" is null',
             [COMMIT_TIME, COMMIT_TIME, 1, 1],
         ]]);
     });
@@ -121,7 +121,7 @@ describe("a table with soft deletes, timestamps and a version column", () => {
 
         expect(updatesSent(database)).toEqual([
             [
-                'update "entries" set "deleted_at" = $1, "updated_at" = $2, "version" = "entries"."version" + $3 where "entries"."id" = $4',
+                'update "entries" set "deleted_at" = $1, "updated_at" = $2, "version" = "entries"."version" + $3 where "entries"."id" = $4 and "entries"."deleted_at" is null',
                 [COMMIT_TIME, COMMIT_TIME, 1, 1],
             ],
             [

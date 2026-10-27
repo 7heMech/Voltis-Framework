@@ -274,7 +274,7 @@ describe("UnitOfWorkState classification: what staging and removal may write", (
 
         expect(refusal.tableName).toBe("notes");
         expect(refusal.entityName).toBeNull();
-        expect(refusal.message).toContain("a row of table 'notes' that another request's unit of work loaded");
+        expect(refusal.message).toContain("a row of table 'notes' that another unit of work tracks");
         expect(otherRequest.stagedSet.size).toBe(0);
         expect(loadingRequest.stagedSet.size).toBe(0);
     });
@@ -290,7 +290,7 @@ describe("UnitOfWorkState classification: what staging and removal may write", (
         const refusal = FailureCapture.thrown(() => otherRequest.unstage(loadedNote), CrossRequestEntityError);
 
         expect(refusal.tableName).toBe("notes");
-        expect(refusal.message).toContain("cannot use a row of table 'notes' that another request's unit of work loaded");
+        expect(refusal.message).toContain("cannot use a row of table 'notes' that another unit of work tracks");
         expect(loadingRequest.stagedSet.size).toBe(1);
     });
 

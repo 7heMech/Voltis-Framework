@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { bigint, idPrimaryKey, integer, table, TableRepository, text, uuid, uuidPrimaryKey } from "@voltis/modules/Database/main";
-import type { InferRow, MutableRow, NewRow, RepositoryKey } from "@voltis/modules/Database/main";
+import { alias, bigint, idPrimaryKey, integer, table, TableRepository, text, uuid, uuidPrimaryKey } from "@voltis/modules/Database/main";
+import type { InferRow, MutableRow, NewRow, RepositoryKey, TableReference } from "@voltis/modules/Database/main";
 import type { Equal, Expect } from "@voltis/modules/Testing/Internal/TypeScript/Types/TypeEquality";
 
 /**
@@ -29,6 +29,9 @@ const memberships = table(
     { teamId: integer(), userId: integer(), role: text() },
     { primaryKey: ["teamId", "userId"] }
 );
+const codes = table("codes", { code: integer(), label: text() }, { primaryKey: ["code"] });
+const codeAlias = alias(codes, "code_alias");
+type UnmarkedCodes = TableReference<"codes", typeof codes.$definitions>;
 
 class OrderRepository extends TableRepository<typeof orders>
 {
@@ -159,9 +162,16 @@ function aFinderTakesTheKeysCellOrAnObjectOfItsCells(): void
         Expect<Equal<RepositoryKey<typeof ledgers>, string>>,
         // A key flagged on two columns is an object naming both.
         Expect<Equal<RepositoryKey<typeof seats>, { readonly venueId: number; readonly seatNumber: number }>>,
-        // A key declared with the table's primaryKey setting is not
-        // visible to the types, so its object is checked when the finder runs.
-        Expect<Equal<RepositoryKey<typeof memberships>, { readonly teamId?: number; readonly userId?: number; readonly role?: string }>>,
+        // A key the table's primaryKey option names is typed as one
+        // flagged on its columns: an object of every key cell, required.
+        Expect<Equal<RepositoryKey<typeof memberships>, { readonly teamId: number; readonly userId: number }>>,
+        // A one-column key the option names is the column's cell, as a flagged one is.
+        Expect<Equal<RepositoryKey<typeof codes>, number>>,
+        // An alias keeps the table's declared key.
+        Expect<Equal<RepositoryKey<typeof codeAlias>, number>>,
+        // A table type that lost its marks to an annotation, flagging no
+        // column, cannot show its key: any of its cells, checked at the call.
+        Expect<Equal<RepositoryKey<UnmarkedCodes>, { readonly code?: number; readonly label?: string }>>,
     ];
 
     const pinned: _Pins | null = null;
