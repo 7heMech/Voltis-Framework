@@ -10,10 +10,16 @@ import { LogContextCapture } from "@voltis/modules/Logging/LogContextCapture";
  * marker — a row or an entity the ORM handed out — is captured as a
  * plain copy of its own enumerable properties, read at the call, and
  * so is a class instance holding one, which the formatters would read
- * later; an `Error` is kept whatever it holds.
+ * later; one the calling code may not read is captured as the
+ * placeholder it answers for its refusal key, so the call never
+ * throws; an `Error` is kept whatever it holds.
  */
 
 const REQUEST_OWNED_MARKER: unique symbol = Symbol.for("voltis.framework.RequestOwnedObject.marker");
+const REQUEST_OWNED_REFUSAL: unique symbol = Symbol.for("voltis.framework.RequestOwnedObject.refusal");
+
+/** The placeholder a refused stand-in answers, as the ORM's own objects word it. */
+const PLACEHOLDER = "[a row of table 'posts', which belongs to another request]";
 
 class Money
 {
@@ -26,8 +32,12 @@ class OwnedRow
     public constructor(public readonly id: number, public readonly title: string) {}
 }
 
-/** A stand-in for a request-owned object: answers the marker, and refuses every other read once `ended`. */
-function requestOwnedStandIn(fields: OwnedRow, state: { ended: boolean }): object
+/**
+ * A stand-in for a request-owned object: answers the marker, and the
+ * refusal key with `state.refusal` when it holds one, and refuses every
+ * other read once `ended`.
+ */
+function requestOwnedStandIn(fields: OwnedRow, state: { ended: boolean; refusal?: string | null }): object
 {
     return new Proxy(fields, {
         get: function(target, property, receiver)
@@ -35,6 +45,11 @@ function requestOwnedStandIn(fields: OwnedRow, state: { ended: boolean }): objec
             if (property === REQUEST_OWNED_MARKER)
             {
                 return true;
+            }
+
+            if (property === REQUEST_OWNED_REFUSAL && state.refusal !== undefined)
+            {
+                return state.refusal;
             }
 
             if (state.ended)
@@ -156,6 +171,28 @@ describe("LogContextCapture", () => {
         expect(captured.nested.row).toEqual({ id: 1, title: "First" });
         expect(REQUEST_OWNED_MARKER in captured.row).toBe(false);
         expect(JSON.stringify(captured)).toBe('{"row":{"id":1,"title":"First"},"nested":{"row":{"id":1,"title":"First"}}}');
+    });
+
+    test("captures a request-owned object the calling code may not read as the placeholder it answers, reading nothing else from it", () => {
+        const row = requestOwnedStandIn(new OwnedRow(1, "First"), { ended: true, refusal: PLACEHOLDER });
+
+        const captured = LogContextCapture.capture({ row, nested: { rows: [row] } });
+
+        expect(captured).toEqual({ row: PLACEHOLDER, nested: { rows: [PLACEHOLDER] } });
+    });
+
+    test("captures a class instance holding such an object as a copy with the placeholder in its place", () => {
+        const row = requestOwnedStandIn(new OwnedRow(1, "First"), { ended: true, refusal: PLACEHOLDER });
+
+        const captured = LogContextCapture.capture({ envelope: new Envelope([row], "page one") }) as { readonly envelope: unknown };
+
+        expect(captured.envelope).toEqual({ items: [PLACEHOLDER], label: "page one" });
+    });
+
+    test("copies a request-owned object whose refusal key answers null, since only a placeholder string means the read is refused", () => {
+        const row = requestOwnedStandIn(new OwnedRow(1, "First"), { ended: false, refusal: null });
+
+        expect(LogContextCapture.capture({ row })).toEqual({ row: { id: 1, title: "First" } });
     });
 
     test("captures a class instance that holds a request-owned object, at any depth, as a plain copy of its own properties, so nothing reads the row later", () => {

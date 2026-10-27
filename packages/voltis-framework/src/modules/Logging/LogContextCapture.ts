@@ -10,20 +10,24 @@
  * which refuses a read outside its request — is captured as a plain
  * copy of its own enumerable properties, read here while the request
  * runs, so formatting the record later, in another request's turn or
- * after this one has ended, reads nothing from it. So is a class
- * instance that holds one through its own enumerable properties, such
- * as a page of rows or a `Result` holding a row, since the formatters
- * read those properties when they write the record. An `Error` is kept
- * whatever it holds: the formatters read only its name, message, stack
- * and cause. The marker is the one the Database module's
+ * after this one has ended, reads nothing from it; one the calling code
+ * may not read is captured as the placeholder that names it, as
+ * `console.log` prints it, so a log call never throws for it. So is a
+ * class instance that holds one through its own enumerable properties,
+ * such as a page of rows or a `Result` holding a row, since the
+ * formatters read those properties when they write the record. An
+ * `Error` is kept whatever it holds: the formatters read only its name,
+ * message, stack and cause. The keys are the ones the Database module's
  * `RequestOwnedObjectMarker` defines, read through the same `Symbol.for`
- * key since Logging imports nothing from Database.
+ * keys since Logging imports nothing from Database.
  */
 export class LogContextCapture
 {
     public static readonly displayName: string = "LogContextCapture";
 
     private static readonly REQUEST_OWNED_MARKER: unique symbol = Symbol.for("voltis.framework.RequestOwnedObject.marker");
+
+    private static readonly REQUEST_OWNED_REFUSAL: unique symbol = Symbol.for("voltis.framework.RequestOwnedObject.refusal");
 
     public static capture(context: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>>
     {
@@ -56,6 +60,16 @@ export class LogContextCapture
             }
 
             return arrayCopy;
+        }
+
+        if (LogContextCapture.REQUEST_OWNED_MARKER in value)
+        {
+            const refusalPlaceholder: unknown = Reflect.get(value, LogContextCapture.REQUEST_OWNED_REFUSAL);
+
+            if (typeof refusalPlaceholder === "string")
+            {
+                return refusalPlaceholder;
+            }
         }
 
         if (
