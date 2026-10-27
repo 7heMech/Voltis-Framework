@@ -1,4 +1,4 @@
-import { inspect } from "node:util";
+import { inspect, types } from "node:util";
 
 import { afterEach, describe, expect, test } from "bun:test";
 
@@ -24,6 +24,7 @@ import { Entity } from "@voltis/modules/Domain/Entity";
 import { Identity } from "@voltis/modules/Domain/Identity";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { GarbageCollectionProbe } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
@@ -858,7 +859,7 @@ describe("an entity's Map and Set, and its Date", () => {
         expect(asHeld).toBe(JSON.stringify([["ann"], [["lead", { since: "2020" }]]]));
     });
 
-    test("copyOf() copies a DTO holding an entity's Map, Set and Date into plain ones, usable once the request has ended", async () => {
+    test("copyOf() copies a DTO holding an entity's Map, Set and Date into plain ones, usable and changeable once the request has ended", async () => {
         bindDatabase();
 
         const copied = await runInEndingTestRequestScope(() =>
@@ -872,6 +873,10 @@ describe("an entity's Map and Set, and its Date", () => {
         expect(copied.roles.get("SECRET-ROLE")).toEqual({ since: "SECRET-SINCE" });
         expect(copied.formedOn.getUTCFullYear()).toBe(1999);
         expect([RequestOwnedObjectMarker.marks(copied.members), RequestOwnedObjectMarker.marks(copied.roles)]).toEqual([false, false]);
+
+        copied.formedOn.setUTCFullYear(2000);
+
+        expect([copied.formedOn.getUTCFullYear(), Object.getOwnPropertyNames(copied.formedOn)]).toEqual([2000, []]);
     });
 
     test("an entity's Map and Set are logged as copies of their entries taken at the call, so the record formats once the request has ended", async () => {
@@ -901,32 +906,105 @@ describe("an entity's Map and Set, and its Date", () => {
         }
     });
 
-    test("a Date an entity holds is read as a copy, so changing one, in the request or anywhere else, changes nothing the entity holds, and a Date given to it is stored as a copy", async () => {
+    test("a Date an entity holds edits in place in its request, as a plain Date does: a setter called on a date read off the entity sets the entity's date", async () => {
+        bindDatabase();
+
+        const outcome = await runInTestRequestScope(() =>
+        {
+            const team = secretTeam();
+            const formedOn = team.getFormedOn();
+
+            formedOn.setUTCDate(15);
+            formedOn.setUTCMonth(5);
+            team.getFormedOn().setUTCHours(9, 30);
+
+            // Each read is a copy of its own, so the date read first does not
+            // show the edit made through the one read after it.
+            return [formedOn.toISOString(), team.getFormedOn().toISOString(), team.getFormedOn() === team.getFormedOn()];
+        });
+
+        expect(outcome).toEqual(["1999-06-15T00:00:00.000Z", "1999-06-15T09:30:00.000Z", false]);
+    });
+
+    test("an edit through a date read off an entity is refused, naming the entity, from another request, from code no request runs and once the request has ended, and the entity's date stays as it was", async () => {
         bindDatabase();
         const owningStore = new RequestScopedInstanceStore();
-        const given = new Date(Date.UTC(2001, 0, 1));
-
-        const [team, readInTheRequest] = await runInTestRequestScope(() =>
+        const [team, formedOn] = await runInTestRequestScope(() =>
         {
             const built = secretTeam();
 
             return [built, built.getFormedOn()] as const;
         }, { store: owningStore });
 
-        readInTheRequest.setUTCFullYear(2050);
-        await runInTestRequestScope(() => readInTheRequest.setUTCFullYear(2060));
+        const fromAnotherRequest = await runInTestRequestScope(() => FailureCapture.thrown(() => formedOn.setUTCFullYear(2050), RequestOwnedObjectError));
+        const outsideAnyRequest = FailureCapture.thrown(() => formedOn.setTime(0), RequestOwnedObjectError);
+        const heldYear = await runInTestRequestScope(() => team.getFormedOn().getUTCFullYear(), { store: owningStore });
 
-        const [heldYear, readTwiceIsTwoCopies, refoundYear] = await runInTestRequestScope(() =>
+        owningStore.dispose({ outcome: "completed" });
+
+        const afterTheRequestEnded = FailureCapture.thrown(() => formedOn.setUTCFullYear(2070), RequestOwnedObjectError);
+
+        expect([fromAnotherRequest.reason, outsideAnyRequest.reason, afterTheRequestEnded.reason]).toEqual(["other-request", "outside-request", "request-ended"]);
+        expect([fromAnotherRequest.entityName, afterTheRequestEnded.entityName]).toEqual(["Team", "Team"]);
+        // The date read off the entity is a copy, so it still reads anywhere.
+        expect([heldYear, formedOn.getUTCFullYear()]).toEqual([1999, 1999]);
+    });
+
+    test("a date read off an entity is a real Date, to the millisecond, so new Date(), structuredClone(), util.types.isDate() and test matchers take it as one", async () => {
+        bindDatabase();
+        const formedAt = Date.UTC(1999, 11, 31, 23, 59, 59, 999);
+
+        await runInTestRequestScope(() =>
         {
-            const year = team.getFormedOn().getUTCFullYear();
-            const twoCopies = team.getFormedOn() !== team.getFormedOn();
+            const formedOn = Team.form(new Set(), new Map(), new Date(formedAt)).getFormedOn();
+
+            expect([new Date(formedOn).getTime(), structuredClone(formedOn).getTime(), formedOn.valueOf()]).toEqual([formedAt, formedAt, formedAt]);
+            expect([types.isDate(formedOn), Object.prototype.toString.call(formedOn), Object.getPrototypeOf(formedOn) === Date.prototype]).toEqual([true, "[object Date]", true]);
+            expect(formedOn).toEqual(new Date(formedAt));
+        });
+    });
+
+    test("a Date given to an entity is stored as a copy, and so is a date read off it and given back, so a later edit to either changes nothing the entity holds", async () => {
+        bindDatabase();
+
+        const heldYear = await runInTestRequestScope(() =>
+        {
+            const team = secretTeam();
+            const given = new Date(Date.UTC(2001, 0, 1));
 
             team.refound(given);
             given.setUTCFullYear(2070);
 
-            return [year, twoCopies, team.getFormedOn().getUTCFullYear()];
-        }, { store: owningStore });
+            const readBack = team.getFormedOn();
 
-        expect([heldYear, readTwiceIsTwoCopies, refoundYear]).toEqual([1999, true, 2001]);
+            team.refound(readBack);
+            readBack.setUTCFullYear(2080);
+
+            return team.getFormedOn().getUTCFullYear();
+        });
+
+        expect(heldYear).toBe(2001);
     });
+
+    test("a date kept once its request has ended does not keep the entity it was read off alive", async () => {
+        bindDatabase();
+        // Held to the end of the case, as a cache would hold them, so an
+        // entity can go only if the date read off it lets go of it. The
+        // requests repeat, and the last is not asked about, since the
+        // runtime may still hold what the most recent work touched.
+        const keptDates: Date[] = [];
+
+        const stillHeld = await GarbageCollectionProbe.earlierRunsStillHeld(async () => await runInEndingTestRequestScope(() =>
+        {
+            const team = secretTeam();
+
+            keptDates.push(team.getFormedOn());
+
+            return new WeakRef(team);
+        }));
+
+        expect(stillHeld).toEqual([]);
+        // Read after the probe, so every collection ran with the dates held.
+        expect(keptDates.map((formedOn) => formedOn.getUTCFullYear())).toEqual([1999, 1999, 1999, 1999, 1999]);
+    }, 15_000);
 });

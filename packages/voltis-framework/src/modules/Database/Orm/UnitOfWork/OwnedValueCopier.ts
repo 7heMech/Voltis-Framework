@@ -77,9 +77,10 @@ export class OwnedValueCopier
     }
 
     /**
-     * A copy of a `Date`, of the same class, holding the same time:
-     * cloned, since the framework constructs dates in its datetime
-     * module alone.
+     * A copy of a `Date`, of the same class, holding the same time and
+     * nothing else, so a copy of a date an owned object handed out writes
+     * through to nothing: cloned, since the framework constructs dates in
+     * its datetime module alone.
      */
     public static copyOfDate(date: Date): Date
     {

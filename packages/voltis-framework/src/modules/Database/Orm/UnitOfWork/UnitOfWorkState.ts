@@ -16,6 +16,7 @@ import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey
 import type { RequestOwnership } from "@voltis/modules/Database/Orm/Types/RequestOwnership";
 import type { StagingClassification } from "@voltis/modules/Database/Orm/Types/StagingClassification";
 import type { TrackedObjectEntry } from "@voltis/modules/Database/Orm/Types/TrackedObjectEntry";
+import { HandedOutDate } from "@voltis/modules/Database/Orm/UnitOfWork/HandedOutDate";
 import { IdentityMap } from "@voltis/modules/Database/Orm/UnitOfWork/IdentityMap";
 import { ManagedCellReader } from "@voltis/modules/Database/Orm/UnitOfWork/ManagedCellReader";
 import { OwnedCollectionAccess } from "@voltis/modules/Database/Orm/UnitOfWork/OwnedCollectionAccess";
@@ -80,7 +81,8 @@ type InspectionHook = (depth: number, options: object, inspect: (value: unknown,
  * with `RequestOwnedObjectError`. So an object one request put in a
  * singleton or a cache yields nothing to another request, and nothing
  * once its own request has ended. What is read off such an object is
- * owned the same way or copied, and a value stored on it is copied in,
+ * owned the same way, or copied — a date as a copy whose setters write
+ * through to the object's own — and a value stored on it is copied in,
  * a row or an entity aside, which keeps its identity, so the object
  * shares no mutable value with code another request can reach; an
  * entity's `#private` fields take no trap, and are the one exception.
@@ -353,7 +355,7 @@ export class UnitOfWorkState
                 object,
                 proxy,
                 () => this.requireUsableHere(target),
-                (value) => this.handOut(value),
+                (value) => this.handOut(value, target),
                 (value) => UnitOfWorkState.copyIn(value)
             ));
         }
@@ -375,18 +377,20 @@ export class UnitOfWorkState
     }
 
     /**
-     * A value read off an owned object, as the calling code may hold it,
-     * so nothing mutable leaves the request unowned: a plain object or an
-     * array — a jsonb document, a list cell, an entity's collection — is
-     * handed out owned by this request, at any depth, so it refuses any
-     * other request as its owner does and keeps taking edits in its own,
-     * and so is a `Map` or a `Set`, whose methods check the calling code on
-     * each call; bytes and a `Date` are copied, since a proxy cannot stand
-     * in for a typed array or a date, so either changes only by assigning
-     * a new value. An object already owned, a primitive and any other
-     * instance — a value object, a temporal value — come back as they are.
+     * A value read off the owned object behind `holderTarget`, as the
+     * calling code may hold it, so nothing mutable leaves the request
+     * unowned: a plain object or an array — a jsonb document, a list
+     * cell, an entity's collection — is handed out owned by this request,
+     * at any depth, so it refuses any other request as its owner does and
+     * keeps taking edits in its own, and so is a `Map` or a `Set`, whose
+     * methods check the calling code on each call. A proxy cannot stand
+     * in for a typed array or a date, so bytes are copied, and change
+     * only by assigning a new value, and a `Date` is copied with setters
+     * that write through to the held date (`handOutDate()`). An object
+     * already owned, a primitive and any other instance — a value object,
+     * a temporal value — come back as they are.
      */
-    private handOut(value: unknown): unknown
+    private handOut(value: unknown, holderTarget: object): unknown
     {
         if (typeof value !== "object" || value === null || UnitOfWorkState.OWNERS.has(value))
         {
@@ -405,7 +409,7 @@ export class UnitOfWorkState
 
         if (value instanceof Date)
         {
-            return OwnedValueCopier.copyOfDate(value);
+            return this.handOutDate(value, holderTarget);
         }
 
         const prototype: unknown = Object.getPrototypeOf(value);
@@ -416,6 +420,35 @@ export class UnitOfWorkState
         }
 
         return value;
+    }
+
+    /**
+     * A date the owned object behind `holderTarget` holds, handed out as a
+     * real `Date` whose setters write through to it once the calling code
+     * may use the object, as any write to the object requires, and refuse
+     * as the object would otherwise. The object is held weakly, only to be
+     * named by a refusal, so a date kept once its request has ended keeps
+     * alive the date it writes to, and nothing else of the object.
+     */
+    private handOutDate(heldDate: Date, holderTarget: object): Date
+    {
+        const holderTargetReference = new WeakRef(holderTarget);
+
+        return HandedOutDate.of(heldDate, () =>
+        {
+            const refusalReason = this.ownershipRefusalReason();
+
+            if (refusalReason === null)
+            {
+                return;
+            }
+
+            const heldTarget = holderTargetReference.deref();
+
+            throw heldTarget === undefined
+                ? new RequestOwnedObjectError(refusalReason, null, null)
+                : this.ownershipRefusal(refusalReason, this.recordForTarget(heldTarget));
+        });
     }
 
     /**
@@ -712,7 +745,7 @@ export class UnitOfWorkState
     {
         const requireUsableHere = (target: object): void => this.requireUsableHere(target);
         const isUsableHere = (): boolean => this.ownershipRefusalReason() === null;
-        const handOut = (value: unknown): unknown => this.handOut(value);
+        const handOut = (value: unknown, holderTarget: object): unknown => this.handOut(value, holderTarget);
         const takeIn = (value: unknown): unknown => UnitOfWorkState.copyIn(value);
         const ownedObjectOf = (target: object): object => this.recordForTarget(target).ownedObject;
         const collectionAccessOf = (target: object): OwnedCollectionAccess | undefined => this.collectionAccessByTarget.get(target);
@@ -746,7 +779,7 @@ export class UnitOfWorkState
                 const collectionAccess = collectionAccessOf(target);
 
                 return collectionAccess === undefined
-                    ? handOut(Reflect.get(ownedObjectOf(target), property, receiver))
+                    ? handOut(Reflect.get(ownedObjectOf(target), property, receiver), target)
                     : collectionAccess.memberNamed(property);
             },
             set: function(target, property, value, receiver)
@@ -792,7 +825,7 @@ export class UnitOfWorkState
 
                 const descriptor = Reflect.getOwnPropertyDescriptor(ownedObjectOf(target), property);
 
-                return descriptor !== undefined && "value" in descriptor ? { ...descriptor, value: handOut(descriptor.value) } : descriptor;
+                return descriptor !== undefined && "value" in descriptor ? { ...descriptor, value: handOut(descriptor.value, target) } : descriptor;
             },
             setPrototypeOf: function(target, prototype)
             {
