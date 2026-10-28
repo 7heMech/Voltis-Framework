@@ -82,7 +82,7 @@ This page is written for the client that consumes the envelope — a Vue 3 singl
 - **Every key is always present.** A missing key is never a signal; `null` is. A client can destructure the envelope without defaults.
 - **The links are complete URLs** — the origin the client reached the app at, the forwarded prefix behind a proxy, and the request's own filters and size, with the page parameter written over them. Follow them as they are.
 - **`meta` says what the page knows.** A route that does not ask for a total sends `total: null` and `lastPage: null` rather than a guess, and a client renders "page 3" instead of "page 3 of ?".
-- **The rows are whatever the route shaped.** `through()` maps rows into a resource on the server; the envelope around them does not change.
+- **The rows are whatever the route shaped.** A resource's `page()` (`UserResource.page(page)`) or a `through()` mapper shapes the rows on the server; the envelope around them does not change.
 
 What a client should **not** do is build a page URL: the parameter names may be renamed per route, the size ceiling is the server's, and a cursor is bound to one query. `links` carry everything a walk needs.
 
@@ -164,6 +164,7 @@ A `422` is a request the client can correct — a size past the ceiling, a page 
 
 - [Paginating requests](./paginating-requests.md) — the request contract behind the envelope: parameters, per-call options, and the `422` / `400` translation.
 - [Page objects](./page-objects.md) — the classes that serialise to these shapes, and the facts they derive.
+- [Resources](../core-concepts/http/resources.md) — `page()`, which shapes a page's rows and leaves this envelope as it is.
 - [Links and URLs](./links-and-urls.md) — how the `links` are built, and what a route can add to them.
 - [Content negotiation](../core-concepts/http/content-negotiation.md#wantsjson-the-json-or-html-decision) — why the client's `Accept` header decides whether an error is JSON or an HTML page.
 - [Exception handling — JSON response envelope](../core-concepts/exception-handling.md#json-response-envelope) — the shape of every framework-rendered error.

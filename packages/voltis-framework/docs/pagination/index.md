@@ -8,7 +8,7 @@ The query builder does the walking, and everything that touches SQL or a cursor'
 
 ## At a glance
 
-- **Two forms on the builder.** `paginate({ size })` and `paginateByOffset({ page, size })` take their options and hand back a `Page` or an `OffsetPage`. `paginate(context.request)` and `paginateByOffset(context.request)` read the request instead and hand back a `LinkedPage` or a `LinkedOffsetPage` — the same page plus the links to the pages around it. See [Paginating requests](./paginating-requests.md).
+- **Two forms on the builder.** `paginate({ size })` and `paginateByOffset({ page, size })` take their options and hand back a `Page` or an `OffsetPage`. `paginate(context.request)` and `paginateByOffset(context.request)` read the request instead and hand back a `LinkedPage` or a `LinkedOffsetPage` — the same page plus the links to the pages around it. See [Paginating requests](./paginating-requests.md). A repository's queries paginate through the same terminals, in both forms, with the objects the repository hands out as the rows: see [Table repositories](../database/orm/table-repositories.md).
 - **One envelope.** `context.response.json(page)` writes `{ data, meta, links }` with every key always present and every absence `null` — built for a Vue 3 single-page app, or any client, to consume without a schema of its own. See [The JSON envelope](./json-envelope.md).
 - **One request contract**, validated the framework's way: a bad `?size=` or `?page=` is the ordinary `422` with the rule messages, a cursor the codec refuses is a `400` with the code `invalid_cursor`, and none of it needs a handler. See [Paginating requests — What the request is refused for](./paginating-requests.md#what-the-request-is-refused-for).
 - **Links that match how the client reached the page** — the request's own origin, forwarded prefix and filters, with the page parameters written over them. `url(n)` and `urlRange()` name any numbered page. See [Links and URLs](./links-and-urls.md).
@@ -76,8 +76,12 @@ No request in hand — a console command, a job, a service? The options forms ta
 5. [Configuration](./configuration.md) — `config/pagination.ts` and what boot validates.
 6. [Errors](./errors.md) — the `PaginationError` family and `InvalidCursorException`.
 
-## See also
+---
+
+## Related
 
 - [Query builder — Pagination](../database/query-builder/pagination.md) — the walk itself: ordering into a keyset, cursor protection and shape binding, the offset window and its costs, and the options forms' refusals.
 - [Query builder — Chunking](../database/query-builder/chunking.md) — `chunk()`, the keyset walk that feeds a background job rather than a client.
+- [Table repositories](../database/orm/table-repositories.md) — `paginate()` and `paginateByOffset()` on a repository's queries, whose pages hold its rows.
+- [Resources](../core-concepts/http/resources.md) — `UserResource.page(page)`, which shapes a page's rows and keeps its envelope.
 - [Database — Errors](../database/errors.md) — `InvalidCursorError` and `CursorDirectionError`, the two cursor refusals the request forms translate.
