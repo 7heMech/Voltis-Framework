@@ -1,8 +1,8 @@
 # Declaring tables
 
-A table declaration is the query builder's source of truth: `table()` turns a plain object of column builders into a **table reference** — one typed column per property (`users.email`), the `$`-prefixed metadata beside them, and the row shapes every read and write is typed against. Everything the builder knows about your schema comes from these declarations; nothing is read from the database.
+A table declaration is the source of truth for the query builder and the [ORM](../orm/index.md): `table()` turns a plain object of column builders into a **table reference** — one typed column per property (`users.email`), the `$`-prefixed metadata beside them, and the row shapes every read and write is typed against. Everything the builder and the repositories know about your schema comes from these declarations; nothing is read from the database.
 
-Every declaration check runs inside `table()`, the column builders and the constraint helpers themselves — at module load, so a wrong declaration fails at boot, never at the first query.
+Every declaration check runs inside `table()`, the column builders and the constraint helpers themselves — at module load, so a wrong declaration fails at boot, never at the first query. A repository's own declarations over a table are checked later rather than at import: its owned parts and duplicate translations, including whether the foreign keys and unique keys they name are declared here, the first time the repository reads, stages or writes, and each relation's foreign keys the first time a read, a load or a filter asks for that relation ([Table repositories](../orm/table-repositories.md), [Relations](../orm/relations.md)).
 
 ---
 
@@ -27,13 +27,13 @@ What to verify against the database for every declared table, since the declarat
 - table and column comments;
 - an encrypted column stored as `text`.
 
-Migrations are coming: a later release will render DDL from the declarations and add migrations that apply it ([Schema — coming later](./index.md#coming-later)). Until then, the declaration is the checklist. Where the declarations live and how a table file is scaffolded is on [Schema files](./schema-files.md), and what the validation command checks on [Validating schemas](./validating-schemas.md); how the declared tables, their rows and the domain model relate is on [Modules — domain model, rows and tables](../../core-concepts/modules.md#domain-model-rows-and-tables).
+Migrations are coming: a later release will render DDL from the declarations and add migrations that apply it ([Schema — coming later](./index.md#coming-later)). Until then, the declaration is the checklist. Where the declarations live and how a table file is scaffolded is on [Schema files](./schema-files.md), and what the validation command checks on [Validating schemas](./validating-schemas.md); how the declared tables, their rows and the domain model relate is on [The domain model — rows and tables](../../core-concepts/domain-model.md#the-domain-model-rows-and-tables). A repository over a table — tier 1, handing out its rows, or tier 2, mapping them to aggregate roots — reads the same declaration; the [ORM](../orm/index.md) owns that side.
 
 ---
 
 ## Declaring a table
 
-`table(name, columns, options?)` takes the table name, an object mapping **property names** to column builders, and an optional settings object. The canonical tables used throughout these pages and the query builder's, one file per table as [Schema files](./schema-files.md) describes — `users` imports `teams` from its file to reference it:
+`table(name, columns, options?)` takes the table name, an object mapping **property names** to column builders, and an optional object of table options. The canonical tables used throughout these pages and the query builder's, one file per table as [Schema files](./schema-files.md) describes — `users` imports `teams` from its file to reference it:
 
 ```typescript
 // modules/Accounts/Infrastructure/Persistence/Schema/TeamsTable.ts
@@ -81,19 +81,21 @@ What the declaration gives you:
 
 `teams.parentId` references the table's own key, so its thunk carries a `ReferencedColumn` return type. `users.teamId` points at another table and needs none. [Keys and relations](./keys-and-relations.md#a-foreign-key-to-the-tables-own-key) explains why, and `users.email` is a `unique()` column the upserts in [Upserts and merge](../query-builder/upserts-and-merge.md) conflict on.
 
-The settings object (its type is not exported — write it as a literal):
+The table options (their type is not exported — write them as a literal):
 
-| Setting | Meaning |
+| Option | Meaning |
 |---|---|
 | `schema` | Schema qualification — `table('users', { … }, { schema: 'tenant' })` emits `"tenant"."users"`. It is an option, never parsed out of the name: `table('tenant.users', …)` declares a table whose name contains a dot. The schema also becomes part of an encrypted column's default purpose — see [Encrypted columns](../query-builder/encrypted-columns.md#the-purpose-contract). |
 | `columnNaming` | The property-to-column naming rule — [Column naming](#column-naming). Omitted ≡ `ColumnNaming.SnakeCase`. |
 | `primaryKey` | A composite primary key — [Keys and relations — primary keys](./keys-and-relations.md#primary-keys). |
-| `softDeletes` | Soft deletes: query-builder and repository reads hide the rows it marks retired — [Column types — the timestamp helpers](./columns.md#the-timestamp-helpers). `true` means the `deletedAt` column `softDeletes()` declares; a string names a nullable `timestamptz` column declared another way. |
-| `timestamps` | Repository commits and query-builder writes stamp the creation and update times — [Writing — Timestamps and versions](../query-builder/writing.md#timestamps-and-versions). `true` means the `createdAt` and `updatedAt` columns `timestamps()` declares; `{ createdAt: 'publishedAt', updatedAt: 'editedAt' }` names two `timestamptz` columns declared another way. |
-| `versionColumn` | Optimistic locking: every repository and query-builder UPDATE moves the version on by one, and a repository's save requires the version it loaded. `true` means a column named `version`; a string names one declared another way. The column is a NOT NULL integer outside the primary key that the database fills when an INSERT leaves it out — a default such as `integer().default(1)`, an identity by default, or `serial()`. |
+| `softDeletes` | Soft deletes: query-builder reads, repository reads and relation loads hide the rows it marks retired, and a repository's `remove()` retires a row rather than deleting it — [Column types — the timestamp helpers](./columns.md#the-timestamp-helpers), [Query builder — Soft deletes](../query-builder/soft-deletes.md) and [ORM — Soft deletes](../orm/soft-deletes.md). A query-builder write's target runs as written. `true` means the `deletedAt` column `softDeletes()` declares; a string names a nullable `timestamptz` column declared another way. |
+| `timestamps` | Repository commits and query-builder writes stamp the creation and update times — [Writing — Timestamps and versions](../query-builder/writing.md#timestamps-and-versions) and [ORM — Timestamps](../orm/timestamps.md). `true` means the `createdAt` and `updatedAt` columns `timestamps()` declares; `{ createdAt: 'publishedAt', updatedAt: 'editedAt' }` names two `timestamptz` columns declared another way, neither of them generated. |
+| `versionColumn` | Optimistic locking: every UPDATE a repository commit or the query builder sends moves the version on by one, except a query-builder write that sets the version itself or says `withoutVersioning()`, and a commit's UPDATE of an object it saves or restores requires the version the request holds for it: the one it was loaded with, or the one a commit in the request moved it to — [Writing — Timestamps and versions](../query-builder/writing.md#timestamps-and-versions) and [ORM — Optimistic locking](../orm/optimistic-locking.md). `true` means a column named `version`; a string names one declared another way. The column is a NOT NULL `smallint()`, `integer()`, `bigint()`, `serial()` or `bigserial()` outside the primary key, not generated, that the database fills when an INSERT leaves it out — a default such as `integer().default(1)`, an identity by default, or the sequence behind `serial()` / `bigserial()`. |
 | `comment` | The table comment, recorded. |
-| `connection` | The connection the table is declared on. The query builder does not route by it — addressing a connection stays `db(name)` — but the [database validation rules](../../validation/database-rules.md#where-the-check-runs) read it to choose the connection their checks run on. |
+| `connection` | The connection the table is declared on. The query builder does not route by it — addressing a connection stays `db(name)` — but repositories and their commits do: a repository reads and writes the table on that connection, and a commit writes the table's staged objects there ([The unit of work](../orm/unit-of-work.md)). Omitted, they use the default connection. A commit writes through one connection, so a commit with writes for tables on more than one connection is refused with [`CommitSpansConnectionsError`](../errors.md#commitspansconnectionserror), before any SQL. The [database validation rules](../../validation/database-rules.md#where-the-check-runs) read it too, to choose the connection their checks run on. |
 | `indexes`, `uniques`, `checks`, `foreignKeys` | Callbacks receiving a reference to the table being declared and returning table-level declarations — [Constraints and indexes](./constraints-and-indexes.md#table-level-declarations), and for `foreignKeys` [Keys and relations — composite foreign keys](./keys-and-relations.md#composite-foreign-keys). |
+
+The types check the `true` forms: `softDeletes: true` on a table that declares no `deletedAt`, `timestamps: true` without both `createdAt` and `updatedAt`, `versionColumn: true` without a `version` column, and a `timestamps` object with a key beside `createdAt` and `updatedAt` are compile errors. A string or an object form names any declared property, so whether its column has the right type, nullability or default is checked when `table()` runs, as a `SchemaDefinitionError` listed under [Checks inside `table()`](#checks-inside-table).
 
 ---
 
@@ -101,7 +103,7 @@ The settings object (its type is not exported — write it as a literal):
 
 You write property names in code; the builder resolves each to a column name once, at declaration, and records it. Rows always carry **property** names — the column name appears only in the emitted SQL.
 
-The rule is `ColumnNaming.SnakeCase` unless the `columnNaming` setting says otherwise:
+The rule is `ColumnNaming.SnakeCase` unless the `columnNaming` option says otherwise:
 
 | Property | Column under `SnakeCase` |
 |---|---|
@@ -156,13 +158,26 @@ type UserRow = InferRow<typeof users>;          // ≡ typeof users.$row
 type NewUser = InferInsert<typeof users>;       // ≡ typeof users.$insert
 type UserPatch = InferUpdate<typeof users>;     // ≡ typeof users.$update
 
-// For one table, `typeof users` is the same type. A function that takes
-// any declared table or alias places no requirement on the column map:
+// A function that takes any declared table or alias places no
+// requirement on the column map:
 function describeTable(reference: TableReference<string, {}>): string
 {
     return `${reference.$name} as ${reference.$alias} (${reference.$columns.length} columns)`;
 }
 ```
+
+### The table's type marks
+
+`typeof users` is more than `TableReference<'users', …>`: `table()` also marks the type for the options it was declared with and without, and the ORM and the builder read the marks to decide what compiles. A mark exists only in the types — no value carries it at runtime, as with `$row`:
+
+- **A table declared without `softDeletes`** is marked as one whose rows are never retired, so a `belongsTo()` to it over a NOT NULL foreign key is typed as the related row, without `| null`, and `restore()` and `onlyTrashed()` on its repository, and `onlyTrashed()` on its repository query, are compile errors.
+- **A table declared without `timestamps`** is marked as one nothing stamps, so `withTimestamps()` on an update of it is a compile error.
+- **A table declared without `versionColumn`** is marked as one whose rows hold no version, so `versionOf()` and `expectVersion()` on its repository are compile errors.
+- **A table declared with the `primaryKey` option** is marked with its key's property names, so a repository's finders take that key as they take one flagged with `.primaryKey()`.
+
+The marks appear in hovers and type errors as `$`-prefixed members — `$noSoftDeletes`, `$noTimestamps`, `$noVersionColumn` and `$declaredPrimaryKey` — and their types are not exported. `alias()` keeps every mark its table carries, an alias of an alias included.
+
+Annotate with `typeof users`, never with a hand-written `TableReference<…>`: that type carries no marks, so it reads every table as one that may have each option. A `belongsTo()` to it is typed `| null`, and an update's `withTimestamps()` and a repository's `versionOf()`, `expectVersion()`, `restore()` and `onlyTrashed()` — its query's `onlyTrashed()` too — compile, then refuse at runtime with `QueryBuildError` on a table that lacks the option. `TableReference<string, {}>`, as above, is for code that takes any table and reads only what every table has.
 
 ### `$column(name)`
 
@@ -233,7 +248,8 @@ type UserPatch = typeof users.$update;
 These rules follow from the shapes:
 
 - **`undefined` is never a value.** Absence is expressed by omitting the key. `{ name: undefined }` is refused at the `values()` / `set()` call with a `QueryBuildError` (`values() sets 'name' to undefined — undefined is never a value: omit the key to leave the column to its default, or bind null`), so a missing variable or a mistyped property fails at the call rather than binding as `NULL`. An app that turns on `exactOptionalPropertyTypes` gets a type error against `$insert` and `$update` as well; the app template leaves that option off, so the refusal at the call is the guard. A nullable column's cell admits `null`, never `undefined`.
-- **A `default()` is applied by the database, never client-side.** The declaration records it and makes the key optional; when a row omits the column, the server fills it in. A `references(() => other.column, options)` is likewise recorded only — the builder enforces nothing on its account, and `schema:validate` checks the target against the other declarations ([Keys and relations — what a foreign key may reference](./keys-and-relations.md#what-a-foreign-key-may-reference)).
+- **A `default()` is applied by the database.** The declaration records it and makes the key optional; when a row omits the column, the server fills it in — unless the framework writes the column itself. It does for the times a table's `timestamps` option names, which its writes stamp ([Writing — Timestamps and versions](../query-builder/writing.md#timestamps-and-versions)), and for a table repository's new-row key: `make()` gives a one-column `uuid` primary key that carries a default — `uuidPrimaryKey()` — a UUIDv7 made in the app when the values leave it out, whatever the default declares, so the row has its key before it is committed ([Table repositories](../orm/table-repositories.md)).
+- **A `references(() => other.column, options)` emits no constraint and enforces nothing.** The builder never joins on it or checks a value against it, and `schema:validate` checks its target against the other declarations ([Keys and relations — what a foreign key may reference](./keys-and-relations.md#what-a-foreign-key-may-reference)). The ORM reads it: relations find the columns they match rows by from the declared foreign keys, a commit orders its writes by them, and an owned part's `via` column needs one to its owner ([Keys and relations — foreign keys](./keys-and-relations.md#foreign-keys)).
 
 Declare a JSON column's shape (`jsonb<UserSettings>()`) as a `type` alias, as the canonical block does — the form the module's row types use everywhere; see [Typing your rows](../values-and-types.md#typing-your-rows) for why an `interface` cannot stand as a row type on the raw verbs.
 
@@ -328,7 +344,7 @@ The error carries `tableName` and `columnName`. A column builder (`enumType()`, 
 | Refused | Message |
 |---|---|
 | An empty table name, or one containing NUL | `a table name must be a non-empty identifier without NUL characters` |
-| An empty `schema` setting, or one containing NUL | `a schema name must be a non-empty identifier without NUL characters` |
+| An empty `schema` option, or one containing NUL | `a schema name must be a non-empty identifier without NUL characters` |
 | A table declaring no columns — `table('x', {})` | `a table needs at least one column — a select over it would have nothing to project` |
 | An empty property name, or one containing NUL | `a column property must be a non-empty name without NUL characters` |
 | A table named `__proto__` | `a table name cannot be '__proto__' — as a row key it would set the prototype, not a property` |
@@ -349,11 +365,11 @@ The error carries `tableName` and `columnName`. A column builder (`enumType()`, 
 | `versionColumn: true` with no `version` column | `the versionColumn setting is true, which means a column named version, and none is declared; declare version: integer().default(1), or name the column that versions each row` |
 | A `versionColumn` name that is not a declared column | `the versionColumn setting names 'revision', which is not a declared column` |
 | A version column that cannot hold the version | `the versionColumn 'version' is nullable, and a version must hold a number on every row; declare the version as a NOT NULL integer with a default, such as integer().default(1)` — the reason is one of `is nullable, …`, `is a text, and a version counts in an integer`, `is part of the primary key, which never changes, and every UPDATE moves the version`, `is generated, so the database computes it, and every UPDATE writes the version`, and `has no default, and an INSERT leaves the version to the database` |
-| One column named for two of the `softDeletes`, `timestamps` and `versionColumn` settings | `the column 'deletedAt' is named for two jobs among the softDeletes, timestamps and versionColumn settings, and each needs a column of its own` |
+| One column named for two of the `softDeletes`, `timestamps` and `versionColumn` options | `the column 'deletedAt' is named for two jobs among the softDeletes, timestamps and versionColumn settings, and each needs a column of its own` |
 | A `softDeletes`, `timestamps` or `versionColumn` value of another shape — `false`, `null`, a `timestamps` object with a key beside `createdAt` and `updatedAt` — which a cast or plain JavaScript can pass | `the timestamps setting takes true, for the createdAt and updatedAt columns timestamps() declares, or an object with exactly the keys createdAt and updatedAt, each the property name of a declared column`; the other two read alike, and none echoes the value |
-| An empty `comment` setting, or one containing NUL | `a table comment must be non-empty without NUL characters` |
-| An empty `connection` setting, or one containing NUL | `a connection name must be a non-empty identifier without NUL characters` |
-| A constraint setting that is not a function — `indexes: [index(users.email)]` | `the indexes callback of 'users' must be a function — received object` |
+| An empty `comment` option, or one containing NUL | `a table comment must be non-empty without NUL characters` |
+| An empty `connection` option, or one containing NUL | `a connection name must be a non-empty identifier without NUL characters` |
+| A constraint option that is not a function — `indexes: [index(users.email)]` | `the indexes callback of 'users' must be a function — received object` |
 | A constraint callback returning something other than an array | `the indexes callback of 'users' must return an array` |
 | A constraint callback returning the wrong declaration | `the indexes callback of 'users' must return index() declarations — item 2 is not one`; a `foreignKey(...)` without its `.references()`: `the foreignKeys callback of 'users' must return foreignKey(...).references(...) declarations — item 1 has no references()` |
 | A constraint or index using another table's column, or an alias's | `the indexes callback of 'users' may only use its own columns — item 2 references 'teams'` |
@@ -441,7 +457,7 @@ The reference entry for the class, with its `code`, is on [Errors](../errors.md#
 
 - **No DDL is emitted.** `table()` describes a table that must already exist; nothing here creates or alters it — a declared index or constraint is recorded, never created ([The database must match the declaration](#the-database-must-match-the-declaration)).
 - **The declaration is trusted, never verified.** Nothing compares it with the database's catalogue — not at boot, not at query time. A type that needs an extension (`vector`, `citext`) needs that extension installed.
-- **A vector's dimension count is checked in both directions.** A bound vector is checked against the declared dimension count before it reaches the wire, as a `QueryBuildError` — `a vector comparand must have 3 dimensions to match the column — received 2` — and a vector cell read back is checked against it too, failing the read with `UnrepresentableNumericValueError` when the stored width disagrees. Beyond it, an encrypted column checks its plaintext's kind at the call, and the declared decodes check the text they read; no other value is checked against its declaration.
+- **A vector's dimension count is checked in both directions.** A bound vector is checked against the declared dimension count before it reaches the wire, as a `QueryBuildError` — `a vector comparand must have 3 dimensions to match the column — received 2` — and a vector cell read back is checked against it too, failing the read with `UnrepresentableNumericValueError` when the stored width disagrees. Beyond it, an encrypted column checks its plaintext's kind at the call, the declared decodes check the text they read, the [database validation rules](../../validation/database-rules.md) check a value against their column's SQL type before their query runs, and a repository's key finders judge each scalar key cell against an integer, `uuid` or text key column, answering a key the server could not read as not found, with nothing sent for it ([Table repositories](../orm/table-repositories.md)); no other value is checked against its declaration.
 - **A mismatch surfaces later, or not at all.** A table or column the database does not have is the server's error at run time ([`QueryExecutionError`](../errors.md#queryexecutionerror)). A column declared under the wrong type is not detected: the cell arrives as whatever the driver parsed it as, under a row type that says otherwise. Only the declared decodes — `asNumber()`, `asBigInt()` and a vector's parse — fail loud, with `UnrepresentableNumericValueError`, when the text they receive is not what they expect; and an `.encrypted()` declaration over a column whose cells are not tokens of its purpose fails the read with `ColumnDecryptionError`.
 
 ---
@@ -457,4 +473,5 @@ The reference entry for the class, with its `code`, is on [Errors](../errors.md#
 - [Reading](../query-builder/reading.md) — `from()`, what comes back, joins over an alias, and how `select()` expands a table or a column set.
 - [Encrypted columns](../query-builder/encrypted-columns.md) — `.encrypted()`, the refusals it adds at declaration, and the purpose derived from the table and schema names.
 - [Values and types — Typing your rows](../values-and-types.md#typing-your-rows) — the cell type behind every column and the `type`-alias rule for row shapes.
+- [Table repositories](../orm/table-repositories.md) — a repository over a declared table: its finders, `make()` and the staging verbs, typed by the shapes and marks on this page.
 - [Errors — `SchemaDefinitionError`](../errors.md#schemadefinitionerror) — the reference entry, its `code`, and the rest of the builder's error family.

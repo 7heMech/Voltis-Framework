@@ -1,12 +1,12 @@
 # Keys and relations
 
-A declaration records the **primary key** and the **foreign keys** — the facts every keyset walk and every reference stands on. Neither is emitted as DDL: both are checked at declaration ([Declaring tables — declaration checks](./declaring-tables.md#declaration-checks)), `schema:validate` resolves each foreign key's target against the other declarations ([Validating schemas](./validating-schemas.md)), and nothing compares key types or checks the database.
+A declaration records the **primary key** and the **foreign keys** — the facts every keyset walk and every reference stands on, and the ones the [ORM](../orm/index.md) works by: a repository finds, tracks and writes rows by their primary key, and its relations follow the foreign keys. Neither is emitted as DDL: both are checked at declaration ([Declaring tables — declaration checks](./declaring-tables.md#declaration-checks)), `schema:validate` resolves each foreign key's target against the other declarations ([Validating schemas](./validating-schemas.md)), and nothing compares key types or checks the database.
 
 ---
 
 ## Primary keys
 
-Declare the key either on one column or through the `primaryKey` setting — never both:
+Declare the key either on one column or through the `primaryKey` option — never both:
 
 ```typescript
 // Illustrative — assumes the users and teams tables from Declaring tables
@@ -21,7 +21,7 @@ export const notes = table('notes', {
     body: text(),
 });
 
-// A composite key, in the order given. The setting is typed to the
+// A composite key, in the order given. The option is typed to the
 // declared property names, so an unknown name is a type error first.
 export const teamRoles = table('team_roles', {
     userId: foreignId(() => users.id),
@@ -30,13 +30,13 @@ export const teamRoles = table('team_roles', {
 }, { primaryKey: ['userId', 'teamId'] });
 ```
 
-Several columns flagged `.primaryKey()` also form a composite key, in declaration order. A table declaring neither form has an empty `$primaryKey` — the builder never guesses one.
+Several columns flagged `.primaryKey()` also form a composite key, in declaration order. A table declaring neither form has an empty `$primaryKey` — the builder never guesses one. The query builder reads such a table as it reads any other, but the ORM finds, tracks and writes rows by their key, so a repository over it is refused with [`RepositoryDefinitionError`](../errors.md#repositorydefinitionerror) the first time it reads, stages or writes, before any SQL, and a relation to it the first time a read, a load or a filter asks for the relation. The repository's `make()` reads no key, so it is not refused; staging the row it builds is.
 
-Refused at declaration: the key declared both ways, `primaryKey: []`, an entry of the `primaryKey` setting that is not a declared column, and a column named twice — messages under [Declaring tables — checks inside `table()`](./declaring-tables.md#checks-inside-table).
+Refused at declaration: the key declared both ways, `primaryKey: []`, an entry of the `primaryKey` option that is not a declared column, and a column named twice — messages under [Declaring tables — checks inside `table()`](./declaring-tables.md#checks-inside-table).
 
 ### Keys are 64-bit by default
 
-`idPrimaryKey()` is the key for a new table, and it is what [`create:table`](./schema-files.md#createtable) scaffolds: a `bigint` identity the database generates, read back as a `number`. `uuidPrimaryKey()` is the other key helper — a `uuid` the database fills with `uuidv7()` when an insert omits it, scaffolded by `create:table --uuid`, and referenced by a `uuid()` column. A column that holds another table's key has that key's type, so it is `foreignId(() => teams.id)` beside an `idPrimaryKey()` — see [A foreign key has its key's type](#a-foreign-key-has-its-keys-type).
+`idPrimaryKey()` is the key for a new table, and it is what [`create:table`](./schema-files.md#createtable) scaffolds: a `bigint` identity the database generates, read back as a `number`. `uuidPrimaryKey()` is the other key helper — a `uuid` the database fills with `uuidv7()` when an insert omits it, scaffolded by `create:table --uuid`, and referenced by a `uuid()` column. A table repository's `make()` fills it in the app instead when the values leave it out, with a UUIDv7 of its own, so a new row has its key before it is committed ([Table repositories](../orm/table-repositories.md)). A column that holds another table's key has that key's type, so it is `foreignId(() => teams.id)` beside an `idPrimaryKey()` — see [A foreign key has its key's type](#a-foreign-key-has-its-keys-type).
 
 `serial()` and `integer()` are 32-bit and stop at 2,147,483,647: declare them only to match an existing table that is already keyed that way.
 
@@ -53,7 +53,7 @@ The helpers wrap the conventional key declarations. Each hands back a fresh decl
 | Helper | Declares | Cell | In an insert |
 |---|---|---|---|
 | `idPrimaryKey(columnName?)` | `bigint().asNumber().identity().primaryKey()` | `number` | no key — the database generates it |
-| `uuidPrimaryKey(columnName?)` | `uuid().default(uuidv7()).primaryKey()` | `string` | optional — `uuidv7()` fills it when omitted |
+| `uuidPrimaryKey(columnName?)` | `uuid().default(uuidv7()).primaryKey()` | `string` | optional — `uuidv7()` fills it when omitted, or a table repository's `make()` does in the app |
 | `foreignId(() => other.id, columnName?)` or `foreignId(() => other.id, options, columnName?)` | `bigint().asNumber().references(target, options)` | `number` | required — chain `.nullable()` for an optional relation |
 
 `foreignId()` is the column that matches an `idPrimaryKey()`. Its second argument is either the column name or the [reference options](#actions-and-deferrability), with the column name after them:
@@ -79,7 +79,13 @@ export const projects = table('projects', {
 
 `references(() => other.column, options?)` records a single-column foreign key on any column, and `foreignId()` is its 64-bit shorthand. The constraint is named `<table>_<column>_fkey`, from the bare table name and the SQL column name — `projects_team_id_fkey` above. The target is a thunk, stored uncalled, so two tables that reference each other declare cleanly in either order.
 
-The reference is **recorded only**: no join is inferred from it, no constraint is emitted, and nothing is enforced on its account — the database carries the real constraint. An encrypted column carries no reference: ciphertext is random per write, so a foreign key over it matches nothing, and it is refused at declaration in either chain order ([Encrypted columns](../query-builder/encrypted-columns.md#what-is-refused-and-why)).
+No constraint is emitted from the reference and nothing is enforced on its account — the database carries the real constraint — and the query builder infers no JOIN from it. The ORM does read it:
+
+- **Relations** find the columns they match rows by from the declared foreign keys ([Relations over foreign keys](#relations-over-foreign-keys), below).
+- **A commit orders its writes** by the foreign keys among the tables it writes: a referenced table's INSERTs before those of the tables that reference it, and DELETEs the other way round. A key declared `deferrable: 'initially deferred'` is checked at COMMIT, so it orders nothing ([The unit of work](../orm/unit-of-work.md)).
+- **An owned part's `via` column** must be NOT NULL and carry a one-column foreign key to its owner's key, not declared initially deferred, since that key is what orders the part's writes after its owner's ([Aggregate repositories](../orm/aggregate-repositories.md)).
+
+An encrypted column carries no reference: ciphertext is random per write, so a foreign key over it matches nothing, and it is refused at declaration in either chain order ([Encrypted columns](../query-builder/encrypted-columns.md#what-is-refused-and-why)).
 
 ### Actions and deferrability
 
@@ -221,12 +227,49 @@ A foreign key references a **whole primary key** or a **whole `unique()` constra
 
 ---
 
+## Relations over foreign keys
+
+A table repository declares its relations in a `relations` field, and each relation finds the columns it matches rows by from the foreign keys declared here — no join condition is written by hand. The Blog module's `PostRepository`, over a `posts` table whose `authorId` is a `foreignId(() => users.id)`:
+
+```typescript
+// Illustrative — the relations field of PostRepository, from Table repositories
+public readonly relations = relations(posts, {
+    author: belongsTo(users, posts.authorId),
+    comments: hasMany(comments, {
+        author: belongsTo(users, comments.authorId),
+    }),
+    tags: belongsToMany(tags, postTags),
+});
+```
+
+The object after `comments` declares the related table's own relations, loaded through this one ([Relations — nested relations](../orm/relations.md#nested-relations)).
+
+How each kind finds its key:
+
+- **`belongsTo(target, via)`** follows the foreign key on `via`, a column of the owner's table, to the related table.
+- **`hasOne(target)` and `hasMany(target)`** follow the related table's one foreign key to the owner. When it has several, name the one to follow after the table, `hasMany(comments, comments.postId)`, with any nested relations after it.
+- **`belongsToMany(target, pivot)`** follows the pivot's foreign keys: exactly one to the owner and one to the related table. A pivot joining a table to itself is refused: such a relation is *Not yet implemented*.
+- **Only one-column foreign keys are followed.** A [composite foreign key](#composite-foreign-keys) is still recorded and still orders a commit's writes, but no relation follows it.
+- **The related table needs a primary key**, since the rows a relation loads are tracked by their key.
+
+A relation the declarations cannot support — no foreign key to follow, several with none named, one over several columns — is refused with [`RepositoryDefinitionError`](../errors.md#repositorydefinitionerror), naming the relation and the fix, the first time a read, a load or a filter asks for it. A relation loads with one batched query per relation per level, two for a `belongsToMany()` (its pivot, then the rows it links), and none where no row, owner or pivot, holds a key to match; never a JOIN or a query per row.
+
+**Retired rows.** When the related table has the [`softDeletes` option](./declaring-tables.md#declaring-a-table), every kind of relation leaves its retired rows out, in loads and filters alike, unless the handle asks for them with `withTrashed()`. A `belongsTo()` whose key holds a retired row loads `null`, which is why a `belongsTo()` to such a table is typed `| null`; a pivot's retired rows link nothing.
+
+**Rows the key points at.** A `belongsTo()` whose key points at no row at all — not even a retired one — is refused with [`RelationIntegrityError`](../errors.md#relationintegrityerror) unless the relation is narrowed. Since nothing on the framework's side enforces a reference, the database's own constraint is what keeps such a key from being stored.
+
+Loading, narrowing, named loads, filters and what each load costs are on [Relations](../orm/relations.md).
+
+---
+
 ## Related
 
-- [Declaring tables](./declaring-tables.md) — `table()` and its `primaryKey` setting, and the declaration checks for keys.
+- [Declaring tables](./declaring-tables.md) — `table()` and its `primaryKey` option, and the declaration checks for keys.
 - [Column types](./columns.md) — `bigint()`, `uuid()` and the shared modifiers, `references()` among them.
 - [Constraints and indexes](./constraints-and-indexes.md) — unique constraints, which a foreign key may target, and the table-level callbacks `foreignKeys` belongs to.
 - [Validating schemas](./validating-schemas.md) — how `schema:validate` resolves each foreign key's target, and every finding it reports.
 - [Generated and identity columns](./generated-and-identity-columns.md) — `identity()`, the identity behind `idPrimaryKey()`.
 - [Chunking — what every keyset walk requires](../query-builder/chunking.md#what-every-keyset-walk-requires) — why a walk needs the primary key.
 - [Pagination — ordering into a keyset](../query-builder/pagination.md#ordering-into-a-keyset) — the primary key as the tie-breaker every page is ordered by.
+- [Relations](../orm/relations.md) — declaring and loading the relations that follow these foreign keys, with narrowing, named loads and filters.
+- [Table repositories](../orm/table-repositories.md) — the finders that take a table's primary key, and `make()`'s key for a new row.

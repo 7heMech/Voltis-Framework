@@ -2,7 +2,7 @@
 
 Tables are declared in one place by convention: a module's `Infrastructure/Persistence/Schema/` directory, one **`<Name>Table.ts`** per table, exporting the declaration as a camelCase reference named after the table (`UsersTable.ts` exports `users`). That directory is where `create:table` writes and what `schema:validate` scans.
 
-Nothing binds a declaration to the application at boot. A declaration is imported by the code that queries it, like any other module.
+Nothing binds a declaration to the application at boot. A declaration is imported by the code that uses it, like any other module: a query, or a repository, which names its table in its `table` field ([Table repositories](../orm/table-repositories.md)).
 
 ---
 
@@ -30,7 +30,7 @@ export const subscriptions = table('subscriptions', {
     userId: foreignId(() => users.id),
     plan: planType,
     ...timestamps(),
-});
+}, { timestamps: true });
 ```
 
 The enum travels the same way: `plan: planType` reuses the owner's enum declaration. Declaring the table again in the second module — a second `table('users', …)` — is not a view onto the first but a second declaration of one table, and `schema:validate` reports it as a `duplicate-table` ([Validating schemas — findings](./validating-schemas.md#findings)); an enum declared again with other values is an `enum-conflict`.
@@ -66,6 +66,8 @@ The `name` argument is the table's name, in any casing:
 - **The file** is `<Name>Table.ts`, with the suffix never doubled: `users` and `UsersTable` both write `UsersTable.ts`.
 - **The table name** is the snake-cased name: `CalendarEvents` and `calendar-events` both declare `'calendar_events'`.
 - **The `const`** is the camelCase name, with a leading acronym lowered as one word: `CalendarEvents` exports `calendarEvents`, and `HTTPLog` exports `httpLog` over `'http_log'`.
+
+`create:repository` and `create:resource` take a `--table` option and derive the same file and `const` names from it, so the repository or resource they write imports the declaration `create:table` wrote ([Generators — the `--table` option](../../console/generators.md#the---table-option)).
 
 A name is refused, with nothing written, when its `const` would be a reserved word — `class`, or `NULL`, which lowers to `null` — or one of the identifiers the generated file imports: `table`, `idPrimaryKey`, `uuidPrimaryKey` and `timestamps`:
 
@@ -147,5 +149,6 @@ With `--shared`, the import names `@shared/Infrastructure/Persistence/Schema/<Na
 - [Keys and relations](./keys-and-relations.md) — `idPrimaryKey()`, `uuidPrimaryKey()` and the foreign keys a scaffolded table grows.
 - [Column types — the timestamp helpers](./columns.md#the-timestamp-helpers) — the `timestamps()` pair every generated file spreads.
 - [Generators](../../console/generators.md) — the `create:*` family, its refusals, and writing your own.
+- [Table repositories](../orm/table-repositories.md) — the repository a module writes over a table it declares here.
 - [Serve and production — the two dispatch tiers](../../console/serve-and-production.md#the-two-dispatch-tiers) — the bootless tier both schema commands run on.
-- [Modules — domain model, rows and tables](../../core-concepts/modules.md#domain-model-rows-and-tables) — how the declared tables, their rows and the domain model relate.
+- [The domain model — rows and tables](../../core-concepts/domain-model.md#the-domain-model-rows-and-tables) — how the declared tables, their rows and the domain model relate.
