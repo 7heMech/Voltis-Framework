@@ -89,9 +89,10 @@ export const databaseConfig: DatabaseConfigShape = {
 
     /**
      * The unit of work — what repositories load and stage, and commit()
-     * writes. When an HTTP request or console command ends, it warns about
-     * staged writes that were never committed and, outside production,
-     * about tracked objects that changed but were never staged.
+     * writes. When an HTTP request or console command completes, it warns
+     * about staged writes that were never committed and afterCommit()
+     * callbacks no commit took and, outside production, about tracked
+     * objects that changed but were never staged.
      */
     orm: {
         // Warn when one request or command tracks more objects than this —
@@ -178,8 +179,8 @@ export const databaseConfig: DatabaseConfigShape = {
              *                       holds each connection. null → app.name.
              *   searchPath          Postgres schema resolution order (PATH, but
              *                       for schemas) — only needed beyond public.
-             *   statementTimeoutMs  server-side kill switch for runaway queries
-             *                       on this connection's sessions.
+             *   statementTimeoutMs  server-side limit on how long one statement
+             *                       may run on this connection's sessions.
              */
             applicationName: null,
             searchPath: null,                    // e.g. ['app', 'public']

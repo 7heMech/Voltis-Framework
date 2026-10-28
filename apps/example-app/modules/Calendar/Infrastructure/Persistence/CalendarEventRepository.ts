@@ -25,8 +25,9 @@ export class CalendarEventRepository
         return CalendarEvent.reconstitute(row.id, EventTitle.reconstitute(row.title), EventDate.reconstitute(row.date));
     }
 
-    // The id is the event's own, assigned by CalendarEvent.create(), so
-    // the row carries it: the table's uuid key has no default to fill it.
+    // The row type asks for the id, since the table's uuid key has no
+    // default; the unit of work writes the event's own id, assigned by
+    // CalendarEvent.create(), into the key column either way.
     protected toRow(event: CalendarEvent): InferInsert<typeof calendarEvents>
     {
         return {

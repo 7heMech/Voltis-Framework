@@ -5,7 +5,7 @@ import { InMemoryCalendarEventReadModel } from '@modules/Calendar/Infrastructure
 import { GoogleCalendarAdapter } from '@modules/Calendar/Infrastructure/Services/GoogleCalendarAdapter';
 
 // The module's composition root: one binding per contract the
-// Application layer depends on, so a missing one fails the boot.
+// Application layer depends on.
 export class CalendarServiceProvider extends ServiceProvider
 {
     public register(container: ServiceContainer): void
