@@ -6,11 +6,13 @@ Modules are the building blocks of a Voltis application. Each module owns a slic
 
 ## What is a Module?
 
-A module is a class that extends `Module` from `voltis/system`. It has three lifecycle hooks:
+A module is a class that extends `Module` from `voltis/system`. Its lifecycle hooks:
 
 - `config()` — *(optional)* declare config defaults that are merged into the global config tree before `register()` runs.
-- `register(container)` — bind your services and interfaces to the container.
-- `boot(container)` — use already-registered services (e.g. register routes, set up listeners).
+- `register(container)` — bind your services and interfaces to the container, directly or through the module's service providers. Every module declares it.
+- `middleware(context)` — *(optional)* register the module's middleware groups and aliases ([Middleware Groups and Aliases](./middleware-groups.md)).
+- `boot(container)` — *(optional)* use already-registered services (e.g. register routes, set up listeners).
+- `shutdown(container)` — *(optional)* release what the module owns during graceful shutdown ([below](#the-shutdown-hook)).
 
 Voltis auto-discovers module files at boot. You do not need to manually import or register your modules anywhere.
 
@@ -21,7 +23,7 @@ Voltis auto-discovers module files at boot. You do not need to manually import o
 At startup, Voltis scans two locations for module entry files:
 
 ```
-modules/<ModuleName>/<ModuleName>Module.ts   ← feature modules
+modules/<ModuleName>/<Prefix>Module.ts       ← feature modules
 shared/<Prefix>Module.ts                     ← shared module
 ```
 
@@ -40,7 +42,7 @@ shared/
 ```
 
 Rules:
-- Feature modules must be one level deep: `modules/<Name>/<Name>Module.ts`. Each `modules/<Name>/` directory must contain **exactly one** `*Module.ts` file.
+- Feature modules must be one level deep: `modules/<Name>/<Prefix>Module.ts`, by convention named after the folder (`modules/Orders/OrdersModule.ts`). Each `modules/<Name>/` directory must contain **exactly one** `*Module.ts` file.
 - The shared module entry is only `shared/<Prefix>Module.ts` placed **directly** under `shared/` (not in a subdirectory). The rest of `shared/` may contain many other source files; they are not Voltis module entry files for boot. At most one such `*Module.ts` may exist at the `shared/` root (two would violate the one-entry-per-parent-directory rule).
 - The exported module class must extend `Module` from `voltis/system`.
 
@@ -49,22 +51,24 @@ Rules:
 ## Creating a Module
 
 ```typescript
-import { Module } from "voltis/system";
-import type { ServiceContainer } from "voltis/container";
+import { Module } from 'voltis/system';
+import type { ServiceContainer } from 'voltis/container';
 
 export class CalendarModule extends Module
 {
     public register(container: ServiceContainer): void
     {
-        // Bind services and interfaces here
+        // Register service providers, and bind the module's services
     }
 
-    public async boot(container: ServiceContainer): Promise<void>
+    public override async boot(container: ServiceContainer): Promise<void>
     {
         // Register routes, start listeners, etc.
     }
 }
 ```
+
+`register()` is abstract on `Module`, so every module declares it; the other hooks have defaults, so overriding one takes the `override` keyword, which the app's `tsconfig.json` requires (`noImplicitOverride`).
 
 Import from:
 
@@ -81,16 +85,19 @@ Import from:
 `register()` is called for **all** modules before any `boot()` is called. This means every module's bindings are available when `boot()` runs — safe to resolve any registered service.
 
 Use `register()` to:
-- Bind interfaces to concrete implementations.
+- Register the module's service providers, which bind its contracts to the classes that implement them.
 - Register singletons, transients, or request-scoped services.
 
 ```typescript
+// Illustrative — from the example app's CalendarModule
 public register(container: ServiceContainer): void
 {
-    container.bind("CalendarEventRepositoryInterface", CalendarEventRepository);
-    container.singleton("CalendarAnalyticsService", CalendarAnalyticsService);
+    this.registerServiceProviders(container, [CalendarServiceProvider]);
+    container.singleton(GetEventsHandler, GetEventsHandler);
 }
 ```
+
+A feature module's contracts — the interfaces in its `Application/Contracts/` — are bound in its service provider, `Infrastructure/Providers/<Name>ServiceProvider.ts`. That is a convention: a `container.bind(...)` in `Module.register()` resolves the same way, and the shared module binds the app-wide contracts in its own `register()`. `registerServiceProviders()` runs each provider's `register()`, and `bootServiceProviders()`, called from the module's `boot()`, runs each provider's `boot()`; calling either twice on one module throws. A concrete class needs no binding at all. See [Service Providers](./service-providers.md) and [Module structure — Where contracts are bound](../architecture/module-structure.md#where-contracts-are-bound).
 
 Do **not** resolve services in `register()`. Services from other modules may not be bound yet.
 
@@ -106,15 +113,17 @@ Use `boot()` to:
 - Perform post-registration setup.
 
 ```typescript
-public async boot(container: ServiceContainer): Promise<void>
+// Illustrative — a CalendarModule's boot(), with CalendarController bound by bindController()
+public override async boot(container: ServiceContainer): Promise<void>
 {
     const router = await container.resolve(Router);
 
-    router.group("/calendar", (group) => {
-        group.get("/", CalendarController.index);
-        group.get("/:id", CalendarController.show);
-        group.post("/", CalendarController.store);
-        group.delete("/:id", CalendarController.destroy);
+    router.group('/calendar', (group) =>
+    {
+        group.get('/', CalendarController.index);
+        group.get('/:id', CalendarController.show);
+        group.post('/', CalendarController.store);
+        group.delete('/:id', CalendarController.destroy);
     });
 }
 ```
@@ -128,7 +137,8 @@ public async boot(container: ServiceContainer): Promise<void>
 `shutdown()` is the teardown counterpart to `boot()`. It runs during [graceful shutdown](../system/shutdown.md), receives the same container, and is where a module releases the resources it owns:
 
 ```typescript
-public async shutdown(container: ServiceContainer): Promise<void>
+// Illustrative — CalendarSyncScheduler is a class of the module's own
+public override async shutdown(container: ServiceContainer): Promise<void>
 {
     const syncScheduler = await container.resolve(CalendarSyncScheduler);
     syncScheduler.cancelPendingTimers();
@@ -156,10 +166,11 @@ At startup, Voltis runs the following steps in order:
 4. Load and instantiate each module class.
 5. Call `config()` on **all** modules and merge their contributions into the global config tree.
 6. Call `register(container)` on **all** modules (in discovery order).
-7. Validate the dependency graph.
-8. Call `boot(container)` on **all** modules (in discovery order).
-9. Compile the route table.
-10. Start the server.
+7. Validate the dependency graph below every class binding ([Boot-time validation](./service-container.md#boot-time-dependency-graph-validation)).
+8. Call `middleware(context)` on **all** modules, registering their middleware groups and aliases.
+9. Call `boot(container)` on **all** modules (in discovery order).
+10. Compile the route table.
+11. Start the server.
 
 This ordering guarantees:
 
@@ -167,224 +178,92 @@ This ordering guarantees:
 - All bindings are available before any module boots.
 - All routes are registered before the server accepts requests.
 
-At shutdown the order unwinds: the HTTP listener drains first, then `shutdown(container)` runs on all modules in **reverse** discovery order (step 3 of the [shutdown sequence](../system/shutdown.md#the-shutdown-sequence)), followed by the framework's own teardown.
+At shutdown the order unwinds: the HTTP listener drains first, `app.onShutdown(...)` callbacks run, then `shutdown(container)` runs on all modules in **reverse** discovery order (the `userland-module-hooks` step of the [shutdown sequence](../system/shutdown.md#the-shutdown-sequence)), followed by the framework's own teardown.
 
 ---
 
 ## Full Module Example
 
+The Orders module registers its service provider, which binds the module's contracts, and its routes:
+
 ```typescript
-// modules/Calendar/CalendarModule.ts
+// modules/Orders/OrdersModule.ts
+import { Module } from 'voltis/system';
+import type { ServiceContainer } from 'voltis/container';
+import { Router } from 'voltis/http';
+import { OrdersServiceProvider } from '@modules/Orders/Infrastructure/Providers/OrdersServiceProvider';
+import { registerOrderRoutes } from '@modules/Orders/Interface/Routes/orders.routes';
 
-import { Module } from "voltis/system";
-import type { ServiceContainer } from "voltis/container";
-import { Router } from "voltis/http";
-
-import { CalendarEventRepository } from "./Infrastructure/Persistence/CalendarEventRepository";
-import { CalendarController } from "./Interface/Controllers/CalendarController";
-import { registerCalendarRoutes } from "./Interface/Routes/calendar.routes";
-
-export class CalendarModule extends Module
+export class OrdersModule extends Module
 {
     public register(container: ServiceContainer): void
     {
-        container.bind("CalendarEventRepositoryInterface", CalendarEventRepository);
+        this.registerServiceProviders(container, [OrdersServiceProvider]);
     }
 
-    public async boot(container: ServiceContainer): Promise<void>
+    public override async boot(container: ServiceContainer): Promise<void>
     {
+        await this.bootServiceProviders(container);
+
         const router = await container.resolve(Router);
-        registerCalendarRoutes(router);
+        registerOrderRoutes(router);
     }
 }
 ```
 
 ```typescript
-// modules/Calendar/Interface/Routes/calendar.routes.ts
+// modules/Orders/Infrastructure/Providers/OrdersServiceProvider.ts
+import { ServiceProvider } from 'voltis/system';
+import type { ServiceContainer } from 'voltis/container';
+import { OrderRepository } from '@modules/Orders/Infrastructure/Persistence/OrderRepository';
+import { OrderSummaryReadModel } from '@modules/Orders/Infrastructure/Persistence/OrderSummaryReadModel';
 
-import type { Router } from "voltis/http";
-import { CalendarController } from "../Controllers/CalendarController";
-
-export function registerCalendarRoutes(router: Router): void
+// The module's composition root: one binding per contract the Application layer depends on.
+export class OrdersServiceProvider extends ServiceProvider
 {
-    router.group("/calendar", (group) => {
-        group.get("/", CalendarController.index);
-        group.get("/:id", CalendarController.show);
-        group.post("/", CalendarController.store);
-        group.delete("/:id", CalendarController.destroy);
-    });
+    public register(container: ServiceContainer): void
+    {
+        container.bind('OrderRepositoryInterface', OrderRepository);
+        container.bind('OrderSummaryReadModelInterface', OrderSummaryReadModel);
+    }
 }
 ```
+
+```typescript
+// modules/Orders/Interface/Routes/orders.routes.ts
+import type { Router } from 'voltis/http';
+import { OrderController } from '@modules/Orders/Interface/Controllers/OrderController';
+
+export function registerOrderRoutes(router: Router): void
+{
+    router.get('/customers/:customerId/orders', OrderController.index).name('orders.index');
+    router.post('/orders', OrderController.store).name('orders.store');
+}
+```
+
+A module whose classes are all concrete binds nothing: the Blog module, whose controller injects a table repository, has an empty `register()` and only registers its routes in `boot()`. Every module still declares `register()`, which `Module` leaves abstract.
 
 ---
 
-## Suggested Module Structure
+## Module Structure
 
-While Voltis does not enforce a directory layout beyond the module file discovery rule, the following structure is recommended for domain-driven organisation:
-
-```
-modules/
-  Calendar/
-    CalendarModule.ts
-    Application/
-      Actions/
-        CreateEvent/
-          CreateEventAction.ts
-          CreateEventHandler.ts
-      Queries/
-        GetEvents/
-          GetEventsQuery.ts
-          GetEventsHandler.ts
-      Contracts/
-        CalendarEventReadModelInterface.ts
-        CalendarEventRepositoryInterface.ts
-        CalendarSyncServiceInterface.ts
-      DTOs/
-        CalendarEventDTO.ts
-      Services/
-        CalendarVisit.ts
-    Domain/
-      Entities/
-        CalendarEvent.ts
-      ValueObjects/
-        EventDate.ts
-    Infrastructure/
-      Persistence/
-        Schema/
-          CalendarEventsTable.ts
-        CalendarEventRepository.ts
-        InMemoryCalendarEventReadModel.ts
-      Services/
-        GoogleCalendarAdapter.ts
-      Providers/
-        CalendarServiceProvider.ts
-    Interface/
-      Controllers/
-        CalendarController.ts
-      Routes/
-        calendar.routes.ts
-      Middleware/
-        CalendarAuthMiddleware.ts
-      Facades/
-        Calendar.ts
-```
-
-`Interface/Facades/` holds slot-backed static facades over the module's services — singleton or request-scoped — bound in the module's `boot()` hook and scaffolded by `create:facade` — see [Facades & Helpers](./facades-and-helpers.md).
+Beyond the files it discovers — the module entry, console commands in `Interface/Commands/`, and table declarations in `Infrastructure/Persistence/Schema/` for `schema:validate` — and the folders its generators write into, Voltis does not depend on a module's layout. Modules follow one convention: the layer folders `Domain/`, `Application/`, `Infrastructure/` and `Interface/`, each used when the module needs it, with dependencies pointing inward toward the domain. [Module structure](../architecture/module-structure.md) has the tree, what each layer holds, which layer may import which, and the generators that write each file. `Interface/Facades/` is the layer's home for slot-backed static facades over the module's services — singleton or request-scoped — bound in the module's `boot()` hook and scaffolded by `create:facade` ([Facades & Helpers](./facades-and-helpers.md)).
 
 ### Domain model, rows and tables
 
-Voltis does not require ORM model classes. The domain entities and value objects under `Domain/` form the application's domain model — the M in MVC — while the `table()` declarations under `Infrastructure/Persistence/Schema/` describe the database structure, with `shared/Infrastructure/Persistence/Schema/` holding the tables no single module owns.
-
-Between them sits the repository. A concrete repository extends one of the app's two shared bases in `shared/Infrastructure/Persistence/`, each over the framework's own from `voltis/database`: a `TableRepository` hands back the table's rows, typed by the declaration (`InferRow<typeof calendarEvents>`), as tracked objects, and an `AggregateRepository` maps each row to a domain aggregate root and back, through `toDomain()` and `toRow()`. `bun voltis create:repository` scaffolds either, with `--aggregate` for an aggregate repository ([Generators](../console/generators.md)). A row is never a hand-written class, and nothing under a module is named `Model`.
-
-`Schema/` is the one place tables are declared — `bun voltis create:table` scaffolds one there ([Schema files](../database/schema/schema-files.md)), and `bun voltis schema:validate` checks every declaration in it against the others ([Validating schemas](../database/schema/validating-schemas.md)). The database itself is kept in step by hand until DDL and migrations ship ([Declaring tables — the database must match the declaration](../database/schema/declaring-tables.md#the-database-must-match-the-declaration)). The whole of it is the [Schema](../database/schema/index.md) section.
+Voltis does not require ORM model classes. The entities and value objects under a module's `Domain/` are the domain model — the M in MVC — while the `table()` declarations under `Infrastructure/Persistence/Schema/` describe the database, with `shared/Infrastructure/Persistence/Schema/` holding the tables no single module owns. Between them sits a repository: a table repository hands out a table's rows as tracked objects, and an aggregate repository maps rows to aggregate roots and back. A row is never a hand-written class, and nothing under a module is named `Model`. The whole of it is on [The domain model — The domain model, rows and tables](./domain-model.md#the-domain-model-rows-and-tables), [Schema](../database/schema/index.md) and the [ORM](../database/orm/index.md).
 
 ### Aggregates belong to a module
 
-An aggregate — its root, the parts it owns, and its repository — belongs to the one module whose rules it carries: the root in that module's `Domain/Entities/`, the repository in its `Infrastructure/Persistence/`, and the repository's contract in its `Application/Contracts/`. Nothing under `shared/` is an aggregate.
-
-- **Why.** An aggregate is a consistency boundary: one owner holds its rules and is the only code that changes it. Shared between modules, it would have no single owner, and its rules would spread into every module that touched it.
-- **What `shared/` holds instead.** The base classes every module's classes extend — `shared/Domain/AggregateRoot.ts` is the class a root extends, not an aggregate — app-wide wiring such as middleware, the tables no single module owns, and thin contracts several modules depend on ([App-wide contracts](#app-wide-contracts)).
-- **An aggregate several modules need gets a module of its own** — an `Audit` module for audit entries, say. Other modules refer to it by its id, and read or change it through the owning module's application services, so its rules stay in one place.
-- **A shared table is still fine.** A table no single module owns is declared in `shared/Infrastructure/Persistence/Schema/`, and a table repository reads and writes its rows: `bun voltis create:repository AuditLog --shared --table=audit-log`.
-
-A root that needs another module's aggregate holds that aggregate's id, never the aggregate itself:
-
-```typescript
-// modules/Billing/Domain/Entities/Invoice.ts
-import { Identity } from 'voltis/domain';
-
-import { AggregateRoot } from '@shared/Domain/AggregateRoot';
-
-// Billing's aggregate. The customer belongs to the Customers module, so
-// an invoice holds the customer's id, not the Customer itself.
-export class Invoice extends AggregateRoot<number>
-{
-    // Private, so an invoice is only ever made by the two factories below.
-    private constructor(identity: Identity<number>, private readonly customerId: number)
-    {
-        super(identity);
-    }
-
-    // A new invoice: its id stays pending until the commit that inserts it.
-    public static create(customerId: number): Invoice
-    {
-        return new Invoice(Identity.pending(), customerId);
-    }
-
-    // An invoice loaded from storage, rebuilt by its repository's toDomain().
-    public static reconstitute(id: number, customerId: number): Invoice
-    {
-        return new Invoice(Identity.of(id), customerId);
-    }
-
-    public getCustomerId(): number
-    {
-        return this.customerId;
-    }
-}
-```
-
-`bun voltis create:repository --aggregate` refuses `--shared` for this reason ([Generators](../console/generators.md)).
+An aggregate — its root, the entities it owns, and its repository — belongs to the one module whose rules it carries, and nothing under `shared/` is an aggregate; an aggregate several modules need gets a module of its own, and `create:repository --aggregate` refuses `--shared`. The reasoning, and a two-module example, are on [Module structure — Aggregates belong to a module](../architecture/module-structure.md#aggregates-belong-to-a-module). [Aggregate repositories](../database/orm/aggregate-repositories.md) covers the repository itself.
 
 ### Contracts belong to the Application layer
 
-A contract is the interface a repository, a read model or a service implements. A module keeps its contracts in `Application/Contracts/`, beside the handlers and services that depend on them, while the classes that implement them live in `Infrastructure/`: `CalendarEventRepository`, in `Infrastructure/Persistence/`, implements `CalendarEventRepositoryInterface`. The module's service provider binds each contract to its implementation, and the container injects that implementation wherever a constructor asks for the contract.
+A module keeps the interfaces its handlers and services depend on in its `Application/Contracts/`, implements them in `Infrastructure/`, and binds them in its service provider. Why they live there, and how a repository's contract extends `AggregateRepositoryContract`, are on [Module structure — Contracts belong to the Application layer](../architecture/module-structure.md#contracts-belong-to-the-application-layer).
 
-- **Why here.** A contract states what a use case needs, so it belongs to the layer that uses it. Every dependency between the two layers then points one way: Application depends on its own contracts and never imports `Infrastructure/`, while Infrastructure implements those contracts and imports the types they name, such as the DTOs a read model returns. A read model's contract sits beside those DTOs.
-- **A contract speaks its caller's language.** Its methods take and return domain types and Application DTOs, never the database layer's types (a row type, a query builder), so it stays a contract rather than a mirror of one implementation.
-- **A tier-1 controller needs no contract.** It injects its table repository directly: a table repository hands back plain rows, with no domain to protect.
+### App-wide contracts
 
-```typescript
-// modules/Calendar/Application/Queries/GetEvents/GetEventsHandler.ts
-import { Handler } from '@shared/Application/Handlers/Handler';
-import type { GetEventsQuery } from './GetEventsQuery';
-import type { CalendarEventDTO } from '@modules/Calendar/Application/DTOs/CalendarEventDTO';
-import type { CalendarEventReadModelInterface } from '@modules/Calendar/Application/Contracts/CalendarEventReadModelInterface';
-
-export class GetEventsHandler extends Handler
-{
-    public constructor(private readonly calendarEvents: CalendarEventReadModelInterface)
-    {
-        super();
-    }
-
-    public async handle(query: GetEventsQuery): Promise<CalendarEventDTO[]>
-    {
-        return this.calendarEvents.events(query.fromDate, query.toDate);
-    }
-}
-```
-
-The module's service provider binds the contract to the class that implements it: `container.bind('CalendarEventReadModelInterface', InMemoryCalendarEventReadModel)`. Another implementation, such as a database-backed read model, replaces it by changing that one binding, and the handler never changes ([Service Providers](./service-providers.md)).
-
-A repository's contract does not restate the repository's verbs. It extends `AggregateRepositoryContract` from `voltis/application`, which declares `find()`, `findOrFail()`, `findMany()`, `stage()`, `remove()` and `unstage()` in terms of the root and its key, and adds only the module's own finders:
-
-```typescript
-// modules/Calendar/Application/Contracts/CalendarEventRepositoryInterface.ts
-import type { AggregateRepositoryContract } from 'voltis/application';
-import type { CalendarEvent } from '@modules/Calendar/Domain/Entities/CalendarEvent';
-
-export interface CalendarEventRepositoryInterface extends AggregateRepositoryContract<CalendarEvent>
-{
-    findByTitle(title: string): Promise<readonly CalendarEvent[]>;
-}
-```
-
-- **Nothing is restated.** Every `AggregateRepository` implements `AggregateRepositoryContract`, so `CalendarEventRepository` satisfies this contract by writing only `findByTitle()`. Declaring `implements CalendarEventRepositoryInterface` on the repository has the compiler check that it does.
-- **The key type** is the root's id type: `string` for `CalendarEvent`. A composite key passes its key object as the second argument, as in `AggregateRepositoryContract<Seat, { readonly hallId: number; readonly seatNo: number }>`.
-- **Left out on purpose:** `all()` and `query()`, since a screen reads through a read model; `hardDelete()`; and the verbs a table's options add (`restore()`, `versionOf()`, `expectVersion()`). A contract that needs one declares it, in the repository's own signature. Declare an option's verb only when the table has that option: on a table without it the verb is a compile error, but that check does not reach through a contract, so a call there fails at runtime instead.
-- **Scaffolding.** `bun voltis create:repository --aggregate` lists the contract's steps among its next steps: declaring it in `Application/Contracts/` while it is missing, binding it, and injecting it in place of the repository class ([Generators](../console/generators.md)).
-
-#### App-wide contracts
-
-A contract several modules depend on has two homes, and which to use is a choice, made by how much the capability owns:
-
-- **A thin contract can go in `shared/`.** One interface and one adapter, with no rules or data of its own — a mailer that only wraps an SMTP client, say — fits the shared application layer, `shared/Application/Contracts/`. Its implementation lives in `shared/Infrastructure/Services/`, and the shared module's `register()` (`shared/SharedModule.ts`) binds the two, as a module's service provider does for its own contracts. A module's handler imports it as `@shared/Application/Contracts/MailerInterface`, and the container injects the bound implementation.
-- **A capability with substance gets a module of its own.** Once it has rules or data of its own — templates, a log of what was sent, retries, unsubscribe rules, its own configuration — it is a module like any other (`modules/Mail/`), owning them as a module owns its aggregates. Other modules depend on the contracts in its `Application/Contracts/`, or on its application services. A shared contract that grows can move into a module of its own: its consumers change only the import path.
-- **Either way, a consuming module depends only on the contract or service,** never on the providing module's Domain or Infrastructure, and the provider binds its own contracts. Keep dependencies between modules one-way: if `Billing` depends on `Mail`, `Mail` does not depend on `Billing`.
-- **The shared folders are optional.** An app creates them with its first shared contract.
-- **An aggregate's repository contract never lives in `shared/`.** An aggregate belongs to one module ([Aggregates belong to a module](#aggregates-belong-to-a-module)), so its repository's contract lives in that module's `Application/Contracts/`.
+A contract several modules depend on lives in `shared/Application/Contracts/` when it is thin, bound in the shared module's `register()`, or in a module of its own once it owns rules or data: see [Module structure — App-wide contracts](../architecture/module-structure.md#app-wide-contracts).
 
 ---
 
@@ -401,12 +280,17 @@ If a module file contains a syntax error, does not export a class that extends `
 1. **`Module.boot(container)`** — modules already receive the `ServiceContainer`:
 
     ```typescript
+    // Illustrative — the boot() hook of a module class
     import { Application } from 'voltis/system';
 
-    public async boot(container: ServiceContainer): Promise<void>
+    public override async boot(container: ServiceContainer): Promise<void>
     {
         const application = await container.resolve(Application);
-        if (application.isProduction()) { /* ... */ }
+
+        if (application.isProduction())
+        {
+            // ...
+        }
     }
     ```
 
@@ -435,3 +319,6 @@ A module can ship config defaults via the optional `config()` hook. See [Module 
 - [Graceful shutdown](../system/shutdown.md) — the full teardown sequence the `shutdown()` hook runs inside, including `app.onShutdown(...)` for cleanup that belongs to no module.
 - [Framework modules](../architecture/framework-modules.md) — the framework-side counterpart to a userland module, with the same `register()` / `boot()` / `shutdown()` hook names.
 - [Schema](../database/schema/index.md) — the `table()` declarations under `Infrastructure/Persistence/Schema/`, the rows a repository maps, and `schema:validate`.
+- [Module structure](../architecture/module-structure.md) — the layers inside a module, which may import which, and where contracts live and are bound.
+- [Project structure](../getting-started/project-structure.md) — the app around its modules: `bootstrap/`, `config/`, `shared/` and the `Welcome` module a new app starts with.
+- [The domain model](./domain-model.md) — the entities, aggregate roots and value objects under a module's `Domain/`.

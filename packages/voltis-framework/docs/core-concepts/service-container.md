@@ -42,7 +42,7 @@ This means:
 
 - No decorator boilerplate on every class.
 - Full TypeScript type information is used.
-- Cycles and missing dependencies are detected **at boot**, before any request is served.
+- Cycles and missing dependencies below every class binding are detected **at boot**, before any request is served ([Boot-time dependency graph validation](#boot-time-dependency-graph-validation)).
 
 The dependency map is cached on disk and only rebuilt when source files change, keeping startup fast even in large applications.
 
@@ -65,14 +65,14 @@ export class BillingModule extends Module
         // register your bindings here
     }
 
-    public async boot(container: ServiceContainer): Promise<void>
+    public override async boot(container: ServiceContainer): Promise<void>
     {
         // use already-registered services here
     }
 }
 ```
 
-See [Modules](./modules.md) for full lifecycle documentation. When a module's `register()` body grows large, consider extracting bindings into a [Service Provider](./service-providers.md).
+See [Modules](./modules.md) for full lifecycle documentation. A module binds the contracts its Application layer depends on in a [Service Provider](./service-providers.md), which its `register()` registers.
 
 ---
 
@@ -80,21 +80,26 @@ See [Modules](./modules.md) for full lifecycle documentation. When a module's `r
 
 ### Binding an Interface to a Concrete Class
 
-When a class depends on an **interface** (which TypeScript erases at runtime), you must explicitly bind the interface name to a concrete implementation. Voltis uses the **interface name as a string token**:
+When a class depends on an **interface** (which TypeScript erases at runtime), you must explicitly bind the interface name to a concrete implementation. Voltis uses the **interface name as a string token**. A module binds the contracts its Application layer depends on in its [service provider](./service-providers.md):
 
 ```typescript
-import { InMemoryOrderRepository } from "@modules/Orders/Infrastructure/Persistence/InMemoryOrderRepository";
+// modules/Orders/Infrastructure/Providers/OrdersServiceProvider.ts
+import { ServiceProvider } from 'voltis/system';
+import type { ServiceContainer } from 'voltis/container';
+import { OrderRepository } from '@modules/Orders/Infrastructure/Persistence/OrderRepository';
+import { OrderSummaryReadModel } from '@modules/Orders/Infrastructure/Persistence/OrderSummaryReadModel';
 
-export class OrdersModule extends Module
+export class OrdersServiceProvider extends ServiceProvider
 {
     public register(container: ServiceContainer): void
     {
-        container.bind("OrderRepositoryInterface", InMemoryOrderRepository);
+        container.bind('OrderRepositoryInterface', OrderRepository);
+        container.bind('OrderSummaryReadModelInterface', OrderSummaryReadModel);
     }
 }
 ```
 
-When any class has a constructor parameter typed as `OrderRepositoryInterface`, Voltis will resolve and inject the bound `InMemoryOrderRepository` automatically.
+When any class has a constructor parameter typed as `OrderRepositoryInterface`, Voltis will resolve and inject the bound `OrderRepository` automatically. Where contracts live and why they are bound in the provider is set out on [Module structure](../architecture/module-structure.md).
 
 ### Concrete Class Bindings
 
@@ -117,8 +122,8 @@ Every binding has a **lifetime** that controls how instances are created and reu
 A new instance is created every time the service is resolved. This is the default.
 
 ```typescript
-container.bind("OrderRepositoryInterface", InMemoryOrderRepository);
-container.transient("OrderRepositoryInterface", InMemoryOrderRepository); // identical
+container.bind("OrderRepositoryInterface", OrderRepository);
+container.transient("OrderRepositoryInterface", OrderRepository); // identical
 ```
 
 Use transient for stateless or cheap-to-create services.
@@ -137,19 +142,21 @@ Use singletons for expensive shared resources like database connections, configu
 
 ### `container.requestScoped()` — Request-Scoped
 
-One instance per HTTP request. All classes resolved during the same request share the same instance, even when they resolve it concurrently. Instances are disposed when the request finishes. The console channel has the same shape: one command invocation is the console channel's "request", with its own per-invocation instances.
+One instance per HTTP request. All classes resolved during the same request share the same instance, even when they resolve it concurrently. The request's instances are released when its scope ends. The console channel has the same shape: one command invocation is the console channel's "request", with its own per-invocation instances.
 
 ```typescript
-container.requestScoped("UnitOfWork", UnitOfWork);
+container.requestScoped(CalendarVisit, CalendarVisit);
 ```
 
-Use request-scoped for objects that hold per-request state (e.g. a unit of work tracking database changes within a single request).
+Use request-scoped for objects that hold per-request state — the example app's `CalendarVisit`, say, which carries one visit token per request.
+
+The request's [unit of work](../database/orm/unit-of-work.md) — the rows it loaded and the writes it staged — is per-request state the framework keeps itself. It is not a container service: every request scope has its own, application code reaches it through the commit methods on its base classes ([The application layer](./application-layer.md)), and no app registers one.
 
 Beyond constructor injection, request-scoped services are also reachable **ambiently**: the kernel opens a request scope (an `AsyncLocalStorage` frame carrying the request's per-request store) around every dispatch, which is what lets a [request-scoped facade](./facades-and-helpers.md#request-scoped-facades) resolve the current request's instance from a static call site — a plain route closure included — without any store being threaded to it. Explicit threading (`container.resolve(token, store)`) and the ambient scope hit the same store — controllers, middleware on both stacks, the exception layers, streaming producers, and facade reads all observe one instance per request. The one path outside that contract is a **bare** `container.resolve(token)` with no store (e.g. via `app().container`): resolution without a per-request store deliberately constructs per call rather than guessing at a scope, so reach request-scoped services through injection or a facade, never a bare resolve.
 
 ### Singletons and Request-Scoped Services
 
-A singleton is built once and kept for the life of the application. If it took a request-scoped service while being built — in its constructor, directly or through a transient it takes — it would keep that instance and share it with every request after the one that built it: one request's unit of work or session handed to the next. A singleton first built outside a request, in a module's `boot()` say, would keep a private instance no request owns.
+A singleton is built once and kept for the life of the application. If it took a request-scoped service while being built — in its constructor, directly or through a transient it takes — it would keep that instance and share it with every request after the one that built it: one request's visit or session handed to the next. A singleton first built outside a request, in a module's `boot()` say, would keep a private instance no request owns.
 
 The container refuses this at two moments:
 
@@ -278,7 +285,7 @@ Every factory binding method also calls the same token-collision guard that the 
 
 ### Token Types
 
-Like class bindings (`container.bind`, `container.singleton`, `container.requestScoped`), every factory binding method accepts either a **string token** or a **class constructor** as its first argument:
+Like class bindings (`container.bind`, `container.transient`, `container.singleton`, `container.requestScoped`), every factory binding method accepts either a **string token** or a **class constructor** as its first argument:
 
 ```typescript
 // String token — for interfaces, which TypeScript erases at runtime.
@@ -301,6 +308,7 @@ Use strings for interfaces, constructors for concrete classes — the same rule 
 Every factory receives a single `context` argument with three members:
 
 ```typescript
+// Illustrative — inside a module's register(container); TemplateService and InvoiceRenderer are your own classes
 import type { FactoryResolutionContext } from "voltis/container";
 
 container.bindFactorySingleton("InvoiceRenderer", async (context: FactoryResolutionContext) => {
@@ -377,7 +385,7 @@ container.bindFactorySingleton("ReportBuilder", async (context) => {
 });
 ```
 
-This known edge case/limitation is tracked internally as VOLT-570 and is planned to be solved.
+These are known limitations of cycle detection. Detecting a cycle that passes through a fresh resolution is *Not yet implemented*.
 
 ### When a Factory Throws
 
@@ -431,13 +439,15 @@ Classes constructed via a factory are **opaque leaves** in the dependency graph.
 
 ## Third-Party npm Packages
 
-Auto-injection works by scanning your application's `modules/` and `shared/` directories at boot to build the dependency map. **Classes inside `node_modules/` are not scanned**, so a third-party class cannot be auto-resolved by its constructor alone — you must register it explicitly in a module's `register()` method. Three patterns cover the common cases:
+Auto-injection works by scanning your application's `modules/` and `shared/` directories at boot to build the dependency map. **Classes inside `node_modules/` are not scanned**, so a third-party class cannot be auto-resolved by its constructor alone — you must register it explicitly in a module's `register()` method. These patterns cover the common cases:
 
 ### 1. Stateless class, no constructor arguments
 
 Bind the npm class directly under its own constructor token. Any of the lifetime methods work the same way they would for your own classes — pick based on how you want instances shared:
 
 ```typescript
+import { Module } from "voltis/system";
+import type { ServiceContainer } from "voltis/container";
 import { Logger } from "some-logger-package";
 
 export class LoggingModule extends Module
@@ -460,6 +470,8 @@ Most third-party SDKs (Stripe, database drivers, HTTP clients, mailers, etc.) ne
 ```typescript
 import Stripe from "stripe";
 import { config } from "voltis/config";
+import { Module } from "voltis/system";
+import type { ServiceContainer } from "voltis/container";
 
 export class BillingModule extends Module
 {
@@ -479,9 +491,13 @@ export class BillingModule extends Module
 When you want to keep your domain code independent of a specific npm package, define an interface in your own code and wire a thin adapter behind it. Consumers depend on the interface; the npm package stays an implementation detail you can swap in tests or future refactors.
 
 ```typescript
-import type { MailerInterface } from "@shared/Mailer/MailerInterface";
+// Illustrative — shared/SharedModule.ts, with the adapter inlined; it would
+// normally live in shared/Infrastructure/Services/.
+import type { MailerInterface } from "@shared/Application/Contracts/MailerInterface";
 import { Resend } from "resend";
 import { config } from "voltis/config";
+import type { ServiceContainer } from "voltis/container";
+import { Module } from "voltis/system";
 
 class ResendMailerAdapter implements MailerInterface
 {
@@ -493,7 +509,7 @@ class ResendMailerAdapter implements MailerInterface
     }
 }
 
-export class MailModule extends Module
+export class SharedModule extends Module
 {
     public register(container: ServiceContainer): void
     {
@@ -504,7 +520,7 @@ export class MailModule extends Module
 }
 ```
 
-Any class declaring `MailerInterface` as a constructor parameter receives the adapter automatically, without ever importing `resend` itself.
+Any class declaring `MailerInterface` as a constructor parameter receives the adapter automatically, without ever importing `resend` itself. A thin app-wide contract like this one, which only wraps a client, lives in `shared/Application/Contracts/` and is bound in `SharedModule`'s `register()`; a module's own contracts are bound in its [service provider](./service-providers.md).
 
 ### 4. Use it directly — no DI at all
 
@@ -543,14 +559,14 @@ export class InvoiceService
 }
 ```
 
-As long as `InvoiceRepositoryInterface` and `MailServiceInterface` are bound in a module, Voltis resolves the full chain automatically.
+As long as `InvoiceRepositoryInterface` and `MailServiceInterface` are bound — a module's contracts in its service provider — Voltis resolves the full chain automatically.
 
 ### Manual Resolution
 
 You can also resolve directly from the container when you need runtime access, for example inside a module's `boot()` hook:
 
 ```typescript
-public async boot(container: ServiceContainer): Promise<void>
+public override async boot(container: ServiceContainer): Promise<void>
 {
     const router = await container.resolve(Router);
     router.get("/invoices", InvoiceController.index);
@@ -575,9 +591,8 @@ Returns `true` if the service has been registered, either as an explicit binding
 `findRegisteredLifetime()` reports *how* a token is registered — the declared `Lifetime` of its registration, or `null` when the container holds no registration for it:
 
 ```typescript
-import { Lifetime } from 'voltis/container';
-
-container.findRegisteredLifetime("UnitOfWork");   // "request-scoped"
+// Illustrative — inside a module's register(container), with CalendarVisit registered request-scoped
+container.findRegisteredLifetime(CalendarVisit);  // "request-scoped"
 container.findRegisteredLifetime(EmailService);   // "singleton" | "transient" | "request-scoped"
 container.findRegisteredLifetime("NotBound");     // null
 ```
@@ -588,15 +603,15 @@ This is registration introspection, not resolution — nothing is constructed. T
 
 ## Boot-Time Dependency Graph Validation
 
-Voltis validates the entire dependency graph at boot before accepting any requests. This means you find out about wiring problems at startup, not on the first affected HTTP request.
+Voltis validates the dependency graph below every class binding at boot, before accepting any requests. A wiring problem there surfaces at startup, not on the first affected HTTP request; one below a class only a request or a command resolves, and no binding reaches, surfaces at that class's first resolution, as the end of this section describes.
 
-The validator walks every class reachable from a class binding (`container.bind`, `container.singleton`, `container.requestScoped`) and catches:
+The validator walks every class reachable from a class binding (`container.bind`, `container.transient`, `container.singleton`, `container.requestScoped`) and catches:
 
 - **Missing bindings** — an interface-typed parameter with no concrete binding, or a class-typed parameter whose class cannot be found in the dependency map.
-- **Circular dependencies** — `A → B → A`, reported with the full chain path in the error message.
+- **Circular dependencies** — `A -> B -> A`, reported with the full chain path in the error message, each class named by its key: its file and its name (`modules/Billing/Application/Services/InvoiceService.ts#InvoiceService`).
 - **Required primitive constructor parameters with no factory binding** — `string`, `number`, `boolean`, etc. cannot be auto-injected; see [Factory Bindings](#factory-bindings) for the remedy.
 - **Required constructor parameters with no declared type annotation** — typically destructured parameters like `constructor({ alpha }: { alpha: string })`. The container cannot auto-inject values whose type cannot be identified; make the parameter optional, give it a typed form, or refactor into individually-typed constructor parameters.
-- **Ambiguous class names** — two classes in your scanned userland (`modules/` + `shared/`) sharing the same `.name`. The container cannot disambiguate them by constructor reference; rename one.
+- **Ambiguous class names** (outside a compiled build, which finds classes by identity) — a class binding's implementation, or the class a factory binding is registered on (`container.bindFactory(Foo, …)` and its variants), sharing its `.name` with another class in your scanned userland (`modules/` + `shared/`). The validator finds these classes by name, so it cannot tell which one the binding names; rename one. Other same-named classes pass the boot, a class binding's token among them, since a token is matched by identity; resolving an unbound one by its constructor (`container.resolve(Foo)`, a routed controller) throws an `Ambiguous class name` error at that resolution instead.
 - **Singletons that would capture a request-scoped service** — a singleton class binding whose constructor dependencies reach a request-scoped registration, directly or through transients. See [Singletons and Request-Scoped Services](#singletons-and-request-scoped-services).
 
 Validation is structural — no classes are instantiated. It is fast and has no side effects.
@@ -609,12 +624,12 @@ A quick-reference table for the errors you are most likely to see and how to fix
 
 | Error message (partial) | Cause | Fix |
 | --- | --- | --- |
-| `has an unresolvable constructor parameter '…: SomeInterface'` | A class depends on an interface or class that has no binding and no scanned metadata. | Bind the dependency in a module's `register()` — `container.bind("SomeInterface", SomeImpl)` or `container.singleton(SomeClass, SomeClass)`. |
+| `has an unresolvable constructor parameter '…: SomeInterface'` | A class depends on an interface or class that has no binding and no scanned metadata. | Bind the dependency — a module's contract in its service provider, anything else in a module's `register()` — with `container.bind("SomeInterface", SomeImpl)` or `container.singleton(SomeClass, SomeClass)`. |
 | `has a required primitive constructor parameter '…: string'` | A class's constructor declares a required `string` / `number` / `boolean` / etc. The container can never auto-inject primitives. | Register a [factory binding](#factory-bindings) that passes the primitive explicitly: `container.bindFactorySingleton(…, (context) => new MyClass(primitiveValue))`. Or mark the parameter optional if `undefined` is valid. |
 | `Cannot resolve required primitive parameter '…: string'` | Same shape as above but hit by the resolver — either on a class that was only reached via direct constructor reference (no class binding seeded the walk), or on a method parameter (controller action etc.). | Same remedy for constructor params. For method params, read the primitive from the invoking surface (e.g. `context.request.params.id`) instead of expecting it as an auto-injected argument. |
 | `has a required constructor parameter '…' with no declared type annotation` | Typically a required destructured parameter: `constructor({ alpha }: { alpha: string })`. TypeScript erases the inner type shape so the container cannot identify what to inject. | Give the parameter a single declared type (an interface or class), mark it optional, or refactor into individually-typed parameters. |
 | `Ambiguous class name 'Foo': multiple classes share this name …` | Two or more classes in `modules/` or `shared/` have the same `.name`. The container cannot disambiguate them when resolving by constructor reference. | Rename one of the colliding classes so its `.name` is unique. |
-| `Circular dependency detected in dependency graph: A → B → A` | Two or more classes form a construction cycle through their constructors. | Break the cycle — extract a shared abstraction one depends on, invert one of the dependencies, or move the interaction off the construction path (e.g. pass one class into a method on the other, not into its constructor). |
+| `Circular dependency detected in dependency graph: A -> B -> A` | Two or more classes form a construction cycle through their constructors. | Break the cycle — extract a shared abstraction one depends on, invert one of the dependencies, or move the interaction off the construction path (e.g. pass one class into a method on the other, not into its constructor). |
 | `Circular dependency detected while resolving services: A -> B -> A` | A service being constructed depends, directly or through other services, on itself — found at resolve time, typically through a factory, which boot-time validation does not walk. | Break the cycle as for the boot-time error above. If the cycle it names does not exist, look for a `context.resolve(...)` a factory left un-awaited — see [What Cycle Detection Cannot See](#what-cycle-detection-cannot-see). |
 | `CaptiveDependencyError: Singleton '…' depends on request-scoped '…'` | At boot: a singleton class binding takes a request-scoped service in its constructor, directly or through transients. It would share one request's instance with every later request. | Register the holder request-scoped or transient, or take the service per call — as a method argument, or through a request-scoped facade read inside the method. See [Singletons and Request-Scoped Services](#singletons-and-request-scoped-services). |
 | `CaptiveResolutionError: Request-scoped '…' was resolved while singleton '…' is still being built` (or `through a resolver handed out while singleton '…' was being built`) | At resolution: a singleton's factory, or a transient factory it takes, resolved a request-scoped service — during construction, or later through a lazy resolver the factory handed out. | Same remedy as above. A lazy `context.resolve(...)` resolver kept by a singleton may reach singletons and transients, never request-scoped services. |
@@ -671,63 +686,74 @@ The `bindController(...)` wrapper is the required final step for every controlle
 
 ## Notes on Interface-Only Files
 
-TypeScript interfaces are erased at runtime. A file that contains only an interface (no class or value export) produces no class entry in the dependency map. This is expected — interfaces exist only for typing. Always bind their concrete implementations in a module's `register()` method.
+TypeScript interfaces are erased at runtime. A file that contains only an interface (no class or value export) produces no class entry in the dependency map. This is expected — interfaces exist only for typing. Always bind their concrete implementations explicitly: a module's contracts in its [service provider](./service-providers.md), any other interface in a module's `register()` method.
 
 ---
 
 ## Full Example
 
+The Orders module registers its service provider, which binds its contracts (the `OrdersServiceProvider` shown in [Binding an Interface to a Concrete Class](#binding-an-interface-to-a-concrete-class)), and registers its routes once every module has registered:
+
 ```typescript
 // modules/Orders/OrdersModule.ts
-
-import { Module } from "voltis/system";
-import type { ServiceContainer } from "voltis/container";
-import { Router } from "voltis/http";
-
-import { InMemoryOrderRepository } from "./Infrastructure/Persistence/InMemoryOrderRepository";
-import { OrderController } from "./Interface/Controllers/OrderController";
+import { Module } from 'voltis/system';
+import type { ServiceContainer } from 'voltis/container';
+import { Router } from 'voltis/http';
+import { OrdersServiceProvider } from '@modules/Orders/Infrastructure/Providers/OrdersServiceProvider';
+import { registerOrderRoutes } from '@modules/Orders/Interface/Routes/orders.routes';
 
 export class OrdersModule extends Module
 {
     public register(container: ServiceContainer): void
     {
-        // Bind the interface → concrete implementation
-        container.bind("OrderRepositoryInterface", InMemoryOrderRepository);
-
-        // Register a singleton shared across the whole application
-        container.singleton("OrderNotificationService", OrderNotificationService);
+        // The provider binds each contract to the class that implements it.
+        this.registerServiceProviders(container, [OrdersServiceProvider]);
     }
 
-    public async boot(container: ServiceContainer): Promise<void>
+    public override async boot(container: ServiceContainer): Promise<void>
     {
-        const router = await container.resolve(Router);
+        await this.bootServiceProviders(container);
 
-        // Register routes for this module
-        router.group("/orders", (group) => {
-            group.get("/", OrderController.index);
-            group.get("/:id", OrderController.show);
-            group.post("/", OrderController.store);
-        });
+        const router = await container.resolve(Router);
+        registerOrderRoutes(router);
     }
 }
 ```
+
+A handler then declares the contract it needs, and the container injects the bound `OrderRepository`:
 
 ```typescript
-// modules/Orders/Application/Services/OrderService.ts
+// modules/Orders/Application/Actions/PlaceOrder/PlaceOrderHandler.ts
+import { Handler } from '@shared/Application/Handlers/Handler';
+import { Order } from '@modules/Orders/Domain/Entities/Order';
+import { OrderLine } from '@modules/Orders/Domain/Entities/OrderLine';
+import { Money } from '@modules/Orders/Domain/ValueObjects/Money';
+import { Sku } from '@modules/Orders/Domain/ValueObjects/Sku';
+import type { OrderRepositoryInterface } from '@modules/Orders/Application/Contracts/OrderRepositoryInterface';
+import type { PlaceOrderAction } from './PlaceOrderAction';
 
-export class OrderService
+export class PlaceOrderHandler extends Handler
 {
-    // Injected automatically by Voltis — no decorator needed
-    public constructor(
-        private readonly repository: OrderRepositoryInterface
-    ) {}
-
-    public async getAll(): Promise<Order[]>
+    // Injected automatically by Voltis — no decorator needed.
+    public constructor(private readonly orders: OrderRepositoryInterface)
     {
-        return this.repository.all();
+        super();
+    }
+
+    public async handle(action: PlaceOrderAction): Promise<string>
+    {
+        const lines = action.lines.map((line) => OrderLine.create(Sku.create(line.sku), line.quantity, Money.create(line.unitPrice)));
+        const order = Order.place(action.customerId, lines);
+
+        this.orders.stage(order);
+        await this.commit();
+
+        return order.getId();
     }
 }
 ```
+
+The handler extends the app's shared `Handler` base, which declares no constructor of its own, so the handler's constructor calls `super()` with no arguments ([The application layer](./application-layer.md)).
 
 ---
 
@@ -742,12 +768,20 @@ Voltis itself registers a set of injectable services on the container during boo
 In both cases, usage in userland is identical to any other dependency:
 
 ```typescript
-class ReportController extends Controller
+import { DatabaseConnection } from 'voltis/database';
+import { Controller, bindController } from 'voltis/http';
+
+export class ReportControllerDefinition extends Controller
 {
     public constructor(
         private readonly connection: DatabaseConnection  // framework factory service
-    ) {}
+    )
+    {
+        super();
+    }
 }
+
+export const ReportController = bindController(ReportControllerDefinition);
 ```
 
 No explicit `container.bind(...)` is needed in your module's `register()` method. The framework module responsible for that service registers it internally.
@@ -761,3 +795,6 @@ No explicit `container.bind(...)` is needed in your module's `register()` method
 - [Facades & Helpers](./facades-and-helpers.md) — the global-access complement to injection: the built-in helper/facade surface, and slot-backed userland facades in both lifetimes — over container-resolved singletons, and over request-scoped services via the ambient request scope.
 - [Service Providers](./service-providers.md) — composition-root wiring for a module's interface-to-concrete bindings.
 - [Modules](./modules.md) — where `register()` and `boot()` sit in the boot sequence.
+- [Module structure](../architecture/module-structure.md) — where a module's contracts live, and where they are bound.
+- [The application layer](./application-layer.md) — the handlers and services that take contracts in their constructors, and the commit methods that reach the unit of work.
+- [Where state lives](../database/orm/where-state-lives.md) — the database's side of singletons and request-scoped services: why a row or an entity never sits in a singleton, and what a cache may hold.

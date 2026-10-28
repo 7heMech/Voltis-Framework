@@ -1,23 +1,25 @@
 # Domain and Application Exceptions
 
-Not every exception your application throws is an HTTP error. The HTTP exception classes (`NotFoundException`, `ValidationException`, etc.) express the HTTP *response* contract — they belong at the interface layer. Domain and application exceptions express that something went wrong in your *business logic*. They belong deeper in the stack, and they know nothing about HTTP.
+Not every exception your application throws is an HTTP error. The HTTP exception classes (`NotFoundException`, `ConflictException`, etc.) express the HTTP *response* contract — they belong at the interface layer. Domain and application exceptions express that something went wrong in your *business logic*. They belong deeper in the stack, and they know nothing about HTTP.
 
 Voltis provides two base classes in `voltis/exceptions` for this purpose:
 
 | Class | Layer | Use for |
 |---|---|---|
 | `DomainException` | `Domain/Exceptions/` | Business rule violations, invariant failures, aggregate state guards |
-| `AppException` | `Application/Exceptions/` | Coordination failures, command dispatch errors, use-case pre-condition violations |
+| `AppException` | `Application/Exceptions/` | Coordination failures, use-case pre-condition violations |
+
+These are the bases for *your* exceptions. They are not the Domain module's own errors — `DomainModelError` and its subclasses, thrown when the domain layer's machinery cannot do something, such as reading the id of an entity whose key the database has not filled yet — which [The domain model](./domain-model.md) documents.
 
 ---
 
 ## The core principle: no HTTP knowledge in the domain or application layer
 
-> **`Domain/` and `Application/` must never import from `voltis/http`.** No status codes. No `NotFoundException`. No `ValidationException`. Nothing HTTP.
+> **`Domain/` and `Application/` must never import from `voltis/http`.** No status codes. No `NotFoundException`. Nothing HTTP.
 
 Domain and application exceptions are plain TypeScript classes that extend `DomainException` or `AppException`. They describe *what went wrong in business terms* — not how to express it over HTTP. The decision of which HTTP status code to use, what JSON shape to return, and how to log the error all happen at the `Interface/` layer, written by you in a `ControllerExceptionHandler` or `HttpExceptionHandler`.
 
-This keeps your domain logic portable, testable, and free of framework coupling. A domain service that throws `InsufficientStockException` is just as valid in a CLI command, a background job, or an HTTP controller — it never needs to know which channel it's running in.
+This keeps your domain logic portable, testable, and free of framework coupling. A domain service that throws `InsufficientStockException` is just as valid behind a CLI command as behind an HTTP controller — it never needs to know which channel it's running in.
 
 ---
 
@@ -62,54 +64,31 @@ export class InsufficientStockException extends DomainException
 }
 ```
 
-Throw it from your domain logic. No `voltis/http` import anywhere in the domain layer:
+Throw it from your domain logic — an entity guarding its own rule, or a domain service working on the objects it is given. No `voltis/http` import anywhere in the domain layer:
 
 ```typescript
 // modules/Shop/Domain/Services/StockAllocationService.ts
 
-public allocate(productId: string, quantity: number): void
+import type { Stock } from '@modules/Shop/Domain/Entities/Stock';
+import { InsufficientStockException } from '@modules/Shop/Domain/Exceptions/InsufficientStockException';
+
+export class StockAllocationService
 {
-    const stock = this.stockRepository.findByProductId(productId);
-
-    if (stock.available < quantity)
+    public allocate(stock: Stock, quantity: number): void
     {
-        throw new InsufficientStockException(productId, quantity, stock.available);
-    }
+        if (stock.available() < quantity)
+        {
+            throw new InsufficientStockException(stock.productId(), quantity, stock.available());
+        }
 
-    stock.reserve(quantity);
+        stock.reserve(quantity);
+    }
 }
 ```
 
 The domain service has no idea this exception will eventually become a `422 Unprocessable Entity`. That mapping is someone else's job — the interface layer.
 
-### Wrapping infrastructure errors with cause
-
-When a domain service catches a low-level infrastructure failure and needs to re-throw as a domain exception, use the standard `{ cause }` option so the original error is never silently lost:
-
-```typescript
-public async allocate(productId: string, quantity: number): Promise<void>
-{
-    let stock;
-
-    try
-    {
-        stock = await this.stockRepository.findByProductId(productId);
-    }
-    catch (repositoryError)
-    {
-        throw new InsufficientStockException(productId, quantity, 0, { cause: repositoryError });
-    }
-
-    if (stock.available < quantity)
-    {
-        throw new InsufficientStockException(productId, quantity, stock.available);
-    }
-
-    stock.reserve(quantity);
-}
-```
-
-See [Error cause chaining](./exceptions.md#error-cause-chaining) for how `cause` appears in log output.
+It holds no repository either. The domain layer never imports a repository or its contract: the application layer loads the `Stock` through its module's repository contract, hands it to the domain service, and stages and commits the result ([The domain model](./domain-model.md), [Module structure](../architecture/module-structure.md)).
 
 ---
 
@@ -141,6 +120,29 @@ export class OrderAlreadyProcessedException extends AppException
     }
 }
 ```
+
+### Wrapping lower-level errors with cause
+
+When application code catches a lower-level failure — an adapter for an outside service, behind one of the module's contracts — and re-throws it as one of its own exceptions, use the standard `{ cause }` option so the original error is never silently lost:
+
+```typescript
+// Illustrative — a handler over a WarehouseInterface contract, whose adapter
+// calls an outside service; WarehouseUnavailableException is an AppException
+// built like OrderAlreadyProcessedException above.
+public async handle(action: ReserveStockAction): Promise<void>
+{
+    try
+    {
+        await this.warehouse.reserve(action.productId, action.quantity);
+    }
+    catch (warehouseError)
+    {
+        throw new WarehouseUnavailableException(action.productId, { cause: warehouseError });
+    }
+}
+```
+
+See [Error cause chaining](./exceptions.md#error-cause-chaining) for how `cause` appears in log output.
 
 ---
 
@@ -279,7 +281,13 @@ export class DomainExceptionAuditHandler extends HttpExceptionHandler
 Specific handlers and the catch-all work together cleanly. The closest registered ancestor always wins, so specific entries preempt the catch-all automatically regardless of registration order:
 
 ```typescript
-// bootstrap/HttpKernel.ts
+// Illustrative — bootstrap/HttpKernel.ts; AppExceptionAuditHandler is a reporting-only handler of your own, shaped like DomainExceptionAuditHandler
+import type { ExceptionHandlerMapping } from 'voltis/http';
+import { HttpKernelDefinition } from 'voltis/http';
+import { AppException, DomainException } from 'voltis/exceptions';
+import { InsufficientStockException } from '@modules/Shop/Domain/Exceptions/InsufficientStockException';
+import { ShopDomainExceptionHandler } from '@modules/Shop/Interface/Exceptions/ShopDomainExceptionHandler';
+import { DomainExceptionAuditHandler } from '@shared/Interface/Exceptions/DomainExceptionAuditHandler';
 
 export class HttpKernel extends HttpKernelDefinition
 {
@@ -316,9 +324,14 @@ The catch-all is a safety net for your domain layer, not a substitute for specif
 
 If a domain or application exception escapes without being claimed by any userland handler, the framework default renders a `500 Internal Server Error` and logs it at `ERROR` level. This is intentional — an unhandled domain exception is a programming mistake (a missing mapping), not a normal client error.
 
+The database's not-found and stale-save errors are not domain or application exceptions, and the framework default does map them: a repository's `findOrFail()` that matches no row throws `EntityNotFoundError` by default (a per-call `notFound`, or the repository's own `notFoundError()`, can throw an error of yours instead), answered with a `404`; and a save whose row was deleted since it was loaded — or, on a table with a `versionColumn`, saved by someone else since — throws `StaleEntityError`, as does an `expectVersion()` that finds another version, answered with a `409` ([Optimistic locking](../database/orm/optimistic-locking.md)). Application code that needs a missing row reported as a `404` calls `findOrFail()` rather than throwing an HTTP exception. See [Exception Handling](./exception-handling.md).
+
 ---
 
 ## Related
 
 - [Exceptions](./exceptions.md) — HTTP exception classes and controller helper methods.
 - [Exception Handling](./exception-handling.md) — per-controller and global exception handlers, `ExceptionReport`, and the full exception flow.
+- [The domain model](./domain-model.md) — the entities, aggregates and value objects that throw domain exceptions, and the Domain module's own `DomainModelError` family.
+- [The application layer](./application-layer.md) — the handlers and services that throw application exceptions.
+- [Database errors](../database/errors.md) — the database's own error family, `EntityNotFoundError` and `StaleEntityError` among them.
