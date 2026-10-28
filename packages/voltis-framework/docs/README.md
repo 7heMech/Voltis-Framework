@@ -9,14 +9,14 @@ This documentation covers how to use the framework, understand its architecture,
 ## Getting Started
 
 - [Installation](./getting-started/installation.md) *(coming soon)*
-- [Project Structure](./getting-started/project-structure.md) *(coming soon)*
+- [Project Structure](./getting-started/project-structure.md) — the userland tree: `modules/` with one folder per feature, `shared/` and what it holds, bootstrap and config, what a new app starts with (the `Welcome` module and the placeholder folders), the import aliases, and the example app as the reference
 
 ---
 
 ## Architecture
 
 - [Overview](./architecture/overview.md) *(coming soon)*
-- [Module Structure](./architecture/module-structure.md) *(coming soon)*
+- [Module Structure](./architecture/module-structure.md) — a module's layers (`Domain/`, `Application/`, `Infrastructure/`, `Interface/`), which layer may import which, tier 1 and tier 2 through the layers, aggregates belonging to a module, where contracts live and where they are bound, app-wide contracts, and the generators that write each file
 - [Framework Conventions](./architecture/conventions.md) *(coming soon)*
 - [Request Lifecycle](./architecture/request-lifecycle.md) — how a request travels from the socket through the middleware onion, the produces gate, the handler, and the three-layer exception pipeline, with the per-request DI scope around it
 - [Dependency Injection](./architecture/dependency-injection.md) — what makes Voltis's DI unlike InversifyJS / tsyringe / NestJS, the AST-driven dependency map, the four resolution paths, and the mental model contributors need before touching anything in `Container/`
@@ -46,7 +46,8 @@ This documentation covers how to use the framework, understand its architecture,
     - [Trusted proxies and forwarded headers](./core-concepts/http/trusted-proxies.md) — running behind a reverse proxy / load balancer: `request.clientIp()`, the `X-Forwarded-*` / RFC 7239 `Forwarded` trust gate, `X-Forwarded-Prefix` base path, `X-Real-IP`, the chain-length cap, and `config/http.ts`
     - [Trusted hosts](./core-concepts/http/trusted-hosts.md) — the host-allowlist firewall (Host-injection / open-redirect hardening): `trustedHosts`, the `400` rejection, and `request.trustedHost()` for guaranteed-validated absolute URLs
     - [Request size limits](./core-concepts/http/request-size-limits.md) — the request-body cap: `http.maxBodySize`, per-route / per-group `.maxBodySize(...)` overrides, the `ByteSize` helper, the `413` contract, and the Bun transport ceiling
-    - [Response](./core-concepts/http/response.md) — the `context.response` builder: JSON / HTML / text / XML helpers, status, headers, redirects, and empty responses
+    - [Response](./core-concepts/http/response.md) — the `context.response` builder: JSON / HTML / text / XML helpers, what `json()` refuses (a value that refers back to itself, a value written as nothing), status, headers, redirects, and empty responses
+    - [Resources](./core-concepts/http/resources.md) — `Resource`: a whitelist of what one value looks like in a response, built by a synchronous `toJson()`; `make()` / `collection()` / `page()`, nesting, typing a resource to a named load so a forgotten load fails to compile, the resource errors, and `create:resource`
     - [Response streaming](./core-concepts/http/streaming.md) — `response.stream()`: sending the body while it is produced, backpressure, relaying upstream streams, the `request.signal` client-disconnect signal, and mid-stream failure semantics
     - [Server-sent events](./core-concepts/http/server-sent-events.md) — `response.eventStream()`: live event push to browser `EventSource` clients, event ids and `Last-Event-ID` reconnection, heartbeats, and the proxy-safe defaults
     - [Request body streaming](./core-concepts/http/request-body-streaming.md) — `request.bodyStream()`: reading the body chunk by chunk as it arrives, the one-shot consumption contract against the buffered accessors, per-chunk size-cap enforcement, and disconnect behaviour
@@ -63,6 +64,8 @@ This documentation covers how to use the framework, understand its architecture,
     - [Domain and Application Exceptions](./core-concepts/domain-exceptions.md)
     - [Exception Handling](./core-concepts/exception-handling.md)
 - [Modules](./core-concepts/modules.md)
+- [The domain model](./core-concepts/domain-model.md) — `voltis/domain`: `Entity`, `AggregateRoot`, `ValueObject`, `DomainEvent` and `Identity` over the app's shared bases, the `create()` / `reconstitute()` convention, equality, entities inside a request, and the domain layer's own errors
+- [The application layer](./core-concepts/application-layer.md) — `voltis/application`: the `Handler` and `Service` bases, the commit methods on every base that runs application work (`commit()`, `transactional()`, `discard()`, `afterCommit()`, `clear()`), working outside a request scope, DTOs, and testing a handler with no database
 - [Service Container](./core-concepts/service-container.md)
 - [Service Providers](./core-concepts/service-providers.md)
 - [Facades & Helpers](./core-concepts/facades-and-helpers.md) — the built-in helper/facade surface (`config()`, `log()`, `Hash`, `Lockbox`, …), when to use one instead of constructor injection, `create:facade` for your own, and the two facade lifetimes: process-wide singleton and request-scoped
@@ -94,7 +97,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Form Requests](./validation/form-requests.md) — the `RequestValidation` pattern, `schema()` / `messages()` / `attributes()` / `prepare()`, and controller integration
 - [Schemas and fields](./validation/schemas-and-fields.md) — every field type, presence semantics, nested schemas, and arrays of objects (including the `v.array({})` shorthand)
 - [Rules reference](./validation/rules.md) — complete list of every rule on every field type with default messages and async-or-not
-- [Database rules](./validation/database-rules.md) — `.unique()` and `.exists()` against a column of a `table()` declaration: options, the value check, and the duplicate-key race
+- [Database rules](./validation/database-rules.md) — `.unique()` and `.exists()` against a column of a `table()` declaration: options, the value check, retired rows on a soft-delete table, and the duplicate-key race
 - [Cross-field constraints](./validation/cross-field.md) — `v.ref(...)` for comparisons, `.when(...)` for conditionals, and `.refine(...)` as the last-resort escape hatch
 - [Messages and errors](./validation/messages-and-errors.md) — custom messages, `:placeholder` substitution, the `ErrorBag` (flat and nested views), and bail mechanics
 - [Custom rules](./validation/custom-rules.md) — defining rule classes, registering names, and DI-injected dependencies
@@ -161,21 +164,36 @@ This documentation covers how to use the framework, understand its architecture,
 
 ## Database
 
-- [Overview](./database/index.md) — the SQL foundation: the three access surfaces (`DB`, `db()`, injected `DatabaseConnection`), direct SQL with bound parameters, the typed query builder, and how the module fits together
-- [Configuration](./database/configuration.md) — `config/database.ts` annotated, the `DB_*` env vars, required keys, the explicit no-database state, URL vs discrete targets, and everything validated at boot
+**Start here**
+
+- [Overview](./database/index.md) — the SQL foundation and how the module fits together: the three access surfaces (`DB`, `db()`, injected `DatabaseConnection`), direct SQL with bound parameters, the typed query builder, the ORM and its unit of work, and transactions
+- [Configuration](./database/configuration.md) — `config/database.ts` annotated, the `DB_*` env vars, required keys, the explicit no-database state, URL vs discrete targets, the `orm` settings, and everything validated at boot
+
+**Running SQL**
+
 - [Running queries](./database/running-queries.md) — the query verbs on all three surfaces, named and positional parameters, count semantics, `…Returning`, `statement()`, the table-taking overloads that open the query builder, and the `unsafeRaw` last resort
-- [Schema](./database/schema/index.md) — `table()` declarations as the typed source of truth: declaring tables and their row shapes, column types, keys and relations, constraints and indexes, generated and identity columns, schema files and `create:table`, and `schema:validate` — its own set of pages with their own index
-- [Query builder](./database/query-builder/index.md) — typed statements over the Schema section's `table()` declarations: reading, composing, expressions and operators, writing, upserts and merge, locking, streaming, chunking, pagination (the options forms and the request forms), encrypted columns, and inspecting what a builder compiles to — its own set of pages with their own index
-- [Transactions](./database/transactions.md) — the callback API (`db().transaction`), ambient participation, options up to serialisable, savepoints, hooks, automatic deadlock/serialisation retry, and the manual escape hatch with its leak net
-- [Batch statements](./database/batch.md) — `db().batch([...])`: a list of bound single statements as the safe stacked-script replacement, atomic by default, with per-statement results
-- [Values and types](./database/values-and-types.md) — the honest value domain, the pinned Postgres type map (`int8` and `numeric` arrive as strings), typing rows, and the UTF-8 contract
 - [Tagged templates](./database/tagged-templates.md) — the `sql` tag: every interpolation a bound parameter, `identifier()` for dynamic names, the lazy single-flight handle, and fragment composition
+- [Values and types](./database/values-and-types.md) — the honest value domain, the pinned Postgres type map (`int8` and `numeric` arrive as strings), typing rows, and the UTF-8 contract
+- [Transactions](./database/transactions.md) — the callback API (`db().transaction`), ambient participation and how repositories and their commits take part, options up to serialisable, savepoints, hooks, automatic deadlock/serialisation retry, and the manual escape hatch with its leak net
+- [Batch statements](./database/batch.md) — `db().batch([...])`: a list of bound single statements as the safe stacked-script replacement, atomic by default, with per-statement results
+
+**Connections**
+
 - [Connections](./database/connections.md) — entry → sides → pools → sessions, named connections, lazy construction, session establishment and settings, and credential redaction
 - [Read/write splitting](./database/read-write-splitting.md) — declaring sides, replica fan-out, the routing priority, pinned views, and sticky read-your-writes
 - [Pooling](./database/pooling.md) — the pool model and its settings, the acquire flow and checkout healing, the reaper, `stats()`, and the graceful shutdown drain
-- [Monitoring](./database/monitoring.md) — the boot health check and its modes, the serve startup box, the production plaintext warning, slow-query logging, statement annotations, and the `Database` channel
+- [Monitoring](./database/monitoring.md) — the boot health check and its modes, the serve startup box, the production plaintext warning, slow-query logging, the transaction and unit-of-work signals, statement annotations, and the `Database` channel
 - [TLS](./database/tls.md) — the `sslmode` ladder from `require` to `verify-full`, certificate material, mutual TLS, and URL precedence
-- [Errors](./database/errors.md) — the `DatabaseError` family grouped by lifecycle — boot, connection, query, query-builder, streaming and pagination, transaction — stable codes, literal messages, the catch-all handler pattern, and the redaction guarantees
+
+**Typed data access**
+
+- [Schema](./database/schema/index.md) — `table()` declarations as the typed source of truth: declaring tables, their options and their row shapes, column types, keys and relations, constraints and indexes, generated and identity columns, schema files and `create:table`, and `schema:validate` — its own set of pages with their own index
+- [Query builder](./database/query-builder/index.md) — typed statements over the Schema section's `table()` declarations: reading, composing, expressions and operators, writing, upserts and merge, locking, streaming, chunking, pagination (the options forms and the request forms), the soft-delete read filter, encrypted columns, and inspecting what a builder compiles to — its own set of pages with their own index
+- [ORM](./database/orm/index.md) — repositories and the unit of work over the same declarations: table repositories handing out tracked rows (tier 1), aggregate repositories mapping rows to domain objects and back (tier 2), relations, staging and `commit()`, the `softDeletes` / `timestamps` / `versionColumn` table options, upserts, working at scale, and request-owned objects — its own set of pages with their own index, starting with a guided walk through building a module
+
+**Reference**
+
+- [Errors](./database/errors.md) — the `DatabaseError` family grouped by lifecycle — boot, connection, query, query-builder, streaming and pagination, transaction, unit of work and repository — stable codes, literal messages, the catch-all handler pattern, and the redaction guarantees
 
 ---
 
