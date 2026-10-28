@@ -31,7 +31,7 @@ function dispatch<RouteHandler>(handler: RouteHandler): void {}
 
 // Good — Type suffix adds clarity
 export abstract class Entity<IdType> {}
-export abstract class Repository<EntityType, RowType> {}
+export abstract class TableRepository<TableType, RowType> {}
 public async json<ResponseType = unknown>(): Promise<ResponseType> {}
 
 // Bad — single letter or T-prefix
@@ -132,7 +132,7 @@ The Config module is fully operational. Any new framework module or userland fea
 The key rules are:
 
 - **Never use `process.env` or `Bun.env` directly** — not in framework code and not in userland. Use `env()` inside `config/*.ts` files and `config()` everywhere else.
-- **A new framework module that exposes user-facing settings** gets its own `config/<namespace>.ts` file in the app (e.g. `config/server.ts`, `config/logging.ts`), shipped in the template and the example-app, and reads its values via `config('server.*')` at boot time.
+- **A new framework module that exposes user-facing settings** gets its own `config/<namespace>.ts` file in the app (e.g. `config/database.ts`, `config/logging.ts`), shipped in the template and the example-app, and reads its values via `config('database.*')` at boot time.
 - **A missing required config file must fail the boot loudly — never silently default.** Every `config/*.ts` file is part of the app contract, so a framework module that reads a config namespace validates that its file/keys are present and throws a module-specific `*ConfigMissingError` when they are absent (mirror `HttpFrameworkModule` / `HashingFrameworkModule` and their `REQUIRED_*_CONFIG_KEYS` constant — `register()` for register-time wiring, `boot()` for post-config validation — and keep the fail-loud table in `docs/deployment/config-and-env-in-production.md` in sync, plus add the now-required file to every full-`Application.boot()` test fixture). A hardcoded constant standing in for a missing required file (e.g. a `DEFAULT_PORT = 80` fallback that silently ignores `APP_PORT` / `APP_HOSTNAME`) is the anti-pattern this prevents. Last-resort hardcoded defaults are acceptable only for genuinely optional values *within a present file* (e.g. `app.name`), never as a substitute for a required file's presence.
 - **New `env.schema.ts` entries** should be added alongside any new env var that a module introduces — `optional: true` for vars that are only needed when the module is actively configured, required or with a sensible `default` for vars every app will use.
 - **Defaults depend on the kind of module.** A framework module has no `config()` hook, so the default for an optional setting is a named constant applied where the value is read (`DEFAULT_TRACKED_OBJECT_WARNING_THRESHOLD`), and the shipped `config/*.ts` files write each default out, so an app sees every setting it can change. A userland module declares its defaults in its `config()` hook, under a unique namespace matching the module name.
