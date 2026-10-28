@@ -70,7 +70,7 @@ where "users"."plan" = $4::"plan"
 ```
 
 - **A `where` that does not hold leaves the row as it is** — neither counted nor returned. `excluded()` is a comparand too: `where: users.createdAt.lt(excluded(users.createdAt))`, with `createdAt` among the supplied values, updates only when the proposal is newer.
-- **`excluded()` of an encrypted column compares nothing.** `where: excluded(users.journal).ne('…')` is refused at the call — `excluded() of the encrypted column 'journal' cannot be compared by value — …` — because the token is random per write, so the test could only bind the plaintext comparand in the clear and answer wrongly; `isNull()` / `isNotNull()` on it remain ([Encrypted columns](./encrypted-columns.md#in-a-query--querybuilderror)).
+- **`excluded()` of an encrypted column compares nothing.** Over the `journals` table from [Encrypted columns](./encrypted-columns.md#declaring), `where: excluded(journals.entry).ne('…')` is refused at the call — `excluded() of the encrypted column 'entry' cannot be compared by value — …` — because the token is random per write, so the test could only bind the plaintext comparand in the clear and answer wrongly; `isNull()` / `isNotNull()` on it remain ([Encrypted columns](./encrypted-columns.md#in-a-query--querybuilderror)).
 - **`excluded(column)` is typed by the column it names**, so it lands only on a column of that type. It is meaningful only inside a `do update` arm — its `set` or its `where`. Anywhere else, a select's `where()` or a merge arm included, it is refused when the statement compiles: `excluded() is only meaningful inside an on conflict … do update arm`.
 - **`set` follows the update rules** — at least one column, `undefined` never a value, an expression that may be null only on a nullable column — as on [Writing — update](./writing.md#update).
 - **An encrypted column accepts a plain value or `excluded()` of the same column, nothing else** (strictly, of any column sealed under the same purpose — in practice the column itself) — the token the statement bound is copied, and no plaintext of the arm's own is written. See [Encrypted columns — What you can do](./encrypted-columns.md#what-you-can-do).
@@ -138,27 +138,36 @@ Every check runs at the call, as a `QueryBuildError` whose message is `The query
 |---|---|
 | The arm before `values()` / `columns(...).from()` | `doUpdateFromExcluded() reads the insert's own column list — call values() or columns(...).from() first` |
 | A listed column the insert does not supply | `doUpdateFromExcluded() cannot copy 'name' — the insert does not supply it, so excluded.name would carry the column's default rather than a proposed value; add it to the insert, or set it with doUpdate({ set })` |
+| A listed time the table's `timestamps` option stamps, which the insert does not supply | `doUpdateFromExcluded() cannot copy 'createdAt' — the table's timestamps option stamps it, and the insert does not list it, so excluded.created_at would carry the insert's own stamp or the column's default rather than a proposed value; leave it to the stamps, or set it with doUpdate({ set })` |
 | Nothing left to copy — every supplied column is a conflict column or in the primary key | `doUpdateFromExcluded() finds no column to update — every column the insert supplies is a conflict column or the primary key; list the columns explicitly` |
 | A column of another table | `doUpdateFromExcluded() takes columns of 'users' — received a column of 'teams'` |
 | A generated column — the types refuse it first | `doUpdateFromExcluded() cannot set 'id' of 'users' — the database generates its value; omit the key and read it back with returning()` |
 | `onConflict()` with no column | `onConflict() needs at least one column — use onConflictDoNothing() for the bare form` |
 | `onConflictOnConstraint('')`, or a name containing NUL | `onConflictOnConstraint() needs a non-empty constraint name without NUL characters` |
 | A second on-conflict clause on one insert | `an insert takes one on conflict clause` |
-| `excluded(x)` where `x` is not a column reference — a JavaScript caller; the types refuse it first | `excluded() takes a column reference` |
+| `excluded(x)` where `x` is an expression that is not a column, such as `coalesce(…)` or a `sql` fragment — a JavaScript caller; the types refuse it first | `excluded() takes a column reference` |
 
 ### Timestamps and versions in an upsert
 
 On a table with the `timestamps` or `versionColumn` option — the `posts` table on [Writing — Timestamps and versions](./writing.md#timestamps-and-versions) — an upsert's rows are stamped as any insert's, and its `doUpdate()` or `doUpdateFromExcluded()` arm stamps the update time and moves the version on, after the assignments it was given:
 
-```
-insert into "posts" ("slug", "title", "created_at", "updated_at") values ($1, $2, $3, $4)
-on conflict ("slug") do update set "title" = excluded."title", "updated_at" = $5, "version" = "posts"."version" + $6
+```typescript
+// Illustrative — assumes the posts table on Writing — Timestamps and versions
+import { db } from 'voltis/database';
+
+await db().insert(posts)
+    .values({ authorId: 7, title: 'Hello', slug: 'hello', body: 'First post' })
+    .onConflict(posts.slug)
+    .doUpdateFromExcluded(posts.title)
+    .execute();
+// → insert into "posts" ("author_id", "title", "slug", "body", "created_at", "updated_at") values ($1, $2, $3, $4, $5, $6)
+//   on conflict ("slug") do update set "title" = excluded."title", "updated_at" = $7, "version" = "posts"."version" + $8
 ```
 
-- **`doUpdateFromExcluded()` copies what the insert wrote**, never the creation time the framework stamped on the proposed row, so a conflict keeps the stored row's `createdAt`.
+- **`doUpdateFromExcluded()` copies what the insert wrote**, never the creation time the framework stamped on the proposed row, so a conflict keeps the stored row's `createdAt`. Listing a stamped time the insert does not supply is refused at the call, as in the table above.
 - **An arm that sets the update time or the version itself** keeps that value, and nothing is added for it.
 - **An insert from a select** stamps its update arm and leaves its rows to the columns' defaults.
-- **`withoutTimestamps()` and `withoutVersioning()`** on the insert turn either off for the rows and the arm alike, called before `onConflict()` or after its arm.
+- **`withoutTimestamps()`** on the insert stamps nothing, in the rows or the arm, and **`withoutVersioning()`** leaves the arm's version as it is — an insert's rows take the version column's default, or the value a row sets, either way. Either may be called before `onConflict()` or after its arm.
 
 ### Returning from an upsert
 
@@ -199,7 +208,7 @@ Under a `do nothing` arm the skipped row is absent from the result: `first()` is
 
 ## merge
 
-`merge(target).using(source, on)` compiles to `merge into … using … on …`. The target is a declared table or an alias of one; the source is any row source — a table, an alias, a named query or a typed values list ([Declaring tables — Typed values lists](../schema/declaring-tables.md#typed-values-lists)); `on` is the join condition and may reference both. `using()` is the only step between `merge()` and the arms, because a merge needs its source and its join before any arm makes sense — and nothing runs until a terminal. The entry points are `db().merge(users)`, `DB.merge(users)`, a named connection, a transaction handle (`trx.merge(users)`), and `db().with(...).merge(users)` for a merge headed by CTEs ([Composing queries — Data-modifying CTEs](./composing-queries.md#data-modifying-ctes)).
+`merge(target).using(source, on)` compiles to `merge into … using … on …`. The target is a declared table or an alias of one; the source is any row source — a table, an alias, a named query or a typed values list ([Declaring tables — Typed values lists](../schema/declaring-tables.md#typed-values-lists)); `on` is the join condition and may reference both. A table declared with the `softDeletes` option is refused as the source unless the merge says `withTrashed()`; a named query over it, filtered by its own builder, merges its live rows ([Soft deletes](./soft-deletes.md)). `using()` is the only step between `merge()` and the arms, because a merge needs its source and its join before any arm makes sense — and nothing runs until a terminal. The entry points are `db().merge(users)`, `DB.merge(users)`, a named connection, a transaction handle (`trx.merge(users)`), and `db().with(...).merge(users)` for a merge headed by CTEs ([Composing queries — Data-modifying CTEs](./composing-queries.md#data-modifying-ctes)).
 
 ### The arms
 
@@ -295,11 +304,21 @@ An encrypted target column takes **plain values only**, in `thenUpdate()` and `t
 
 On a table with the `timestamps` or `versionColumn` option ([Writing — Timestamps and versions](./writing.md#timestamps-and-versions)), a merge's update arms stamp the update time and move the version on, and its insert arms stamp both times; delete and do-nothing arms are left as they are. An arm that sets one of those columns itself keeps its value, and `withoutTimestamps()` / `withoutVersioning()`, anywhere in the chain after `using()`, turn either off for the whole merge. A merge from a `drafts` table into that page's `posts`:
 
+```typescript
+// Illustrative — assumes the posts table on Writing — Timestamps and versions, and a drafts table
+import { db } from 'voltis/database';
+
+await db().merge(posts)
+    .using(drafts, posts.id.eq(drafts.id))
+    .whenMatched().thenUpdate({ title: drafts.title })
+    .whenNotMatched().thenInsert({ authorId: 7, slug: drafts.slug, title: drafts.title, body: drafts.body })
+    .execute();
+// → merge into "posts" using "drafts" on "posts"."id" = "drafts"."id"
+//   when matched then update set "title" = "drafts"."title", "updated_at" = $1, "version" = "posts"."version" + $2
+//   when not matched then insert ("author_id", "slug", "title", "body", "created_at", "updated_at") values ($3, "drafts"."slug", "drafts"."title", "drafts"."body", $4, $5)
 ```
-merge into "posts" using "drafts" on "posts"."id" = "drafts"."id"
-when matched then update set "title" = $1, "updated_at" = $2, "version" = "posts"."version" + $3
-when not matched then insert ("slug", "title", "created_at", "updated_at") values ($4, $5, $6, $7)
-```
+
+The `7` is bound as `$3`; the other inserted columns are read from `drafts`.
 
 ---
 
@@ -330,3 +349,6 @@ So `merge` never backs an upsert in the builder: `insert(...).onConflict(...)` i
 - [Errors — `UniqueViolationError`](../errors.md#uniqueviolationerror) — what a merge's insert raises when it loses the race, and turning a duplicate into a field error.
 - [Constraints and indexes](../schema/constraints-and-indexes.md) — declaring the unique constraints and indexes `onConflict()` and `onConflictOnConstraint()` target.
 - [Generated and identity columns](../schema/generated-and-identity-columns.md#what-a-write-may-not-do) — the columns no arm may set, and the identity key `onConflict()` may still name.
+- [Soft deletes](./soft-deletes.md) — an upsert on a table with the `softDeletes` option, whose conflict arm reaches a retired row, and the merge source refused without `withTrashed()`.
+- [ORM — Upserts](../orm/upserts.md) — `firstOrCreate()` and `updateOrCreate()` on a table repository, which write at once and hand back the repository's row.
+- [Running queries — A hand-written `MERGE`](../running-queries.md#a-hand-written-merge) — SQL text through the raw verbs, for a MERGE written by hand beside the builder's.

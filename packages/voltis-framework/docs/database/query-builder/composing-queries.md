@@ -226,6 +226,7 @@ What holds for a compound:
   ```
 
   Apply such a clause to a side *before* combining. The row terminals, `count()` and the `exists()` / `notExists()` terminals run over the compound as a whole.
+- **A side whose WITH clause writes is refused** when the compound compiles, before any SQL — see [Data-modifying CTEs](#data-modifying-ctes).
 - **Encrypted columns in the projection** are admitted by `unionAll()` only — every other set operation compares rows, and ciphertext never compares equal; see [Encrypted columns](./encrypted-columns.md#what-is-refused-and-why).
 
 ---
@@ -347,7 +348,26 @@ What changes once a member writes:
 - **The statement is write-natured.** The write runs wherever the statement runs, so a select headed by a writing member routes to the write side and flags sticky read-your-writes like any write — a keyset page over it included. `explain({ analyze: true })` over such a select is refused, because analysing would perform the write behind a debugging verb; see [Inspecting and explaining — explain()](./debugging.md#explain) and [Read/write splitting — How queries route](../read-write-splitting.md#how-queries-route).
 - **Naming a write commits it.** `returning().as('name')` runs the write's own execution guard at the call: an update or delete with no `where()` and no `allowUnrestricted()` is refused there with `UnrestrictedWriteError`, before any `with()` is built — the same guard `execute()` applies ([Writing — The unrestricted-write guard](./writing.md#the-unrestricted-write-guard)).
 - **The member's columns are what it returns.** `returning()` with nothing listed exposes the target's own columns; `returning(a, b)` exposes those — the [returning()](./writing.md#returning) rules.
-- **A call that would send the statement more than once is refused**, before any SQL, since the write would run each time: `chunk()`, whose every batch is a statement ([Chunking — What every keyset walk requires](./chunking.md#what-every-keyset-walk-requires)), and `paginateByOffset({ withTotal: true })`, whose total is a second one ([Pagination — Offset pagination](./pagination.md#offset-pagination)). Every other terminal — `get()`, `first()`, `count()`, `stream()`, a `paginate()` page, a `paginateByOffset()` page without its total — sends the statement once, so the write runs once per call. To read such a query in pieces, use `stream()`: one statement through one cursor, so the write runs once however many round trips its rows take.
+- **A call that would send the statement more than once is refused**, before any SQL, since the write would run each time: `chunk()`, whose every batch is a statement ([Chunking — What every keyset walk requires](./chunking.md#what-every-keyset-walk-requires)), and `paginateByOffset({ withTotal: true })`, whose total is a second one ([Pagination — Offset pagination](./pagination.md#offset-pagination)). Every other terminal — `get()`, `first()`, `firstOrFail()`, `value()`, `pluck()`, `count()`, `exists()` and `notExists()`, `stream()`, a `paginate()` page, a `paginateByOffset()` page without its total — sends the statement once, so the write runs once per call. To read such a query in pieces, use `stream()`: one statement through one cursor, so the write runs once however many round trips its rows take.
+- **The write stands at the top of the statement.** Postgres runs an INSERT, UPDATE, DELETE or MERGE in a WITH clause only there, so the builder keeps it there: a `count()` that wraps the whole query (after `distinct()`, grouping, `having`, limits or a lock) and the `exists()` / `notExists()` terminals carry the clause above their wrapper, and an inline `count()` leaves it where it was. A WITH clause that only reads stays where it was, inside the wrapped query. For `db().with(removed).from(removed).select(removed.id).exists()`, the clause sits above the wrapper:
+
+  ```
+  with "removed" as (delete from "users" where "users"."plan" = $1::"plan" returning "users"."id" as "id", "users"."email" as "email") select exists (select "removed"."id" as "id" from "removed") as "c0"
+  ```
+
+- **Anywhere else, it is refused.** A select whose WITH clause writes cannot stand inside another statement: as a subquery through `single()`, an `exists()` or `in()` subquery, a named query used as a source or a join, another `with()` member, or an insert's select. It is refused with `QueryBuildError` when the statement holding it compiles — from `toSql()` as much as from a terminal — before any SQL, and the message names the position:
+
+  ```
+  The query cannot be built: a subquery cannot carry a WITH clause that writes — Postgres runs an INSERT, UPDATE, DELETE or MERGE in a WITH clause only at the top of a statement; declare it with with() on the statement that holds this one, as with(changed).from(changed) or with(changed).insert(target)
+  ```
+
+  A side of a set operation is refused the same way, with no outer statement to declare the write on:
+
+  ```
+  The query cannot be built: a set operation's side cannot carry a WITH clause that writes — Postgres runs an INSERT, UPDATE, DELETE or MERGE in a WITH clause only at the top of a statement; run the write as a statement of its own
+  ```
+
+  Lifting a nested writing clause to the top of the outermost statement, so these positions run, is *Not yet implemented*.
 - **A tagged template does not check where it puts one.** A select builder interpolated into a `db().sql` template is spliced whole, its writing member included, and the builder cannot see where the template places it. As the whole template — `` db().sql`${moved}` `` — the member stands at the top of the statement, and the write runs once. Inside the template's own SQL — `` db().sql`select count(*) from (${moved}) as moved` `` — nothing refuses it before the server does: Postgres rejects the statement (SQLSTATE `0A000`, as a [`QueryExecutionError`](../errors.md#queryexecutionerror)), and, like any statement it rejects, that aborts a transaction the template runs in. Wrap such a select with the builder instead, whose refusal comes before any SQL, or declare the write with `with()` on the statement that holds it. A named query is different: it splices as a row source, so a writing member inside one is refused when the template compiles.
 
 ---
@@ -360,3 +380,4 @@ What changes once a member writes:
 - [Pagination](./pagination.md#keyset-pagination) — a select headed by `with()` pages like any other; a set operation cannot be paginated or chunked.
 - [Locking reads](./locking.md#nested-locks) — a lock inside a named query, a CTE member or a subquery is declared by the statement that carries it.
 - [Tagged templates](../tagged-templates.md#what-an-interpolation-becomes) — splicing a select builder or a named query into a `db().sql` template.
+- [Soft deletes](./soft-deletes.md) — a subquery, a named query, a CTE body and each side of a set operation, filtered by their own builder on a table with the `softDeletes` option.

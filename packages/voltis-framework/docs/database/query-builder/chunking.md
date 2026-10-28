@@ -2,7 +2,7 @@
 
 `chunk()` walks a large result in batches **without holding anything between them**: every batch is its own statement, keyed by the table's primary key, so a slow consumer — an export, a backfill, a per-row API call — costs one query per batch and never a connection, a cursor, or a transaction held open across its own work. It is the builder's answer to "process every row of this table" when [`stream()`](./streaming.md) — one connection and one server-side cursor held for the whole read — is the wrong trade.
 
-This page also owns the rules every keyset walk follows. `paginate()` walks by the same mechanism and its page links here for them.
+This page also owns the rules every keyset walk follows. `paginate()` walks by the same mechanism and its page links here for them, and a repository query has a `chunk()` of its own that walks by these keyset rules and hands each batch out as the repository hands out its objects — its callback form rejects the promise it returns with a refusal the builder's callback form throws at the call (a size, an option, or one of the [keyset checks](#what-every-keyset-walk-requires)), and what it keeps of each batch is on [ORM — Working at scale](../orm/working-at-scale.md).
 
 The examples assume the `users` and `teams` tables from [Declaring tables](../schema/declaring-tables.md#declaring-a-table).
 
@@ -48,7 +48,7 @@ for await (const batch of db().from(users).where(users.plan.eq('free')).chunk(50
 - **The callback** is `(batch) => Promise<boolean \| void> \| boolean \| void`. Returning `false` stops the walk after the current batch; returning nothing, or anything else, continues it. An error thrown inside it ends the walk and rejects the promise — there is nothing to release.
 - **`options`** is a `ChunkOptions`: `boundary` ([Boundaries](#boundaries)) and `by` ([Walking a custom key](#walking-a-custom-key)).
 
-A batch is a `readonly` array of rows shaped exactly as `get()` would return them — every column of the single source, or your `select()` list — in ascending key order, never more than `size` long. The last batch may be shorter; an empty batch is never delivered; and the rows carry no hidden key cell, whether or not the key is in your `select()`.
+A batch is a `readonly` array of rows shaped exactly as `get()` would return them — every column of the single source, or your `select()` list — in ascending key order, never more than `size` long. The last batch may be shorter; an empty batch is never delivered; and the rows carry no hidden key cell, whether or not the key is in your `select()`. On a table declared with the `softDeletes` option, a batch holds live rows only, as every builder read does — the boundary read of [`ChunkBoundary.Fixed`](#boundaries) included — and `withTrashed()` walks the retired rows too ([Soft deletes](./soft-deletes.md)).
 
 The walk is a sequence of plain statements. The first is your query plus `order by <key> asc limit <size>`; every later one adds `<key> > <the last key of the previous batch>` to your `where()`; the walk ends when a batch comes back shorter than `size` (a result whose row count is an exact multiple of `size` costs one final statement that returns nothing). Abridged, for the query above:
 
@@ -99,7 +99,7 @@ await db().from(users).orderBy(coalesce(users.name, 'anonymous').asc()).paginate
 
 ### No encrypted key
 
-Ciphertext has no meaningful order, so nothing can walk it. `chunk()` refuses an encrypted `by` column: `chunk({ by }) cannot key on the encrypted column 'journal' of 'users' — ciphertext has no meaningful order, so the walk could neither order nor compare it`. A primary key cannot be encrypted at declaration, and an encrypted column refuses `asc()` / `desc()` before `paginate()` ever sees it — see [Encrypted columns](./encrypted-columns.md).
+Ciphertext has no meaningful order, so nothing can walk it. `chunk()` refuses an encrypted `by` column: over the `journals` table from [Encrypted columns](./encrypted-columns.md#declaring), `by: [journals.entry, journals.id]` is refused with `chunk({ by }) cannot key on the encrypted column 'entry' of 'journals' — ciphertext has no meaningful order, so the walk could neither order nor compare it`. A primary key cannot be encrypted at declaration, and an encrypted column refuses `asc()` / `desc()` before `paginate()` ever sees it — see [Encrypted columns](./encrypted-columns.md).
 
 ### Join shapes
 
@@ -149,7 +149,7 @@ A `timestamptz`, `timestamp`, `date` or `time` key is walked **exactly**, at the
 
 ## Boundaries
 
-`boundary` decides what the walk does about rows that appear **beyond its cursor** while it runs. The setting is a `ChunkBoundary` member; anything else is refused at the call (`boundary takes one of 'open', 'fixed' — received sideways`).
+`boundary` decides what the walk does about rows that appear **beyond its cursor** while it runs. The value is a `ChunkBoundary` member; anything else is refused at the call (`boundary takes one of 'open', 'fixed' — received sideways`).
 
 | `ChunkBoundary` | Adds to the walk | Consequence |
 |---|---|---|
@@ -167,7 +167,7 @@ await db().from(users).where(users.plan.eq('free')).chunk(200, async (batch) =>
 }, { boundary: ChunkBoundary.Fixed });
 ```
 
-What `Fixed` excludes is everything beyond the boundary. With a key the database fills from a sequence, such as `idPrimaryKey()`, every row inserted during the walk lands there, so the walk covers exactly the rows that existed when it started. Under a custom key a row inserted mid-walk whose key falls **between** the cursor and the boundary is still visited — as it is under `Open`; neither setting looks behind the cursor.
+What `Fixed` excludes is everything beyond the boundary. With a key the database fills from a sequence, such as `idPrimaryKey()`, every row inserted during the walk lands there, so the walk covers exactly the rows that existed when it started. Under a custom key a row inserted mid-walk whose key falls **between** the cursor and the boundary is still visited — as it is under `Open`; neither value looks behind the cursor.
 
 ---
 
@@ -259,5 +259,6 @@ What that buys against `stream()` — and what it costs — is set out on [Strea
 - [Pagination](./pagination.md) — `paginate()` and `paginateByOffset()`: an ordering as a keyset, protected cursors, and the offset fallback for the shapes a keyset cannot walk.
 - [Keys and relations — primary keys](../schema/keys-and-relations.md#primary-keys) — the key every walk is built on, and how to declare a composite one.
 - [Reading — Joins](./reading.md#joins) — what each join does to nullability and to the row shape the walk must see.
-- [Transactions — Options](../transactions.md#options) — `isolation`, `IsolationLevel.RepeatableRead` and the other settings a snapshot walk runs under.
+- [Transactions — Options](../transactions.md#options) — `isolation`, `IsolationLevel.RepeatableRead` and the other options a snapshot walk runs under.
 - [Values and types — Temporal precision](../values-and-types.md#temporal-precision-declare-columns-at-precision-3) — why a temporal boundary travels as the server's own text, and the millisecond ceiling of the datetime primitives.
+- [ORM — Working at scale](../orm/working-at-scale.md) — a repository query's `chunk()`, the same walk over tracked rows, and what each batch leaves tracked.

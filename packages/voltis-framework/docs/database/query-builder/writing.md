@@ -200,6 +200,8 @@ const orphaned = await db().delete(users)
 
 Once `using()` names a source, `where()` and `returning()` may reference it. The same guard as the update's applies: a delete with no `where()` is refused at execution unless `allowUnrestricted()` says the whole table is meant.
 
+On a table declared with the `softDeletes` option, `delete()` is still a DELETE, and its `where()` matches retired rows as well as live ones; retiring a row is an `update()` that sets its soft-delete column. A `using()` source with the option is read like any source, so its retired rows are left out of the match. Both are on [Soft deletes](./soft-deletes.md).
+
 ---
 
 ## returning()
@@ -274,6 +276,7 @@ What the guard does and does not read:
 - **A constant-true `where` is not a guard.** `where(users.id.isNotNull())` on a primary key is a `where` clause and satisfies the check — the builder does not read the condition's meaning, only its presence.
 - **Inspection never trips it.** `toSql()`, `toDebugSql()`, `dump()`, `dumpDebugSql()` and a plain `explain()` all answer for a where-less update or delete, so the statement a mistake would have run can always be read.
 - **Only `update` and `delete` carry it.** An insert has no `where`, a `merge` is driven by its `on` condition and its arms, and `truncate` states its intent by name.
+- **Only your own `where()` counts.** The predicate the builder adds for a `from()` or `using()` source declared with the `softDeletes` option never makes an update or delete without `where()` count as restricted, so it is still refused ([Soft deletes](./soft-deletes.md)).
 
 ---
 
@@ -363,46 +366,46 @@ A write named with `returning().as('name')` is a named query and does splice, bu
 
 ## Timestamps and versions
 
-A table declared with the `timestamps` option has its creation and update times stamped by builder writes, and one declared with the `versionColumn` option has its version moved on — the rules a repository's commit keeps, so a row reads the same whichever wrote it. Both options are on [Declaring tables](../schema/declaring-tables.md#declaring-a-table):
+A table declared with the `timestamps` option has its creation and update times stamped by builder writes, and one declared with the `versionColumn` option has its version moved on. A repository's commit stamps and versions the same columns, so a row reads the same whichever wrote it. The commit's own rules — one time for every write it sends, and a version the object sets itself refused rather than written, among them — are on [ORM — Timestamps](../orm/timestamps.md) and [ORM — Optimistic locking](../orm/optimistic-locking.md). Both options are on [Declaring tables](../schema/declaring-tables.md#declaring-a-table). The Blog's `posts` table, from the ORM pages, declares them:
 
 ```typescript
 // modules/Blog/Infrastructure/Persistence/Schema/PostsTable.ts
-import { idPrimaryKey, integer, table, text, timestamps } from 'voltis/database';
+import { foreignId, idPrimaryKey, integer, softDeletes, table, text, timestamps } from 'voltis/database';
+import { users } from '@modules/Accounts/Infrastructure/Persistence/Schema/UsersTable';
 
 export const posts = table('posts', {
     id: idPrimaryKey(),
-    slug: text().unique(),
+    authorId: foreignId(() => users.id),
     title: text(),
-    views: integer().default(0),
+    slug: text().unique(),
+    body: text(),
     version: integer().default(1),
     ...timestamps(),
-}, { timestamps: true, versionColumn: true });
+    ...softDeletes(),
+}, { timestamps: true, softDeletes: true, versionColumn: true });
 ```
 
 ```typescript
 // Illustrative — assumes the posts table above
 import { db } from 'voltis/database';
 
-await db().insert(posts).values({ slug: 'hello', title: 'Hello' }).execute();
-// → insert into "posts" ("slug", "title", "created_at", "updated_at") values ($1, $2, $3, $4)
+await db().insert(posts).values({ authorId: 7, title: 'Hello', slug: 'hello', body: 'First post' }).execute();
+// → insert into "posts" ("author_id", "title", "slug", "body", "created_at", "updated_at") values ($1, $2, $3, $4, $5, $6)
 
 await db().update(posts).set({ title: 'Hello again' }).where(posts.id.eq(1)).execute();
 // → update "posts" set "title" = $1, "updated_at" = $2, "version" = "posts"."version" + $3 where "posts"."id" = $4
-
-await db().update(posts).increment(posts.views).where(posts.id.eq(1)).execute();
-// → update "posts" set "views" = "posts"."views" + $1, "version" = "posts"."version" + $2 where "posts"."id" = $3
 ```
 
 - **The time** is the framework clock, `Clock.now()`, read each time the statement compiles: one builder run twice stamps two times, a clock frozen in a test fixes every stamp, and every stamp in one statement is the same instant.
-- **An insert of values** stamps both times on every row, keeping a time a row sets itself, and leaves the version to the column's default. **An insert from a select** stamps nothing: its rows take the columns' defaults.
+- **An insert of values** stamps both times on every row, keeping a time a row sets itself, and leaves the version to the column's default. **An insert from a select** stamps none of its rows, which take the columns' defaults; an upsert arm on it is stamped like any other ([Upserts and merge — Timestamps and versions in an upsert](./upserts-and-merge.md#timestamps-and-versions-in-an-upsert)).
 - **An update** stamps its update time when it sets a value, and moves the version on. One whose only assignments are `increment()` and `decrement()` — a counter moved on every page view, say — still moves the version on, but stamps its update time only under `withTimestamps()`.
 - **A column the statement sets itself wins**: `set({ updatedAt: … })` or `set({ version: … })` writes that value, and nothing is added for it.
 - **A write in a select's `with` clause** is stamped and versioned the same way, whether the select runs through the builder or is spliced into a template.
 - **`delete()` is a real DELETE** on any table, and raw SQL and tagged templates run as written: the options add to the statement a builder writes, and never change which statement runs.
 
-Because a builder update moves the version on, a repository save that loaded the row before it fails with `StaleEntityError` rather than overwriting it ([Errors — `StaleEntityError`](../errors.md#staleentityerror)).
+Because a builder update moves the version on, a repository save that writes a change to an object loaded before it fails with `StaleEntityError` rather than overwriting it ([Errors — `StaleEntityError`](../errors.md#staleentityerror)). A save that writes nothing is not checked, and neither is a removal, soft or hard. The builder write leaves the objects the request already holds as they were loaded: a later `find()` or query of the row in the same request hands back the held object, unrefreshed ([ORM — Optimistic locking](../orm/optimistic-locking.md)), while a table repository's `firstOrCreate()` or `updateOrCreate()` on the row brings the held object up to date with the stored row, its version included ([ORM — Upserts](../orm/upserts.md)).
 
-Three calls change this for one statement, each anywhere in its chain, the last call winning:
+These calls change this for one statement, each anywhere in its chain, the later of `withTimestamps()` and `withoutTimestamps()` winning:
 
 | Call | On | Effect |
 |---|---|---|
@@ -468,3 +471,5 @@ Everything else — the purpose a token is bound to, what a read may do with the
 - [Errors — `UnrestrictedWriteError`](../errors.md#unrestrictedwriteerror) — the reference entry for the guard, with its code and fields.
 - [Generated and identity columns](../schema/generated-and-identity-columns.md) — the columns a write may not set, and reading their generated values back with `returning()`.
 - [Declaring tables](../schema/declaring-tables.md#declaring-a-table) — the `timestamps` and `versionColumn` options a write honours, and the checks they run at declaration.
+- [Soft deletes](./soft-deletes.md) — what the `softDeletes` option filters and what it leaves alone: a write's own table runs as written, while its `from()` and `using()` sources are filtered.
+- [ORM — Timestamps](../orm/timestamps.md) — what a repository's commit stamps, at one time per commit, beside the builder's one time per statement.

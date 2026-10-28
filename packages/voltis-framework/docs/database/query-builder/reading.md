@@ -44,6 +44,8 @@ const proposed = await db().from(incoming).get();
 - `query.as('name')` is a named query: used on its own it inlines as a subquery, inside `with()` it is a CTE — see [Named queries as sources](./composing-queries.md#named-queries-as-sources).
 - `from()` exists on `db()`, on `DB`, on a named connection and on a transaction handle (`trx.from(users)`); the entry points are compared on [Where a query runs](./index.md#where-a-query-runs).
 
+A table declared with the `softDeletes` option is read without its retired rows: the builder adds the filter itself — `"posts"."deleted_at" is null` for the Blog's `posts` table, declared on [Soft deletes — The option](./soft-deletes.md#the-option) — for each such table a statement reads, at every terminal, and `withTrashed()` and `onlyTrashed()` change that for one query. How the filter sits in joins, subqueries and set operations is on [Soft deletes](./soft-deletes.md) too.
+
 ---
 
 ## What comes back
@@ -432,3 +434,4 @@ Outside a transaction, a stream resolves its side and acquires its connection at
 - [Pagination](./pagination.md) — `paginate()` and `paginateByOffset()`: how an ordering becomes a keyset, and protected cursors.
 - [Streaming](./streaming.md) — `stream()`: what a server-side cursor holds, and when to reach for `chunk()` instead.
 - [Read/write splitting — How queries route](../read-write-splitting.md#how-queries-route) — the full priority order behind *Where a read runs*.
+- [Soft deletes](./soft-deletes.md) — the filter every read of a table with the `softDeletes` option carries, and `withTrashed()` / `onlyTrashed()`.

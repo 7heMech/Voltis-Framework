@@ -2,6 +2,8 @@
 
 `lockForUpdate()` and its siblings add a row lock to a select — the `for update` / `for no key update` / `for share` / `for key share` clause — so the rows a transaction reads stay put until it settles: read a balance, then debit it, with no other transaction debiting in between. A lock is a fact of the **compiled statement**, not a routing nature: the builder records it, and the connection that would run the statement refuses it outside a transaction, because a lock released at statement end protects nothing. This page covers the strengths, the options, that requirement, what the terminals do under a lock, locks nested inside larger statements, the timeouts that bound a wait, and what cannot lock.
 
+A repository query carries the same methods, with the same options and the same need for a transaction, and hands the locked rows back as the repository hands out its objects — rows from a table repository, roots from an aggregate repository; locking through a repository is on [ORM — Table repositories](../orm/table-repositories.md).
+
 The examples assume the `users` and `teams` tables from [Declaring tables](../schema/declaring-tables.md#declaring-a-table).
 
 ---
@@ -286,3 +288,5 @@ The server's own primary message is embedded verbatim and differs by cause — t
 - [Errors — `LockOutsideTransactionError`](../errors.md#lockoutsidetransactionerror) — the refusal outside a transaction, with its fields and resolution.
 - [Errors — `LockNotAvailableError`](../errors.md#locknotavailableerror) — what `noWait` and an expired `lock_timeout` raise, and the choices its message names.
 - [Read/write splitting — How queries route](../read-write-splitting.md#how-queries-route) — why a locking select is not a nature, and the rule that keeps it off a replica.
+- [ORM — Table repositories](../orm/table-repositories.md#row-locks) — the same locks on a repository query, run inside a transaction such as the one `this.transactional()` opens.
+- [ORM — Optimistic locking](../orm/optimistic-locking.md) — a version checked at the commit, the alternative to holding a row lock across a request's work.

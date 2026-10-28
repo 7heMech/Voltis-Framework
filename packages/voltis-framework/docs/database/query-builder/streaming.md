@@ -32,9 +32,11 @@ async function exportProUsers(sink: { write(line: string): Promise<void> }): Pro
 
 Because the rows never all live in memory at once, the memory cost of streaming a million-row table is one batch, not a million rows — the trade is that one connection stays held for the length of the loop.
 
+The rows are the ones `get()` would return: on a table declared with the `softDeletes` option, live rows only, unless the query says `withTrashed()` or `onlyTrashed()` ([Soft deletes](./soft-deletes.md)).
+
 `stream()` is a terminal on every select, so it reads the same from any access surface — `db().from(...)`, a named connection's `db('analytics').from(...)`, a pinned `db().read.from(...)`, or `trx.from(...)` inside a transaction. Where the connection comes from differs ([Where a read runs](./reading.md#where-a-read-runs)); the stream itself behaves identically.
 
-`StreamOptions` has two settings, both validated at the call:
+`StreamOptions` takes these options, each validated at the call:
 
 | Option | Type | Meaning |
 |---|---|---|
@@ -144,7 +146,7 @@ That last point is the trap. A consumer that opens a stream, processes two rows,
 - **The idle watchdog** (`streaming.idleTimeoutMs`) closes a stream that went its whole window with no pull, releases the connection, and makes the next pull fail with [`StreamIdleTimeoutError`](../errors.md#streamidletimeouterror). It is **off by default** — `null` — because cutting off a consumer that legitimately pauses is an operator's decision, not a default the framework should impose:
 
 ```typescript
-// config/database.ts
+// Illustrative — the streaming block inside config/database.ts
 streaming: {
     idleTimeoutMs: null,            // e.g. 30_000 — off unless set
 },
@@ -206,7 +208,7 @@ A stream can end badly in a few distinct ways, and what happens to its connectio
 - **A mid-stream decode failure** — a cell the client cannot represent, such as a temporal `infinity` — fails the stream loud and **costs the connection**: the parser throws inside the driver's own read callback, leaving the client unqueryable, so the connection is evicted and the pool heals with a fresh one. The same row read through `first()` is an ordinary query failure the connection *survives*, because no cursor was involved — the difference is the cursor, not the data.
 - **A declared-decode refusal mid-stream** — an `asNumber()` cell past the safe range, an encrypted cell that will not decrypt — fails the stream with [`UnrepresentableNumericValueError`](../errors.md#unrepresentablenumericvalueerror) or [`ColumnDecryptionError`](../errors.md#columndecryptionerror) on the pull that meets it. The driver handed the batch back intact, so the cursor is closed and the connection is probed exactly as for a query-class failure below — a healthy connection returns to the pool.
 - **A query-class failure mid-stream** — a division by zero part way through the set, say — surfaces as a [`QueryExecutionError`](../errors.md#queryexecutionerror) on the pull that meets it. The failure's class says nothing about the connection's health, so the framework closes the cursor and **probes the connection with the driver's ping** before handing it back; a healthy connection returns to the pool, a broken one is evicted.
-- **A lost connection** — a server-side termination, a network drop, or a pool drain at shutdown — fails the pending read with [`ConnectionLostError`](../errors.md#connectionlosterror) rather than hanging or telling the consumer the rows ran out. The two messages:
+- **A lost connection** — a server-side termination, a network drop, or a pool drain at shutdown — fails the pull with [`ConnectionLostError`](../errors.md#connectionlosterror) rather than hanging or telling the consumer the rows ran out. A pull already waiting on the socket when the connection goes carries the server's or the driver's own message after the dash — the driver's `Connection terminated` when a drain force-closes the connection under it. A pull made once the loss is known carries one of these, the first after a deliberate close such as the drain's, the second once the driver has reported the connection dead:
 
 ```
 The database connection to <target> was lost — the connection was closed and is not queryable.
@@ -374,6 +376,8 @@ Both read a large result without loading it all at once. The difference is what 
 | Failure cost | a driver-level decode failure evicts the connection; other failures are probed | an ordinary query failure the connection survives |
 
 Reach for `stream()` when you want the cursor's single consistent snapshot and the work per row is quick — and for a query whose `with()` writes, which `chunk()` refuses, since its every batch would run the write again while a stream runs it once. Reach for `chunk()` when the per-row work is slow, or when the walk may run long enough that holding a connection the whole time is a liability — it holds nothing between batches, which is exactly what a `StreamIdleTimeoutError` tells a paused consumer to do.
+
+A repository query has `chunk()` but no `stream()`; a stream over a repository is *Not yet implemented*, and a large read-only list goes through the builder's `stream()` over the table ([ORM — Working at scale](../orm/working-at-scale.md)).
 
 When the result comfortably fits in memory, neither is needed: [`get()`](./reading.md#terminals) buffers it in one round trip and holds no connection afterwards. Stream or chunk only once the row count is large enough that holding it all at once is the wrong trade.
 

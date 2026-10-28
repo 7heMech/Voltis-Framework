@@ -184,6 +184,7 @@ The fingerprint is a hash of the query's **shape** — the row-determining claus
 - A **moved bind value does not**. Every bind is hashed with its value erased, so `where(users.createdAt.gt(thirtyDaysAgo))` computed per request keeps yesterday's cursors valid — the cursor is bound to the query, not to one evaluation of it.
 - **The select list is not part of the shape.** Narrowing or widening what a page selects keeps its cursors valid.
 - **A table source reduces to its identity** — name, schema, alias — so a column added to a declaration changes nothing, while two aliases of one table stay distinct.
+- **The soft-delete filter is part of the `where`.** On a table declared with the `softDeletes` option, the predicate the builder adds to hide retired rows is in the shape. Declaring the option on a table therefore invalidates the cursors in flight for its queries that hide retired rows — a `withTrashed()` query reads the rows it read before and keeps accepting them — and a cursor minted under `withTrashed()` or `onlyTrashed()` is refused by the same query without it, and the reverse ([Soft deletes](./soft-deletes.md)).
 
 ### `scope` — binding a cursor beyond the query
 
@@ -335,6 +336,7 @@ Keyset is the default choice for anything a client scrolls through; reach for of
 - [Page objects](../../pagination/page-objects.md) — the `Page` and `OffsetPage` classes both forms resolve to, their derived facts, and `through()`.
 - [The JSON envelope](../../pagination/json-envelope.md) — what `response.json(page)` writes, for the client that consumes it.
 - [Pagination — Configuration](../../pagination/configuration.md) — the `cursor` setting beside `defaultSize`, `maxSize` and `maxLinkWindow` in `config/pagination.ts`.
+- [ORM — Table repositories](../orm/table-repositories.md) — a repository query's `paginate()` and `paginateByOffset()`, the same walks, handing out the repository's objects — rows from a table repository, roots from an aggregate repository.
 - [Purposes — Framework-minted purposes](../../encryption/purposes.md#framework-minted-purposes) — `database.pagination-cursor`, and why the cursor's key is independent of every purpose you pick.
 - [Errors — `InvalidCursorError`](../errors.md#invalidcursorerror) and [`CursorDirectionError`](../errors.md#cursordirectionerror) — the two cursor refusals in the error family, with their codes and resolutions.
 - [Exception handling — Global exception handlers](../../core-concepts/exception-handling.md#global-exception-handlers) — where the `400` mapping above is declared and how dispatch picks it.
