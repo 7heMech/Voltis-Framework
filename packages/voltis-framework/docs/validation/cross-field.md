@@ -247,10 +247,10 @@ const schema = v.schema({
     );
 ```
 
-Failure on `{}`:
+Failure on `{}`, as the 422 body a request that wants JSON gets:
 
 ```json
-{ "fields": { "": ["At least one contact method is required."] } }
+{ "code": "validation_failed", "message": "422 The given data was invalid.", "errors": { "": ["At least one contact method is required."] } }
 ```
 
 ### Example: targeting a specific field

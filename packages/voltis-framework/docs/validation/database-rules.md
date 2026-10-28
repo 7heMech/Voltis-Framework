@@ -1,6 +1,6 @@
 # Database rules
 
-**`.unique(column)`** and **`.exists(column)`** check a field's value against a column of one of your [`table()` declarations](../database/schema/declaring-tables.md) in PostgreSQL. `.unique()` fails when a row already holds the value, such as an email already registered. `.exists()` fails when no row holds it, such as a team id that names no team. Each check is one query, run when the value is validated: on the write side of the table's connection, or inside the transaction already open.
+**`.unique(column)`** and **`.exists(column)`** check a field's value against a column of one of your [`table()` declarations](../database/schema/declaring-tables.md) in PostgreSQL. `.unique()` fails when a row already holds the value, such as an email already registered. `.exists()` fails when no row holds it, such as a team id that names no team. On a table with the [`softDeletes` option](../database/schema/declaring-tables.md#declaring-a-table), `.unique()` counts retired rows too and `.exists()` leaves them out — see [Retired rows](#retired-rows). Each check is one query, run when the value is validated: on the write side of the table's connection, or inside the transaction already open.
 
 The rules take the column itself (`users.email`), never a table or column name in a string. Renaming a column is therefore a type error at every rule that checks it, and the types refuse a column the field's values cannot be compared with.
 
@@ -134,7 +134,7 @@ const email = await context.request.body.as(
 
 ### `where`: scoping the check
 
-`where` is a boolean expression over the checked column's own table, ANDed into the check: a soft delete, a tenant, a status. A soft-delete scope lets a retired customer's email be registered again:
+`where` is a boolean expression over the checked column's own table, ANDed into the check: a soft delete, a tenant, a status. A soft-delete scope lets a retired customer's email be registered again, since `.unique()` otherwise counts retired rows ([Retired rows](#retired-rows)):
 
 ```typescript
 // modules/Billing/Infrastructure/Persistence/Schema/CustomersTable.ts
@@ -145,6 +145,7 @@ export const customers = table('customers', {
     email: citext(),
     ...softDeletes(),
 }, {
+    softDeletes: true,
     indexes: (customers) => [index(customers.email).unique().where(customers.deletedAt.isNull())],
 });
 ```
@@ -187,6 +188,19 @@ const email = await context.request.body.as(
 
 ---
 
+## Retired rows
+
+On a table declared with the [`softDeletes` option](../database/schema/declaring-tables.md#declaring-a-table), a retired row is one whose soft-delete column is set, and `.unique()` and `.exists()` treat it differently:
+
+- **`.unique()` counts retired rows too.** A plain unique constraint covers every row, retired ones included, so a value a retired row holds still fails the insert. The check reads the table with retired rows in.
+- **`.exists()` leaves retired rows out.** A retired row is gone to the application, so a value only a retired row holds names nothing that exists. The check keeps the read filter every query-builder read of the table gets.
+- **A `where` still narrows either rule.** It is ANDed into the check as on any table, which is how the `customers` example above lets a retired customer's email be registered again: its `where` leaves retired rows out of `.unique()`, and its partial index leaves them out of the constraint.
+- **A table without the option checks every row.** Spreading `...softDeletes()` declares the column only; nothing is filtered until the table also sets the `softDeletes` option.
+
+The read filter itself, and the `withTrashed()` view `.unique()` reads through, are described in [Query builder — Soft deletes](../database/query-builder/soft-deletes.md).
+
+---
+
 ## Where the check runs
 
 - **One query, selecting the checked column only.** With `ignore`, the check `.unique(users.email, { ignore: 42 })` runs:
@@ -201,7 +215,7 @@ const email = await context.request.body.as(
   - A transaction on another connection, or a `beginTransaction()` handle, is not joined.
   - In a read-side transaction, joining means the check runs on the read side. The first write-pinned statement in that transaction logs a warning on the `Database` channel.
   - A check never marks the request [sticky](../database/read-write-splitting.md#sticky-read-your-writes).
-- **On the table's connection.** That is the table's [`connection` setting](../database/schema/declaring-tables.md#declaring-a-table) when it declares one, and the default connection otherwise. The connection is resolved each time a value is validated, never when the chain is built.
+- **On the table's connection.** That is the table's [`connection` option](../database/schema/declaring-tables.md#declaring-a-table) when it declares one, and the default connection otherwise. The connection is resolved each time a value is validated, never when the chain is built.
 - **The comparison follows the column's type and collation.** A `citext` column compares case-insensitively. A `text` column compares under its collation, which is exact under a deterministic one.
 - **The value is compared exactly as validated.** It is taken after coercion, `prepare()` and any `.default()`, and never normalised further. A `café` written with a combining accent is sent as written.
 - **A functional unique index is not mirrored.** For an index such as `lower(email)`, declare the column `citext()`, or normalise the value in `prepare()`.
@@ -276,7 +290,7 @@ A check that cannot be answered says nothing about the user's input, so its fail
 |---|---|
 | `GlobalServiceNotBoundError` (from `voltis/container`), naming `db()` | the Database module is not bound, because the value is validated outside a booted application |
 | [`DatabaseNotConfiguredError`](../database/errors.md#databasenotconfigurederror) | `database.default` is `null`, and the table names no connection |
-| [`UnknownConnectionError`](../database/errors.md#unknownconnectionerror) | the table's `connection` setting names a connection `config/database.ts` does not declare |
+| [`UnknownConnectionError`](../database/errors.md#unknownconnectionerror) | the table's `connection` option names a connection `config/database.ts` does not declare |
 | [`DatabaseClosedError`](../database/errors.md#databaseclosederror) | the database layer has already shut down |
 | a connection or query failure | the check could not reach the server, or the server failed the query |
 
@@ -318,7 +332,7 @@ Each message follows the `The query cannot be built: ` prefix, and names `exists
 
 `.unique()` answers whether a value is free when the check runs, and the next insert can make that answer stale. Two requests can both pass the check before either one inserts.
 
-The table's unique constraint is what stops the second insert. That insert fails with [`UniqueViolationError`](../database/errors.md#uniqueviolationerror), which carries the violated constraint's name as the server reports it. For `email: text().unique()`, that is `users_email_key`, the declared name, which the database carries when it matches the declaration. Match that name and throw the rule's message as a `ValidationException`, and the request that lost the race gets the same 422 the rule would have given. [Errors — `UniqueViolationError`](../database/errors.md#uniqueviolationerror) has the pattern, inside a transaction and outside one.
+The table's unique constraint is what stops the second insert. That insert fails with [`UniqueViolationError`](../database/errors.md#uniqueviolationerror), which carries the violated constraint's name as the server reports it. For `email: text().unique()`, that is `users_email_key`, the declared name, which the database carries when it matches the declaration. Match that name and throw the rule's message as a `ValidationException`, and the request that lost the race gets the same 422 the rule would have given. [Errors — `UniqueViolationError`](../database/errors.md#uniqueviolationerror) has the pattern, inside a transaction and outside one. A repository can declare the translation once instead: `duplicateOf()` turns a unique violation a commit meets on that key, writing one of the repository's objects, into the error its callback returns. See [Table repositories](../database/orm/table-repositories.md).
 
 - **Keep the constraint.** Without a unique constraint in the database, nothing stops the duplicate. The rule is the friendly error, and the constraint is the guarantee.
 - **`.exists()` has the same window, and only a foreign key closes it.** With one, a write that references a row deleted after the check fails with a [`QueryExecutionError`](../database/errors.md#queryexecutionerror), SQLSTATE `23503`. Without one, the write succeeds and stores a value no row holds.
@@ -353,6 +367,7 @@ Not yet implemented:
 - [Messages and errors](./messages-and-errors.md) — `messages()`, `.message(text)`, `:attribute`, and how `.bail()` orders a chain.
 - [Errors — `UniqueViolationError`](../database/errors.md#uniqueviolationerror) — the write that loses the race, and the pattern that turns it into the rule's 422.
 - [Constraints and indexes](../database/schema/constraints-and-indexes.md) — the unique constraints and partial indexes that make `.unique()` a guarantee.
-- [Declaring tables](../database/schema/declaring-tables.md) — `table()`, and the `connection` setting a check runs on.
+- [Query builder — Soft deletes](../database/query-builder/soft-deletes.md) — the read filter `.exists()` keeps and `.unique()` reads past.
+- [Declaring tables](../database/schema/declaring-tables.md) — `table()`, and the `connection` and `softDeletes` options a check follows.
 - [Read/write splitting](../database/read-write-splitting.md) — the write side a check reads, and why a check never marks a request sticky.
 - [Input and validation](../console/input-and-validation.md) — `CommandValidation`, where the same rules check a command's arguments.

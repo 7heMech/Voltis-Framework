@@ -367,7 +367,7 @@ A declared upper bound is checked before the items as well. An array longer than
 `v.enum(values)` validates against an explicit list of allowed values supplied to the constructor. The type check rejects anything not in the list:
 
 ```
-Must be one of: <comma-separated allowed values>.
+The :attribute field must be one of: <comma-separated allowed values>.
 ```
 
 Pass the array `as const` for the inferred output type to narrow to the literal union (e.g. `'admin' | 'user'`) rather than widening to `string`.
@@ -381,6 +381,7 @@ No rules beyond the universal chain — the allowed-values check happens at type
 The validation module exposes **six** chainable datetime validators — one per immutable type in `voltis/datetime`. Each takes an options object at construction and produces an instance of the corresponding type as output (never `Date`, never `string`).
 
 ```typescript
+// Illustrative — the signatures, not runnable code
 import { Instant, LocalDate, Duration } from 'voltis/datetime';
 
 v.instant({ format?, precision? }).required();           // → Instant
@@ -473,9 +474,10 @@ v.schema({
 - **`.exists()` options:** `where` alone.
 - **Which columns:** a string field checks `text`, `varchar`, `citext` and `uuid` columns and a plain `bigint()` or `bigserial()`; a number field checks `smallint()`, `integer()`, `serial()` and an int8 read as a number (`bigint().asNumber()`, which `idPrimaryKey()` and `foreignId()` declare). The types refuse the rest.
 - **The value check:** ahead of the query, a value the column cannot hold fails under `type` with `The :attribute is invalid.`, and is never sent.
+- **Retired rows:** on a table with the `softDeletes` option, `.unique()` counts retired rows too, and `.exists()` leaves them out.
 - **`.unique()` is a pre-check.** The table's unique constraint is what stops a duplicate insert.
 
-See [Database rules](./database-rules.md) for the options, which columns each field can check, the value check, and the duplicate-key race.
+See [Database rules](./database-rules.md) for the options, which columns each field can check, the value check, retired rows, and the duplicate-key race.
 
 ---
 

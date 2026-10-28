@@ -142,13 +142,13 @@ public override attributes(): Record<string, string>
 
 ## The 422 response shape
 
-When validation fails inside `request.validate(...)`, the framework throws `ValidationException` with the flat error shape from `ErrorBag.all()`. The `DefaultExceptionHandler` renders it as `422 Unprocessable Entity`:
+When validation fails inside `request.validate(...)`, the framework throws `ValidationException` with the flat error shape from `ErrorBag.all()`. The `DefaultExceptionHandler` renders it as `422 Unprocessable Entity`, with this JSON body for a request that wants JSON, and otherwise an HTML error page listing the same fields and messages ([Negotiated rendering](../core-concepts/exception-handling.md#negotiated-rendering-json-vs-html)):
 
 ```json
 {
     "code": "validation_failed",
-    "message": "The given data was invalid.",
-    "fields": {
+    "message": "422 The given data was invalid.",
+    "errors": {
         "email":      ["The email field is required."],
         "tags.0":     ["Must be at least 2 characters."],
         "tags.1":     ["Must be at least 2 characters."]
@@ -205,7 +205,7 @@ result.errors.first();
 
 `first()` returns one message per field (the first one added). `all()` returns every message per field as an array.
 
-The `all()` shape is what `ValidationException.errors` carries — it's the response body's `fields` map.
+The `all()` shape is what `ValidationException.errors` carries — it's the response body's `errors` map.
 
 ### `nested()` — structured view
 
@@ -379,6 +379,7 @@ The discriminator is the literal `success: true | false` field — TypeScript na
 The validation module exports type-level helpers that mirror the runtime `ErrorBag` shape but with typed keys — useful for cross-side TS sharing (a frontend hook consuming a 422 response) and for typed access on the server when reading the bag directly.
 
 ```typescript
+// Illustrative — assumes a `schema` and a `CreateEventRequest` declared elsewhere
 import type { InferErrors, InferRequestErrors, SchemaErrorPath } from 'voltis/validation';
 
 // From a schema directly:
