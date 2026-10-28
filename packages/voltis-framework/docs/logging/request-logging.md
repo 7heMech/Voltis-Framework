@@ -122,15 +122,17 @@ When enabled, the record gains an `ip` field with the resolved client IP:
 The middleware enters a `RequestIdProcessor` frame around the inner chain, which means every `log().channel('...').info(...)` call **inside the request** automatically carries the same request id, at any depth:
 
 ```typescript
-export class OrderController extends Controller
+// Illustrative — the Orders module's OrderController, with PlaceOrderHandler injected as placeOrder
+public async store(context: Context): Promise<HttpResponse>
 {
-    public async create(context: Context, orderService: OrderService): Promise<HttpResponse>
-    {
-        log().channel('Order').info('Creating order');                  // requestId attached automatically
-        const order = await orderService.create(context.request.body);  // any logs inside also carry it
-        log().channel('Order').info('Order created', { orderId: order.id });
-        return context.response.json(order);
-    }
+    log().channel('Orders').info('Placing order');                  // requestId attached automatically
+    const input = await context.request.validate(PlaceOrderRequest);
+
+    // Any logs inside the handler carry it too.
+    const orderId = await this.placeOrder.handle(new PlaceOrderAction(input.customerId, input.lines));
+    log().channel('Orders').info('Order placed', { orderId: orderId });
+
+    return context.response.json({ data: { id: orderId } }, HttpStatus.CREATED);
 }
 ```
 
@@ -145,6 +147,7 @@ The same `RequestIdProcessor` is reusable from any code that wants to stamp a ba
 Call `log().runWithRequestId(id, fn)` directly. The method is available on the `Logger` instance returned by `log()`, so there is nothing extra to import:
 
 ```typescript
+// Illustrative — assumes processJob, a function of your own
 import { log } from 'voltis/logging';
 
 await log().runWithRequestId('job-' + crypto.randomUUID(), async () => {
@@ -165,7 +168,7 @@ If the `requestId` processor is disabled in `config/logging.ts`, the callback ex
 To customise the behaviour — different log fields, different level rules, reading an inbound `X-Request-Id` header from a trusted proxy — extend the class and override the methods you want to change:
 
 ```typescript
-// app/Http/Middleware/CustomRequestLoggingMiddleware.ts
+// shared/Interface/Middleware/CustomRequestLoggingMiddleware.ts
 import { RequestLoggingMiddleware } from 'voltis/logging';
 import type { Context } from 'voltis/http';
 
@@ -182,7 +185,10 @@ export class CustomRequestLoggingMiddleware extends RequestLoggingMiddleware
 Then swap the registration on `bootstrap/HttpKernel.ts`:
 
 ```typescript
-import { CustomRequestLoggingMiddleware } from '@app/Http/Middleware/CustomRequestLoggingMiddleware';
+// bootstrap/HttpKernel.ts
+import type { MiddlewareReference } from 'voltis/http';
+import { HttpKernelDefinition } from 'voltis/http';
+import { CustomRequestLoggingMiddleware } from '@shared/Interface/Middleware/CustomRequestLoggingMiddleware';
 
 export class HttpKernel extends HttpKernelDefinition
 {
@@ -193,3 +199,13 @@ export class HttpKernel extends HttpKernelDefinition
 ```
 
 If the change you need cannot be achieved through extension, remove the middleware entirely and register your own class that extends `Middleware` directly.
+
+---
+
+## Related
+
+- [Logging](./index.md) — the `requests` block of `config/logging.ts`, channels and levels, and how a record reaches its transports.
+- [Processors — `RequestIdProcessor`](./processors.md#requestidprocessor) — the processor that adds the request id to every record made inside the frame, and the `processors.requestId` setting that turns it off.
+- [Kernels](../system/kernels.md#httpkernel) — the userland `HttpKernel` and its `globalBeforeMiddleware`, where the middleware is registered.
+- [Middleware](../core-concepts/middleware.md) — writing the `Middleware` subclass a replacement logger extends.
+- [Trusted proxies and forwarded headers](../core-concepts/http/trusted-proxies.md) — what `request.clientIp()` returns behind a proxy, and so what `includeIp` logs.

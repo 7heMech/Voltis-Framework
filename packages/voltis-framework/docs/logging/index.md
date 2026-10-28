@@ -11,6 +11,7 @@ Voltis ships a first-party Logger module with structured records, log levels, ch
 - Every log call produces a structured `LogRecord` that flows through processors, then transports.
 - `LogRecord.timestamp` is an [`Instant`](../datetime/type-model.md#instant--a-moment-on-the-global-utc-timeline) sourced from the framework's bound `Clock` — `Clock.freeze(...)` in a test makes log timestamps deterministic.
 - Log calls are non-blocking — records are enqueued and drained on the next event-loop tick.
+- A call's context is captured when the call is made: plain objects and arrays, and the objects the ORM hands out, show in the record as they were when logged — see [A record's context is captured at the call](#a-records-context-is-captured-at-the-call).
 - `fatal()` bypasses the queue and writes synchronously, so the message lands even if the process is about to exit. Pass `{ exit: true }` to terminate the process immediately after writing.
 - Framework channels (`Application`, `Kernel`, `Console`, `HTTP`, `Router`, `Container`, `Server`, `Encryption`, `Hashing`, `Database`) are reserved and protected from userland config.
 
@@ -19,6 +20,7 @@ Voltis ships a first-party Logger module with structured records, log levels, ch
 ## A quick tour
 
 ```typescript
+// Illustrative — assumes processPayment, a function of your own
 import { log } from 'voltis/logging';
 
 log().info('Server ready');
@@ -79,6 +81,7 @@ The `level` field in `config/logging.ts` is the **minimum** level: any record be
 In addition to the standard `(message, context)` signature, `fatal()` accepts an optional `FatalOptions` third argument:
 
 ```typescript
+// Illustrative — assumes error, the error being reported
 import type { FatalOptions } from 'voltis/logging';
 import { log } from 'voltis/logging';
 
@@ -290,7 +293,7 @@ log().channel('Foo').info('msg', { key: 'value' })
     ▼
 Logger.dispatchFromChannel(...)
     │  - level gate: channel override → framework level → global minimum
-    │  - build LogRecord
+    │  - build LogRecord, capturing its context
     │  - run every Processor in order (mutates record.extra)
     │
     ▼
@@ -306,6 +309,26 @@ LogQueue.drain()
 ```
 
 `fatal()` skips the queue entirely and walks the transport list synchronously through `transport.handleSync(record)`. If `{ exit: true }` is passed, `process.exit()` is called immediately after all sync transports complete.
+
+---
+
+## A record's context is captured at the call
+
+A log call's context is captured when the call is made, not when the queue formats the record on a later tick, so a value it copies shows in the record as it was when the line was logged. Only a record that passes the level gate is captured.
+
+- **Plain objects and arrays are copied, at every depth.** A field reassigned or an item pushed after the call does not show in the record. A value the context holds twice, or a cycle, is copied once. An own `__proto__` key, such as `JSON.parse` makes from untrusted input, is not kept as a key, so it does not reach the line.
+- **Any other value travels by reference:** an `Error`; a datetime primitive; a `Date`, a `Map` or a `Set`; an instance of a class of your own. Change one before the queue drains, and the record shows the change. The built-in formatters write a `Map` or a `Set` as `{}`. The JSON formatter writes a `Date` as `{}` too, and a datetime primitive, such as an `Instant`, as its internal fields (`{"epochMilliseconds":1777624564331}`), where the pretty formatter writes either as its ISO string. So log a collection's entries, a date's ISO string (`toISOString()`) or a datetime primitive's (`toIso()`) when the line should show them.
+- **An `Error` is kept whatever its own fields hold**, since the formatters read only its name, message, stack and cause. Give it no row or entity as its `cause`: a cause that is not an `Error` is read only when the record is formatted, which for a queued record is on a later tick, and where an ORM object refuses that read then — the queue formatting it in another request's turn or in code no request runs, or after its request has ended — each transport that formats it writes nothing of the record, and the logger reports that transport's failure on the console's error output.
+- **An object the ORM hands out is copied while its request runs.** A row or an entity, a document or an array read off one, and a class instance that holds one through its own enumerable properties — a page of rows, a `Result` holding a row — are captured as plain copies of their own enumerable properties, and a `Map` or a `Set` an entity holds as a copy of its entries. Formatting the record later reads nothing from them, so the line shows the object's properties as they were when logged, after its request has ended too. A `Date` an entity holds is kept by reference, like any `Date`, so an edit made to it in place before the queue drains shows in the record, where a new `Date` the entity is given does not. A row's, an entity's or a class instance's copy is a plain object: it keeps the properties, not the class.
+- **A row, an entity, or a document, an array, a `Map` or a `Set` read off one, logged where it may not be read** — from another request, from code no request runs, or after its request has ended — is recorded as the placeholder `console.log` prints for it, and the call does not throw. A class instance holding one is copied with the placeholder in that object's place:
+
+```
+[a row of table 'posts', which belongs to another request]
+```
+
+A document, an array, a `Map` or a `Set` read off a row or an entity is recorded the same way, as `[an object, whose request has ended]`, `[an object, which belongs to another request]` or `[an object, which belongs to a request this code runs outside]`, on its own or inside a plain object or a class instance, and the call does not throw. To record its values from there, log a copy made while the request runs: `copyOf(...)`, from `voltis/database`, copies a document, an array, a `Map` or a `Set` read off a row or an entity.
+
+Why an ORM object belongs to its request, and what reads it where, is on [Where state lives](../database/orm/where-state-lives.md).
 
 ---
 
@@ -346,10 +369,11 @@ The full sequence — signal handling, drain behaviour, hooks, and failure seman
 
 ---
 
-## See also
+## Related
 
 - [`fatal()` and the exit option](#fatal-and-the-exit-option) — sync write + optional process termination
 - [Transports](./transports.md) — console, file, rotating-file, null, plus writing your own
 - [Formatters](./formatters.md) — pretty vs JSON, custom formatters
 - [Processors](./processors.md) — env, memory, request-id, introspection, timestamp
 - [Request logging](./request-logging.md) — `RequestLoggingMiddleware` and the request-id pipeline
+- [Where state lives](../database/orm/where-state-lives.md) — why an object the ORM hands out belongs to its request, and what a log line can read of it

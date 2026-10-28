@@ -2,7 +2,7 @@
 
 Voltis distinguishes between two kinds of "kernels":
 
-- **Runtime kernels** live inside the framework and own each channel's runtime — booting modules, dispatching HTTP requests, processing queued jobs, and so on. You don't subclass them; you don't import them from userland for everyday work.
+- **Runtime kernels** live inside the framework and own each channel's runtime — booting modules, dispatching HTTP requests, running console commands, and so on. You don't subclass them; you don't import them from userland for everyday work.
 - **Kernel definitions** live in your app's `bootstrap/` directory. They are declarative configuration that the runtime kernels read at boot — global middleware lists, exception handler mappings, and any future per-channel concerns.
 
 Userland writes one class per channel — `HttpKernel`, `JobKernel`, `ConsoleKernel` — each extending the matching framework abstract. The framework reads what you've declared and wires it into the application.
@@ -123,7 +123,7 @@ A fourth field, `discoverCommands`, defaults to `true` and disables the auto-dis
 
 ## `JobKernel`
 
-A placeholder today. It gives you a stable bootstrap shape so you don't have to restructure your app when the Job runtime lands in a future version.
+A placeholder today: the Job runtime is *Not yet implemented*, so `JobKernelDefinition.register()` does nothing and no job runs through the `JobKernel` you pass in `App.ts`. The class gives you a stable bootstrap shape so you don't have to restructure your app when the Job runtime lands in a future version.
 
 ```typescript
 // bootstrap/JobKernel.ts
@@ -136,7 +136,7 @@ export class JobKernel extends JobKernelDefinition
 }
 ```
 
-Until that runtime is real, the class is an empty subclass with no fields. It costs you nothing and you won't have to rewrite anything when the runtime ships.
+Until that runtime is real, the class is an empty subclass with no fields: it costs you nothing, and you won't have to rewrite anything when the runtime ships. Background work runs as a [console command](../console/commands.md) instead, called by a cron entry or a deploy script as `bun voltis <command>`, whose `handle()` runs in a request scope of its own (unless the command declares `runsInRequestScope = false`), so the unit of work's `commit()` and the request-scoped services work there as in an HTTP request. Work the app starts itself outside any request, such as a warm-up at boot, opens a scope with `container.runInScope(work)` (see [Facades & Helpers](../core-concepts/facades-and-helpers.md#out-of-band-work-containerruninscope) and [ORM — Where state lives](../database/orm/where-state-lives.md)).
 
 ## Wiring it up — `App.ts`
 

@@ -99,16 +99,18 @@ Shutdown tuning lives in an optional `shutdown` block inside the already-require
 
 ```typescript
 // config/app.ts
+import { env } from 'voltis/config';
+
 export const appConfig = {
     // ...name, port, key, etc.
     shutdown: {
-        httpDrainTimeoutMs: env<number>('APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS', 10000),
-        timeoutMs: env<number>('APP_SHUTDOWN_TIMEOUT_MS', 30000),
+        httpDrainTimeoutMs: env<number>('APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS'),
+        timeoutMs: env<number>('APP_SHUTDOWN_TIMEOUT_MS'),
     },
 };
 ```
 
-The `create-voltis` template ships this block backed by two env vars — `APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS` and `APP_SHUTDOWN_TIMEOUT_MS` — declared in `env.schema.ts` with the defaults above, so deployments tune shutdown without touching code.
+The `create-voltis` template ships this block backed by two env vars — `APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS` and `APP_SHUTDOWN_TIMEOUT_MS` — declared `optional: true` in `env.schema.ts`, so deployments tune shutdown without touching code. An unset variable leaves its key `undefined`, and the framework default above applies.
 
 Validation is fail-loud at boot. A present value must be a safe integer of milliseconds: the drain window accepts `>= 0`, the overall ceiling accepts `1` to `2147483647` (the largest delay a JavaScript timer can honour — larger values would silently clamp and misfire, so they are rejected as config errors). A malformed value throws `InvalidShutdownTimeoutError` naming the key, the received value, and the requirement. One coherent-but-suspicious pairing — a drain window *larger* than the overall ceiling — boots with a warning, because the watchdog would cut the drain short.
 
@@ -159,7 +161,7 @@ Framework modules have the same hook, run after userland's in their own reverse 
 For app-level cleanup that doesn't belong to any module, register a callback:
 
 ```typescript
-// bootstrap/App.ts
+// Illustrative — bootstrap/App.ts; flushAnalyticsBuffer() stands for cleanup of your own
 import { App } from 'voltis/system';
 
 export function createApplication(basePath: string)
@@ -174,7 +176,7 @@ export function createApplication(basePath: string)
 }
 ```
 
-- Callbacks run in **registration order**, as step 2 — after the HTTP drain, **before** any module hook. That ordering is deliberate: teardown mirrors boot, and app-level cleanup may still need everything the modules are about to tear down (a callback flushing work can still use the database pools that `DatabaseFrameworkModule.shutdown()` is about to drain).
+- Callbacks run in **registration order**, as the `app-callbacks` step — after the HTTP drain, **before** any module hook. That ordering is deliberate: teardown mirrors boot, and app-level cleanup may still need everything the modules are about to tear down (a callback flushing work can still use the database pools that `DatabaseFrameworkModule.shutdown()` is about to drain).
 - `onShutdown` is fluent (returns the application) and accepts sync or async callbacks.
 - A throwing callback is logged, recorded, and does not stop the remaining callbacks or steps.
 - Registration is allowed any time **before** shutdown begins — including from a module's `boot()` via the `app()` helper. Registering after shutdown has started throws.
@@ -207,6 +209,7 @@ Observers are additive presentation, never load-bearing: with none attached, the
 `app.shutdown()` resolves with a typed record of the run:
 
 ```typescript
+// Illustrative — app is the Application your createApplication() returns
 import type { ShutdownReport, ShutdownStepRecord } from 'voltis/system';
 
 const report: ShutdownReport = await app.shutdown();
@@ -230,6 +233,7 @@ Each step record's `outcome` is `"completed"`, `"failed"`, or `"skipped"` — a 
 All three error types are importable from `voltis/system` (`ShutdownError` is the family's base):
 
 ```typescript
+// Illustrative — app is the Application your createApplication() returns
 import { ShutdownStepFailedError, ShutdownTimedOutError } from 'voltis/system';
 
 try
@@ -249,9 +253,9 @@ One caveat for embedded callers: a hung step cannot be cancelled — JavaScript 
 
 ## Container disposal
 
-Step 5 calls `ServiceContainer.dispose()`: the container releases every held instance — framework singletons and userland singleton instances — while keeping its *recipes* (bindings, factories, the dependency map). Resolving from — or registering on — a disposed container throws `ContainerDisposedError`, which turns any use-after-shutdown bug into a loud, named failure instead of work quietly running against half-torn-down services.
+The `container-dispose` step calls `ServiceContainer.dispose()`: the container releases every held instance — framework singletons and userland singleton instances — while keeping its *recipes* (bindings, factories, the dependency map). Resolving from — or registering on — a disposed container throws `ContainerDisposedError`, which turns any use-after-shutdown bug into a loud, named failure instead of work quietly running against half-torn-down services.
 
-Request-scoped stores are not the container's concern here: the HTTP drain completed in step 1, and each request's scoped store was disposed by the kernel when that request finished.
+Request-scoped stores are not the container's concern here: the HTTP drain completed in the `http-drain` step, and each request's scoped store was disposed by the kernel when that request finished.
 
 ## What it looks like on `voltis serve`
 
@@ -300,10 +304,10 @@ Everything on this page is triggered the same way from another terminal: [`bun v
 
 - [Detached server management](../console/detached-server.md) — `server:stop` / `server:status`: driving and observing this shutdown sequence from outside the process.
 - [HTTP server](../servers/http.md) — the listener the drain stops, and the `app.serverPort` / `app.serverUrl` accessors.
-- [Modules — the `shutdown()` hook](../core-concepts/modules.md#the-shutdown-hook) — the module lifecycle this page's step 3 runs.
+- [Modules — the `shutdown()` hook](../core-concepts/modules.md#the-shutdown-hook) — the module lifecycle the `userland-module-hooks` step runs.
 - [Server-sent events — server shutdown](../core-concepts/http/server-sent-events.md#what-happens-on-server-shutdown) — the proactive clean close and client auto-reconnect.
 - [Response streaming](../core-concepts/http/streaming.md#what-happens-on-server-shutdown) — how finite streams experience the drain deadline.
-- [Logger — graceful shutdown](../logging/index.md#graceful-shutdown) — the queue flush and transport close behind step 6.
+- [Logger — graceful shutdown](../logging/index.md#graceful-shutdown) — the queue flush and transport close behind the `logger-close` step.
 - [Serve and production](../console/serve-and-production.md) — the operator-facing shutdown output on `voltis serve`.
 - [Config and env in production](../deployment/config-and-env-in-production.md) — the `APP_SHUTDOWN_*` env vars and the orchestrator grace-period checklist item.
 - [Application boot](./application-boot.md) — the boot sequence this page tears back down.

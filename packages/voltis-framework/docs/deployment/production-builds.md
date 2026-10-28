@@ -228,6 +228,8 @@ A class with no export form is not reachable by the bundler and will be absent f
 
 > **Recommended:** always use `export class ControllerDefinition extends Controller`. This is the clearest form and is what the Voltis docs show throughout.
 
+The ORM adds nothing to this contract. A repository is an ordinary exported class the container builds from its constructor like any other, through the compiled class registry in a bundle. The unit of work is not a container service: the framework registers no `typeName` for it, and userland registers nothing for it. A tier-2 repository's contract is bound in the module's service provider like any other contract. See [ORM — Table repositories](../database/orm/table-repositories.md) and [ORM — Aggregate repositories](../database/orm/aggregate-repositories.md).
+
 ---
 
 ## Dev vs prod comparison

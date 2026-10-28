@@ -17,7 +17,7 @@ Reach for `Result` when failure is a **normal outcome** the caller should reason
 - Config lookups (the canonical demo — `ConfigRepository.tryGet`)
 - Parsers (URLs, JSON, custom DSLs)
 - Validators when the caller may want to branch rather than throw
-- Finders of your own whose "not found" carries a typed failure the caller branches on (an account that is missing, or suspended). The framework's repository finders return `T | null` from `find()` and throw `EntityNotFoundError` from `findOrFail()` instead: absence carries no payload, and strict TypeScript already forces the null check
+- Finders of your own whose "not found" carries a typed failure the caller branches on (an account that is missing, or suspended). The framework's [repository finders](../database/orm/table-repositories.md) do not return `Result`: `find()` returns `T | null`, since absence carries no payload and strict TypeScript already forces the null check, and `findOrFail()` throws — the error the call's `notFound` option builds, else the repository's `notFoundError()`, which builds `EntityNotFoundError` unless the repository overrides it
 - Optional resolutions where the absence of a value is meaningful
 
 In each case, failure is not exceptional — it is part of the function's vocabulary.
@@ -56,15 +56,16 @@ const failure = Result.error(new ConfigKeyMissingError("app.port"));
 Branch via the `ok` property:
 
 ```typescript
+// Illustrative — configRepository is the injected ConfigRepository, and server stands in for your own code
 const result = configRepository.tryGet<number>("app.port");
 
 if (result.ok)
 {
-    server.listen(result.value);   // result.value is `number` here
+    server.listen(result.value);      // result.value is `number` here
 }
 else
 {
-    log.warn(result.error.message); // result.error is `ConfigKeyMissingError` here
+    log().warn(result.error.message); // result.error is `ConfigKeyMissingError` here
 }
 ```
 
@@ -109,7 +110,7 @@ Returns the held value on ok, or invokes the recover function with the held erro
 
 ```typescript
 const port = configRepository.tryGet<number>("app.port").unwrapOrElse((error) => {
-    log.warn(`config.app.port missing: ${error.message}`);
+    log().warn(`config.app.port missing: ${error.message}`);
     return 80;
 });
 ```
@@ -157,7 +158,7 @@ const message = configRepository.tryGet<number>("app.port").match({
 |---|---|---|
 | **Business rule violation** — a domain invariant was broken | `DomainException` | `InsufficientStockException`, `InvariantViolatedException` |
 | **Application coordination failure** — a command / query / orchestration step couldn't proceed | `AppException` | `UserAlreadyRegisteredException`, `PaymentDeclinedException` |
-| **Library / framework / mechanism failure** — a parser, validator, lookup, or framework primitive couldn't do its mechanical job | a module-level base that extends `Error` directly | `ConfigKeyMissingError`, `ValidationException`, `DateTimeError`, `EncryptionError` |
+| **Library / framework / mechanism failure** — a parser, validator, lookup, or framework primitive couldn't do its mechanical job | a module-level base that extends `Error` directly | `ConfigKeyMissingError`, `ValidationException`, `DateTimeError`, `EncryptionError`, `DomainModelError` |
 
 The **third row is the one most often missed** — and it is the one most `Result`-returning functions actually need, since config lookups, parsers, and validators are mechanism failures by nature. Parse failures, missing config keys, malformed input, unknown identifiers: these are *not* business errors, and forcing them into `DomainException` / `AppException` is a category error. Each framework module exposes its own base extending `Error` (e.g. `EncryptionError`, `DateTimeError`) and defines its specific failures as subclasses. This is a first-class, correct choice — not a fallback. The canonical demo below is exactly this case: `ConfigRepository.tryGet` holds a `ConfigKeyMissingError`, a module-level `Error` subclass.
 
@@ -165,48 +166,68 @@ The **third row is the one most often missed** — and it is the one most `Resul
 
 ### Good
 
+A finder of your own that tells the caller *why* there is nothing to edit — the post never existed, or it was removed — holds one of two application exceptions. The Blog's `PostRepository`, from [Table repositories](../database/orm/table-repositories.md), gains the finder; its `posts` table declares the `softDeletes` option, so `withTrashed()` reads removed posts too:
+
 ```typescript
-import { DomainException } from "voltis/exceptions";
-import { Result } from "voltis/utilities";
+// modules/Blog/Application/Exceptions/PostRemovedException.ts
+import { AppException } from 'voltis/exceptions';
 
-class CalendarEventNotFoundException extends DomainException { /* ... */ }
-
-class CalendarEventRepository
+export class PostRemovedException extends AppException
 {
-    public async tryFindById(id: string): Promise<Result<CalendarEvent, CalendarEventNotFoundException>>
+    public readonly postId: number;
+
+    public constructor(postId: number, options?: { cause?: unknown })
     {
-        const event = await this.queryById(id);
-
-        if (event === null)
-        {
-            return Result.error(new CalendarEventNotFoundException(id));
-        }
-
-        return Result.ok(event);
+        super(`Post ${postId} has been removed.`, options);
+        this.name = 'PostRemovedException';
+        this.postId = postId;
     }
 }
 ```
 
-The held error is a `DomainException` descendant, so:
+```typescript
+// Illustrative — a finder of PostRepository's own; PostNotFoundException is shaped like PostRemovedException
+import type { MutableRow } from 'voltis/database';
+import { Result } from 'voltis/utilities';
+
+public async tryFindForEditing(id: number): Promise<Result<MutableRow<typeof posts>, PostNotFoundException | PostRemovedException>>
+{
+    const post = await this.withTrashed().find(id);
+
+    if (post === null)
+    {
+        return Result.error(new PostNotFoundException(id));
+    }
+
+    if (post.deletedAt !== null)
+    {
+        return Result.error(new PostRemovedException(id));
+    }
+
+    return Result.ok(post);
+}
+```
+
+The caller branches on the outcome — a 404 for a post that never existed, an offer to restore one that was removed. The held errors are `AppException` descendants, so:
 
 - `result.unwrap()` re-throws an exception the framework's handlers already understand.
-- Catch-all registrations (`{ exceptions: [DomainException], handler: AuditHandler }`) keep working.
+- Catch-all registrations (`{ exceptions: [AppException], handler: AuditHandler }`) keep working.
 - The error participates in the same `report()` / `render()` flow as every other exception.
 
 ### Bad
 
 ```typescript
 // ❌ Don't define a parallel error hierarchy alongside Exception.
-class CalendarResultError
+class PostResultError
 {
     public constructor(public readonly reason: string) {}
 }
 
 // ❌ Don't put plain strings or codes in the error slot.
-const result: Result<CalendarEvent, "not-found" | "deleted"> = ...;
+const result: Result<MutableRow<typeof posts>, "not-found" | "removed"> = ...;
 ```
 
-These fork the error taxonomy. The framework's handler dispatch, `report()` logging, and `instanceof DomainException` catch-alls all stop working for these failures.
+These fork the error taxonomy. The framework's handler dispatch, `report()` logging, and `instanceof` catch-alls such as `{ exceptions: [AppException] }` all stop working for these failures.
 
 The `Result` type constrains the error slot to `Error` rather than to `DomainException` precisely because the three categories above all extend `Error`, not a single shared base — a module-level error like `ConfigKeyMissingError` is not a `DomainException` descendant. What to avoid is the **un-typed** slot: a string, a code, or a bare `Error` with no specific subclass. (`extends Error` also leaves room to wrap a third-party library's plain `Error` during gradual adoption — but in code you write, always reach for the right typed subclass from the table above.)
 
@@ -252,13 +273,13 @@ The three coexist. Pick the one that matches the call site:
 
 ```typescript
 // Silent default — fine when "missing" is just "use the default".
-const port = config.get<number>("app.port", 80);
+const port = configRepository.get<number>("app.port", 80);
 
 // Throwing — fine when missing means we should not be running at all.
-const databaseUrl = config.getOrFail<string>("database.url");
+const databaseUrl = configRepository.getOrFail<string>("database.url");
 
 // Result — fine when the caller wants to branch and reach for an alternative.
-const cachePathResult = config.tryGet<string>("cache.path");
+const cachePathResult = configRepository.tryGet<string>("cache.path");
 
 if (cachePathResult.ok)
 {
@@ -266,7 +287,7 @@ if (cachePathResult.ok)
 }
 else
 {
-    log.warn(`cache.path not set — caching disabled`);
+    log().warn(`cache.path not set — caching disabled`);
 }
 ```
 
@@ -281,7 +302,7 @@ The key invariant: **`tryGet` returns the same exception class `getOrFail` would
 `map`, `mapError`, and `unwrapOr` chain cleanly. The whole pipeline short-circuits on error.
 
 ```typescript
-const portLabel = config
+const portLabel = configRepository
     .tryGet<number>("app.port")
     .map((port) => port + 1)
     .map((port) => `:${port}`)
@@ -293,12 +314,12 @@ const portLabel = config
 Use `match` when both branches compute a single value of the same shape and you want to express that as one expression rather than an `if` / `else` ladder:
 
 ```typescript
-const portMessage = config.tryGet<number>("app.port").match({
+const portMessage = configRepository.tryGet<number>("app.port").match({
     ok: (port) => `Listening on :${port}`,
     error: (error) => `Port not configured (${error.message}) — defaulting to :80`,
 });
 
-log.info(portMessage);
+log().info(portMessage);
 ```
 
 ### Propagating errors through a layer
@@ -306,8 +327,9 @@ log.info(portMessage);
 `mapError` lets you rewrap an inner error in an outer Exception class without losing the original — JavaScript's `{ cause }` option preserves the stack chain:
 
 ```typescript
-const inner = await calendarEvents.tryFindById(id);
-const result = inner.mapError((cause) => new BookingPreconditionException("Event missing.", { cause }));
+// Illustrative — inside an action of PostController, which takes PostRepository as posts; PostEditRefusedException is an AppException of your own
+const found = await this.posts.tryFindForEditing(id);
+const result = found.mapError((cause) => new PostEditRefusedException(`Post ${id} cannot be edited.`, { cause }));
 ```
 
 ---
@@ -325,6 +347,7 @@ const result = inner.mapError((cause) => new BookingPreconditionException("Event
 
 - [Exceptions](../core-concepts/exceptions.md) — the framework's primary error handling mechanism, which `Result` complements.
 - [Domain and Application Exceptions](../core-concepts/domain-exceptions.md) — the `DomainException` / `AppException` bases for the first two failure categories; module-level `Error` subclasses (e.g. `ConfigKeyMissingError`) cover the third.
+- [Table repositories](../database/orm/table-repositories.md) — the framework's own finders, which return no `Result`: `find()`'s `null`, and the error `findOrFail()` throws.
 - [ByteSize](./byte-size.md) — another `voltis/utilities` primitive: IEC binary units to plain byte counts for size settings.
 - [StringLeafWalker](./string-leaf-walker.md) — another `voltis/utilities` primitive: applies a per-leaf function to every string in a nested plain-object / array structure.
 - [BracketKeyExpander](./bracket-key-expander.md) — another `voltis/utilities` primitive: expands flat bracket-notation keys (`user[name]`, `tags[]`) into nested objects / arrays.
