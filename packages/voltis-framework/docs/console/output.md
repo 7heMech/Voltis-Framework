@@ -54,6 +54,7 @@ Each level includes everything below it. Under `--quiet`, every verb is suppress
 To make your own command respect the level, gate individual lines with `WriteOptions.verbosity` — the line emits only at that level and above. `Verbosity` is exported from `voltis/console`:
 
 ```ts
+// Illustrative — inside a command's handle()
 import { Verbosity } from 'voltis/console';
 
 this.io.line('Resolving manifest...', { verbosity: Verbosity.Verbose });        // shown from -v
@@ -111,7 +112,7 @@ const spinner = await this.io.spinner('Contacting provider');
 spinner.update('Negotiating');
 spinner.succeed('Connected');        // or spinner.fail(...) / spinner.stop()
 
-// ...or wrapped around a unit of work (resolves/fails automatically, rethrows):
+// ...or wrapped around a piece of work (resolves/fails automatically, rethrows):
 const result = await this.io.spin('Importing', () => this.importer.run());
 
 // Progress bar

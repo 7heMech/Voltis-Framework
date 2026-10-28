@@ -38,7 +38,7 @@ Manage it with
   bun voltis server:stop
 ```
 
-The probe proves the listener answers real traffic — any HTTP status counts as responding (a fresh app's `/` may well `404`; the probe is about the listener, not your routes). A probe that cannot reach a confirmed-up server prints a warning and still exits `0`: the instance *is* running; verify reachability from where it matters.
+The probe proves the listener answers real traffic — any HTTP status counts as responding (a new app's `/` is its `Welcome` module's route, but an app that has removed it may well answer `404`; the probe is about the listener, not your routes). A probe that cannot reach a confirmed-up server prints a warning and still exits `0`: the instance *is* running; verify reachability from where it matters.
 
 ### Which entry file is spawned
 

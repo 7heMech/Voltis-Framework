@@ -70,7 +70,7 @@ Commands outside the scanned paths (for example, shipped by a package) register 
 Both ends of a command inject:
 
 - **The constructor** resolves through the container — declare your services as parameters, exactly like a controller.
-- **`handle()` parameters** resolve by declared type: `Input`, `CommandContext`, and `ConsoleIo` are framework-provided, and anything else resolves from the container.
+- **`handle()` parameters** resolve by declared type, in a command that runs in its [request scope](../core-concepts/facades-and-helpers.md#the-request-scope) (the default): `Input`, `CommandContext`, and `ConsoleIo` are framework-provided, and anything else resolves from the container. A command that opts out of the scope is the exception ([Commands that run outside a request scope](#commands-that-run-outside-a-request-scope)).
 
 ```ts
 public async handle(
@@ -81,7 +81,7 @@ public async handle(
 ): Promise<number>
 ```
 
-Every parameter is optional — declare only what the command needs, in any order. `this.io` and `this.context` are always available as instance fields regardless.
+In such a command every parameter is optional — declare only what the command needs, in any order. `this.io` and `this.context` are always available as instance fields regardless.
 
 ## Exit codes
 
@@ -108,6 +108,73 @@ this.fail('Nothing to do.', 3);                // custom exit code
 
 `fail()` renders as a plain error line without a stack trace — a deliberate failure is an outcome, not a crash.
 
+## Committing what a command staged
+
+A command carries the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — as protected members, as every base that runs application work does. One invocation is the console channel's request: it runs in a request scope of its own, with a unit of work of its own, so `await this.commit()` in `handle()` writes everything the invocation staged, whichever repository, service or handler staged it.
+
+A command that changes one post, through the Blog module's `PostRepository` from [Table repositories](../database/orm/table-repositories.md):
+
+```ts
+// modules/Blog/Interface/Commands/RetitlePostCommand.ts
+import { CommandValidation, defineSignature } from 'voltis/console';
+import type { Input } from 'voltis/console';
+import { v } from 'voltis/validation';
+import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';
+import { PostRepository } from '@modules/Blog/Infrastructure/Persistence/PostRepository';
+
+export class RetitlePostValidation extends CommandValidation
+{
+    public override schema()
+    {
+        return v.schema({
+            id:    v.number().required().integer().positive(),
+            title: v.string().required().max(200),
+        });
+    }
+}
+
+export class RetitlePostCommand extends ConsoleCommand
+{
+    public static readonly signature = defineSignature('blog:retitle-post')
+        .argument('id', { description: 'The post to retitle' })
+        .argument('title', { description: 'Its new title' });
+
+    public static readonly description = 'Give a post a new title.';
+
+    public static override readonly validation = RetitlePostValidation;
+
+    public constructor(private readonly posts: PostRepository)
+    {
+        super();
+    }
+
+    public async handle(input: Input<typeof RetitlePostCommand.signature>): Promise<number>
+    {
+        const data = await input.validate(RetitlePostValidation);
+        const post = await this.posts.findOrFail(data.id);
+
+        post.title = data.title;
+
+        this.posts.stage(post);
+        await this.commit();   // one UPDATE, when the title changed
+
+        return this.succeed(`Post ${post.id} retitled.`);
+    }
+}
+```
+
+```bash
+bun voltis blog:retitle-post 42 'Writing commands'
+```
+
+How the scope ends decides what the unit of work reports:
+
+- **Any exit code `handle()` returns ends the scope completed.** Returning `0`, a non-zero code or nothing, the invocation completed, so the request-end report runs: writes staged and never committed, and callbacks no commit took, are logged as warnings on the `Database` channel, as are objects changed but never staged, outside production by default ([The unit of work — the request-end report](../database/orm/unit-of-work.md#the-request-end-report)).
+- **A throw ends it failed.** An uncaught error — `this.fail()` included, and whether the command's own exception handler renders it or the chain does — ends the scope failed, and the report stays silent: what the failed run staged was abandoned with it. A failed declared validation (exit `2`) is a throw too, and so is a failure constructing the command.
+- **Work that outlives `handle()` is refused.** A promise left running when `handle()` returns, or a timer set inside it, that later calls a commit method is refused with [`UnitOfWorkUnavailableError`](../database/errors.md#unitofworkunavailableerror) (`scope-ended`). Await the work before the command returns.
+
+Each commit method, inside a scope and outside one, is taught on [The application layer](../core-concepts/application-layer.md); how a commit plans and writes is on [The unit of work](../database/orm/unit-of-work.md).
+
 ## Optional statics
 
 Beyond `signature` and `description`, a command may declare:
@@ -118,7 +185,16 @@ Beyond `signature` and `description`, a command may declare:
 | `promptText = { user: 'Which user id?' }` | Per-argument question text for auto-prompt. |
 | `validation = SendEmailsValidation` | A [`CommandValidation`](./input-and-validation.md#commandvalidation) class run before `handle()`. |
 | `exceptionHandler = RetryAdviceHandler` | A per-command [exception handler](./exception-handling.md#per-command-handlers). |
-| `runsInRequestScope = false` | Opt out of the per-invocation [request scope](../core-concepts/facades-and-helpers.md#the-request-scope). On by default — one invocation is the console channel's "request". Declare `false` only for long-running hosts whose `handle()` deliberately never settles (the framework's `serve` does): a scope around a never-returning handler would stay active for the whole process. A frameless command runs without a per-invocation store, and request-scoped reads inside it fail loud. |
+| `runsInRequestScope = false` | Opt out of the per-invocation [request scope](../core-concepts/facades-and-helpers.md#the-request-scope). On by default — one invocation is the console channel's "request". Declare `false` only for long-running hosts whose `handle()` deliberately never settles (the framework's `serve` does): a scope around a never-returning handler would stay active for the whole process. See [Commands that run outside a request scope](#commands-that-run-outside-a-request-scope). |
+
+### Commands that run outside a request scope
+
+A command declaring `runsInRequestScope = false` runs with no request scope at all — from the command line, and also when an HTTP handler or another command calls it in-process, where it leaves its caller's scope for the length of the call:
+
+- **Request-scoped reads fail loud.** A request-scoped facade read throws `NoActiveRequestScopeError`, and a request-scoped dependency it resolves is built afresh each time.
+- **It has no unit of work.** Staging and `afterCommit()` are refused with [`UnitOfWorkUnavailableError`](../database/errors.md#unitofworkunavailableerror) (`no-scope`), while `commit()`, `discard()` and `clear()` do nothing, so nothing it stages can land in its caller's unit of work. `transactional()` still runs its work in a transaction, though staging inside it is refused. A transaction it is called inside still holds for its queries.
+- **`handle()` gets no injected parameters.** It is called with `(input, context)`, in that order, whatever its parameters declare, so declare those two or none, reach `this.io` and `this.context` as fields, and take services through the constructor, which still resolves through the container.
+- **Its throw meets only the default handler.** Its own exception handler and the app-wide console mappings are skipped — see [Exception handling](./exception-handling.md#the-chain).
 
 ## Trapping signals
 
@@ -204,7 +280,7 @@ The map also rides the invocation's [request scope](../core-concepts/facades-and
 
 ## Calling commands from application code
 
-A route handler, job, or scheduler can invoke a command programmatically on the booted app:
+A route handler, a service or another command can invoke a command programmatically on the booted app:
 
 ```ts
 import { app } from 'voltis/system';
@@ -219,9 +295,21 @@ Prefer passing the command class — the name derives from the class's own signa
 await app().callCommand('calendar:sync', ['google']);
 ```
 
-Parameters are argv-style strings, exactly what you would type after the command name in a terminal. The call runs the full pipeline — parse, validation, DI, exception handling — and returns `{ exitCode }` instead of exiting the process. The command's output writes to the process's stdout/stderr.
+Parameters are argv-style strings, exactly what you would type after the command name in a terminal. The call runs the full pipeline — parse, validation, DI, exception handling — and returns `{ exitCode }` instead of exiting the process. A throw inside the command comes back as its exit code, never as a throw into the caller. The command's output writes to the process's stdout/stderr.
 
 `app().handleCommand(argv)` is the lower-level sibling used by entry files: it takes one whole argv (command name included) and returns the exit code.
+
+### A command called in-process
+
+A command called this way from inside a request — an HTTP request, or the run of a command that runs in a request scope — belongs to its caller's request. It runs in a scope of its own, opened inside the caller's:
+
+- **It shares its caller's objects.** A row or an entity the caller loaded through a repository can be read and changed inside the command, and the caller can read and change one the command loaded.
+- **It has a unit of work of its own.** The command's `commit()` writes what the command staged, and the caller's `commit()` what the caller staged. Staging an object the other's unit of work tracks is refused with [`CrossRequestEntityError`](../database/errors.md#crossrequestentityerror): stage it where it was loaded, or find it again through the command's own repositories. An object made but not yet committed is tracked by neither, so stage a new object in only one of them.
+- **Its request-scoped services are its own.** It has its own per-invocation store, so a request-scoped service it resolves is a fresh instance, not its caller's, and its scope ends with its own outcome when it returns. A manual transaction it leaves open is rolled back when its own scope ends, while its caller's scope still runs ([Transactions — the leak net](../database/transactions.md#the-leak-net)).
+- **What spans the request reaches it.** Sticky read-your-writes routing is shared both ways ([Read/write splitting](../database/read-write-splitting.md)); a `commit()` inside the command is refused with [`ManualTransactionOpenError`](../database/errors.md#manualtransactionopenerror) while its caller holds a manual transaction open on that commit's connection; and called inside a transaction, its queries join it ([Transactions](../database/transactions.md)).
+- **Await the call.** The command's objects belong to its caller's request, so once that request has ended they can no longer be read: a command that outlives its caller — left running when the caller returns, or called later from a timer — is refused with [`RequestOwnedObjectError`](../database/errors.md#requestownedobjecterror) (`request-ended`) when it loads a row or reads one it holds, though its own scope is live. Work meant to outlive its caller belongs to the Job runtime (*Not yet implemented*); await the command, or run the work through `container.runInScope()`.
+
+A command that declares `runsInRequestScope = false` is the exception: it leaves its caller's scope altogether ([Commands that run outside a request scope](#commands-that-run-outside-a-request-scope)). A command called where no request runs — from a timer or a listener a module's `boot()` hook set, or from a command that declares `runsInRequestScope = false` — is a request of its own, as it is from the command line. [Where state lives](../database/orm/where-state-lives.md) teaches how objects move between a request's scopes, and `container.runInScope()` for work that is a request of its own.
 
 ---
 
@@ -232,3 +320,6 @@ Parameters are argv-style strings, exactly what you would type after the command
 - [Output](./output.md) — the `ConsoleIo` facade behind `this.io`.
 - [Exception handling](./exception-handling.md) — what happens when `handle()` throws, and how to shape it.
 - [Serve and production](./serve-and-production.md) — how commands dispatch from a compiled production bundle.
+- [The application layer](../core-concepts/application-layer.md) — the commit methods a command shares with services, handlers, controllers and middleware.
+- [The unit of work](../database/orm/unit-of-work.md) — what a command's `commit()` writes, and the request-end report.
+- [Where state lives](../database/orm/where-state-lives.md) — a command called in-process, its caller's objects, and `container.runInScope()`.

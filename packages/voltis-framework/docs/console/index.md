@@ -11,7 +11,7 @@ bun voltis serve                    # boot the app and start the HTTP server
 
 ## Why it exists
 
-HTTP is one interface to an application; the terminal is another. The console channel gives the same application a second entry point — same container, same config, same validation and exception machinery — without the HTTP kernel, middleware pipeline, or a bound socket ever being involved. A command runs against a booted `Application`, never a served one.
+HTTP is one interface to an application; the terminal is another. The console channel gives the same application a second entry point — same container, same config, same validation and exception machinery — without the HTTP kernel, middleware pipeline, or a bound socket ever being involved. A userland command run from the terminal runs against a booted `Application`, while the framework's bootless commands run with none ([The two dispatch tiers](./serve-and-production.md#the-two-dispatch-tiers)); only `serve` goes on to bind a socket.
 
 ## A first command
 
@@ -49,7 +49,7 @@ bun voltis email:send 42 -Q priority --dry-run
 
 ## The pieces
 
-- [Writing commands](./commands.md) — the `Command` base class, auto-discovery, dependency injection, exit codes, signal trapping, and calling commands from application code.
+- [Writing commands](./commands.md) — the `Command` base class, auto-discovery, dependency injection, exit codes, committing what a command staged, signal trapping, and calling commands from application code.
 - [Signatures](./signatures.md) — the typed `defineSignature` builder: arguments, options, flags, shortcuts, defaults, and the naming rules the builder enforces.
 - [Input and validation](./input-and-validation.md) — the typed `Input` view over parsed argv, and `CommandValidation` for schema-validating command input.
 - [Output](./output.md) — `ConsoleIo`: write verbs, verbosity and `--quiet` gating, colour control, tables, boxes, spinners, progress bars, and task lists.
@@ -67,5 +67,5 @@ bun voltis email:send 42 -Q priority --dry-run
 1. `bin/voltis` (or the compiled bundle) receives argv.
 2. Global flags (`--help`, `-q`, `-v`, ...) are collected.
 3. The command manifest — compiled from your command classes' static signatures — resolves the name. `list` and `--help` render from the manifest alone, without loading a single command class.
-4. For a real dispatch, the class loads through the container: constructor dependencies inject, argv parses against the signature, declared validation runs, and `handle()` executes with its own injected parameters.
+4. For a real dispatch, the command's class loads, argv parses against its signature (when the only parse errors are missing required arguments, a command that opts in to [auto-prompting](./prompts.md#auto-prompting-for-missing-arguments) asks for them in an interactive run), and the invocation's [request scope](../core-concepts/facades-and-helpers.md#the-request-scope) opens — on the application tier, unless the command opts out of one; then the command is built (a userland command by the container, with its constructor dependencies), declared validation runs, and `handle()` executes.
 5. The return value becomes the exit code: a number passes through, `void` means `0`, and thrown errors route through the console exception chain.
