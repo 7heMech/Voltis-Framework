@@ -165,6 +165,6 @@ only.
 - [Dependency injection](./dependency-injection.md) — the four resolution paths a framework registration feeds, and why registries are identity-keyed.
 - [Modules](../core-concepts/modules.md) — the userland counterpart with the same `register()` / `boot()` / `shutdown()` hook names.
 - [Application boot](../system/application-boot.md) — where framework `register()` and `boot()` run in the overall boot timeline.
-- [Graceful shutdown](../system/shutdown.md) — the sequence framework `shutdown()` hooks run inside, as step 4 of 6.
+- [Graceful shutdown](../system/shutdown.md) — the sequence framework `shutdown()` hooks run inside, as the `framework-module-hooks` step.
 - [Loading sequence](../config/loading-sequence.md) — the config-tree view, including what `register()` may and may not read.
 - [Production builds](../deployment/production-builds.md) — why every framework registration needs an explicit `typeName` string literal.

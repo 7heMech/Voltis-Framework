@@ -22,11 +22,12 @@ The HTTP server (`HttpServer`, built on `Bun.serve`) owns the socket. For each
 request it reads the peer address, builds a `Context`, and calls the kernel:
 
 ```ts
-// Illustrative — this wiring lives inside the framework's HttpServer.
+// Illustrative — this wiring lives inside the framework's HttpServer (options abridged).
 const context = Context.create(bunRequest, {
     remoteIp: server.requestIP(bunRequest)?.address ?? null,
     scheme: boundScheme,                 // http | https, fixed at bind time
     trustedProxyResolver: resolver,      // interprets X-Forwarded-* / Forwarded
+    inputExpander: inputExpander,        // bracket-notation key expansion
 });
 
 return await httpKernel.handle(context);
@@ -150,9 +151,13 @@ disposed when the request settles. This is why request-scoped state never bleeds
 between concurrent requests, and why the settle in step 10 runs on every path.
 Disposal is also the framework's per-request **teardown seam**: a service can
 register a disposal listener on its store, and the kernel's settle runs every
-listener exactly once — the mechanism behind the database module's
-leaked-transaction net, which rolls back any manual transaction handle still
-open when its request ends.
+listener exactly once, handing it how the request ended — the mechanism behind
+the database module's leaked-transaction net, which rolls back any manual
+transaction handle still open when its request ends, and behind the unit of
+work's request-end report (see [How a scope ends](#how-a-scope-ends--scopeoutcome)).
+Code that disposes a store it created itself passes the outcome:
+`store.dispose({ outcome: "completed" })`. The first disposal decides, and a
+later call does nothing, even one made from inside a listener.
 
 The kernel also publishes the store **ambiently** for the whole dispatch: it
 wraps every request in a request-scope frame (`AsyncLocalStorage`) carrying the
@@ -167,13 +172,72 @@ the response back. For a [streamed response](../core-concepts/http/streaming.md)
 the request is not over when the handler returns: the producer runs inside the
 request's own frame (captured when the stream was armed and re-entered around
 its start), and the store stays live until the stream settles — producer
-completion, an explicit close, a client disconnect, or the shutdown drain.
+completion or failure, an explicit close, a client disconnect, or the shutdown
+drain.
 Disposal is what ends the scope's validity either way: work that outlives the
 settled request (a fire-and-forget continuation, a detached timer) still sees
 the frame, but a request-scoped read there fails loud with
-`RequestScopeEndedError` — never silently longer. The four resolution paths and
+`RequestScopeEndedError` — never silently longer. A row or an entity the ORM
+handed out in that request gives up none of its values there: reading or
+writing one is refused with
+[`RequestOwnedObjectError`](../database/errors.md#requestownedobjecterror)
+(see [ORM — Where state lives](../database/orm/where-state-lives.md)). The four resolution paths and
 how request scope fits them are covered in
 [Dependency injection](./dependency-injection.md).
+
+## How a scope ends — `ScopeOutcome`
+
+Every disposal listener receives a `ScopeOutcome`, a type exported from
+`voltis/container`, saying how its scope ended:
+
+```ts
+// Illustrative — the shape a disposal listener receives.
+type ScopeOutcome =
+    | { readonly outcome: "completed" }
+    | { readonly outcome: "failed"; readonly reason: "threw" | "producer-failed" | "disconnected" | "shutdown" };
+```
+
+A failure carries why the scope failed, never the error itself: the exception
+pipeline reports the error, once. The reasons' union is not exported by name,
+so a listener narrows on `outcome` first. Per-scope teardown uses it to tell
+work that finished from work that was abandoned: the unit of work's
+request-end report warns about staged writes never committed only for a scope
+that `completed`, since a failed one abandoned its writes on purpose (see
+[ORM — The unit of work](../database/orm/unit-of-work.md)).
+
+How each channel records it:
+
+- **An HTTP request** ends `completed` unless a failure is recorded, and the
+  first failure recorded wins, so the earliest cause is the one a listener
+  sees. A throw leaving the route handler — a controller action or a plain
+  closure — is recorded `threw` before it unwinds through the middleware, so a
+  middleware that catches it around `next()` and answers with a response of its
+  own still leaves the request failed. A throw a controller's own exception
+  handler renders is `threw`, as is any other throw that reaches the kernel, an
+  HTTP exception included. An unmatched route's 404, which throws nothing, and
+  a handler that returns a 500 response of its own are no failure.
+- **An aborted request** records the abort's reason instead of `threw`:
+  `disconnected` when the client went away, `shutdown` when the
+  [shutdown drain](../system/shutdown.md) cut it off — whether the request was
+  already aborted at dispatch or its handler met the abort as a throw.
+- **A streamed response** ends its request with the stream: `completed` when
+  the producer completes or calls `stream.close()`, `producer-failed` when
+  the producer fails after the headers were sent (the abort's reason instead,
+  if the request's signal had already fired), `disconnected` on a client
+  cancellation or a failed heartbeat, and `shutdown` on the shutdown drain. A
+  streamed body the response discarded — a `HEAD` answer, a 304, a replaced
+  body — adds no failure of its own, and a failure recorded before the stream
+  settled still wins.
+- **A console command** ends `failed` with `threw` when it threw — whether its
+  own exception handler rendered the throw or the console chain did — and
+  `completed` otherwise, whatever exit code it returned.
+- **Out-of-band work** run through `container.runInScope(work)` ends
+  `completed` when `work` returns and `failed` with `threw` when it throws; the
+  recipe is on [Facades & Helpers](../core-concepts/facades-and-helpers.md#out-of-band-work-containerruninscope).
+
+One throw goes unrecorded: a middleware's own throw — not the handler's — that
+an outer middleware catches around `next()` and answers with its own response
+leaves the request `completed`. Recording it is *Not yet implemented*.
 
 ---
 
@@ -186,3 +250,5 @@ how request scope fits them are covered in
 - [Request size limits](../core-concepts/http/request-size-limits.md) — the `http.maxBodySize` cap and per-route overrides behind the transport ceiling.
 - [Dependency injection](./dependency-injection.md) — the per-request scope and the four resolution paths.
 - [Facades & Helpers — request-scoped facades](../core-concepts/facades-and-helpers.md#request-scoped-facades) — the userland surface built on the request-scope frame this page describes.
+- [ORM — The unit of work](../database/orm/unit-of-work.md) — the request-end report, which reads the scope's outcome.
+- [ORM — Where state lives](../database/orm/where-state-lives.md) — what the ORM keeps per scope, and `container.runInScope()` for work outside a request.
