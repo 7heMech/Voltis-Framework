@@ -3,14 +3,14 @@ import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionRepo
 /**
  * Channel-agnostic abstract base for userland exception handlers.
  *
- * Each concrete channel (HTTP, jobs, queues, CLI commands) provides its
- * own subclass that fixes the context type and adds a channel-specific
- * `render()` method whose return type matches that channel's response
- * shape:
+ * Each concrete channel (HTTP and the console today; jobs and queues
+ * when they land) provides its own subclass that fixes the context type
+ * and adds a channel-specific `render()` method whose return type
+ * matches that channel's response shape:
  *
  *   - HTTP renders return `Promise<HttpResponse | null>`
- *   - Job renders (future) might return `Promise<JobOutcome | null>`
- *   - Command renders (future) might return `Promise<ExitCode | null>`
+ *   - Console renders return `Promise<number | null>`, an exit code
+ *   - Job renders, once jobs land, might return `Promise<JobOutcome | null>`
  *
  * Userland code typically extends the channel's subclass — for example
  * `HttpExceptionHandler` from `voltis/http` — rather than this base

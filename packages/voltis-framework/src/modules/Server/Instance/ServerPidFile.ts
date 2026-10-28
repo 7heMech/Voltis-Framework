@@ -4,10 +4,12 @@ import { dirname, join as joinPath } from "node:path";
 /**
  * The instance lock: a plain-integer pid file at
  * `storage/framework/server.pid`, written after a successful bind and
- * removed on a settled shutdown. Plain text by design — Unix tooling
- * expects `kill $(cat server.pid)` to work.
+ * removed when the HTTP server stops, at the end of the shutdown's
+ * drain step. Plain text by design — Unix tooling expects
+ * `kill $(cat server.pid)` to work.
  *
- * Force-exits and SIGKILL leave the file behind; readers therefore
+ * A force exit, a SIGKILL or a crash before the drain completes leaves
+ * the file behind; readers therefore
  * never trust it alone — a pid from here is always cross-checked
  * against process liveness before it means anything.
  */

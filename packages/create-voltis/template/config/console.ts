@@ -13,6 +13,8 @@ export const consoleConfig: ConsoleConfigShape = {
     // flag always force interactivity off regardless of this value.
     interactive: env<boolean>('CONSOLE_INTERACTIVE', true),
 
-    // Whether the Voltis banner renders on bare `voltis` / `voltis list`.
+    // Whether the Voltis banner renders on the booted app's command
+    // listing (`bun main.ts list`); `bun voltis` runs before any config
+    // loads, so its listing shows it whatever this says.
     banner: env<boolean>('CONSOLE_BANNER', true),
 };

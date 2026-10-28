@@ -28,8 +28,9 @@ export class DatabaseNotConfiguredError extends DatabaseError
         super(
             `No database is configured: 'database.default' is null. Point ` +
             `'database.default' at one of the entries in 'database.connections' ` +
-            `(config/database.ts) before using db(), DB, or an injected ` +
-            `DatabaseConnection.`,
+            `(config/database.ts) before using the default connection: db(), DB, ` +
+            `an injected DatabaseConnection, or a repository, commit() or ` +
+            `transactional() over a table or call with no 'connection' option.`,
             options
         );
         this.name = "DatabaseNotConfiguredError";

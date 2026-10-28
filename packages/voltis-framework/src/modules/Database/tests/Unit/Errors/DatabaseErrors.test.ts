@@ -726,11 +726,12 @@ describe("Database module errors", () => {
     });
 
     describe("DatabaseNotConfiguredError — using the database from the declared no-database state", () => {
-        test("the message names the null default and the fix", () => {
+        test("the message names the null default, the fix, and the ORM's uses of the default connection beside db() and DB", () => {
             const error = new DatabaseNotConfiguredError();
 
             expect(error.message).toContain("'database.default' is null");
             expect(error.message).toContain("database.connections");
+            expect(error.message).toContain("db(), DB, an injected DatabaseConnection, or a repository, commit() or transactional()");
         });
     });
 
