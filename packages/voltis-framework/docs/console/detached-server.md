@@ -132,7 +132,7 @@ Server stopped — pid 43210, 151ms.
 
 ## `server:restart`
 
-`server:stop` then `server:start` as one coherent narrative, with the same `--entry` / `--dist` / `--timeout` options passing through. Not running yet? It says so and starts fresh. The `--entry` + `--dist` conflict and an invalid `--timeout` are refused **before** the stop half, so that input can never stop a healthy server and then refuse to start again; a missing entry file is caught only by the start half, after the old instance has stopped — and a stop that cannot guarantee the old instance is gone aborts the restart rather than colliding with the single-instance guard.
+`server:stop` then `server:start` as one coherent narrative, with the same `--entry` / `--dist` / `--timeout` options passing through. Not running yet? It says so and starts fresh. The `--entry` + `--dist` conflict, an invalid `--timeout` and a missing entry file — `main.ts`, the `--entry` path, or the `--dist` bundle not yet built — are all refused **before** the stop half, so a restart can never stop a healthy server and then refuse to start again — and a stop that cannot guarantee the old instance is gone aborts the restart rather than colliding with the single-instance guard.
 
 ## The instance files
 

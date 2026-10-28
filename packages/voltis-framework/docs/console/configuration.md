@@ -62,6 +62,8 @@ export class ConsoleKernel extends ConsoleKernelDefinition
 
 A fourth field, `discoverCommands`, defaults to `true`; set it to `false` to stop discovered commands from running — only framework commands and explicitly listed classes run. `bun voltis`, `bun voltis list` and `--help` still scan for discovered commands and list them.
 
+A command registered here, and an alias, are listed and helped on the app's own entry (`bun main.ts list`, `bun main.ts <name> --help`). `bun voltis list` and `bun voltis <name> --help` run before the app's kernel loads, so they do not show them yet (*Not yet implemented*); running one through `bun voltis` works.
+
 ## Global flags
 
 Every command implicitly accepts the framework-owned flags. They are collected before parsing, so they never appear in a signature (and signature names that collide with them are rejected):

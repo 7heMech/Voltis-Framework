@@ -251,12 +251,17 @@ describe("Console error contracts", () => {
             expect(error.message).toContain("Remove the duplicate line(s)");
         });
 
-        test("EnvFileMissingError exposes the path and carries the copy-the-example recovery step", () => {
+        test("EnvFileMissingError exposes the path and carries the copy-the-example recovery step, offering no flag of its own", () => {
             const error = new EnvFileMissingError("/srv/app/.env");
 
             expect(error.filePath).toBe("/srv/app/.env");
-            expect(error.message).toContain("No .env file found at '/srv/app/.env'");
-            expect(error.message).toContain("cp .env.example .env");
+            expect(error.message).toBe("No .env file found at '/srv/app/.env'. Copy the example file first (cp .env.example .env).");
+        });
+
+        test("EnvFileMissingError appends the alternative its command passes, beside the copy step", () => {
+            const error = new EnvFileMissingError("/srv/app/.env", { alternative: "use --show to print a key without writing anything" });
+
+            expect(error.message).toBe("No .env file found at '/srv/app/.env'. Copy the example file first (cp .env.example .env), or use --show to print a key without writing anything.");
         });
 
         test("DuplicateCommandNameError exposes the command name and names both declaring sources", () => {

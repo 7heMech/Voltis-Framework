@@ -263,13 +263,13 @@ describe("KeyGenerateCommand", () => {
     });
 
     describe("handle — missing .env", () => {
-        test("without --show a missing .env surfaces EnvFileMissingError with the cp .env.example recovery hint", async () => {
+        test("without --show a missing .env surfaces EnvFileMissingError naming the copy step and key:generate's own --show", async () => {
             const harness = createKeyGenerateHarness(appDirectoryPath);
 
             const error = await expectRejection(harness.execute, EnvFileMissingError);
 
             expect(error.filePath).toBe(envFilePath());
-            expect(error.message).toContain("cp .env.example .env");
+            expect(error.message).toBe(`No .env file found at '${envFilePath()}'. Copy the example file first (cp .env.example .env), or use --show to print a key without writing anything.`);
         });
     });
 });

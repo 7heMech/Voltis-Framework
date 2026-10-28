@@ -58,13 +58,21 @@ export class EnvFileEditor
         this.fileMode = fileMode;
     }
 
-    public static async open(filePath: string): Promise<EnvFileEditor>
+    /**
+     * Opens `filePath` for editing. A missing file is refused with
+     * `EnvFileMissingError`, whose message offers `missingFileAlternative`
+     * beside the copy-the-example step when the caller has one.
+     */
+    public static async open(filePath: string, options?: { readonly missingFileAlternative?: string }): Promise<EnvFileEditor>
     {
         const envFile = Bun.file(filePath);
 
         if (await envFile.exists() === false)
         {
-            throw new EnvFileMissingError(filePath);
+            throw new EnvFileMissingError(
+                filePath,
+                options?.missingFileAlternative !== undefined ? { alternative: options.missingFileAlternative } : undefined
+            );
         }
 
         const rawContents = await envFile.text();

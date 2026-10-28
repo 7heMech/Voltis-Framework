@@ -9,6 +9,7 @@ import { KeyRotateCommand } from "@voltis/modules/Console/Commands/KeyRotateComm
 import { ApplicationKeyGenerator } from "@voltis/modules/Console/Env/ApplicationKeyGenerator";
 import { EnvFileEditor } from "@voltis/modules/Console/Env/EnvFileEditor";
 import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
+import { EnvFileMissingError } from "@voltis/modules/Console/Errors/EnvFileMissingError";
 import { Input } from "@voltis/modules/Console/Input/Input";
 import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
 import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
@@ -137,6 +138,17 @@ function extractEnvValue(envContents: string, key: string): string
 }
 
 describe("KeyRotateCommand", () => {
+    describe("handle — missing .env", () => {
+        test("a missing .env surfaces EnvFileMissingError whose recovery is the copy step alone — key:rotate has no --show to offer", async () => {
+            const harness = createKeyRotateHarness(appDirectoryPath, { force: true });
+
+            const error = await expectRejection(harness.execute, EnvFileMissingError);
+
+            expect(error.filePath).toBe(joinPath(appDirectoryPath, ".env"));
+            expect(error.message).toBe(`No .env file found at '${joinPath(appDirectoryPath, ".env")}'. Copy the example file first (cp .env.example .env).`);
+        });
+    });
+
     describe("handle — nothing to rotate", () => {
         test("a missing APP_KEY fails with exit code 1 pointing the operator at key:generate", async () => {
             await writeEnvFile("APP_NAME=demo\n");

@@ -206,20 +206,21 @@ function captureLogPath(): string
 
 describe("ServerRestartCommand", () => {
     describe("handle — stop half then start half when nothing is running", () => {
-        test("renders 'starting fresh' first, then the start half fails entry-missing with exit code 1 — pinning the stop-then-start sequence", async () => {
+        test("renders 'starting fresh' first, then the start half spawns the entry and reports its boot failure with exit code 1 — pinning the stop-then-start sequence", async () => {
             await makeVoltisAppRoot();
 
-            // Valid root, no main.ts: the stop half concludes
-            // not-running, and the start half must then refuse on the
-            // missing entry — nothing is ever spawned.
-            const harness = createServerRestartHarness(appRootPath);
+            // An entry that exits at once: the stop half concludes
+            // not-running, and the start half spawns it and reports the
+            // exit as a failed boot — no server ever binds.
+            await writeFixtureFile(joinPath(appRootPath, "quick-exit.ts"), "process.exit(3);\n");
+            const harness = createServerRestartHarness(appRootPath, { entry: "quick-exit.ts" });
 
             const exitCode = await harness.execute();
 
             expect(exitCode).toBe(ExitCode.Failure);
             expect(harness.stdout()).toContain("Server was not running — starting fresh.");
-            expect(harness.stdout()).toContain("Starting detached server from 'main.ts'");
-            expect(harness.stderr()).toContain(`Entry file not found at '${joinPath(appRootPath, "main.ts")}'.`);
+            expect(harness.stdout()).toContain("Starting detached server from 'quick-exit.ts'");
+            expect(harness.stderr()).toContain("The server exited during boot (exit code 3) — nothing is left running.");
 
             // The stop half's conclusion prints before the start half
             // begins — the sequence, not just the two lines.
@@ -227,8 +228,47 @@ describe("ServerRestartCommand", () => {
             const startingIndex = harness.stdout().indexOf("Starting detached server");
             expect(freshIndex).toBeGreaterThanOrEqual(0);
             expect(startingIndex).toBeGreaterThan(freshIndex);
+        });
+    });
 
+    describe("handle — a missing entry file with a live instance recorded", () => {
+        test("refuses before the stop half with the start command's entry-missing error, exit code 1, and leaves the live pid file untouched", async () => {
+            // Regression pin: the entry file's existence is judged BEFORE
+            // the stop half, so a restart can never stop a healthy server
+            // it then cannot start. The recorded pid is this very test
+            // process — a regression that reached the stop half would
+            // SIGTERM the suite itself and abort the run loudly.
+            await makeVoltisAppRoot();
+            const recordedPidLine = `${process.pid}\n`;
+            await writeFixtureFile(pidFilePath(), recordedPidLine);
+
+            const harness = createServerRestartHarness(appRootPath);
+
+            const exitCode = await harness.execute();
+
+            expect(exitCode).toBe(ExitCode.Failure);
+            expect(harness.stderr()).toContain(`Entry file not found at '${joinPath(appRootPath, "main.ts")}'.`);
+            expect(await readFile(pidFilePath(), "utf-8")).toBe(recordedPidLine);
+            expect(harness.stdout().includes("starting fresh")).toBe(false);
+            expect(harness.stdout().includes("Stopped pid")).toBe(false);
+            expect(harness.stdout().includes("Starting detached server")).toBe(false);
             expect(existsSync(captureLogPath())).toBe(false);
+        });
+
+        test("refuses a missing --dist bundle the same way, pointing at the build command", async () => {
+            await makeVoltisAppRoot();
+            const recordedPidLine = `${process.pid}\n`;
+            await writeFixtureFile(pidFilePath(), recordedPidLine);
+
+            const harness = createServerRestartHarness(appRootPath, { dist: true });
+
+            const exitCode = await harness.execute();
+
+            expect(exitCode).toBe(ExitCode.Failure);
+            expect(harness.stderr()).toContain(`The compiled bundle was not found at '${joinPath(appRootPath, "dist", "main.compiled.js")}'.`);
+            expect(harness.stdout() + harness.stderr()).toContain("bun voltis build");
+            expect(await readFile(pidFilePath(), "utf-8")).toBe(recordedPidLine);
+            expect(harness.stdout().includes("Starting detached server")).toBe(false);
         });
     });
 

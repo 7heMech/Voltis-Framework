@@ -40,7 +40,9 @@ export class KeyGenerateCommand extends Command
             return this.succeed();
         }
 
-        const envFileEditor = await EnvFileEditor.open(joinPath(this.context.basePath, ".env"));
+        const envFileEditor = await EnvFileEditor.open(joinPath(this.context.basePath, ".env"), {
+            missingFileAlternative: "use --show to print a key without writing anything",
+        });
         const existingKey = envFileEditor.get("APP_KEY");
 
         if (existingKey !== null && existingKey.length > 0 && input.option("force") === false)
