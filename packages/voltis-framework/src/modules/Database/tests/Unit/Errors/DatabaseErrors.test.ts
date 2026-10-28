@@ -668,7 +668,7 @@ describe("Database module errors", () => {
             );
 
             expect(error.message).toContain("on an unsupported server: the server is PostgreSQL 17.13");
-            expect(error.message).toContain("aborts under every 'database.bootCheck' mode");
+            expect(error.message).toContain("aborts under every 'database.bootCheck' mode that runs the check, \"warn\" and \"require\" alike");
             expect(error.message).toContain("upgrade the server");
 
             // The unreachable arm's remedy must NOT appear here: relaxing

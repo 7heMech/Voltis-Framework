@@ -215,6 +215,40 @@ describe("LogContextCapture", () => {
         expect(captured).toEqual({ row: PLACEHOLDER, nested: { rows: [PLACEHOLDER] } });
     });
 
+    test("captures a request-owned array the calling code may not read as the placeholder it answers, asking before it copies any element, so the call never throws", () => {
+        const refusedArray = new Proxy(["First", "Second"], {
+            get: function(_target, property)
+            {
+                if (property === REQUEST_OWNED_MARKER)
+                {
+                    return true;
+                }
+
+                if (property === REQUEST_OWNED_REFUSAL)
+                {
+                    return PLACEHOLDER;
+                }
+
+                throw new Error("read after the request ended");
+            },
+            has: function(_target, property)
+            {
+                return property === REQUEST_OWNED_MARKER;
+            },
+        });
+
+        expect(LogContextCapture.capture({ titles: refusedArray, nested: { titles: [refusedArray] } })).toEqual({ titles: PLACEHOLDER, nested: { titles: [PLACEHOLDER] } });
+    });
+
+    test("copies a request-owned array the calling code may read element by element, as any other array", () => {
+        const readableArray = Object.assign(["First", { id: 2 }], { [REQUEST_OWNED_MARKER]: true, [REQUEST_OWNED_REFUSAL]: null });
+
+        const captured = LogContextCapture.capture({ titles: readableArray }) as { readonly titles: unknown[] };
+
+        expect(captured.titles).toEqual(["First", { id: 2 }]);
+        expect(Array.isArray(captured.titles) && REQUEST_OWNED_MARKER in captured.titles).toBe(false);
+    });
+
     test("captures a class instance holding such an object as a copy with the placeholder in its place", () => {
         const row = requestOwnedStandIn(new OwnedRow(1, "First"), { ended: true, refusal: PLACEHOLDER });
 

@@ -495,7 +495,7 @@ describe("DatabaseFrameworkModule integration", () => {
     });
 
 
-    describe("boot() — the version floor aborts under EVERY mode", () => {
+    describe("boot() — the version floor aborts under every mode that runs the check", () => {
         test.each([
             ["warn", "warn"],
             ["require", "require"],
@@ -509,7 +509,7 @@ describe("DatabaseFrameworkModule integration", () => {
             expect(failure).toBeInstanceOf(DatabaseBootCheckFailedError);
             expect((failure as DatabaseBootCheckFailedError).reason).toBe("unsupported");
             expect((failure as DatabaseBootCheckFailedError).connectionName).toBe("primary");
-            expect((failure as Error).message).toContain("aborts under every 'database.bootCheck' mode");
+            expect((failure as Error).message).toContain("aborts under every 'database.bootCheck' mode that runs the check");
         });
 
         test("a server whose version cannot be read aborts the same way — an unreadable version is not a supported one", async () => {

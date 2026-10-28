@@ -218,7 +218,7 @@ describe("a repository query's filters, each pinned by the statement it sends", 
         ["the number 0", 0, "number"],
         ["the number 1", 1, "number"],
         ["the string 'false', which is truthy", "false", "string"],
-        ["null", null, "object"],
+        ["null", null, "null"],
         ["undefined", undefined, "undefined"],
     ])("when() and unless() refuse %s with QueryBuildError, naming the kind and pointing at the presence forms, before any SQL", async (_description, condition, kindName) => {
         const database = bindDatabase();

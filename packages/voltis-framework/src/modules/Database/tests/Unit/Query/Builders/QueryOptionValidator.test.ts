@@ -124,14 +124,14 @@ describe("QueryOptionValidator", () => {
         });
 
         test.each([
-            ["zero", 0],
-            ["a string", "true"],
-            ["null", null],
-            ["undefined", undefined],
-        ])("refuses %s and points at the presence pair", (_label, value) => {
+            ["zero", 0, "number"],
+            ["a string", "true", "string"],
+            ["null", null, "null"],
+            ["undefined", undefined, "undefined"],
+        ])("refuses %s, naming its kind — null as null, not as typeof's object — and points at the presence pair", (_label, value, kindName) => {
             const error = captureQueryBuildError(() => QueryOptionValidator.requireBoolean(value as never, "when()"));
 
-            expect(error.message).toContain("when() takes a boolean — received");
+            expect(error.message).toContain(`when() takes a boolean — received ${kindName};`);
             expect(error.message).toContain("test a value's presence with whenPresent() / whenAbsent()");
         });
     });

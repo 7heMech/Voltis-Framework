@@ -118,7 +118,9 @@ class PostRepository extends TableRepository<typeof posts>
         const post = await this.with(this.relations.comments.author, this.relations.tags).findOrFail(id);
 
         // Inside the repository's own method the requested relations are
-        // typed; the defaults are typed for callers, where `this` is known.
+        // typed, and so are a default's columns; a default's row stays a
+        // type over the unresolved `this`, so it is the exact row type
+        // only for callers, where `this` is known.
         const firstAuthorName: string | undefined = post.comments[0]?.author.name;
         const tagNames: readonly string[] = post.tags.map((tag) => tag.name);
 

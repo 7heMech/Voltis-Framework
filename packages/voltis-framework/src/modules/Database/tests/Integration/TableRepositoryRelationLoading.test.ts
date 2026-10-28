@@ -843,7 +843,7 @@ describe("defaultWith", () => {
         });
     });
 
-    test("an entry that is not a handle of the repository's own relations is refused, naming its position", async () => {
+    test("an entry that is not a handle of the repository's own relations is refused, naming its position counted from 1", async () => {
         bindStoredPosts();
 
         class ForeignDefaultsRepository extends TableRepository<typeof posts>
@@ -858,7 +858,8 @@ describe("defaultWith", () => {
         const failure = await failureOf(new ForeignDefaultsRepository().find(1));
 
         expect(failure).toBeInstanceOf(RepositoryDefinitionError);
-        expect((failure as Error).message).toContain("entry 1 of its defaultWith is not a handle of its own relations");
+        // The foreign handle is the list's second entry.
+        expect((failure as Error).message).toContain("entry 2 of its defaultWith is not a handle of its own relations");
     });
 
     test("a defaultWith that is not a list is refused", async () => {

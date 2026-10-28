@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 import { duplicateOf } from "@voltis/modules/Database/Orm/Helpers/duplicateOf";
 import { ownsMany } from "@voltis/modules/Database/Orm/Helpers/ownsMany";
@@ -588,6 +589,28 @@ describe("declarations the commit could not rely on are refused when the reposit
         const database = bindDatabase();
 
         expect(await refusalOf(() => ({ repository: new PrimaryKeyTranslationRepository(), stagedObject: Order.create("R-1") }), database)).toBeNull();
+    });
+});
+
+describe("before the Database module's boot", () => {
+    // A repository with parts reads the default connection's name as it
+    // checks its parts; nothing is bound yet, and the refusal must name
+    // what the caller used — a repository — not DB.* or db().
+    test("an aggregate repository with parts is refused with the unit of work's message, not the database manager's", async () => {
+        let refusal: unknown = null;
+
+        try
+        {
+            await new OrderRepository().find(1);
+        }
+        catch (thrown)
+        {
+            refusal = thrown;
+        }
+
+        expect(refusal).toBeInstanceOf(GlobalServiceNotBoundError);
+        expect((refusal as Error).message).toContain("The unit of work (repositories, commit(), transactional()) was used before");
+        expect((refusal as Error).message).not.toContain("DB.* / db()");
     });
 });
 

@@ -1033,6 +1033,22 @@ describe("logging a request-owned object", () => {
         expect(JSON.stringify(record?.context)).not.toContain("First");
     });
 
+    test("an array read off an object, kept past its request, is logged as its placeholder too, and the log call does not throw", async () => {
+        const { transport } = bindBlog();
+        const repository = new OrderRepository();
+        const endedLines = await runInEndingTestRequestScope(async () => (await repository.findOrFail(1)).getLines());
+
+        log().channel("Application").info("ended lines", { lines: endedLines, nested: { lines: [endedLines] } });
+        await flushTestLogger();
+
+        const context = transport.records().find((candidate) => candidate.message === "ended lines")?.context as { readonly lines: unknown; readonly nested: { readonly lines: readonly unknown[] } };
+
+        expect(typeof context.lines).toBe("string");
+        expect(context.nested.lines).toEqual([context.lines]);
+        expect(String(context.lines)).toContain("request has ended");
+        expect(JSON.stringify(context)).not.toContain("SKU-1");
+    });
+
     test("a row, or an entity, whose request has ended is logged as its placeholder, from a frame or none", async () => {
         const { transport } = bindBlog();
         const postRepository = new PostRepository();
@@ -1377,7 +1393,7 @@ describe("an entity's methods and accessors check the entity they run on", () =>
             expect([note.body, note.getBody(), note.getId()]).toEqual(["changed", "changed", 1]);
             expect(note.getBody).toBe(SealedNote.prototype.getBody);
             expect([SealedNote.prototype.getBody.name, SealedNote.prototype.getBody.length, SealedAccount.prototype.getBalance.name]).toEqual(["getBody", 0, "getBalance"]);
-            expect([bodyAccessor().set?.name, bodyAccessor().set?.length]).toEqual(["set body", 1]);
+            expect([bodyAccessor().get?.name, bodyAccessor().set?.name, bodyAccessor().set?.length]).toEqual(["get body", "set body", 1]);
         });
     });
 

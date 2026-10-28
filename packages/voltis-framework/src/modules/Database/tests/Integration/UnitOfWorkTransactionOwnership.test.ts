@@ -344,7 +344,7 @@ describe("what a transaction's COMMIT does with work no commit inside it took", 
         expect(await transactionEndWarnings(transport)).toEqual([]);
     });
 
-    test("work staged before the transaction is not the transaction's: a commit inside writes it, and with none inside it waits for the next commit, unreported", async () => {
+    test("work staged before the transaction is not the transaction's: with no commit inside, it is neither written nor reported at the COMMIT, and waits for the next commit", async () => {
         const { database, transport } = bindNotes();
         const repository = new NoteRepository();
 
