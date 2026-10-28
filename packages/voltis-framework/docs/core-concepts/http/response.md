@@ -26,7 +26,7 @@ Each helper sets the body, the matching `Content-Type`, and (optionally) the sta
 
 | Method | `Content-Type` | Notes |
 | --- | --- | --- |
-| `json(data, status?)` | `application/json; charset=utf-8` | Serialises `data` with `JSON.stringify` |
+| `json(data, status?)` | `application/json; charset=utf-8` | Serialises `data` with `JSON.stringify`, and refuses a value with no JSON form (see [What `json()` refuses](#what-json-refuses)) |
 | `html(content, status?)` | `text/html; charset=utf-8` | `content` is a string |
 | `text(content, status?)` | `text/plain; charset=utf-8` | `content` is a string |
 | `xml(data, status?)` | `application/xml; charset=utf-8` | Object → serialised; string → raw passthrough (see [XML](./xml.md)) |
@@ -65,6 +65,95 @@ return context.response.xmlRaw(`<?xml version="1.0"?><ok/>`);   // sent as-is
 ```
 
 `xmlRaw()` writes the string byte-for-byte: Voltis does **not** parse, validate, or escape it, so **you own safety on this path** — the string must be well-formed, and any user-controlled data interpolated into it must already be escaped. Prefer `xml(object)` whenever you can; it escapes for you. See [XML requests and responses](./xml.md) for the full serialisation conventions.
+
+---
+
+## What `json()` refuses
+
+`json(data, status?)` serialises `data` with `JSON.stringify`, and refuses a value that has no JSON form instead of sending a broken body. The refusal comes before the status, the body or the headers change, so the response still holds exactly what it held before the call.
+
+The refusals are for programmer errors, not for the client, so each one is an error that extends `Error` directly rather than an `HttpException`. Thrown in a route handler, it leaves the handler, and unless a userland handler maps it, the default exception handler logs it on the `HTTP` channel and answers with the generic 500: its message, which names the problem, never reaches the client ([Exception handling](../exception-handling.md)).
+
+### A value that refers back to itself
+
+An object that contains itself through its properties has no JSON form, and `json()` refuses it with [`ResponseCycleError`](#responsecycleerror), naming the property that closes the cycle and the enclosing value it refers back to. The usual cause is loaded objects returned as they are. Inside a request one row is one object, so a user loaded with their posts, and each post with its author, holds a cycle: the first post's author is that user.
+
+```typescript
+// Illustrative — assumes a UserRepository, injected as users, declaring posts: hasMany(posts, { author: belongsTo(users, posts.authorId) })
+const user = await this.users.with(this.users.relations.posts.author).findOrFail(id);
+
+return context.response.json(user);   // throws ResponseCycleError
+```
+
+```
+response.json() was given a value with a cycle: $.posts[0].author refers back to $, which contains it, so the value has no JSON form. Shape the response with a Resource (voltis/http), which builds fresh plain objects, instead of returning loaded objects as they are.
+```
+
+A [resource](./resources.md) is the fix the message names: its `toJson()` builds new plain objects from the fields it names, so its output holds no cycle, as long as it names fields rather than returning loaded objects as they are.
+
+What counts, and how the error reads:
+
+- **Only a reference back to an enclosing value is a cycle.** A value shared by two branches, such as one object under two keys, serialises as two copies and is not refused.
+- **The paths are JSONPaths**, such as `$.posts[0].author`, in `path` and `referencedPath`. Property names can themselves be data, so each name is capped at 64 code points, ending in `…`; a name that is not a plain identifier is written as a quoted, escaped string, with DEL, the C1 controls, U+2028 and U+2029 written as `\uXXXX`; and a path deeper than 24 segments keeps 12 from each end, around `…`. Values never appear.
+- **A value that serialises pays nothing.** The search for the cycle runs only after `JSON.stringify` has already failed with a `TypeError`.
+- **The first failure the serialisation meets is the one reported.** A BigInt it reaches before any cycle makes `json()` rethrow the engine's own `TypeError`, unchanged. A cycle it reaches first is a `ResponseCycleError`, which keeps that `TypeError` as its `cause`. For a value that reads the same each time it is read, a `toJSON()`, a getter or a coercion that throws is rethrown as it was.
+
+### A value written as nothing
+
+`JSON.stringify` writes nothing at all for `undefined`, a function or a symbol, or for a value whose `toJSON()` returns one of them. Given as the whole value, that would be an empty body under a JSON content type, which no client can parse, so `json()` refuses it with [`EmptyJsonResponseError`](#emptyjsonresponseerror). The usual cause is a value that was never set: a missing `return`, a field nothing loaded passed as the value (`json(post.author)`), or a function passed without being called.
+
+Only the value as a whole is refused. Inside an object, a property holding one of them is left out, and in an array the element becomes `null`, as `JSON.stringify` writes them; neither is refused.
+
+```typescript
+// Illustrative — summarise() was meant to be called
+return context.response.json(report.summarise);   // throws EmptyJsonResponseError
+```
+
+```
+response.json() was given a function, which JSON.stringify writes as nothing, so the response would declare JSON and send an empty body that no client can parse. Pass the value the response should carry, null for an empty JSON value, or use response.noContent() for a response with no body.
+```
+
+`json(null)` is not refused: it sends the JSON value `null`. For a response with no body, use `noContent()` or `empty()`.
+
+### `ResponseCycleError`
+
+Exported from `voltis/http`.
+
+| | |
+|---|---|
+| `code` | `"http-response-cycle"` |
+| Fields | `path: string` — the property that closes the cycle; `referencedPath: string` — the enclosing value it refers back to; both JSONPaths. `cause` is the `TypeError` `JSON.stringify` threw |
+| Fires when | `json()` is given a value that refers back to itself, and the serialisation reaches the cycle before any other failure |
+
+```
+response.json() was given a value with a cycle: <path> refers back to
+<referencedPath>, which contains it, so the value has no JSON form. Shape the
+response with a Resource (voltis/http), which builds fresh plain objects,
+instead of returning loaded objects as they are.
+```
+
+**Resolution:** return the value through a [resource](./resources.md), or build a plain object holding the fields the response needs.
+
+### `EmptyJsonResponseError`
+
+Exported from `voltis/http`, with its `EmptyJsonValueKind` type.
+
+| | |
+|---|---|
+| `code` | `"http-response-empty-json"` |
+| Fields | `valueKind: EmptyJsonValueKind` — `"undefined"`, `"function"`, `"symbol"`, or `"to-json-result"` for a value whose `toJSON()` returned one of them. It names the kind of value, never the value |
+| Fires when | `json()` is given a value `JSON.stringify` writes as nothing |
+
+```
+response.json() was given <description>, which JSON.stringify writes as
+nothing, so the response would declare JSON and send an empty body that no
+client can parse. Pass the value the response should carry, null for an empty
+JSON value, or use response.noContent() for a response with no body.
+```
+
+`<description>` is `undefined`, `a function`, `a symbol`, or `a value whose toJSON() returned undefined, a function or a symbol`.
+
+**Resolution:** pass the value the response should carry, `null` for an empty JSON value, or send no body with `noContent()`.
 
 ---
 
@@ -183,6 +272,8 @@ The builder never hides the underlying primitives:
 ## Related
 
 - [Request](./request.md) — the read side of the request/response pair, accessed through `context.request`.
+- [Resources](./resources.md) — shaping rows, entities and DTOs into the plain objects `json()` sends, with no cycle and only the fields they name.
+- [Exception handling](../exception-handling.md) — the default handler that answers `ResponseCycleError` and `EmptyJsonResponseError` with the generic 500, and mapping them to a handler of your own.
 - [Response streaming](./streaming.md) — `response.stream()`: sending the body while it is produced, backpressure, the client-disconnect signal, and mid-stream failure semantics.
 - [Server-sent events](./server-sent-events.md) — `response.eventStream()`: pushing live events to `EventSource` clients, with heartbeats and proxy-safe defaults.
 - [Cookies](./cookies.md) — the secure-by-default cookie subsystem `response.cookie(...)` / `expireCookie(...)` belong to.

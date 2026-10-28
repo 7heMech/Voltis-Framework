@@ -29,11 +29,15 @@ The accessor distinguishes three outcomes in one `Result`:
 Distinguishing "not sent" from "sent but malformed" matters for conditional-request middleware. RFC 7232 treats `If-Modified-Since` very differently in the two cases — a malformed value is usually ignored by caches, but a sane framework should signal the parse failure to the caller (and choose whether to 400 or fall back).
 
 ```typescript
+// Illustrative — PostController's show action, over the Blog module's PostRepository
 import { type Context, type HttpResponse, HttpStatus } from 'voltis/http';
+import { Instant } from 'voltis/datetime';
+import { v } from 'voltis/validation';
 
 public async show(context: Context): Promise<HttpResponse>
 {
-    const post = await this.posts.find(context.request.params.id);
+    const id = await context.request.paramAs('id', v.number().integer().positive());
+    const post = await this.posts.findOrFail(id);
 
     const ifModifiedSinceResult = context.request.tryDateHeader('If-Modified-Since');
 
@@ -48,16 +52,21 @@ public async show(context: Context): Promise<HttpResponse>
 
     const ifModifiedSince = ifModifiedSinceResult.value;
 
-    if (ifModifiedSince !== null && !post.updatedAt.isAfter(ifModifiedSince))
+    // An HTTP-date carries whole seconds, so compare at that precision.
+    const lastModified = Instant.fromEpochSeconds(Math.floor(post.updatedAt.toEpochSeconds()));
+
+    if (ifModifiedSince !== null && lastModified.isAfter(ifModifiedSince) === false)
     {
         return context.response.empty(HttpStatus.NOT_MODIFIED);  // 304
     }
 
     return context.response
-        .json(post)
+        .json({ data: { id: post.id, title: post.title, body: post.body } })
         .lastModified(post.updatedAt);
 }
 ```
+
+`post.updatedAt` is the `updatedAt` column the `timestamps` option stamps when the row is inserted and whenever a save changes it, an `Instant` with milliseconds; `Last-Modified` and `If-Modified-Since` carry whole seconds, which is why the comparison drops the milliseconds first ([Timestamps](../../database/orm/timestamps.md)).
 
 > This hand-rolls the `304` to demonstrate `tryDateHeader`. For everyday conditional GETs, the higher-level `response.isNotModified()` / `response.notModified()` primitives evaluate `If-None-Match` *and* `If-Modified-Since` for you (and add `ETag` support) — see [Caching and conditional requests](./caching.md). Reach for `tryDateHeader` directly when you need the parsed `Instant` for custom logic, as shown here.
 
@@ -166,16 +175,20 @@ The framework cannot auto-set `Last-Modified` or `Expires` — only the handler 
 | `response.date(instant)` | `Date` | RFC 7231 §7.1.1.2 (override of auto-stamp) |
 
 ```typescript
+// Illustrative — PostController's show action, over the Blog module's PostRepository
 import type { Context, HttpResponse } from 'voltis/http';
+import { Instant } from 'voltis/datetime';
+import { v } from 'voltis/validation';
 
 public async show(context: Context): Promise<HttpResponse>
 {
-    const post = await this.posts.find(context.request.params.id);
+    const id = await context.request.paramAs('id', v.number().integer().positive());
+    const post = await this.posts.findOrFail(id);
 
     return context.response
-        .json(post)
+        .json({ data: { id: post.id, title: post.title, body: post.body } })
         .lastModified(post.updatedAt)
-        .expires(post.expiresAt);
+        .expires(Instant.now().plus({ minutes: 5 }));
 }
 ```
 
@@ -195,10 +208,10 @@ The typed setters are preferred at call sites because they're discoverable via a
 
 ### What's not in the framework yet
 
-- **Automatic `Last-Modified` from a `Resource` or `Repository` convention** — deferred. The current API requires the controller to call `response.lastModified(...)` itself.
-- **Automatic conditional-request middleware** — a kernel-level middleware that generates ETags and short-circuits matching requests to a `304` without the handler asking. Deferred. The manual primitives that do this today — `response.etag()`, `response.isNotModified()`, `response.notModified()`, and the `CacheControl` builder — are documented in [Caching and conditional requests](./caching.md).
-- **Write preconditions (`If-Match` / `If-Unmodified-Since` → `412`)** — optimistic-concurrency short-circuits per RFC 9110 §13 for unsafe writes. Deferred.
-- **`Retry-After`** — the date variant of this header takes `Instant`; the delta-seconds variant takes a number. A typed setter for it lands with the throttling/rate-limit work where the dual format makes sense.
+- **Automatic `Last-Modified` from a resource or a repository** — *Not yet implemented*. The controller calls `response.lastModified(...)` itself.
+- **Automatic conditional-request middleware** — a kernel-level middleware that generates ETags and short-circuits matching requests to a `304` without the handler asking. *Not yet implemented*. The manual primitives that do this today — `response.etag()`, `response.isNotModified()`, `response.notModified()`, and the `CacheControl` builder — are documented in [Caching and conditional requests](./caching.md).
+- **Write preconditions (`If-Match` / `If-Unmodified-Since` → `412`)** — evaluating an unsafe write's precondition headers in the framework, per RFC 9110 §13, and answering a failed one with `412`. *Not yet implemented*. Optimistic locking itself ships in the database layer: a table's `versionColumn` option, with `versionOf()` and `expectVersion()` to carry a version through an `ETag` and an `If-Match` you compare by hand, and a `409 Conflict` when it no longer stands — see [Optimistic locking — Versions over HTTP](../../database/orm/optimistic-locking.md#versions-over-http--etag-and-if-match).
+- **`Retry-After`** — a typed setter, taking an `Instant` for the date form and a number of seconds for the delta-seconds form, is *Not yet implemented*; it lands with the throttling/rate-limit work, where the dual format makes sense.
 
 ---
 
@@ -208,6 +221,7 @@ The typed setters are preferred at call sites because they're discoverable via a
 - [Caching and conditional requests](./caching.md) — `ETag`, the `isNotModified()` / `notModified()` 304 primitives, and the `CacheControl` builder that build on these date headers.
 - [HTTP-date headers](../../datetime/http-dates.md) — the parser and emitter on `Instant`, plus the three RFC 7231 wire formats and validation rules.
 - [Clock and testing](../../datetime/clock-and-testing.md) — `Clock.freeze(...)` for deterministic `Date` header values in tests.
+- [Optimistic locking](../../database/orm/optimistic-locking.md) — the `versionColumn` option and `versionOf()` / `expectVersion()`, carried through `ETag` and `If-Match` by hand until write preconditions ship.
 - [Exceptions](../exceptions.md) — `BadRequestException` for translating `InvalidHttpDateError` to a 400 response.
 - [Result](../../utilities/result.md) — the discipline `tryDateHeader` follows.
 - [Request](./request.md) — the typed query/body/route-param accessors and the full request input surface.
