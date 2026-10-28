@@ -1,6 +1,6 @@
 # Database
 
-Voltis ships a first-class database module built around **direct SQL**: named connections defined in `config/database.ts`, a framework-owned connection pool per connection side, query verbs (`select`, `insert`, `update`, …) with named-parameter binding, a tagged-template `sql` surface that turns every interpolation into a bound parameter, a **typed query builder** over declared tables — `db().from(users).where(users.plan.eq('pro')).get()` — and **first-class transactions** — ambient, savepoint-aware, with automatic deadlock/serialisation retry. PostgreSQL 18 or later is the supported engine in this release — the driver seam underneath is deliberate, so further dialects widen the `driver` union rather than changing the API.
+Voltis ships a first-class database module built around **direct SQL**: named connections defined in `config/database.ts`, a framework-owned connection pool per connection side, query verbs (`select`, `insert`, `update`, …) with named-parameter binding, a tagged-template `sql` surface that turns every interpolation into a bound parameter, a **typed query builder** over declared tables — `db().from(users).where(users.plan.eq('pro')).get()` — an **ORM** of repositories and a unit of work over the same declarations — `await this.posts.findOrFail(id)`, `this.posts.stage(post)`, `await this.commit()` — and **first-class transactions** — ambient, savepoint-aware, with automatic deadlock/serialisation retry. PostgreSQL 18 or later is the supported engine in this release — the driver seam underneath is deliberate, so further dialects widen the `driver` union rather than changing the API.
 
 Three surfaces sit on the same engine:
 
@@ -14,7 +14,7 @@ Every value that reaches the server travels as a **bound parameter** — the ver
 
 ## The SQL foundation
 
-This module is the framework's SQL foundation: configuration, connections, pooling, routing, and direct SQL execution. It is a deliberate, permanent layer — the place you reach for hand-written SQL with full control — not a stop-gap. **Transactions, batch statement lists and the typed query builder are built on it and ship today**: `db().transaction(...)` with savepoints, automatic deadlock/serialisation retry and hooks, `db().batch(...)` as the safe replacement for stacked scripts, and `db().from(users)…` for typed reads and writes over declared tables. Direct SQL is never the fallback — the builder compiles to the same `CompiledStatement` the verbs run, and the two mix freely in one codebase. The ORM — repositories, relations, aggregates and the unit of work — is built on the same foundation and ships today; its pages are *coming soon*, and will slot in beside these. Migrations are a later phase. The query builder has its own set of pages under [Query builder](./query-builder/index.md), and the `table()` declarations it is typed over have theirs under [Schema](./schema/index.md).
+This module is the framework's SQL foundation: configuration, connections, pooling, routing, and direct SQL execution. It is a deliberate, permanent layer — the place you reach for hand-written SQL with full control — not a stop-gap. **Transactions, batch statement lists and the typed query builder are built on it and ship today**: `db().transaction(...)` with savepoints, automatic deadlock/serialisation retry and hooks, `db().batch(...)` as the safe replacement for stacked scripts, and `db().from(users)…` for typed reads and writes over declared tables. Direct SQL is never the fallback — the builder compiles to the same `CompiledStatement` the verbs run, and the two mix freely in one codebase. The ORM — table and aggregate repositories, their relations and owned parts, and the unit of work that stages and commits their writes — is built on the same foundation and ships today: every read and write a repository sends is a query builder statement. Migrations are a later phase. The query builder has its own set of pages under [Query builder](./query-builder/index.md), the `table()` declarations it is typed over have theirs under [Schema](./schema/index.md), and the ORM has its own under [ORM](./orm/index.md).
 
 ---
 
@@ -25,10 +25,11 @@ This module is the framework's SQL foundation: configuration, connections, pooli
 - Or write **tagged-template SQL** — `` db().sql`select * from users where id = ${userId}` `` — lazy, composable, and bound-by-construction. See [Tagged templates](./tagged-templates.md).
 - Or build the statement in TypeScript with the **typed query builder** — `db().from(users).where(users.plan.eq('pro')).get()` — over `table()` declarations that give every column its operators and every row its type; `toSql()` shows exactly what any builder compiles to. See [Query builder](./query-builder/index.md).
 - Declare the tables the builder is typed over once, with **`table()`** — columns, keys, constraints and indexes — in a module's `Infrastructure/Persistence/Schema/` directory, scaffolded by `create:table` and checked against each other by `schema:validate`. See [Schema](./schema/index.md).
+- Load, change and save data through **repositories** over those declarations — a table repository hands out the table's rows as tracked objects, an aggregate repository maps them to domain objects and back — and a change you stage is written by the next `commit()`, which writes everything staged: one statement alone, or several inside a transaction. Relations, owned parts and the `softDeletes`, `timestamps` and `versionColumn` table options are part of it, and so are upserts, which write at once rather than at a commit. See [ORM](./orm/index.md).
 - Walk a large result without holding it in memory — `stream()` over a server-side cursor for one row at a time, `chunk()` for keyset batches with a fresh query per batch. See [Streaming](./query-builder/streaming.md) and [Chunking](./query-builder/chunking.md).
 - Page a feed with **keyset pagination** — `paginate({ size: 20 })` hands back tamper-evident cursors bound to the query's shape — or numbered pages with `paginateByOffset()`. Over HTTP, hand either terminal the request instead — `paginate(context.request)` — and the page comes back validated, linked to its neighbours, and ready for `response.json(page)`. See [Pagination](./query-builder/pagination.md) and [Paginating requests](../pagination/paginating-requests.md).
 - Declare a column `.encrypted()` and the builder encrypts on the way in and decrypts on the way out, under a per-column purpose derived from the Encryption module. See [Encrypted columns](./query-builder/encrypted-columns.md).
-- Check input against your tables before you write it — `v.string().unique(users.email)` and `v.number().exists(teams.id)` validate a field against a declared column, and an insert that still loses the race to a duplicate fails with `UniqueViolationError`, which your code can turn into the same field error. See [Database rules](../validation/database-rules.md).
+- Check input against your tables before you write it — `v.string().unique(users.email)` and `v.number().exists(teams.id)` validate a field against a declared column, and an insert that still loses the race to a duplicate fails with `UniqueViolationError`, which your code can turn into the same field error. On a table with the `softDeletes` option, `.unique()` counts retired rows as taken, as the table's unique constraint does, while `.exists()` leaves them out. See [Database rules](../validation/database-rules.md).
 - Switch on **statement annotations** (`annotations.enabled`) and every statement the module executes carries a trailing SQL comment — the application, framework version, route or command and request id — so a slow query in the server's own logs traces back to the request that ran it. See [Monitoring](./monitoring.md#statement-annotations).
 - Wrap work in a **transaction** — `db().transaction(async (trx) => { … })` — commit on return, rollback on throw, ambient inside the callback, with savepoints, hooks, and automatic deadlock/serialisation retry. See [Transactions](./transactions.md).
 - Run a **statement list** — `db().batch([...])` — a stacked script's ergonomics with binding and single-statement protocol enforcement per entry, atomic by default. See [Batch statements](./batch.md).
@@ -38,7 +39,7 @@ This module is the framework's SQL foundation: configuration, connections, pooli
 - The pool is framework-owned: bounded, self-healing at checkout, reaped in the background, drained on shutdown. See [Pooling](./pooling.md).
 - Boot health checks (`off` / `warn` / `require`), the serve startup box, and slow-query logging keep the database visible in operation. See [Monitoring](./monitoring.md).
 - TLS in libpq's `sslmode` vocabulary, from `require` to `verify-full` and mutual TLS. See [TLS](./tls.md).
-- Every error extends `DatabaseError` — one catch-all handler covers the whole family, and Voltis never adds parameter values to a message or log. See [Errors](./errors.md).
+- Every error the module defines extends `DatabaseError` — one catch-all handler covers the whole family, and Voltis never adds parameter values to a message or log. Some errors that reach you through the module are not members, among them the errors your own code gives the ORM to throw, such as a `duplicateOf()` translation's, and the language's own `TypeError` when an object the ORM hands out is frozen, sealed or made non-extensible in its own request. See [Errors](./errors.md).
 
 ---
 
@@ -123,11 +124,25 @@ const orderId = await db().transaction(async (trx) => {
 });
 ```
 
-Repositories and services called inside the callback join the same transaction automatically — no handle threading. See [Transactions](./transactions.md) for savepoints, hooks, and automatic retry, and [Batch statements](./batch.md) for the fixed-list flavour.
+Code called inside the callback joins the transaction automatically, with no handle threading: `db()`, `DB.*` and builder calls on the transaction's connection run in it, and so do a repository's reads and a table repository's upserts on that connection. A repository's staged writes reach the transaction only through a `commit()` made inside it, which writes the work staged for that connection into the transaction; a commit whose writes belong to another connection is refused before any SQL with [`CommitSpansConnectionsError`](./errors.md#commitspansconnectionserror). See [Transactions](./transactions.md) for savepoints, hooks, and automatic retry, [The unit of work](./orm/unit-of-work.md) for commits inside a transaction, and [Batch statements](./batch.md) for the fixed-list flavour.
+
+### Load, change, commit
+
+```typescript
+// Illustrative — a controller action over the Blog module's PostRepository, from the ORM pages
+const post = await this.posts.findOrFail(id);   // tracked: one object per row in the request
+
+post.title = input.title;
+this.posts.stage(post);                         // no SQL yet
+await this.commit();                            // an UPDATE of what changed, with the update time and the version
+```
+
+Every read and write the ORM sends is a query builder statement, so the commit's UPDATE is routed, logged and reported like any other. See [ORM](./orm/index.md) for the two tiers, and [The unit of work](./orm/unit-of-work.md) for what a commit plans and sends.
 
 ### Reach a named connection
 
 ```typescript
+// Illustrative — assumes a day in hand
 import { db } from 'voltis/database';
 
 const events = await db('analytics').select('select * from events where day = :day', { day });
@@ -138,7 +153,10 @@ Connections are constructed lazily — a configured-but-unused connection costs 
 ### Split reads from writes
 
 ```typescript
-// config/database.ts declares read/write sides; verbs then route themselves:
+// Illustrative — with read and write sides declared in config/database.ts, and values in hand
+import { db } from 'voltis/database';
+
+// Verbs then route themselves:
 await db().select('select * from reports');            // → a read replica
 await db().insert('insert into audits …', values);     // → the primary
 
@@ -169,16 +187,17 @@ All three resolve to the same singletons at runtime. Mixing them in one codebase
 
 ## Architecture in one paragraph
 
-At boot, `DatabaseFrameworkModule` requires the `database.*` config keys (a missing `config/database.ts` fails the boot loudly), structurally validates every connection entry — including a socket-free dry run of target resolution, so a malformed URL fails at boot rather than at the first query — constructs the `DatabaseManager` without opening any sockets, binds the `DB` facade and `db()` helper, registers the manager and the default `DatabaseConnection` on the container, and then runs the boot health check per `database.bootCheck` (`"warn"` reports and continues; `"require"` aborts the boot while a connection is unreachable; `"off"` skips the sockets entirely; a server below the PostgreSQL 18 floor is reported as `unsupported` and aborts the boot under `"warn"` and `"require"` alike). At runtime, every query routes to a connection side (an active ambient transaction > explicit pin > the statement's nature — declared by a verb, derived from the compiled statement for a builder > sticky read-your-writes > read), acquires a pooled physical connection — healing dead or expired ones at the checkout boundary — compiles `:name` placeholders, template interpolations or a builder's statement tree to `$n` binds, encrypts any bind headed for an encrypted column, appends the statement annotation when `annotations.enabled` is on, executes, releases in a `finally`, and reports slow queries to the `Database` log channel with statement text and parameter *count*, never values. A keyset page mints its cursors after the page statement ran, protected under the Encryption module's `database.pagination-cursor` purpose. On shutdown, every instantiated pool is drained gracefully — idle connections close immediately, in-flight work gets a grace window — and the serve narrative reports the drain on its own line.
+At boot, `DatabaseFrameworkModule` requires the `database.*` config keys (a missing `config/database.ts` fails the boot loudly), structurally validates every connection entry — including a socket-free dry run of target resolution, so a malformed URL fails at boot rather than at the first query — and the optional `orm` block, constructs the `DatabaseManager` without opening any sockets, binds the `DB` facade and `db()` helper, publishes the ORM's unit-of-work engine on a slot of its own for repositories and the commit methods to reach (it is never registered on the container, so there is no unit-of-work class to inject), registers the manager and the default `DatabaseConnection` on the container, and then runs the boot health check per `database.bootCheck` (`"warn"` reports and continues; `"require"` aborts the boot while a connection is unreachable; `"off"` skips the sockets entirely; a server below the PostgreSQL 18 floor is reported as `unsupported` and aborts the boot under `"warn"` and `"require"` alike). At runtime, every query routes to a connection side (an active ambient transaction > explicit pin > the statement's nature — declared by a verb, derived from the compiled statement for a builder > sticky read-your-writes > read), acquires a pooled physical connection — healing dead or expired ones at the checkout boundary — compiles `:name` placeholders, template interpolations or a builder's statement tree to `$n` binds, encrypts any bind headed for an encrypted column, appends the statement annotation when `annotations.enabled` is on, executes, releases in a `finally`, and reports slow queries to the `Database` log channel with statement text and parameter *count*, never values. Inside a request scope, each request gets its own unit of work on first use: a repository's reads are tracked in it, staging records what to write, and a `commit()` plans the staged writes in memory before sending them as builder statements down the same path; when a scope that completed ends, the unit of work warns on the `Database` channel of what it left unwritten — staged writes and after-commit callbacks no commit took, and, outside production unless a setting asks for it there too, objects changed but never staged. A keyset page mints its cursors after the page statement ran, protected under the Encryption module's `database.pagination-cursor` purpose. On shutdown, every instantiated pool is drained gracefully — idle connections close immediately, in-flight work gets a grace window — and the serve narrative reports the drain on its own line.
 
 ---
 
 ## Module documentation
 
-- [Configuration](./configuration.md) — `config/database.ts` annotated, the `DB_*` env vars, required keys, `default: null`, URL vs discrete fields, and everything validated at boot.
+- [Configuration](./configuration.md) — `config/database.ts` annotated, the `DB_*` env vars, required keys, `default: null`, URL vs discrete fields, the `orm` settings, and everything validated at boot.
 - [Running queries](./running-queries.md) — the query verbs, named and positional parameters, count semantics, `…Returning`, `statement()`, batch statement lists, and the `unsafeRaw` last resort.
 - [Schema](./schema/index.md) — `table()` declarations: column types, keys and relations, constraints and indexes, generated and identity columns, where the declaration files live, and `schema:validate` — its own set of pages with their own index.
-- [Query builder](./query-builder/index.md) — typed statements over the Schema section's `table()` declarations: reading, composing, writing, upserts and merge, locking, streaming, chunking, pagination, encrypted columns, and inspecting what a builder compiles to — its own set of pages with their own index.
+- [Query builder](./query-builder/index.md) — typed statements over the Schema section's `table()` declarations: reading, composing, writing, upserts and merge, locking, streaming, chunking, pagination, the soft-delete read filter, encrypted columns, and inspecting what a builder compiles to — its own set of pages with their own index.
+- [ORM](./orm/index.md) — table repositories and aggregate repositories over the same declarations, relations and owned parts, the unit of work with its staging and `commit()`, the `softDeletes`, `timestamps` and `versionColumn` table options, upserts, working at scale, and where state lives — its own set of pages with their own index.
 - [Transactions](./transactions.md) — the callback API, ambient participation, options up to serialisable, savepoints, hooks, automatic class-40 retry, and the manual escape hatch with its leak net.
 - [Batch statements](./batch.md) — a list of bound single statements, atomic by default, `atomic: false` for the statements Postgres refuses inside a transaction, and per-statement results.
 - [Tagged templates](./tagged-templates.md) — the `sql` tag: interpolation binding, arrays, `identifier()`, the lazy single-flight handle, and composition.
@@ -186,6 +205,6 @@ At boot, `DatabaseFrameworkModule` requires the `database.*` config keys (a miss
 - [Connections](./connections.md) — named entries, lazy construction, sessions and session settings, and the errors of reaching for the wrong one.
 - [Read/write splitting](./read-write-splitting.md) — declaring sides, replica fan-out, routing priority, pins, and sticky read-your-writes.
 - [Pooling](./pooling.md) — the pool model, tuning settings, the acquire flow, the reaper, `stats()`, and the shutdown drain.
-- [Monitoring](./monitoring.md) — the boot health check, the serve startup box, the production plaintext warning, slow-query and slow-transaction logging, and the transaction signals.
+- [Monitoring](./monitoring.md) — the boot health check, the serve startup box, the production plaintext warning, slow-query and slow-transaction logging, and the transaction and unit-of-work signals.
 - [TLS](./tls.md) — `ssl` modes from `require` to `verify-full`, certificate material, and mutual TLS.
-- [Errors](./errors.md) — the `DatabaseError` family, codes, literal messages, and the redaction guarantees.
+- [Errors](./errors.md) — the `DatabaseError` family, the unit-of-work and repository errors among them, codes, literal messages, and the redaction guarantees.

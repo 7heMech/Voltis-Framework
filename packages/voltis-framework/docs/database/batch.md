@@ -3,6 +3,7 @@
 `batch()` runs a **list of single statements**, in order — a stacked SQL script's ergonomics with none of its risk. Every entry carries its own bound parameters and executes as one statement through the extended protocol, exactly like the standalone verbs: binding everywhere, server-enforced one-statement-per-call, no raw text. Most reasons to reach for `unsafeRaw` disappear here.
 
 ```typescript
+// Illustrative — assumes a payload and an otherPayload in hand
 import { db } from 'voltis/database';
 
 const results = await db().batch([
@@ -42,6 +43,7 @@ With no options, the list is **one transaction**: all-or-nothing, on one connect
 An atomic batch is a real transaction, so the full [transaction option set](./transactions.md#options) applies:
 
 ```typescript
+// Illustrative — assumes a sku in hand
 import { IsolationLevel, db } from 'voltis/database';
 
 await db().batch([
@@ -100,8 +102,8 @@ The contract, stated plainly:
 
 ## Routing, and the edges
 
-- A batch is **write-natured**: it routes to the write side, and sticky read-your-writes is flagged once for the invocation — exactly like the write verbs. On a pinned view the pin applies with one asymmetry: `db().write.batch(...)` runs as any write, but a **read-pinned atomic batch requires `readOnly: true`** — the default batch IS a transaction, and a write-mode transaction pinned to the read side is refused loudly (the working spellings are `db().read.batch(statements, { readOnly: true })`, or `{ atomic: false }`, which is non-transactional and routes to the read side normally). Inside an active transaction the call composes as a savepoint scope and the pin question never arises.
-- **An empty list returns `[]` without touching a socket** — but its options are still validated first, and inside an ambient transaction the usability guard still runs: option validity is data-independent, so `atomic: false` beside a transaction option, or an invalid option value, refuses on an empty list exactly as it would on a full one — and `batch([])` joining an aborted or settled transaction throws the typed error rather than resolving in silence. Generated statement lists are legitimately empty sometimes; an empty script is a no-op, not an error.
+- A batch is **write-natured**: it routes to the write side, and sticky read-your-writes is flagged once for the request — exactly like the write verbs. On a pinned view the pin applies with one asymmetry: `db().write.batch(...)` runs as any write, but a **read-pinned atomic batch requires `readOnly: true`** — the default batch IS a transaction, and a write-mode transaction pinned to the read side is refused loudly (the working spellings are `db().read.batch(statements, { readOnly: true })`, or `{ atomic: false }`, which is non-transactional and routes to the read side normally). Inside an active transaction the call composes as a savepoint scope and the pin question never arises.
+- **An empty list returns `[]` without touching a socket** — but its options are still validated first, and inside an ambient transaction the usability guard still runs: option validity is data-independent, so `atomic: false` beside a transaction option, or an invalid option value, refuses on an empty list exactly as it would on a full one — and `batch([])` joining an aborted or settled transaction throws the typed error rather than resolving in silence. An atomic `batch([])` joining a transaction also runs a full batch's savepoint-scope check: from outside an open savepoint scope it is refused with [`SavepointScopeConflictError`](./errors.md#savepointscopeconflicterror), as a full batch is ([one scope at a time](./transactions.md#one-scope-at-a-time)). Beside the unit of work's flush, which a full batch would wait for, an empty one returns `[]` at once. Generated statement lists are legitimately empty sometimes; an empty script is a no-op, not an error.
 - A slow statement inside a batch logs through the ordinary [slow-query warning](./monitoring.md#slow-query-logging) — batch statements are bound, so their text is safe to log.
 
 ---
@@ -113,6 +115,7 @@ The contract, stated plainly:
 | Statements around **your own code** — reads feeding decisions, conditional writes | [`transaction()`](./transactions.md) |
 | A **fixed list of statements**, no logic between them | `batch()` — atomic by default |
 | **Typed writes** over declared tables — many rows in one `insert`, an upsert, a `merge` from a values list | The [query builder](./query-builder/writing.md): `insert(users).values(rows)`, [`onConflict` and `merge`](./query-builder/upserts-and-merge.md) — one statement, every value bound |
+| **Rows or entities your code loaded and changed** — edits, new rows, removals | A repository's staging verbs and `commit()` — [The unit of work](./orm/unit-of-work.md) |
 | A **large read** to walk without holding it in memory | [`chunk()`](./query-builder/chunking.md) for keyset batches, [`stream()`](./query-builder/streaming.md) for a server-side cursor |
 | Statements Postgres **refuses inside a transaction** (`create index concurrently`, `vacuum`) | `batch(..., { atomic: false })` |
 | **Opaque multi-statement text** you did not write — a vendor script, a dump restore | [`unsafeRaw()`](./running-queries.md#the-last-resort--unsaferawsql) — the last resort |
@@ -127,3 +130,4 @@ The contract, stated plainly:
 - [Read/write splitting](./read-write-splitting.md) — where a write-natured batch routes, and what sticky means for the rest of the request.
 - [Pooling](./pooling.md) — the held-connection story behind both batch modes.
 - [Query builder](./query-builder/index.md) — the typed alternative for writes you build rather than script, and for reads too large for one result.
+- [The unit of work](./orm/unit-of-work.md) — staging and `commit()`, for rows and entities your code loaded and changed rather than statements it lists.

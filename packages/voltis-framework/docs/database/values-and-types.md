@@ -33,7 +33,7 @@ The deliberate exclusions:
 
 - **`undefined` is not a value.** SQL has one absence, `NULL`, and `null` is its spelling. `undefined` is rejected at the type level *and* loudly at compile time on every path — a named value, a positional element (including array holes), a template interpolation — with `SqlCompilationError` telling you to use `null`. The query builder makes the same refusal for a comparand, an `in()` list element or a `values()` / `set()` cell, as a `QueryBuildError` naming the call or the column. A silently-dropped `undefined` is how a `where` clause quietly stops filtering; Voltis refuses to guess.
 - **A string holding a lone surrogate is not a value.** A lone surrogate is half of a UTF-16 pair — left behind when text is cut mid-character, or decoded from a JSON escape such as `"\ud800"` — and it has no UTF-8 form, so the text cannot be sent as written. A string holding one is refused before the statement reaches a connection, whether it is bound alone, inside an array, or anywhere in a JSON document, as a key or a value at any depth, and it is never repaired: a repaired string would not be the one you validated. The SQL text itself is not checked. See [Unicode and encoding](#unicode-and-encoding) for where each refusal fires.
-- **No driver-specific wrapper types.** Rows are plain values — strings, numbers, the immutable datetime primitives, byte arrays, nested arrays and objects — with no ORM-ish behaviour attached. The primitives are value types (`toJSON()` serialises them as their ISO forms), never live objects.
+- **No driver-specific wrapper types.** The rows the verbs, the tagged templates and the query builder hand back are plain values — strings, numbers, the immutable datetime primitives, byte arrays, nested arrays and objects — with no behaviour attached. The primitives are value types (`toJSON()` serialises them as their ISO forms), never live objects. The ORM's repositories are the one exception by design: a row a [table repository](./orm/table-repositories.md) hands back holds its cells under the same type map, but inside a request it is a tracked object that belongs to that request, usable only there (outside any request scope it comes back untracked) — see [Where state lives](./orm/where-state-lives.md).
 
 ---
 
@@ -85,8 +85,8 @@ Voltis **pins its own parsers** for the precision-critical scalars rather than t
 | `boolean` | `boolean` | |
 | `json`, `jsonb` | the parsed value | Objects, arrays, and scalars come back as themselves — **prototype-safe** (see below). |
 | `timestamptz` | `Instant` | An absolute point in time — the one temporal type a JS `Date` also represents honestly. |
-| `timestamp` | `LocalDateTime` | A zone-free wall datetime. Delegation used to interpret it in the **process-local** zone — a deployment-dependent reading. |
-| `date` | `LocalDate` | A calendar date. Delegation built a `Date` at local midnight, so non-UTC deployments read dates **a day off**. |
+| `timestamp` | `LocalDateTime` | A zone-free wall datetime. The driver's default parser reads it in the **process-local** zone — a deployment-dependent reading — which is why it is pinned. |
+| `date` | `LocalDate` | A calendar date. The driver's default parser builds a `Date` at local midnight, so non-UTC deployments would read dates **a day off**. |
 | `time` | `LocalTime` | A wall time, millisecond precision. |
 | `text`, `varchar`, `char(n)`, `uuid` | `string` | Identity — pinned so the contract is explicit. |
 
@@ -115,7 +115,7 @@ create table users (
 
 When a column must stay at precision 6 — a table another writer owns — these rules keep you safe: compare with `gt` / `gte` / `lt` / `lte` against values your code holds rather than `eq` against a value read from that column; use a version column, not a timestamp, for optimistic concurrency; and cast `::text` in a raw statement when the full six digits matter to you. **Keyset pagination is exact at either precision**: `paginate()` and `chunk()` carry a temporal boundary as the server's own literal, never through the primitives, so a walk over a precision-6 column visits every row exactly once.
 
-> **Planned: microsecond precision for the datetime primitives — this limitation is temporary.** The millisecond ceiling belongs to `Instant`, `LocalDateTime` and `LocalTime`, not to the database: Postgres stores and returns all six digits today, and the query builder already carries them where it must. A later release lifts the primitives to microseconds. From that release on, a precision-6 column round-trips exactly, `eq()` against a value read back from a `default now()` column holds at any precision, and the precision-3 guidance above becomes a choice rather than a rule. **Until then, treat precision 3 as the contract** — it is the one setting under which every read-then-compare is exact today.
+> **Microsecond precision for the datetime primitives — *Not yet implemented*.** The millisecond ceiling belongs to `Instant`, `LocalDateTime` and `LocalTime`, not to the database: Postgres stores and returns all six digits today, and the query builder already carries them where it must. A later release lifts the primitives to microseconds. From that release on, a precision-6 column round-trips exactly, `eq()` against a value read back from a `default now()` column holds at any precision, and the precision-3 guidance above becomes a choice rather than a rule. **Until then, treat precision 3 as the contract** — it is the one setting under which every read-then-compare is exact today.
 
 ### Delegated types (same contract, driver-parsed)
 
@@ -218,7 +218,7 @@ Text from outside the process can carry a lone surrogate: a JSON body's `\ud800`
 
 The refusal covers bound values. SQL text you write, whether a raw statement or a `sql` template's own text, and identifiers are sent as written, so keep lone surrogates out of anything you splice into SQL as text.
 
-A plain object bound as a JSON document is checked the same way, through its keys and its strings at any depth, as `JSON.stringify` would serialise it. Unchecked, a lone surrogate there would be written as an unpaired `\ud800` escape, which a `jsonb` column refuses at the server (`QueryExecutionError`, SQLSTATE `22P02`), aborting a transaction around it, and which a `json` column stores but cannot extract on the server (`->>` fails with that same `22P02`). The refusal names the document as one: `a JSON document holding a string with a lone surrogate is not a database value — …`. A value inside the document that writes itself through its own `toJSON()`, such as a datetime primitive or a `Date`, is sent as it writes itself.
+A plain object bound as a JSON document is checked the same way, through its own enumerable keys and its strings at any depth. Every key is checked whatever its value, so a key holding a lone surrogate is refused even when its value is one `JSON.stringify` would drop, such as `undefined` or a function. Unchecked, a lone surrogate there would be written as an unpaired `\ud800` escape, which a `jsonb` column refuses at the server (`QueryExecutionError`, SQLSTATE `22P02`), aborting a transaction around it, and which a `json` column stores but cannot extract on the server (`->>` fails with that same `22P02`). The refusal names the document as one, `a JSON document holding a string with a lone surrogate`, inside the sentence of the path that bound it — from a raw verb, for example: `Named parameter :note is a JSON document holding a string with a lone surrogate, not a database value — …`. A value inside the document that writes itself through its own `toJSON()`, such as a datetime primitive or a `Date`, is sent as it writes itself, and bytes hold no text, so neither is walked.
 
 ---
 
@@ -231,3 +231,5 @@ A plain object bound as a JSON document is checked the same way, through its key
 - [Column types](./schema/columns.md) — every column helper with the cell type it arrives as, and the declared decodes for `bigint`.
 - [Errors](./errors.md) — `SqlCompilationError` for `undefined` values and lone surrogates, `QueryExecutionError` for server-side rejections, `UnrepresentableTemporalValueError` for temporal values outside the primitives' domain.
 - [DateTime](../datetime/index.md) — the datetime primitives themselves: construction, arithmetic, formatting, and the `Clock` facade.
+- [Where state lives](./orm/where-state-lives.md) — why a row a repository hands back belongs to its request, and how to copy its values out to hand them on.
+- [ORM — Safety](./orm/safety.md) — the ORM's guarantees in one place, among them how a repository's writes and finders meet the lone-surrogate and NUL rules on this page.

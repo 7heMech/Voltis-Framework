@@ -3,6 +3,7 @@
 A transaction runs your callback on **one pooled connection** for its whole span: `BEGIN` when the callback starts, `COMMIT` when it returns (the return value passes through), `ROLLBACK` when it throws (the error propagates unchanged). Everything else — joining ambiently, savepoints, retry, hooks, the settlement guarantees — builds on that one shape.
 
 ```typescript
+// Illustrative — assumes a customerId and a total in hand
 import { db } from 'voltis/database';
 
 const orderId = await db().transaction(async (trx) => {
@@ -33,18 +34,24 @@ Code inside the callback's async graph that uses `db()`, `DB.*`, or a constructo
 ```typescript
 import { db } from 'voltis/database';
 
-// Illustrative — assumes an accounts repository built on db()/DB.
+// Illustrative — assumes an accounts ledger service written over db()/DB.
 await db().transaction(async () => {
-    await accountsRepository.debit(fromAccount, amount);   // joins ambiently
-    await accountsRepository.credit(toAccount, amount);    // same physical transaction
+    await accountsLedger.debit(fromAccount, amount);   // joins ambiently
+    await accountsLedger.credit(toAccount, amount);    // same physical transaction
 });
 ```
 
 The scope is the **callback's async subtree**, not the request — so `Promise.all([db().transaction(…), db().select(…)])` never leaks the transaction into the concurrent sibling. What joins, and what doesn't:
 
-- **A repository or service using any of the three access surfaces joins.** The handle is optional inside the callback; use whichever reads better.
-- **`Application.callCommand(...)` from inside a transaction joins it** — the command runs in the caller's async graph, so its database work is part of the caller's transaction.
-- **A different connection name does not join.** `db('analytics').insert(…)` inside a `primary` transaction is ordinary pooled work (or its own independent transaction) — there are no pretend distributed semantics.
+- **A service or hand-written repository using any of the three access surfaces joins.** The handle is optional inside the callback; use whichever reads better.
+- **The ORM's repositories join for what they run at once, and write staged work only through a commit.** See [The unit of work](./orm/unit-of-work.md) and [The application layer](../core-concepts/application-layer.md) for the full story.
+  - **Reads and upserts join.** A [table repository's](./orm/table-repositories.md) or an [aggregate repository's](./orm/aggregate-repositories.md) reads, and a table repository's upserts, run on the table's connection and join a transaction open on it like any `db()` call.
+  - **Staged writes reach it only through a commit inside.** Staging runs no SQL. A `commit()` made inside the callback, with its writes on the transaction's connection, writes into the transaction in a savepoint scope of its own (see [one scope at a time](#one-scope-at-a-time)), so its rows stand or fall with the transaction's COMMIT.
+  - **What no commit took is dropped.** A write staged inside the transaction for its connection, which no commit inside took, is dropped when the COMMIT is sent, with a warning on the `Database` channel, and dropped silently when the transaction rolls back.
+  - **Another connection's staging stands apart.** A write staged for another connection is not part of the transaction. A `commit()` inside the transaction takes every staged write, so it is refused with [`CommitSpansConnectionsError`](./errors.md#commitspansconnectionserror) while such a write is staged: commit it after the transaction returns, or inside a transaction on its own connection.
+  - **`transactional()` opens, `commit()` writes.** In application code, `transactional()` opens the transaction, and a `commit()` inside its work writes into it; `transactional()` itself commits nothing.
+- **`Application.callCommand(...)` from inside a transaction joins it** — the command runs in the caller's async graph, so its database work is part of the caller's transaction. Its staging stays its own: the command's unit of work holds what it stages, and only the command's own `commit()` writes it. A command that declares `runsInRequestScope = false` has no unit of work: it still joins the transaction, but its staging verbs are refused with [`UnitOfWorkUnavailableError`](./errors.md#unitofworkunavailableerror) (`no-scope`), and its `commit()` does nothing. See [Where state lives](./orm/where-state-lives.md).
+- **A different connection name does not join.** `db('analytics').insert(…)` inside a `primary` transaction is ordinary pooled work (or its own independent transaction) — there are no pretend distributed semantics. A unit-of-work `commit()` whose writes belong to a connection with no transaction open on it, made inside a transaction on another connection, is refused before any SQL with [`CommitSpansConnectionsError`](./errors.md#commitspansconnectionserror): open the transaction on the writes' connection, or commit outside it.
 - **Manual handles are not ambient** — `beginTransaction()` wraps no callback, so there is no subtree to scope; its statements participate only through the handle.
 
 **Consume lazy queries inside the callback.** A tagged-template handle is lazy, but it **binds to the transaction it was written in**: a `PendingQuery` created inside the transaction — `trx.sql` and `db().sql` alike — and consumed after it settles throws [`TransactionSettledError`](./errors.md#transactionsettlederror) rather than silently running outside the span it was written in. A handle created *outside* any transaction keeps the consumption-time rule and joins whatever is ambient when it is consumed.
@@ -84,6 +91,7 @@ The app-wide defaults behind `retries`, `idleInTransactionTimeoutMs`, and `after
 Postgres's optimistic machinery *expects* re-runs: deadlock detection picks a victim, and serialisable isolation reports conflicts as failures the loser should retry against a fresh snapshot. The `retries` option makes that a one-line correctness story:
 
 ```typescript
+// Illustrative — assumes a sku in hand
 import { IsolationLevel, db } from 'voltis/database';
 
 await db().transaction(async (trx) => {
@@ -102,9 +110,15 @@ The behaviour, precisely:
 - **What re-runs:** the **entire callback**, as a fresh attempt — new connection, new `BEGIN`, new ambient scope, new handle. A query builder built inside the callback is simply built again — builders are values, and nothing about one is bound to the attempt that created it. Between attempts the framework sleeps a full-jitter exponential backoff: attempt N waits `random(0, min(cap, base × 2^(N−1)))` ms — base 50ms, capped at 1 second.
 - **Commit-time failures count.** Serialisable isolation can report a conflict as late as `COMMIT` — that is a clean, retryable failure like any other.
 - **Exhaustion rethrows the final error unchanged** — no wrapper class, so `instanceof DeadlockDetectedError` works identically whether retry was on or off — and logs one warning naming the connection, the attempt count, and the time spent.
-- **Retry policy belongs to the transaction owner.** Only the outermost transaction retries — a class-40 failure taints the whole physical transaction, so no inner scope could honour the option. An explicit `retries` on a nested `transaction()` call (any value, `0` included) throws the teaching error; the `database.transactions.defaultRetries` setting is consulted only at the outermost scope, so services that compose into callers' transactions inherit the right policy automatically.
+- **Retry policy belongs to the transaction owner.** Only the outermost transaction retries — a class-40 failure taints the whole physical transaction, so no inner scope could honour the option. An explicit `retries` on a nested `transaction()` call (any value, `0` included) throws the teaching error; the `database.transactions.defaultRetries` setting is consulted only at the outermost scope, so services that compose into callers' transactions inherit the right policy automatically. A unit-of-work `commit()` that sends two or more statements outside any transaction runs them in a transaction of its own, which `defaultRetries` governs like any other outermost transaction; a retried attempt re-sends the same writes, in the same order.
 
 **Why `defaultRetries` ships as `0`:** a retried callback runs twice. That is only safe once side effects live in [`afterCommit` hooks](#hooks--aftercommit-and-afterrollback) — a failed attempt discards its hook queue, so hooks never fire for work that was rolled back. Move side effects into hooks, then opt in.
+
+### Deadlocks — how the victim is chosen
+
+Postgres does not look for a deadlock the moment a lock wait begins. A waiting session checks for a cycle once its wait has lasted the server's `deadlock_timeout` (one second by default), and when the check finds one, Postgres aborts one transaction in the cycle so the others can go on. That transaction fails with SQLSTATE `40P01`, which arrives here as [`DeadlockDetectedError`](./errors.md#deadlockdetectederror) — a class-40 failure, so `retries` (or `defaultRetries`, at the outermost scope) re-runs it against a fresh snapshot, and with retry off it reaches your code unchanged.
+
+Which transaction is aborted depends on timing, and Postgres's own documentation says not to rely on it. A path you would rather not see lose can run with a higher `deadlock_timeout`, so that its sessions check later than a rival waiting at the default, which tilts the choice towards the rival; it guarantees nothing, and it also delays every real deadlock report on those sessions by as long. The setting is an operator's: only a superuser, or a role granted `SET` on it, may change it, so it is set per role (`ALTER ROLE … SET deadlock_timeout = …`) or in the server's configuration. Voltis has no option for it and sends no `SET` for it, so to give one path its own value, give that path a [connection entry](./configuration.md) whose login role carries it, and run the path on that connection. The surer fix is the one under every deadlock: take locks in one consistent order.
 
 ---
 
@@ -113,6 +127,7 @@ The behaviour, precisely:
 Postgres is strict: after **any** error inside a transaction, every further statement fails until rollback. A savepoint scope is the sanctioned way to attempt something fallible and carry on:
 
 ```typescript
+// Illustrative — assumes an order id in hand
 import { db } from 'voltis/database';
 
 await db().transaction(async (trx) => {
@@ -149,8 +164,8 @@ A transaction is one connection with **one savepoint stack**, ordered by stateme
 - **Await each scope before starting the next.** Per-item savepoints run in a loop, never all at once; plain statements under `Promise.all` stay [legal](#one-connection-serialised-statements) while no scope is open.
 - **A scope may not finish while a scope it started is still open.** Releasing it would destroy the inner savepoint under work still running, so it rolls back instead, the inner scope with it, and both report the conflict.
 - **The transaction may not commit while a scope is open.** `COMMIT` would keep the scope's unfinished work, so the transaction rolls back and `transaction()` rejects with the conflict; a [manual](#manual-transactions--the-escape-hatch) `commit()` is refused and the transaction stays open, so `commit()` or `rollback()` can follow once the scope is done.
-- **A failed scope's unfinished work is refused.** Work a scope started and did not await — a statement, a stream, a hook — is refused once that scope has rolled back, so it cannot land in the transaction after the rollback undid the rest; after a scope releases, such work carries on in the scope it returned to. This holds while the transaction is open: an ambient `db()` call that outlives the whole transaction runs outside it, so await everything a scope starts.
-- **The unit of work's flush makes work wait instead.** A unit-of-work `commit()` inside a transaction writes in a savepoint scope of its own. Work from outside that scope — a sibling's statement under `Promise.all`, a stream's first pull, another scope — waits until the flush has released or rolled back, then runs, rather than being refused. The flush runs only its own statements and never waits on anything outside it, so the wait always ends. Scopes you open yourself keep the refusal.
+- **A failed scope's unfinished work is refused.** Work a scope started and did not await — a statement, a stream, a new scope, a hook, or a change it makes to the [unit of work](./orm/unit-of-work.md) inside the transaction (staging or `unstage()` of an object on the transaction's connection, a `discard()` that drops such work or a queued callback, `afterCommit()`) — is refused with [`SavepointScopeConflictError`](./errors.md#savepointscopeconflicterror) (conflict `scope-ended`) once that scope has rolled back or been abandoned, so it cannot land in the transaction after the rollback undid the rest; after a scope releases, such work carries on in the scope it returned to. This holds while the transaction is open: an ambient `db()` call that outlives the whole transaction runs outside it, so await everything a scope starts.
+- **The unit of work's flush makes work wait instead.** A unit-of-work `commit()` inside a transaction open on its writes' connection writes in a savepoint scope of its own. Work from outside that scope — a sibling's statement under `Promise.all`, a stream's first pull, another scope — waits until the flush has released or rolled back, rather than being refused, and then meets the rules on this list as they stand at that moment. The flush runs only its own statements and never waits on anything outside it, so the wait always ends. Scopes you open yourself keep the refusal.
 
 ```typescript
 import { db } from 'voltis/database';
@@ -186,6 +201,7 @@ await db().transaction(async (trx) => {
 The classic mistake is catching a statement failure and carrying on:
 
 ```typescript
+// Illustrative — assumes an email in hand
 import { db } from 'voltis/database';
 
 await db().transaction(async (trx) => {
@@ -217,23 +233,24 @@ A connection-class failure (socket death, a terminated backend) aborts beyond ev
 Side effects that must only happen once the transaction is real — emails, job dispatch, cache invalidation, event publishing — belong in hooks:
 
 ```typescript
+// Illustrative — assumes an order id in hand, and a mailer and metrics of your own
 import { db } from 'voltis/database';
 
 await db().transaction(async (trx) => {
     await trx.insert('insert into orders (id) values (:id)', { id });
 
     trx.afterCommit(async () => {
-        await mailer.sendOrderConfirmation(id);   // Illustrative — your own mailer
+        await mailer.sendOrderConfirmation(id);
     });
 
     trx.afterRollback(() => {
-        metrics.increment('orders.rolled_back');  // Illustrative — your own metrics
+        metrics.increment('orders.rolled_back');
     });
 });
 ```
 
 - Hooks belong to the **physical transaction**: registered from any nested scope, they ride the outermost commit — a savepoint release is not durability. A savepoint scope's rollback fires nothing; the caller that caught the inner error already knows.
-- **Hooks follow the work.** A hook belongs to the scope whose code registered it, so a hook registered *inside* a savepoint scope that rolls back is discarded with the scope — `afterCommit` and `afterRollback` alike, released inner scopes included — because its work no longer exists. The one exception is a scope pierced by a doom the savepoint cannot recover (a class-40 failure, a lost connection): there the *whole transaction* rolls back as one unit, so every surviving `afterRollback` hook fires at the terminal rollback, scope-registered ones included.
+- **Hooks follow the work.** A hook belongs to the scope whose code registered it, so a hook registered *inside* a savepoint scope that rolls back is discarded with the scope — `afterCommit` and `afterRollback` alike, released inner scopes included — because its work no longer exists. Registering a hook from outside an open scope is allowed, unlike a statement there, and the hook belongs to the scope the registering code runs in. The one exception is a scope pierced by a doom the savepoint cannot recover (a class-40 failure, a lost connection): there the *whole transaction* rolls back as one unit, so every surviving `afterRollback` hook fires at the terminal rollback, scope-registered ones included.
 - They run **after the connection is back in the pool** (a slow hook must never hold a pooled connection), sequentially, in registration order, awaited — async hooks are first-class. The settle log line is emitted before the hooks run, so the span it reports measures the transaction, never the hooks.
 - **Retry-aware by construction:** each attempt collects its own queue, and a failed attempt's queue is discarded with its rollback. Only the surviving attempt's hooks run — which is exactly why side effects in hooks make `retries` safe. The scope discard above is the same rule at savepoint granularity.
 - `afterRollback` hooks run even when the `ROLLBACK` statement itself fails on the wire (the connection is evicted; the server rolls the transaction back with the dying session) — the transaction ends rolled back either way, so compensation hooks keep their claim to run.
@@ -244,6 +261,8 @@ What a failing `afterCommit` hook does is the `afterCommitHookFailure` policy �
 - **`"throw"`:** the queue stops at the first failing hook and surfaces [`AfterCommitHookError`](./errors.md#aftercommithookerror) with the hook's failure as `cause` — for apps that must gate on hook success. The commit still stood; the error says so.
 
 An `afterRollback` hook that throws is always logged and never masks the transaction's own error — a throw mode there would bury the failure that actually rolled the transaction back, so none exists.
+
+The same policy governs the [unit of work's](./orm/unit-of-work.md) after-commit callbacks. A callback queued with `afterCommit()` waits for the next `commit()`. Outside any transaction, that commit runs its callbacks once its writes stand, under `database.transactions.afterCommitHookFailure`; inside a transaction, it hands them to the transaction as `afterCommit` hooks, so they run after its COMMIT and follow its mode, the per-call option included. `transactional()`'s `afterCommit` option is queued the same way, as an `afterCommit` hook of the transaction its work runs in, so it runs once, after the outermost COMMIT.
 
 ---
 
@@ -294,6 +313,7 @@ const totals = await db().read.transaction(async (trx) => {
 `beginTransaction()` returns a handle whose settlement is yours:
 
 ```typescript
+// Illustrative — assumes an order id in hand
 import { db } from 'voltis/database';
 
 const trx = await db().beginTransaction();
@@ -320,22 +340,24 @@ Reach for this **only when the callback shape genuinely cannot express the flow*
 - **Settlement is exactly-once.** A second `commit()` or `rollback()` throws [`TransactionSettledError`](./errors.md#transactionsettlederror) naming how the handle settled — and a spent handle always reports *that* it settled, even when the transaction had aborted first: settled outranks aborted.
 - `commit()` on an **aborted** transaction is refused with `TransactionAbortedError` — the server would roll it back anyway, and a commit that silently rolls back would lie. The refusal does not settle the handle: `rollback()` is still valid — and the right call — after a failure. Every path through your code belongs in `try` / `finally`. One concurrency nuance: when the aborting statement was still *queued* at the moment `commit()` was called (fired without `await`), the refusal happens inside the execution queue — `ROLLBACK` goes in COMMIT's place, so the handle **is** settled, and a later `rollback()` reports the outcome via `TransactionSettledError` instead of settling again.
 - `beginTransaction()` while a transaction is already active on the same connection is refused — the callback API owns composition (a nested `transaction()` becomes a savepoint scope), and a manual handle whose `commit()` secretly meant "release a savepoint" would give the verb two meanings.
+- **A unit-of-work `commit()` is refused beside an open handle.** While a `beginTransaction()` handle is open on a connection in the frame running the commit, or in a frame it was opened inside (a command called in-process counts its caller's handles), a `commit()` with writes for that connection is refused before any SQL with [`ManualTransactionOpenError`](./errors.md#manualtransactionopenerror): a manual handle is not ambient, so the commit's writes would not be part of its transaction. Settle the handle first, or open the work with `transaction()` or `transactional()` instead.
+- **A repository upsert is not refused beside an open handle, and does not join it.** A table repository's `firstOrCreate()` and `updateOrCreate()` join only a transaction open on the table's connection through a callback or `this.transactional()`; beside a `beginTransaction()` handle they write on their own, and their write stands if the handle rolls back ([ORM — Upserts](./orm/upserts.md)).
 - `ManualTransactionOptions` is every transaction option except `retries` — there is no callback to re-run, so the type cannot express the lie.
 
 ### The leak net
 
 The callback API cannot leak — settlement is built in. An abandoned manual handle is the real hazard: it holds a pooled connection in an open transaction, with its locks, indefinitely. The nets, layered:
 
-- **Inside a request or command invocation**, every open manual handle is registered with the invocation. If the request settles with the handle still open, the framework **rolls it back, returns the connection to the pool, and logs a warning** naming the connection and how long the handle was open — a leak is a bug being reported, not a convenience being provided. This covers buffered HTTP responses (settlement at handler return), streamed responses (settlement when the stream ends), and console commands (settlement at invocation end).
-- **Outside any invocation** — `serve`'s own bootstrap, boot hooks, out-of-band work without a frame — there is no settlement moment to hook. The deep net is the server's own: set `database.transactions.idleInTransactionTimeoutMs` and Postgres terminates a session idle inside a transaction that long; the framework classifies the termination as connection loss and the pool heals. It ships off (`null`) — terminating sessions is an operator's decision, never sprung on workloads with legitimately long transactions.
+- **Inside a request or a console command run**, every open manual handle is registered with the request. If the request settles with the handle still open, the framework **rolls it back, returns the connection to the pool, and logs a warning** naming the connection and how long the handle was open — a leak is a bug being reported, not a convenience being provided. This covers buffered HTTP responses (settlement at handler return), streamed responses (settlement when the stream ends), and console commands (settlement when the command's run ends). Work run through `container.runInScope()` has the same net, which sweeps its open handles when the work returns or throws.
+- **Outside any request scope** — `serve`'s own bootstrap, boot hooks, a command that declares `runsInRequestScope = false` (even one called in-process from a request), out-of-band work without a frame — there is no settlement moment to hook. The deep net is the server's own: set `database.transactions.idleInTransactionTimeoutMs` and Postgres terminates a session idle inside a transaction that long; the framework classifies the termination as connection loss and the pool heals. It ships off (`null`) — terminating sessions is an operator's decision, never sprung on workloads with legitimately long transactions.
 
 ---
 
 ## Transactions and the request lifecycle
 
-- **HTTP handlers and console commands**: transactions work identically on both channels — same ambient scoping, same sticky integration, same leak net at their respective settlement moments.
+- **HTTP handlers, and console commands that run in a request scope**: transactions work identically on both channels — same ambient scoping, same sticky integration, same leak net at their respective settlement moments. A command declaring `runsInRequestScope = false` is frameless work, below.
 - **Streamed responses**: a handler that returns a streamed response has already returned — its transaction settled before the producer's lazy start runs. A streaming producer that wants a transaction **opens its own inside the producer**; ambient scoping is graph-local, so that works exactly like anywhere else.
-- **Frameless work** (the `serve` command's own code, boot hooks): transactions work — ambient scoping needs no request frame. Sticky and the leak net are request-scoped conveniences and quietly do nothing there.
+- **Frameless work** (the `serve` command's own code, boot hooks): transactions work — ambient scoping needs no request frame. Sticky and the leak net are request-scoped conveniences and quietly do nothing there. The unit of work needs a request scope: frameless, staging is refused with [`UnitOfWorkUnavailableError`](./errors.md#unitofworkunavailableerror) (`no-scope`), and `commit()` returns without writing anything. See [The unit of work](./orm/unit-of-work.md).
 - **Shutdown**: an in-flight transaction holds an in-use pooled connection, so the graceful drain gives it the configured grace window; past that, the force-close ends it as a connection loss and the server rolls back — atomicity is the mechanism's own guarantee. After database shutdown, `transaction()` fails at the door exactly as queries do.
 
 ### Concurrency corners
@@ -349,7 +371,7 @@ The callback API cannot leak — settlement is built in. An abandoned manual han
 
 ## Configuration and observability
 
-The app-wide defaults live in [`config/database.ts`](./configuration.md): `database.transactions` (`defaultRetries`, `idleInTransactionTimeoutMs`, `afterCommitHookFailure`) and `database.logging.slowTransactionMs`. Every transaction emits debug-level lifecycle lines on the `Database` channel, slow transactions warn with their span and counts (never statement text), and the pin-override, leak, and hook-failure reports are documented with the other signals in [Monitoring](./monitoring.md).
+The app-wide defaults live in [`config/database.ts`](./configuration.md): `database.transactions` (`defaultRetries`, `idleInTransactionTimeoutMs`, `afterCommitHookFailure`) and `database.logging.slowTransactionMs`. Every transaction emits debug-level lifecycle lines on the `Database` channel, slow transactions warn with their span and counts (never statement text), and the pin-override, leak, and hook-failure reports are documented with the other signals in [Monitoring](./monitoring.md), beside the unit of work's warnings when a transaction commits with staged writes or callbacks no commit inside it took.
 
 ---
 
@@ -364,3 +386,5 @@ The app-wide defaults live in [`config/database.ts`](./configuration.md): `datab
 - [Pooling](./pooling.md) — the pool the transaction borrows from, and the shutdown drain that bounds it.
 - [Locking reads](./query-builder/locking.md) — `lockForUpdate()` and its siblings: why a lock needs a transaction, the wait options, and the timeouts that bound it.
 - [Streaming](./query-builder/streaming.md) — one cursor per transaction, what settlement does to an open stream, and what a suspended cursor holds.
+- [The unit of work](./orm/unit-of-work.md) — how a `commit()` writes into a transaction as a flush, what a transaction does with work staged inside it, and the commit's own transaction shapes.
+- [The application layer](../core-concepts/application-layer.md) — `transactional()` and the other commit methods on the bases that run application work.

@@ -101,6 +101,25 @@ export const databaseConfig: DatabaseConfigShape = {
         idleTimeoutMs: null,            // e.g. 30_000
     },
 
+    /**
+     * The unit of work — what repositories load and stage, and commit()
+     * writes. When an HTTP request or console command completes, it warns
+     * about staged writes that were never committed and afterCommit()
+     * callbacks no commit took and, outside production, about tracked
+     * objects that changed but were never staged.
+     */
+    orm: {
+        // Warn when one request or command tracks more objects than this —
+        // counted per request scope, not process-wide, production included.
+        // chunk() and clear() keep long loops lean. null → off.
+        trackedObjectWarningThreshold: 10_000,
+
+        // Also run the changed-but-never-staged check in production. It
+        // compares every tracked object when a request ends, so turn it on
+        // to hunt a suspected forgotten stage(), then off again.
+        warnUnstagedChangesInProduction: false,
+    },
+
     connections: {
         primary: {
             driver: 'postgres',
@@ -174,8 +193,8 @@ export const databaseConfig: DatabaseConfigShape = {
              *                       holds each connection. null → app.name.
              *   searchPath          Postgres schema resolution order (PATH, but
              *                       for schemas) — only needed beyond public.
-             *   statementTimeoutMs  server-side kill switch for runaway queries
-             *                       on this connection's sessions.
+             *   statementTimeoutMs  server-side limit on how long one statement
+             *                       may run on this connection's sessions.
              */
             applicationName: null,
             searchPath: null,                    // e.g. ['app', 'public']
@@ -197,13 +216,17 @@ Every key group above has an owning page for the behaviour behind it:
 | `default`, `connections.*` names, `applicationName` / `searchPath` / `statementTimeoutMs` | [Connections](./connections.md) |
 | `bootCheck`, `bootCheckTimeoutMs`, `logging.slowQueryMs`, `logging.slowTransactionMs` | [Monitoring](./monitoring.md) |
 | `annotations.enabled` | [Monitoring — statement annotations](./monitoring.md#statement-annotations) |
-| `transactions.defaultRetries` / `idleInTransactionTimeoutMs` / `afterCommitHookFailure` | [Transactions](./transactions.md) |
+| `transactions.defaultRetries` / `idleInTransactionTimeoutMs` / `afterCommitHookFailure` | [Transactions](./transactions.md) — `defaultRetries` also governs the transaction a multi-statement `commit()` runs in, and `afterCommitHookFailure` the unit of work's after-commit callbacks and `transactional()`'s `afterCommit` option ([The unit of work](./orm/unit-of-work.md)) |
 | `streaming.idleTimeoutMs` | [Streaming](./query-builder/streaming.md) |
+| `orm.trackedObjectWarningThreshold` | [Working at scale](./orm/working-at-scale.md); the warning itself on [Monitoring — unit-of-work signals](./monitoring.md#unit-of-work-signals) |
+| `orm.warnUnstagedChangesInProduction` | [The unit of work](./orm/unit-of-work.md), which owns the request-end report; its lines on [Monitoring — unit-of-work signals](./monitoring.md#unit-of-work-signals) |
 | `shutdownDrainGraceMs` | [Pooling — the shutdown drain](./pooling.md#the-shutdown-drain) |
 | `pool.resetSessionOnRelease` | [Pooling — session hygiene at release](./pooling.md#session-hygiene-at-release) |
 | `pool` and its settings | [Pooling](./pooling.md) |
 | `read` / `write` sides, `read.hosts`, `sticky` | [Read/write splitting](./read-write-splitting.md) |
 | `ssl` | [TLS](./tls.md) |
+
+The `orm` block is optional as a whole and key by key ([boot validation](#what-gets-validated-at-boot) lists each default), and its type is `DatabaseOrmConfig`, exported from `voltis/database` beside `DatabaseConfigShape` and the other blocks' types.
 
 The `driver` key is `'postgres'` — the supported driver in this release; the union widens as further dialects land, which is why the key exists at all. The server it connects to must be **PostgreSQL 18 or later**: the boot health check reports an older server as `unsupported` and aborts the boot under `'warn'` and `'require'` alike — see [Monitoring](./monitoring.md#the-boot-health-check).
 
@@ -214,7 +237,7 @@ The `driver` key is `'postgres'` — the supported driver in this release; the u
 A fresh app declares these in `env.schema.ts` — all optional, because the config file's dev defaults cover a local Postgres on their own:
 
 ```typescript
-// env.schema.ts
+// Illustrative — the database entries of env.schema.ts
 DB_URL:           { type: 'string', optional: true },
 DB_HOST:          { type: 'string', optional: true },
 DB_PORT:          { type: 'number', optional: true },
@@ -272,6 +295,8 @@ An app with no database says so explicitly — absence never encodes meaning:
 
 ```typescript
 // config/database.ts — the explicit no-database state
+import type { DatabaseConfigShape } from 'voltis/database';
+
 export const databaseConfig: DatabaseConfigShape = {
     default: null,
     bootCheck: 'off',
@@ -282,7 +307,7 @@ export const databaseConfig: DatabaseConfigShape = {
 With `default: null`:
 
 - Boot succeeds, and the serve startup box shows `Database  not configured`.
-- Any use of `db()`, `DB.*`, or an injected `DatabaseConnection` throws `DatabaseNotConfiguredError` — at the point of use, not at boot.
+- Any use of `db()`, `DB.*`, an injected `DatabaseConnection`, a repository read or upsert over a table with no `connection` option, a `commit()` that writes what was staged for such a table, or `transactional()` with no `connection` option throws `DatabaseNotConfiguredError` — at the point of use, not at boot. Staging an object for such a table outside a transaction resolves no connection, so the error comes at the `commit()`, not the `stage()`.
 - Named entries may still exist under a `null` default: `db('analytics')` works while the bare `db()` throws. See [Connections](./connections.md).
 
 ---
@@ -310,12 +335,12 @@ The session settings — `applicationName`, `searchPath`, `statementTimeoutMs` �
 2. **`database.default` is honest** — `null`, or a non-empty string naming a configured entry. Naming an unknown entry fails, with the configured names listed in the error.
 3. **`database.bootCheck` is a legal mode** (`"off"` | `"warn"` | `"require"`), and `bootCheckTimeoutMs` / `logging.slowQueryMs` / `logging.slowTransactionMs`, when set to a number, are positive integers (the two logging thresholds also accept `null` — that signal off). `shutdownDrainGraceMs`, when set, is a non-negative integer (`0` = force-close immediately at shutdown) — and the module's `boot()` hook additionally rejects an explicit value at or above `app.shutdown.timeoutMs`, a grace the shutdown ceiling could never honour. Writing out the framework default (`5_000`) is exempt from that rejection — the shipped config files state every default for readability, and a value you did not choose never fails the boot; the drain-time clamp owns that combination.
 4. **The `transactions` settings are in their honest domains** — `defaultRetries`, when set, a non-negative integer (`0` = retry off); `idleInTransactionTimeoutMs`, when set, a positive integer at most `2_147_483_647` (the engine's timeout settings are 32-bit) or `null` (off — a config `0` would be a second spelling of `null`, so only the per-call transaction option carries Postgres's `0` = "disabled" meaning); `afterCommitHookFailure`, when set, `"log"` or `"throw"`.
-5. **The observability and behaviour blocks are legal where present** — each of `annotations` and `streaming` is optional as a whole, and optional within itself, so a config file that omits one gets the block's stated defaults rather than a failure. Present, each is a plain object: `annotations.enabled` a boolean (omitted ≡ `false`); `streaming.idleTimeoutMs` a positive integer at most `2_147_483_647` — the window is a JavaScript timer, and a larger delay fires immediately — or `null` (omitted ≡ `null`, the watchdog off).
+5. **The observability and behaviour blocks are legal where present** — each of `annotations`, `streaming` and `orm` is optional as a whole, and optional within itself, so a config file that omits one gets the block's stated defaults rather than a failure. Present, each is a plain object: `annotations.enabled` a boolean (omitted ≡ `false`); `streaming.idleTimeoutMs` a positive integer at most `2_147_483_647` — the window is a JavaScript timer, and a larger delay fires immediately — or `null` (omitted ≡ `null`, the watchdog off); `orm.trackedObjectWarningThreshold` a positive safe integer or `null` (omitted ≡ `10_000`; a config `0` would be a second spelling of `null`, so it is refused); `orm.warnUnstagedChangesInProduction` a boolean (omitted ≡ `false`).
 6. **Every connection entry is structurally sound** — `driver` is exactly `'postgres'`; `sticky`, when set, is a boolean; a declared `read` / `write` side is a non-empty object (an empty side declares nothing); `read.hosts`, when set, is a non-empty list of non-empty strings and does not combine with a read-side `host` or with a `url` anywhere on the **merged** read side — a base-level `url` counts, since it would win target resolution and leave the replicas never contacted (clear it for reads with `read: { url: null, hosts: [...] }`); the same rule guards every **side-declared identity field** (`host` / `port` / `database` / `username` / `password`) on either side — an override a winning url would silently discard fails loud under its own key path instead; every `ssl` block (entry-level and per side) has a legal `mode`, certificate material shaped as exactly one of `{ path }` or `{ pem }` (non-empty), and a client certificate paired with its key — `cert` and `key` both set, or neither.
 7. **The merged pool settings are validated per side, post-merge** — so a side override cannot smuggle in a value the entry-level check never saw. The `pool` block itself — entry-level and per side — must be a plain object (a `null`, number, or array block fails on the block's own key path); `min` and the idle/ping ages must be non-negative integers; `max`, `acquireTimeoutMs`, and `maxLifetimeSeconds` positive integers; `min` may not exceed `max`; `resetSessionOnRelease` must be `"auto"`, `"always"` or `"off"` (the `SessionResetMode` union exported from `voltis/database`). The offending key is reported on its resolved path, e.g. `database.connections.primary.pool (read side).max`.
-8. **A socket-free dry run of target resolution, per configured side.** The driver resolves each side's target as a pure computation — no socket — so a malformed URL, an out-of-range port, a bad `statementTimeoutMs`, an unusable `searchPath` entry, or a NUL character in the `database` / `username` / `applicationName` (the values that land verbatim in Postgres's NUL-terminated startup packet, where an embedded NUL would inject startup parameters) fails the boot with the driver's own error naming the connection and problem, rather than surfacing at the first physical connection.
+8. **A socket-free dry run of target resolution, per configured side.** The driver resolves each side's target as a pure computation — no socket — so a malformed URL, an out-of-range port, a bad `statementTimeoutMs`, an unusable `searchPath` entry, or a NUL character in the `database` / `username` / `applicationName` (the values that land verbatim in Postgres's NUL-terminated startup packet, where an embedded NUL would inject startup parameters) fails the boot with a `ConnectionFailedError` naming the connection and the problem, rather than surfacing at the first physical connection.
 
-The shape checks throw `DatabaseConfigInvalidError` with the offending `configKeyPath`; the target dry run surfaces the driver's own resolution error — a `ConnectionFailedError` naming the connection entry and side plus the problem (`the connection URL is malformed`, and so on), never echoing the URL or password itself. Reachability is deliberately **not** checked here — that is the boot health check's job, and its strictness is your `bootCheck` policy. See [Monitoring](./monitoring.md).
+The shape checks throw `DatabaseConfigInvalidError` with the offending `configKeyPath`; the target dry run surfaces a `ConnectionFailedError` naming the connection entry and side plus the problem in Voltis's own description (`the connection URL is malformed`, and so on), never echoing the URL or password itself. Reachability is deliberately **not** checked here — that is the boot health check's job, and its strictness is your `bootCheck` policy. See [Monitoring](./monitoring.md).
 
 ---
 
@@ -353,3 +378,4 @@ For the production posture — TLS verification, `bootCheck: 'require'`, secret 
 - [Query builder](./query-builder/index.md) — the pages behind `streaming.idleTimeoutMs` (what a stream holds) and behind `pagination.cursor` from `config/pagination.ts` (how a cursor is protected).
 - [Monitoring](./monitoring.md) — the `bootCheck` modes in operation, slow-query and slow-transaction logging, and the transaction signals.
 - [Errors](./errors.md) — `DatabaseConfigMissingError`, `DatabaseConfigInvalidError`, and the rest of the family.
+- [The unit of work](./orm/unit-of-work.md) — what the `orm` settings watch: the request-end report, and the tracked objects the threshold counts.

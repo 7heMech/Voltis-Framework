@@ -1,12 +1,16 @@
 # Errors
 
-Every failure the Database module can produce extends one family base, **`DatabaseError`** — so a single `{ exceptions: [DatabaseError], handler: ... }` mapping on your `HttpKernel` covers every database failure mode, and `instanceof DatabaseError` is a reliable catch-all in your own code.
+Every error the Database module defines extends one family base, **`DatabaseError`** — so a single `{ exceptions: [DatabaseError], handler: ... }` mapping on your `HttpKernel` covers every database failure mode, and `instanceof DatabaseError` is a reliable catch-all in your own code. Among the errors that reach you through the module, some do not belong to the family:
 
-The family extends `Error` directly — not `DomainException` or `AppException` — because these are *mechanism* failures (a connection refused, a statement rejected, a pool exhausted), not business-rule violations. They dispatch through the exception system identically; the base only states what kind of failure they are.
+- **The errors you give it to throw** are your own classes: the one a call's `notFound` or a repository's overridden `notFoundError()` returns, and the one a `duplicateOf()` translation returns.
+- **Freezing an object the ORM hands out** — `Object.freeze()`, `Object.seal()` or `Object.preventExtensions()` on a row or an entity — throws a `TypeError`, the language's own error class, in the object's own request, since a commit writes the object's key, version and times. No `DatabaseError` mapping catches it. From code that may not use the object, its [`RequestOwnedObjectError`](#requestownedobjecterror) refuses first. See [ORM — Where state lives — Freezing](./orm/where-state-lives.md#freezing).
+- **Using the module before it boots** — `db()`, `DB.*`, a repository or `transactional()` before the Database module has booted, or `commit()`, `discard()`, `afterCommit()` and `clear()` inside a request scope then — throws the container's `GlobalServiceNotBoundError`, from `voltis/container`, whose message names the boot step that is missing. Outside any scope, `commit()`, `discard()` and `clear()` never reach that far, and `afterCommit()` is refused with [`UnitOfWorkUnavailableError`](#unitofworkunavailableerror) (`no-scope`), booted or not. See [The unit of work — Outside a request, and after one](./orm/unit-of-work.md#outside-a-request-and-after-one).
 
-Two guarantees hold across the entire family:
+The family extends `Error` directly — not `DomainException` or `AppException` — because these are *mechanism* failures (a connection refused, a statement rejected, a pool exhausted), not business-rule violations. They dispatch through the exception system identically; the base only states what kind of failure they are. The domain layer's own mechanism errors, `DomainModelError` and its subclasses, are a family of their own, on [The domain model — Errors](../core-concepts/domain-model.md#errors).
 
-- **Voltis never adds parameter values** to any message or log — statement text and parameter *count* only. Values carry PII, tokens, and passwords. One honest caveat: the **server's own message** is embedded verbatim in [`QueryExecutionError`](#queryexecutionerror), and for input-syntax errors (`22P02` invalid input syntax, `22003` out of range, …) Postgres quotes the offending literal in that message — which, with bound parameters, is the parameter value. Handling that must stay value-free branches on `sqlState`, never on message text.
+These guarantees hold across the entire family:
+
+- **Voltis never adds a statement's bound values** to any message or log — statement text and parameter *count* only. Values carry PII, tokens, and passwords. A refused option is named with the value it was given — a negative `limit`, an out-of-range transaction timeout — before any statement is built. One honest caveat: the **server's own message** is embedded verbatim in [`QueryExecutionError`](#queryexecutionerror), and for input-syntax errors (`22P02` invalid input syntax, `22003` out of range, …) Postgres quotes the offending literal in that message — which, with bound parameters, is the parameter value. Handling that must stay value-free branches on `sqlState`, never on message text.
 - **Connection targets appear redacted** — `postgres://app_user:***@db.internal:5432/app_production` — whatever the failure.
 
 ---
@@ -98,11 +102,12 @@ bootCheck to "warn" if the app must boot without it.
 The boot-time database check found connection 'primary' on an unsupported
 server: the server is PostgreSQL 14.2 (server_version_num 140002) — Voltis
 requires PostgreSQL 18 or later. The version floor is a compatibility
-contract, so the boot aborts under every 'database.bootCheck' mode — upgrade
-the server, or point the connection at a supported one.
+contract, so the boot aborts under every 'database.bootCheck' mode that runs
+the check, "warn" and "require" alike — upgrade the server, or point the
+connection at a supported one.
 ```
 
-**Resolution:** for `unreachable`, the database, not the config, is the problem — restore reachability, or choose `'warn'` if this app should boot degraded. For `unsupported`, upgrade the server — no mode boots against one below the floor. See [Monitoring — the boot health check](./monitoring.md#the-boot-health-check).
+**Resolution:** for `unreachable`, the database, not the config, is the problem — restore reachability, or choose `'warn'` if this app should boot degraded. For `unsupported`, upgrade the server — no mode that runs the check boots against one below the floor; `'off'` skips the check, and with it the version floor. See [Monitoring — the boot health check](./monitoring.md#the-boot-health-check).
 
 ---
 
@@ -116,7 +121,7 @@ These fire at the point of *use*, when code reaches for a connection the config 
 |---|---|
 | `code` | `"database-not-configured"` |
 | Fields | — |
-| Fires when | `database.default` is `null` and something used the default surface — `db()`, a `DB.*` verb, or resolving `DatabaseConnection` from the container. |
+| Fires when | `database.default` is `null` and something used the default surface — `db()`, a `DB.*` verb, resolving `DatabaseConnection` from the container, a repository read or upsert over a table with no `connection` option, a `commit()` that writes what was staged for such a table, or `transactional()` with no `connection` option. Staging an object for such a table outside a transaction resolves no connection, so the `stage()` passes and the `commit()` throws. |
 
 ```
 No database is configured: 'database.default' is null. Point 'database.default'
@@ -124,7 +129,7 @@ at one of the entries in 'database.connections' (config/database.ts) before
 using db(), DB, or an injected DatabaseConnection.
 ```
 
-**Resolution:** either the app genuinely has no default database (make the caller use a named connection), or `default` should name one of your entries.
+**Resolution:** either the app genuinely has no default database — then make the caller name a connection: `db('name')` for a query, the `connection` option on a table that lives on another database (its repositories read and its commits write there), and the `connection` option of `transactional()` — or `default` should name one of your entries.
 
 ### `UnknownConnectionError`
 
@@ -155,8 +160,10 @@ primary, analytics.
 
 ```
 Could not establish a database connection to
-postgres://app_user:***@db.internal:5432/app_production — connection refused.
+postgres://app_user:***@db.internal:5432/app_production — connect ECONNREFUSED 10.0.4.12:5432.
 ```
+
+The text after the dash is the driver's message, passed through as it is — here a refused socket, naming the address the host resolved to — or, for a target refused before any socket opens (a malformed URL, unusable TLS material) or a boot-check probe that timed out, Voltis's own description of what failed.
 
 **Resolution:** the detail names the step that failed; the target (redacted) names where. Check reachability, credentials, and TLS material in that order.
 
@@ -166,12 +173,14 @@ postgres://app_user:***@db.internal:5432/app_production — connection refused.
 |---|---|
 | `code` | `"database-connection-lost"` |
 | Fields | `targetDescription: string` |
-| Fires when | An **established** connection is gone from under its user — the backend was terminated, the server restarted, the network dropped, including mid-query — or was closed deliberately while work still held it: a [pool drain](./pooling.md#the-shutdown-drain) force-closing the connection under an open [stream](./query-builder/streaming.md#failures) or transaction rejects the pending read with this rather than leaving it hanging, and a graceful close the peer never completes, a failed session reset or a failed usability probe after a stream read failure are reported the same way. |
+| Fires when | An **established** connection is gone from under its user — the backend was terminated, the server restarted, the network dropped, including mid-query — or was closed deliberately while work still held it: a [pool drain](./pooling.md#the-shutdown-drain) force-closing the connection under an open [stream](./query-builder/streaming.md#failures) or transaction rejects the pending read with this rather than leaving it hanging. A failure in the pool's own housekeeping is never thrown to your code: a graceful close cut short because the peer never completed it is logged as a warning on the [`Database` channel](./monitoring.md#the-database-log-channel), with this error's message in the line's `error` field; a failed session reset at release is logged there and evicts the connection; and a failed usability probe after a stream read failure evicts it too — the stream's reader gets the read's own failure. |
 
 ```
 The database connection to postgres://app_user:***@db.internal:5432/app_production
-was lost — the backend vanished mid-query.
+was lost — Connection terminated unexpectedly.
 ```
+
+The text after the dash is the driver's message, passed through as it is, when the driver reported the loss: here the one a backend that vanished mid-query leaves, and the driver's `Connection terminated` when a pool drain force-closes a connection under a statement still running on it. When Voltis found the connection unusable itself, the text is Voltis's own description of what it found — a connection already closed or dead when a stream was opened or read on it, or a transaction's connection that closed before its COMMIT could be sent.
 
 **Resolution:** usually infrastructure, not code. The pool destroys the dead connection and the next query gets a fresh one — see [checkout healing](./pooling.md#the-acquire-flow); a retry at the application level is often all a caller needs.
 
@@ -313,7 +322,7 @@ in relation "accounts" — statement: select "accounts"."id" as "c0" from
 or give up.
 ```
 
-**Resolution:** the message names the three honest choices — wait (drop `noWait`, or raise `lock_timeout`), take what is free (`skipLocked`, the queue-worker pattern), or give up and tell the caller the row is busy. Retrying immediately without one of those changes usually just loses the race again.
+**Resolution:** the message names the honest choices — wait (drop `noWait`, or raise `lock_timeout`), take what is free (`skipLocked`, the queue-worker pattern), or give up and tell the caller the row is busy. Retrying immediately without one of those changes usually just loses the race again.
 
 ### `UniqueViolationError`
 
@@ -357,7 +366,7 @@ The `ValidationException` renders as the same 422 the rule gives — copy the ru
 - **A deferred unique constraint fails at `COMMIT`,** so only a catch outside the transaction sees it. Under serialisable isolation, losing the race can surface as a retryable [`SerializationFailureError`](#serializationfailureerror) instead.
 - **Skipping a duplicate needs no pre-check:** `insert(users).values({ email, name }).onConflict(users.email).doNothing().returning(users.id).first()` resolves to `null` when the email was already taken — see [Upserts and merge](./query-builder/upserts-and-merge.md#donothing-and-onconflictdonothing). Under the default read-committed isolation it aborts nothing; a conflict on another unique constraint still raises, and under repeatable read or serialisable a conflict with a row the snapshot cannot see raises a `SerializationFailureError`.
 - **`.exists()` has the same window, and only a foreign key closes it.** With one, a write that references a row deleted after the check fails with a plain `QueryExecutionError`, SQLSTATE `23503`. Without one, the write succeeds.
-- **A repository can translate it for you.** Name the key with `duplicateOf()` in the repository's `duplicates`, and a commit's write that breaks it throws the error the translation returns, with the violation as its `cause`. A table with translations has its rows inserted one per statement, so the violation names the object that caused it. A new object whose INSERT meets a stored row's primary key throws [`UntrackedRowError`](#untrackedrowerror) (`primary-key-collision`) instead.
+- **A repository can translate it for you.** Name the key with `duplicateOf()` in the repository's `duplicates`, and a commit's write — or a table repository's upsert — that breaks it throws the error the translation returns, with the violation as its `cause` unless the translation gave the error a `cause` of its own. A table with translations has its rows inserted one per statement, so the violation names the object that caused it. An INSERT that meets a stored row's primary key — a new object's, or an upsert's that matches by another unique key — throws [`UntrackedRowError`](#untrackedrowerror) (`primary-key-collision`) instead when no `duplicateOf()` translates the primary key, on the conditions [ORM — Table repositories — Duplicate keys](./orm/table-repositories.md#duplicate-keys--duplicateof) gives; a translation of the key wins.
 
 ### `EmptyResultError`
 
@@ -387,11 +396,11 @@ legitimately match nothing.
 ```
 The query was expected to find a record but matched none — statement: select
 "users"."id" as "c0", "users"."email" as "c1" from "users" where
-"users"."email" = $1 limit 1. Use first() (Row | null) for reads that may
+"users"."email" = $1 limit $2. Use first() (Row | null) for reads that may
 legitimately match nothing.
 ```
 
-**Resolution:** the builder's twin of `EmptyResultError` — `firstOrFail()` states that a row must exist, so the throw is the contract working. Where absence is a normal outcome, `first()` types it as `null` and the branch is yours. At the HTTP boundary the framework's default handler answers it with a generic `404 Not Found`, unlogged, and never with the statement text; a userland mapping of it runs first. See [Reading — terminals](./query-builder/reading.md#terminals).
+**Resolution:** the builder's twin of `EmptyResultError` — `firstOrFail()` states that a row must exist, so the throw is the contract working. Where absence is a normal outcome, `first()` types it as `null` and the branch is yours. At the HTTP boundary the framework's default handler answers it with a generic `404 Not Found`, unlogged, and never with the statement text; a userland mapping of it runs first ([Exception handling — Database errors](../core-concepts/exception-handling.md#database-errors--404-and-409)). See [Reading — terminals](./query-builder/reading.md#terminals).
 
 ### `AmbiguousColumnError`
 
@@ -481,7 +490,7 @@ Keys provided: tenantid, status.
 
 ## Query-builder errors
 
-Raised by the typed query builder. Most of these fire **before anything reaches the server** — a declaration that cannot be honoured, or a query that would be a lie — which is the point: the builder's job is to make the wrong statement unwritable, and to fail at the call when the types cannot.
+Raised by the typed query builder and the declarations it reads: `SchemaDefinitionError` by `table()`, its column builders and its constraint helpers, and `QueryBuildError` by the builder, and by everything that builds statements on it — a repository's finders, queries, relation loading and upserts, a commit, and the database validation rules. Most of these fire **before anything reaches the server** — a declaration that cannot be honoured, or a query that would be a lie — which is the point: the builder's job is to make the wrong statement unwritable, and to fail at the call when the types cannot.
 
 ### `SchemaDefinitionError`
 
@@ -489,7 +498,7 @@ Raised by the typed query builder. Most of these fire **before anything reaches 
 |---|---|
 | `code` | `"database-schema-definition-invalid"` |
 | Fields | `tableName: string \| null`, `columnName: string \| null` — both `null` for a check a column builder or a constraint helper makes, even one called inside a `table()` callback, since it runs before `table()` sees what it built; the table name alone when `table()` refuses the declaration as a whole or one of its table-level declarations; both when `table()` finds a property at fault. `columnName` holds the property name, never the SQL column name |
-| Fires when | A `table()` declaration, a column builder or a constraint helper is illegal — a table with no columns, two properties mapping to one column, a `$`-prefixed property, a table or property named `__proto__`, an empty or NUL-bearing name, comment or connection name, a `primaryKey` setting naming an unknown column or one twice, `.nullable()` chained after `.primaryKey()` or `identity()`, `oneOf()` with no values or duplicates, an enum with no values or a default outside its values, a `vector()` dimension that is not a positive integer, a `varchar` length or a `numeric` or temporal precision outside its domain, a `collate()` on `uuid()` or with an empty name, an `identity()` generation outside its vocabulary or an `identity()` on a non-integer column, a `generatedAs()` without a thunk or with a non-boolean `stored`, an identity or generated column carrying a default or declared twice, an array over an element kind that cannot be read back or over an element carrying a modifier, a `references()` target that is not a thunk or an action or deferrability outside the vocabulary, a constraint callback that is not a function, does not return an array, returns the wrong declarations or uses another table's column, a constraint helper given something other than a plain column or a column twice, a constraint or index name that is taken or over 63 bytes, a `softDeletes` setting that is neither `true` nor a column name, names an unknown column, is `true` on a table with no `deletedAt` column, or means a column that is not a nullable `timestamptz`, a `timestamps` setting that is neither `true` nor an object with exactly the keys `createdAt` and `updatedAt`, names an unknown column, is `true` on a table without both `createdAt` and `updatedAt`, or means a column that is not a `timestamptz` or is generated, a `versionColumn` setting that is neither `true` nor a column name, names an unknown column, is `true` on a table with no `version` column, or means a column that is nullable, not an integer, in the primary key, generated, or not filled by the database when an INSERT leaves it out, one column named for two of the `softDeletes`, `timestamps` and `versionColumn` settings, or an encrypted column carrying a default, a primary key, a reference, a unique constraint, an index, a generation expression, a collation, a `varchar` length or `oneOf()`. Thrown where the declaration is evaluated, which for a module-level `table()` is **at import time** — a wrong declaration cannot reach a request. See [Declaring tables — declaration checks](./schema/declaring-tables.md#declaration-checks). |
+| Fires when | A `table()` declaration, a column builder or a constraint helper is illegal — a table with no columns, two properties mapping to one column, a `$`-prefixed property, a table or property named `__proto__`, an empty or NUL-bearing name, comment or connection name, a `primaryKey` option naming an unknown column or one twice, `.nullable()` chained after `.primaryKey()` or `identity()`, `oneOf()` with no values or duplicates, an enum with no values or a default outside its values, a `vector()` dimension that is not a positive integer, a `varchar` length or a `numeric` or temporal precision outside its domain, a `collate()` on `uuid()` or with an empty name, an `identity()` generation outside its vocabulary or an `identity()` on a non-integer column, a `generatedAs()` without a thunk or with a non-boolean `stored`, an identity or generated column carrying a default or declared twice, an array over an element kind that cannot be read back or over an element carrying a modifier, a `references()` target that is not a thunk or an action or deferrability outside the vocabulary, a constraint callback that is not a function, does not return an array, returns the wrong declarations or uses another table's column, a constraint helper given something other than a plain column or a column twice, a constraint or index name that is taken or over 63 bytes, a `softDeletes` option that is neither `true` nor a column name, names an unknown column, is `true` on a table with no `deletedAt` column, or means a column that is not a nullable `timestamptz`, a `timestamps` option that is neither `true` nor an object with exactly the keys `createdAt` and `updatedAt`, names an unknown column, is `true` on a table without both `createdAt` and `updatedAt`, or means a column that is not a `timestamptz` or is generated, a `versionColumn` option that is neither `true` nor a column name, names an unknown column, is `true` on a table with no `version` column, or means a column that is nullable, not an integer, in the primary key, generated, or not filled by the database when an INSERT leaves it out, one column named for two of the `softDeletes`, `timestamps` and `versionColumn` options, or an encrypted column carrying a default, a primary key, a reference, a unique constraint, an index, a generation expression, a collation, a `varchar` length or `oneOf()`. Thrown where the declaration is evaluated, which for a module-level `table()` is **at import time** — a wrong declaration cannot reach a request. See [Declaring tables — declaration checks](./schema/declaring-tables.md#declaration-checks). |
 
 ```
 Invalid schema definition for table 'users', column 'user_id': properties 'userId' and 'user_id' both map to the column 'user_id'
@@ -503,13 +512,13 @@ Invalid schema definition for table 'users', column 'user_id': properties 'userI
 |---|---|
 | `code` | `"database-query-build-invalid"` — declared as the family's `DatabaseQueryBuildCode` union, which also admits `CursorDirectionError`'s own literal |
 | Fields | none — the message carries the problem |
-| Fires when | A builder was asked for something it cannot compile, or that would silently mislead. At the call: an option outside its honest domain (a negative `limit`, a non-integer page size, `noWait` beside `skipLocked`), a `null` comparand or a `null` inside an `in()` list, an empty combinator, an `undefined` value, a string holding a lone surrogate, alone, in an array or in a JSON document (outside an encrypted column's cell), `when()` given a non-boolean, `orderBy()` or `reorder()` given something that is not an ordering expression, `withTrashed()` or `onlyTrashed()` naming a table that declares no `softDeletes` option or called on a set operation, `onlyTrashed()` on a merge, `__proto__` as an output key or as a source's alias, `excluded()` or `mergeAction()` outside the clause that gives them meaning, a `jsonb` operator on a `json` column, a lock on a query that is then streamed, every operation an [encrypted column](./query-builder/encrypted-columns.md#what-is-refused-and-why) refuses (a comparison by value or an ordering — on the column, on `excluded()` of it or on a `single()` selecting it — an expression over it, an aggregate, a window, a grouping, an `onConflict()` target), a generated column in a write — `values()`, `set()`, `increment()` / `decrement()`, `columns()`, an upsert's `doUpdate({ set })` or `doUpdateFromExcluded()`, a merge's `thenInsert()` / `thenUpdate()` — and, in a typed values list, a generated column or an alias or column named `__proto__`. When the statement compiles — from a terminal, `toSql()` or a splice alike: `withTrashed()` or `onlyTrashed()` naming a table the statement does not read as a soft-delete source, `onlyTrashed()` naming no table on a statement that reads no table declaring the `softDeletes` option — on a write, none in its `from()` or `using()`, since the table a write changes is never filtered — rather than reading every row, `onlyTrashed()` on a table a join can fill with nulls when it declares no primary key, a `merge()` reading a soft-delete table as its source without `withTrashed()` (from `returning()` too), `distinctOn()` not leading the ordering, an `update` with no `set()`, an insert with no rows, a `columns(...).from(select)` whose select does not produce the listed columns in order. When a walk is planned: a keyset ordered by an expression that can be `NULL` (row comparison against `NULL` loses rows silently), `chunk()` over a query whose `with` clause writes, or `paginateByOffset({ withTotal: true })` over one — each would send the write more than once — `chunk()` over a source with no primary key, `paginate()` over an unordered one or a joined table without one, a join shape the walk cannot carry, `distinct` under `paginate()`. And `explain({ analyze: true })` on a write, or `explain()` on `truncate`. `withTimestamps()` raises it at the call on a table declared without the `timestamps` option — a compile error too, unless the table's type lost its mark; and the grammar raises it when a write that stamps its table's timestamps is compiled without the time to stamp them with — only a compile that bypasses its builder can, since a builder reads the framework clock whenever it compiles. A `commit()` raises it before any SQL when an object it writes holds `undefined` in a column, or has lost a property a loaded row held. A table repository's relation loading raises it before any SQL, at the call: `with()` or `load()` handed something that is not a relation handle, or a handle whose relations start from another table; a relation narrowed two different ways in one load, or asked for both with and without its retired rows (`withTrashed()`), or either differently from the repository's `defaultWith`; a relation's `where()` given a condition that is not over its related table alone; and `with()` on an aggregate repository's query. A repository raises it before any SQL for `restore()` or `onlyTrashed()` — the repository's own, or its query's `onlyTrashed()` — on a table declared without the `softDeletes` option, whose rows are never retired — a compile error too, unless the table's type lost its mark. `versionOf()` and `expectVersion()` raise it on a repository whose table declares no `versionColumn` option — a compile error too, unless the table's type lost its mark — and `expectVersion()` when the version the caller saw is not an integer a version column can hold — a number that stays a safe integer when moved on, a bigint, or decimal digits, inside the range of an `int8` — naming what kind of value it was, never the value. A table repository's `firstOrCreate()` and `updateOrCreate()` raise it before any SQL when the match is not exactly the columns of one unique key the table declares (a primary key, a unique constraint or a unique index that is not partial; the message lists them), when a match cell is `NULL`, which never conflicts, when a column is named in both the match and the values, when a value is `undefined`, and when the values name a versioned table's version column, which only its writes move. Relation filters raise it before any SQL too: `whereHas()` or `whereDoesntHave()` handed anything but a handle whose relations start from the query's table, or called on an aggregate repository's query; and a relation filter — those two, or a handle's `exists()` or `count()` — whose path reads a table on another connection than the filtered table's, since its subqueries run inside that table's query. The database validation rules raise it as their chain is built, when `.unique()` or `.exists()` is handed a column or option it cannot check; [Database rules](../validation/database-rules.md#misuse-fails-when-the-chain-is-built) lists every one. |
+| Fires when | A builder was asked for something it cannot compile, or that would silently mislead. At the call: an option outside its honest domain (a negative `limit`, a non-integer page size, `noWait` beside `skipLocked`), a `null` comparand or a `null` inside an `in()` list, an empty combinator, an `undefined` value, a string holding a lone surrogate, alone, in an array or in a JSON document (outside an encrypted column's cell), `when()` given a non-boolean, `orderBy()` or `reorder()` given something that is not an ordering expression, `withTrashed()` or `onlyTrashed()` naming a table that declares no `softDeletes` option or called on a set operation, `onlyTrashed()` on a merge, `__proto__` as an output key or as a source's alias, `excluded()` or `mergeAction()` outside the clause that gives them meaning, a `jsonb` operator on a `json` column, a lock on a query that is then streamed, every operation an [encrypted column](./query-builder/encrypted-columns.md#what-is-refused-and-why) refuses (a comparison by value or an ordering — on the column, on `excluded()` of it or on a `single()` selecting it — an expression over it, an aggregate, a window, a grouping, an `onConflict()` target), a generated column in a write — `values()`, `set()`, `increment()` / `decrement()`, `columns()`, an upsert's `doUpdate({ set })` or `doUpdateFromExcluded()`, a merge's `thenInsert()` / `thenUpdate()` — and, in a typed values list, a generated column or an alias or column named `__proto__`. When the statement compiles — from a terminal, `toSql()` or a splice alike: `withTrashed()` or `onlyTrashed()` naming a table the statement does not read as a soft-delete source, `onlyTrashed()` naming no table on a statement that reads no table declaring the `softDeletes` option — on a write, none in its `from()` or `using()`, since the table a write changes is never filtered — rather than reading every row, `onlyTrashed()` on a table a join can fill with nulls when it declares no primary key, a `merge()` reading a soft-delete table as its source without `withTrashed()` (from `returning()` too), `distinctOn()` not leading the ordering, an `update` with no `set()`, an insert with no rows, a `columns(...).from(select)` whose select does not produce the listed columns in order, and a select whose own WITH clause writes standing anywhere but at the top of the statement — as a subquery, a `with()` member, a named query used as a source or a join, an insert's select, or a side of a set operation — since Postgres runs an INSERT, UPDATE, DELETE or MERGE in a WITH clause only there ([Composing queries — data-modifying CTEs](./query-builder/composing-queries.md#data-modifying-ctes); a select spliced into a tagged template's own SQL is not checked). When a walk is planned: a keyset ordered by an expression that can be `NULL` (row comparison against `NULL` loses rows silently), `chunk()` over a query whose `with` clause writes, or `paginateByOffset({ withTotal: true })` over one — each would send the write more than once — `chunk()` over a source with no primary key, `paginate()` over an unordered one or a joined table without one, a join shape the walk cannot carry, `distinct` under `paginate()`. And `explain({ analyze: true })` on a write, or `explain()` on `truncate`. `withTimestamps()` raises it at the call on a table declared without the `timestamps` option — a compile error too, unless the table's type lost its mark; and the grammar raises it when a write that stamps its table's timestamps is compiled without the time to stamp them with — only a compile that bypasses its builder can, since a builder reads the framework clock whenever it compiles. A `commit()` raises it before any SQL when an object it writes holds `undefined` in a column, or has lost a property a loaded row held. A repository's `find()`, `findOrFail()` and `findMany()` raise it at the call, before any SQL, for a key argument of the wrong shape: `null`, `undefined` or a plain object where the key is one column, and, for a composite key, anything but an object naming every key column and nothing else. A table repository's relation loading raises it before any SQL, at the call: `with()` or `load()` handed something that is not a relation handle, or a handle whose relations start from another table; a relation narrowed two different ways in one load, or asked for both with and without its retired rows (`withTrashed()`), or either differently from the repository's `defaultWith`; a relation's `where()` given a condition that is not over its related table alone; and `with()` on an aggregate repository's query. A repository raises it before any SQL for `restore()` or `onlyTrashed()` — the repository's own, or its query's `onlyTrashed()` — on a table declared without the `softDeletes` option, whose rows are never retired — a compile error too, unless the table's type lost its mark. `versionOf()` and `expectVersion()` raise it on a repository whose table declares no `versionColumn` option — a compile error too, unless the table's type lost its mark — and `expectVersion()` when the version the caller saw is not an integer a version column can hold — a number that stays a safe integer when moved on, a bigint, or decimal digits, inside the range of an `int8` — naming what kind of value it was, never the value. A table repository's `firstOrCreate()` and `updateOrCreate()` raise it before any SQL when the match is not exactly the columns of one unique key the table declares (a primary key, a unique constraint or a unique index that is not partial; the message lists them), when a match cell is `NULL`, which never conflicts, when a column is named in both the match and the values, when a value is `undefined`, and when the values name a versioned table's version column, which only its writes move. Relation filters raise it before any SQL too: `whereHas()` or `whereDoesntHave()` handed anything but a handle whose relations start from the query's table, or called on an aggregate repository's query; and a relation filter — those two, or a handle's `exists()` or `count()` — whose path reads a table on another connection than the filtered table's, since its subqueries run inside that table's query. The database validation rules raise it as their chain is built, when `.unique()` or `.exists()` is handed a column or option it cannot check; [Database rules](../validation/database-rules.md#misuse-fails-when-the-chain-is-built) lists every one. |
 
 ```
 The query cannot be built: chunk() needs a primary key on 'events' to walk by
 ```
 
-**Resolution:** a call-site bug in every case, and the message names both the refusal and the way to express what you meant. Nothing here is a server condition. Most refusals fail the same way every time. The value refusals (a `null`, an `undefined`, a lone surrogate) depend on the value bound. A lone surrogate can arrive in user input, so check untrusted text with `isWellFormed()` before it reaches the builder ([Values and types — Unicode and encoding](./values-and-types.md#unicode-and-encoding)). Each refusal is documented on the page that owns the feature: [Declaring tables](./schema/declaring-tables.md#typed-values-lists), [Generated and identity columns](./schema/generated-and-identity-columns.md#what-a-write-may-not-do), [Upserts and merge](./query-builder/upserts-and-merge.md), [Reading](./query-builder/reading.md), [Composing queries](./query-builder/composing-queries.md), [Expressions](./query-builder/expressions.md), [Writing](./query-builder/writing.md), [Locking reads](./query-builder/locking.md), [Chunking](./query-builder/chunking.md#what-every-keyset-walk-requires), [Pagination](./query-builder/pagination.md), [Inspecting and explaining](./query-builder/debugging.md), [Values and types](./values-and-types.md#the-value-domain) for the value domain, and [Database rules](../validation/database-rules.md#misuse-fails-when-the-chain-is-built) for the validation rules' refusals.
+**Resolution:** a call-site bug in every case, and the message names both the refusal and the way to express what you meant. Nothing here is a server condition. Most refusals fail the same way every time. The value refusals (a `null`, an `undefined`, a lone surrogate) depend on the value bound. A lone surrogate can arrive in user input, so check untrusted text with `isWellFormed()` before it reaches the builder ([Values and types — Unicode and encoding](./values-and-types.md#unicode-and-encoding)). Each refusal is documented on the page that owns the feature: [Declaring tables](./schema/declaring-tables.md#typed-values-lists), [Generated and identity columns](./schema/generated-and-identity-columns.md#what-a-write-may-not-do), [Upserts and merge](./query-builder/upserts-and-merge.md), [Reading](./query-builder/reading.md), [Composing queries](./query-builder/composing-queries.md), [Expressions](./query-builder/expressions.md), [Writing](./query-builder/writing.md), [Locking reads](./query-builder/locking.md), [Chunking](./query-builder/chunking.md#what-every-keyset-walk-requires), [Pagination](./query-builder/pagination.md), [Soft deletes](./query-builder/soft-deletes.md), [Inspecting and explaining](./query-builder/debugging.md), [Values and types](./values-and-types.md#the-value-domain) for the value domain, [Database rules](../validation/database-rules.md#misuse-fails-when-the-chain-is-built) for the validation rules' refusals, and, for a repository's refusals, [ORM — Relations](./orm/relations.md) for relation loading and filters, [ORM — Soft deletes](./orm/soft-deletes.md) for `restore()` and `onlyTrashed()`, [ORM — Optimistic locking](./orm/optimistic-locking.md) for `versionOf()` and `expectVersion()`, and [ORM — Upserts](./orm/upserts.md) for `firstOrCreate()` and `updateOrCreate()`.
 
 ### `UnrestrictedWriteError`
 
@@ -587,6 +596,7 @@ page again.
 | | |
 |---|---|
 | `code` | `"database-cursor-direction"` |
+| Extends | [`QueryBuildError`](#querybuilderror) |
 | Fields | `givenAs`, `mintedAs` — each `"after"` or `"before"` |
 | Fires when | A cursor the codec accepted was handed to the wrong side of the walk: a page's `nextCursor` passed as `before`, or its `previousCursor` as `after`. A cursor's direction is part of its payload — the boundary predicate is built for the direction the token was minted in — so the walk refuses rather than silently walking the other way. |
 
@@ -661,7 +671,7 @@ the transaction and write inside it.
 |---|---|
 | `code` | `"database-savepoint-scope-conflict"` |
 | Fields | `connectionName: string`, `conflict: SavepointScopeConflict` (a union type from `voltis/database`) — `"outside-open-scope"`, `"scope-ended"`, `"child-scope-open"` or `"scope-open-at-commit"` |
-| Fires when | Work broke the order [savepoint scopes run in](./transactions.md#one-scope-at-a-time). A transaction has one savepoint stack, so while a scope is open only work started inside it may use the transaction: a statement, a stream's first pull or a new scope from outside it — a sibling under `Promise.all`, or the code that opened the scope without awaiting it — is refused (`outside-open-scope`), and so is work — a statement, a stream, a hook, or a change to the unit of work (staging, `unstage()`, `discard()` or `afterCommit()`) — that a scope started and did not await, once that scope has rolled back (`scope-ended`). A scope that finishes while a scope it started is still open rolls back, and both report `child-scope-open`. A transaction asked to commit while a scope is open rolls back instead (`scope-open-at-commit`); a manual `commit()` is refused and the transaction stays open. Refused before anything is sent. |
+| Fires when | Work broke the order [savepoint scopes run in](./transactions.md#one-scope-at-a-time). A transaction has one savepoint stack, so while a scope is open only work started inside it may use the transaction: a statement, a stream's first pull or a new scope from outside it — a sibling under `Promise.all`, or the code that opened the scope without awaiting it — is refused (`outside-open-scope`), and so is work — a statement, a stream, a new scope, a hook, or a change to the unit of work (staging, `unstage()`, `discard()` or `afterCommit()`) — that a scope started and did not await, once that scope has rolled back (`scope-ended`). The savepoint a `commit()` writes through inside a transaction is the exception to the first rule: a statement, a stream's first pull or a new scope from outside it waits for the commit's writes to finish, then meets the scope rules as they stand at that moment. A scope that finishes while a scope it started is still open rolls back, and both report `child-scope-open`. A transaction asked to commit while a scope is open rolls back instead (`scope-open-at-commit`); a manual `commit()` is refused and the transaction stays open. Refused before anything is sent. |
 
 ```
 A statement was issued on connection 'primary' from outside the open savepoint
@@ -696,7 +706,7 @@ options at all.
 | | |
 |---|---|
 | `code` | `"database-after-commit-hook-failed"` |
-| Fields | `connectionName: string \| null` — `null` for a unit-of-work callback after a `commit()` that had nothing to write, which involved no connection; `hookPosition: number` (1-based, registration order) |
+| Fields | `connectionName: string \| null` — `null` for a unit-of-work callback after a `commit()` that had nothing to write, outside any transaction, which involved no connection; `hookPosition: number` (1-based, registration order) |
 | Fires when | An `afterCommit` hook fails under the opt-in `afterCommitHookFailure: "throw"` policy — a transaction's hooks, and the unit of work's `afterCommit()` callbacks, which follow the same policy. Under the default `"log"` policy this class is never thrown — failing hooks are logged at error level and the queue continues. |
 
 ```
@@ -708,7 +718,7 @@ is "throw"; the default "log" mode logs a failed hook at error level and still
 runs the rest.
 ```
 
-Unit-of-work callbacks run after a `commit()` that had nothing to write too. When one fails there:
+Unit-of-work callbacks also run after a `commit()` that had nothing to write, outside any transaction. When one fails there:
 
 ```
 An afterCommit callback (position 1) failed (failure attached as cause). It ran
@@ -720,18 +730,20 @@ callback at error level and still runs the rest.
 
 **Resolution:** the commit STOOD — treat this as a follow-up failure, not a transaction failure. The hook's own error rides `cause`; under `"throw"`, the hooks queued after the failing one did not run.
 
+---
+
 ## Unit-of-work and repository errors
 
-Thrown by repositories and the unit of work: refusals before any SQL is sent, and the checks a commit makes on the database's answers. They name tables, columns, entity classes and statement text — never a key or any other value an object holds.
+Thrown by repositories, the unit of work and the objects they hand out: refusals before any SQL is sent, the checks a commit makes on the database's answers, what a read finds — a lookup that matched no row, a row that does not match its declaration, an upsert that kept losing a race — and the refusals of an object used outside its request. They name tables, columns, entity classes and statement text — never a key or any other value an object holds. A table is named `schema.name` when it declares a schema, in a `tableName` field and in a message alike. How the unit of work stages, commits and holds its objects is on [ORM — The unit of work](./orm/unit-of-work.md).
 
 ### `EntityNotFoundError`
 
 | | |
 |---|---|
-| Extends | [`RecordNotFoundError`](#recordnotfounderror), so it answers `404 Not Found` at the HTTP boundary as that class does, and a userland mapping of that class covers repository lookups too |
 | `code` | `"database-entity-not-found"` |
+| Extends | [`RecordNotFoundError`](#recordnotfounderror), so it answers `404 Not Found` at the HTTP boundary as that class does, and a userland mapping of that class covers repository lookups too |
 | Fields | `operation: EntityNotFoundOperation` — the call that matched no row, `"findOrFail()"` or `"firstOrFail()"`; `tableName: string`; `sql: string` (inherited) |
-| Fires when | A repository's `findOrFail()` matched no row and neither the call's `notFound` nor an overridden `notFoundError(key)` replaced the error, or a repository query's `firstOrFail()` matched no row and was given no `notFound`. A query has no key, so `notFoundError(key)` plays no part there. A key the server cannot read as its column's type — an integer out of range or not an integer, a malformed uuid, text holding a NUL or a lone surrogate — is one no row holds, so `findOrFail()` throws without sending a query, naming the statement the lookup would send; every key the server reads is sent as written. |
+| Fires when | A repository's `findOrFail()` matched no row and neither the call's `notFound` nor an overridden `notFoundError()` replaced the error, or a repository query's `firstOrFail()` matched no row and was given no `notFound`. A query has no key, so `notFoundError()` plays no part there. On a key column of a text, uuid or integer type — `text()`, `varchar()`, `citext()`, `uuid()`, `smallint()`, `integer()`, `bigint()`, `serial()` or `bigserial()`, so `idPrimaryKey()` and `uuidPrimaryKey()` keys too — a key cell given as a string, a number or a bigint that the server cannot read as that type — an integer out of range or not an integer, a malformed uuid, text holding a NUL or a lone surrogate — is one no row holds, so `findOrFail()` throws without sending a query, naming the statement the lookup would send. A key cell the server reads, and a string, number or bigint cell on a key column of any other type, is sent as written, and the server decides. |
 
 From `findOrFail()`:
 
@@ -751,7 +763,7 @@ Use first() for queries that may legitimately match nothing, or pass notFound
 to firstOrFail() to throw an error of your own.
 ```
 
-**Resolution:** pass `notFound` to the call, or override the repository's `notFoundError(key)` for its key lookups, to throw an error of your own — a domain exception your handler maps to a 404, say; the override's `key` is typed `RepositoryKey<typeof yourTable>`, which `voltis/database` exports. Where absence is a normal outcome, `find()` and a query's `first()` return `null`.
+**Resolution:** pass `notFound` to the call, or override the repository's protected `notFoundError(key, statementText)` for its key lookups, to throw an error of your own — a domain exception your handler maps to a 404, say; the override's `key` is typed `RepositoryKey<typeof yourTable>`, which `voltis/database` exports, and `statementText` is the lookup's statement, with no value in it. Where absence is a normal outcome, `find()` and a query's `first()` return `null`. The default 404, and a mapping of your own, are on [Exception handling — Database errors](../core-concepts/exception-handling.md#database-errors--404-and-409).
 
 ### `RepositoryDefinitionError`
 
@@ -759,24 +771,25 @@ to firstOrFail() to throw an error of your own.
 |---|---|
 | `code` | `"database-repository-definition-invalid"` |
 | Fields | `repositoryName: string` — the repository's class name; for a relation filter built from a repository's handles before that repository is first used, the relations' own declaration, `relations(<table>, …)` |
-| Fires when | A repository's declaration cannot work: a table without a primary key; a relation whose foreign key is missing, ambiguous or composite — a `belongsTo()` column that is not the owner's own or has no foreign key to the related table, a `hasOne()` / `hasMany()` whose related table has no foreign key to the owner or several with none named, or whose named column is not the related table's, a `belongsToMany()` pivot without exactly one foreign key to each side or joining a table to itself, or a related table without a primary key — refused before any SQL, the first time a read or a filter asks for the relation; a relation named `where`, `withTrashed`, `onlyTrashed`, `exists` or `count`, with a `$` prefix, `__proto__`, or after a column of the table it hangs from, a `relations` field not made with `relations()` over the repository's own table, or a `defaultWith` that is not a list of handles of the repository's own relations, refused at the repository's first read; parts declared with `parts()` over another table than the repository's; a part that does not point at its owner the way the commit relies on — its `via` column must be a NOT NULL column of the part's own table, with a foreign key to the owner's one-column primary key that is not checked only at `COMMIT`, outside the part table's own primary key, and the part's table must be on its owner's connection; or a `duplicateOf()` that names a column of another table, columns that no unique constraint, unique index or primary key of the table covers exactly, or a key another translation already names. The part and `duplicateOf()` declarations are refused at the repository's first read or write, before it sends any SQL — a read over no rows, or outside any request scope, included. A repository's version, timestamps and soft-delete column come from its table's `versionColumn`, `timestamps` and `softDeletes` options, which `table()` checks when the schema file loads ([`SchemaDefinitionError`](#schemadefinitionerror)). At a commit, before any SQL: a new object that does not extend `Entity` on a table whose key the database generates, since the identity protocol is how an inserted object takes its key; and a new entity whose id is pending over a composite key, over a key column not read as a string or a number, or over a key column the database does not fill (no default, identity, generation or `serial()` sequence); and an object of a versioned table whose version column holds no integer, since the table in the database does not match its declaration — refused the same way by `versionOf()` and `expectVersion()`. An aggregate's `toRow()` — its root's, or a part's — returning a property its table does not declare, refused whenever the unit of work reads the mapping: when a loaded entity is tracked, and at every commit that plans it, so a misspelt column fails on the mapping's first use rather than only when its value changes. At a read, inside a request scope or outside one: a row with no value in a declared primary-key column — read by a finder or a query, loaded by a relation or as a part, or handed back by an upsert after its write — since the table in the database does not have the key its declaration names; an `ownsOne()` part whose owner has several rows in the part's table; and a `hasOne()` relation whose owner has several rows in the related table. |
+| Fires when | A repository's declaration cannot work: a table without a primary key; a relation whose foreign key is missing, ambiguous or composite — a `belongsTo()` column that is not the owner's own or has no foreign key to the related table, a `hasOne()` / `hasMany()` whose related table has no foreign key to the owner or several with none named, or whose named column is not the related table's, a `belongsToMany()` pivot without exactly one foreign key to each side or joining a table to itself, or a related table without a primary key — refused before any SQL, the first time a read or a filter asks for the relation; a relation named `where`, `withTrashed`, `onlyTrashed`, `exists` or `count`, with a `$` prefix, `__proto__`, or after a column of the table it hangs from, a `relations` field not made with `relations()` over the repository's own table, or a `defaultWith` that is not a list of handles of the repository's own relations, refused at the repository's first read, `with()` or `load()`; parts declared with `parts()` over another table than the repository's; a part that does not point at its owner the way the commit relies on — its `via` column must be a NOT NULL column of the part's own table, with a foreign key to the owner's one-column primary key that is not checked only at `COMMIT`, outside the part table's own primary key, and the part's table must be on its owner's connection; or a `duplicateOf()` that names a column of another table, columns that no unique constraint, unique index or primary key of the table covers exactly, or a key another translation already names. The part and `duplicateOf()` declarations are refused at the repository's first read or write, before it sends any SQL — a read over no rows, or outside any request scope, included. A repository's version, timestamps and soft-delete column come from its table's `versionColumn`, `timestamps` and `softDeletes` options, which `table()` checks when the schema file loads ([`SchemaDefinitionError`](#schemadefinitionerror)). At a commit, before any SQL: a new object that does not extend `Entity` on a table whose key the database generates, since the identity protocol is how an inserted object takes its key; and a new entity whose id is pending over a composite key, over a key column not read as a string or a number, or over a key column the database does not fill (no default, identity, generation or `serial()` sequence); and an object of a versioned table whose version column holds no integer, since the table in the database does not match its declaration — refused the same way by `versionOf()` and `expectVersion()`. An aggregate's `toRow()` — its root's, or a part's — returning a property its table does not declare, refused whenever the unit of work reads the mapping: when a loaded entity is tracked, and at every commit that plans it, so a misspelt column fails on the mapping's first use rather than only when its value changes. At a read, inside a request scope or outside one: a row with no value in a declared primary-key column — read by a finder or a query, loaded by a relation or as a part, or handed back by an upsert after its write — since the table in the database does not have the key its declaration names; an `ownsOne()` part whose owner has several rows in the part's table; and a `hasOne()` relation whose owner has several rows in the related table. |
+
+From a `defaultWith` that is not a list:
 
 ```
-The repository 'AuditLogRepository' cannot work as declared: the table
-'audit_log' declares no primary key, and a repository finds, tracks and writes
-rows by their key. Declare one with .primaryKey() on a column, or the table's
-primaryKey setting for a composite key.
+The repository 'PostRepository' cannot work as declared: its defaultWith is
+not a list. List handles of its own relations, such as defaultWith =
+[this.relations.author].
 ```
 
-**Resolution:** the message names the declaration and the fix — declaring a primary key, naming a foreign key explicitly, or correcting a column's type.
+**Resolution:** the message names the declaration and the fix — declaring a primary key, naming a foreign key explicitly, or correcting a column's type. How relations find their foreign keys is on [ORM — Relations](./orm/relations.md), and parts and `toRow()` on [ORM — Aggregate repositories](./orm/aggregate-repositories.md).
 
 ### `UnitOfWorkUnavailableError`
 
 | | |
 |---|---|
 | `code` | `"database-unit-of-work-unavailable"` |
-| Fields | `reason: UnitOfWorkUnavailableReason` (a union type from `voltis/database`) — `"no-scope"` or `"scope-ended"`; `operation: UnitOfWorkOperation` (a union type from `voltis/database`) — the call that was refused, as written: one of the unit of work's own verbs (`"stage()"`, `"commit()"`, …), a repository call that reads what it recorded for an object (`"versionOf()"`, `"expectVersion()"`), or a repository read that tracks what it loads (`"find()"`, `"paginate()"`, …) |
-| Fires when | The unit of work could not serve a call. It lives in a request scope — one per HTTP request, one per console command run. Outside any scope, staging (`stage()`, `remove()`, `hardDelete()`, `restore()`, `unstage()`), `afterCommit()`, `versionOf()` and `expectVersion()` are refused (`no-scope`), while `commit()`, `discard()` and `clear()` do nothing and reads hand back untracked objects. Once the scope a call belongs to has ended — a promise or timer that outlived its request — every call is refused (`scope-ended`): a read or an upsert that starts then is refused before it sends anything, and one whose scope ends while its statement runs is refused once its rows are back, by when an upsert has written its row. |
+| Fields | `reason: UnitOfWorkUnavailableReason` (a union type from `voltis/database`) — `"no-scope"` or `"scope-ended"`; `operation: UnitOfWorkOperation` (a union type from `voltis/database`) — the call that was refused, as written: one of the unit of work's own verbs (`"stage()"`, `"commit()"`, …), a repository call that reads what it recorded for an object (`"versionOf()"`, `"expectVersion()"`), or a repository read or upsert that tracks what it loads (`"find()"`, `"paginate()"`, `"firstOrCreate()"`, …) |
+| Fires when | The unit of work could not serve a call. It lives in a request scope — one per HTTP request, one per console command run. Outside any scope, staging (`stage()`, `remove()`, `hardDelete()`, `restore()`, `unstage()`), `afterCommit()`, `versionOf()` and `expectVersion()` are refused (`no-scope`), while `commit()`, `discard()` and `clear()` do nothing, `transactional()` runs its work in a transaction, and reads hand back untracked objects. Once the scope a call belongs to has ended — a promise or timer that outlived its request — every call that needs the unit of work is refused (`scope-ended`), `transactional()` included: a read or an upsert that starts then is refused before it sends anything, and one whose scope ends while its statement runs is refused once its rows are back — an upsert's row has been written by then. `make()` is not refused there: it hands back a row no request owns, which staging then refuses. |
 
 ```
 stage() needs the unit of work, which lives in a request scope, and no scope
@@ -784,6 +797,15 @@ is active: this code runs outside any HTTP request or console command (a
 module's boot(), the serve process, or a command declaring runsInRequestScope
 = false). Run work outside a request through container.runInScope(...), which
 opens a scope of its own and ends it when the work settles.
+```
+
+After the scope ended:
+
+```
+commit() was called after the request scope it belongs to had ended: a
+promise or timer outlived the HTTP request or console command that started
+it, and that scope's unit of work is gone. Await the work before the handler
+or command returns.
 ```
 
 **Resolution:** for `no-scope`, run the work inside a request or command, or run it through `container.runInScope(...)`, which opens a scope of its own and disposes its store with the work's outcome. For `scope-ended`, await the work before the handler or command returns.
@@ -794,7 +816,7 @@ opens a scope of its own and ends it when the work settles.
 |---|---|
 | `code` | `"database-cross-request-entity"` |
 | Fields | `tableName: string`, `entityName: string \| null` — the entity's class name, or `null` for a row |
-| Fires when | An object another unit of work of the same request tracks is handed to this one — staged, removed, restored, unstaged, asked for its version, or given to `load()`: a command called in-process and its caller use each other's objects, but each stages only the objects its own unit of work tracks. Outside any request scope, a request's object is refused the same way. Another request's object never gets this far: its own [`RequestOwnedObjectError`](#requestownedobjecterror) refuses it first. Refused before any SQL. |
+| Fires when | An object another unit of work of the same request tracks is handed to this one — staged, removed, hard-deleted, restored, unstaged, asked for its version, or given to `load()` — or is met as a part of an aggregate this one stages when this one's `commit()` is planned, and the commit rejects: a command called in-process and its caller read and change each other's objects, but each stages only the objects its own unit of work tracks. Another request's object never gets this far: its own [`RequestOwnedObjectError`](#requestownedobjecterror) refuses it first. Outside any request scope, the calls that stage or read a version are refused with [`UnitOfWorkUnavailableError`](#unitofworkunavailableerror) (`no-scope`), and `load()` refuses a request's object with its `RequestOwnedObjectError` (`outside-request`) — except from work that request runs outside its frame through `RequestScope.runOutside()`, where the object answers but no unit of work is active, so `load()` of a tracked object is refused with this error. Refused before any SQL. |
 
 ```
 The unit of work cannot use an entity of class 'Order' (table 'orders') that
@@ -811,8 +833,8 @@ through this one's repositories.
 | | |
 |---|---|
 | `code` | `"database-request-owned-object"` |
-| Fields | `reason: RequestOwnedObjectReason` (a union type from `voltis/database`) — `"other-request"`, `"outside-request"` or `"request-ended"`; `tableName: string \| null` — the table the object is tracked under, or `null` for one not tracked yet; `entityName: string \| null` — the entity's class name, or `null` for a row |
-| Fires when | A property of an object the ORM handed out — a row or an entity a repository loaded, a row from `make()`, an entity constructed inside a request — is read or written outside the request that owns it: from another request's scope, or work another request runs outside its frame through `RequestScope.runOutside()` (`other-request`), typically through a singleton field or a cache the first request put it in; from code no request runs, such as a timer or a listener set at boot (`outside-request`); or after its own request has ended (`request-ended`), from a timer or a promise that outlived it. A plain object or an array the object holds — a jsonb document, a list cell, a loaded relation's rows — is handed out owned by the same request, at any depth, so it refuses the same way, and so is a `Map` or a `Set` an entity holds, whose every method is refused outside the request, a method or an iterator taken from it while the request ran included; a bytes cell is handed out as a copy, and so is a `Date`, a real one, whose setters pass an edit on to the date the object holds, so a date edited in place changes the object in its own request and is refused the same way anywhere else. An entity's methods and accessors check the entity they run on, so one borrowed from its class's prototype and called on another request's entity is refused the same way. A value stored on such an object — assigned to it, given to `make()`, set in an entity's constructor — is stored as a copy, so nothing the caller or another request keeps is part of it, and one that is another request's row or entity, or a value read off one, is refused on its way in. Every object the ORM hands out belongs to its request: the refusal is the object's own, at the property, before any value leaves it, so one request's data never reaches another's response. A command called in-process is part of its caller's request, so the two use each other's objects; `container.runInScope()` opens a request of its own, so a callback it hands to an enclosing transaction, which runs after it ended, cannot read its objects. Every repository call that takes an object — `stage()`, `remove()`, `hardDelete()`, `restore()`, `unstage()`, `versionOf()`, `expectVersion()`, `load()` and `persisted()` — checks the object first, tracked or not, so another request's object is refused before any SQL and never enters this request's unit of work. Work the owning request runs outside its frame through `runOutside()` is still that request's, so the object answers there. `console.log()` and `util.inspect()` print such an object where it may be used, and only a placeholder naming it elsewhere — `[a row of table 'users', which belongs to another request]` — since its values are kept off what they read; a log call's context records the same placeholder, so logging one never throws. |
+| Fields | `reason: RequestOwnedObjectReason` (a union type from `voltis/database`) — `"other-request"`, `"outside-request"` or `"request-ended"`; `tableName: string \| null` — the table the object is tracked under, or `null` for one not tracked yet and for a value read off such an object (a document, an array, a `Map` or a `Set`); `entityName: string \| null` — the entity's class name, or `null` for a row and for such a value. With both `null`, the message names it `an object`. |
+| Fires when | An object the ORM handed out — a row or an entity a repository loaded, a row from `make()`, an entity constructed inside a request — is read or written outside the request that owns it: from another request's scope, or from work another request runs outside its frame through `RequestScope.runOutside()` (`other-request`), typically through a singleton field or a cache the first request put it in; from code no request runs, such as a timer or a listener set at boot (`outside-request`); or after its own request has ended (`request-ended`), from a timer or a promise that outlived it. The refusal is the object's own, at the property, before any value leaves it — a read of `then` answers `undefined` there instead, so awaiting the object does not throw. The documents, arrays and relation rows read off the object, an entity's `Map`s and `Set`s, the setters of a `Date` it hands out, and an entity's methods and accessors refuse the same way, within the limits [ORM — Where state lives — Known limits](./orm/where-state-lives.md#known-limits) lists. A row or an entity the calling code may not use, stored on an object this request owns — assigned to it, given to `make()` or set in an entity's constructor, as the value or inside a plain object, an array or a `Map`'s values — is refused before it is stored. Every repository call that takes an object — `stage()`, `remove()`, `hardDelete()`, `restore()`, `unstage()`, `versionOf()`, `expectVersion()`, `load()` and `persisted()` — refuses another request's object, tracked or not, before any SQL, so it never enters this request's unit of work. Work the owning request runs outside its frame through `runOutside()` is still that request's, so the object answers there. A command called in-process is part of its caller's request: the two read and change each other's objects, each staging only its own ([`CrossRequestEntityError`](#crossrequestentityerror)). `container.runInScope()` work is a request of its own: an after-commit callback it queues inside an enclosing transaction runs at that transaction's COMMIT, after the work has ended, and cannot read its objects. What the object hands out, how a stored value is copied in, and how the object prints and logs are on [ORM — Where state lives](./orm/where-state-lives.md#every-object-belongs-to-its-request). |
 
 ```
 a row of table 'users' belongs to the request it was loaded or made in, and
@@ -835,7 +857,7 @@ never after it. Copy what you need while the request runs, or find it again
 in the request that needs it.
 ```
 
-**Resolution:** find the object again in the request that needs it. What a later request, a background task or an after-commit callback queued by `runInScope()` needs from an object is copied out while its request runs — with `copyOf()`, or as a value or a DTO — never the object itself: a spread copies one level only, so the documents and relation rows it holds stay their request's own.
+**Resolution:** find the object again in the request that needs it. What a later request, a background task or an after-commit callback queued by work run through `runInScope()` needs from an object is copied out while its request runs — a row with `copyOf()`, an entity as a DTO built from what it exposes ([`copyOf()` refuses an entity](#uncopyableentityerror)), or a single value — never the object itself: a spread copies one level only, so the documents and relation rows it holds stay their request's own. See [ORM — Where state lives — Handing data on](./orm/where-state-lives.md#handing-data-on--copyof).
 
 ### `UntrackedRowError`
 
@@ -843,7 +865,7 @@ in the request that needs it.
 |---|---|
 | `code` | `"database-untracked-row"` |
 | Fields | `reason: UntrackedRowReason` (a union type from `voltis/database`) — `"not-request-owned"`, `"carries-generated-key"`, `"tracked-elsewhere"`, `"part-owned-elsewhere"`, `"primary-key-collision"`, `"not-tracked"` or `"deleted-by-commit"`; `tableName: string`; `entityName: string \| null` |
-| Fires when | The unit of work cannot place an object: a plain object, which no repository handed out in a request — a literal, a copy, a row read with the query builder or outside any request scope, an entity built outside any request, or a domain object that does not extend `Entity` — since the unit of work tracks only objects that belong to their request (`not-request-owned`); an untracked object of this request that already carries a database-generated key, such as a new row given one by hand (`carries-generated-key`); an object this request already holds, loaded or staged, through another repository or table (`tracked-elsewhere`); a part an aggregate holds that was loaded as a part of another owner, or of another of its owner's parts, or that the commit already writes as a part (`part-owned-elsewhere`); a new object whose INSERT collided with a stored row's primary key (`primary-key-collision`); an object this request holds no record of, such as a new one before the commit that inserts it or one read outside any request scope, given to `versionOf()` or `expectVersion()`, which read what the unit of work recorded for it (`not-tracked`); or an object whose row a commit of this request deleted, staged again on a table whose key the database generates — a key that cannot be inserted again — or given to `versionOf()`, `expectVersion()` or `persisted()` (`deleted-by-commit`). On a table whose key the application assigns, such an object is new again: staging it inserts its row again, and removing it does nothing. |
+| Fires when | The unit of work cannot place an object: a plain object, which no repository handed out in a request — a literal, a copy, a row read with the query builder or outside any request scope, an entity built outside any request, or a domain object that does not extend `Entity` — since the unit of work tracks only objects that belong to their request (`not-request-owned`); an untracked object of this request that already carries a database-generated key, such as a new row given one by hand (`carries-generated-key`); an object this request already holds, loaded or staged, through another repository or table (`tracked-elsewhere`); a part an aggregate holds that was loaded as a part of another owner, or of another of its owner's parts, or that the commit already writes as a part (`part-owned-elsewhere`); an INSERT that collided with a stored row's primary key — a new object's, or that of a table repository's upsert matching by another unique key — when no `duplicateOf()` translates that key, on the conditions [ORM — Table repositories — Duplicate keys](./orm/table-repositories.md#duplicate-keys--duplicateof) gives, carrying the violation as its `cause` (`primary-key-collision`); an object this request holds no record of, such as a new one before the commit that inserts it or one read outside any request scope, given to `versionOf()` or `expectVersion()`, which read what the unit of work recorded for it (`not-tracked`); or an object whose row a commit of this request deleted, staged again on a table whose key the database generates — a key that cannot be inserted again — or given to `versionOf()`, `expectVersion()` or `persisted()` (`deleted-by-commit`). On a table whose key the application assigns, such an object is new again: staging it inserts its row again, and removing it does nothing. |
 
 ```
 The unit of work cannot track a row of table 'users': it is a plain object,
@@ -880,7 +902,7 @@ outside any request scope. Call commit() first, then persisted(row).
 |---|---|
 | `code` | `"database-uncopyable-entity"` |
 | Fields | `entityName: string` — the entity's class name |
-| Fires when | `copyOf()` meets an entity the ORM hands out — an aggregate root or one of its parts — as the value it is asked to copy or inside it, such as a root's parts placed in a DTO. `copyOf()` copies a row and the values read off it, and a copy of an entity's fields would not be the entity, so nothing is handed back. The message names the class, never a value the entity holds. |
+| Fires when | `copyOf()` meets an entity the ORM hands out — one a repository loaded or one constructed inside a request, an aggregate root or one of its parts — as the value it is asked to copy, or inside a plain object, an array or a `Map`'s values it copies, such as a root's parts placed in a plain DTO. A `Set`'s members, a `Map`'s keys and any other class instance are kept as they are, not looked into — an entity constructed outside any request among them, which is handed back as it is. `copyOf()` copies a row and the values read off it, and a copy of an entity's fields would not be the entity, so nothing is handed back. The message names the class, never a value the entity holds. |
 
 ```
 copyOf() copies a row and the values read off it, not an entity of class
@@ -896,7 +918,7 @@ copyOf() copies a row and the values read off it, not an entity of class
 |---|---|
 | `code` | `"database-immutable-column-changed"` |
 | Fields | `tableName: string`, `entityName: string \| null`, `columnName: string`, `columnKind: ImmutableColumnKind` (a union type from `voltis/database`) — `"primary-key"`, `"generated"` or `"version"`; `isNewObject: boolean` — `true` for a new object holding a version, the one column a new object is refused for, and `false` for a loaded object whose column changed |
-| Fires when | A commit finds a staged object whose primary-key, generated or version column was changed by hand since it was loaded, or whose key was emptied; or a new object — a row from `make()`, or an entity whose `toRow()` hands one back — holding a value in its table's version column, whatever the value, `null` included. Refused before any SQL is sent: an UPDATE's `WHERE` comes from the key recorded at load, so a changed key would otherwise write one row's values to another, and the unit of work keeps the version itself — a new row takes it from the column's default, and each commit moves it on. `columnName` is the property the object holds the column under. A staged removal is not refused: its DELETE selects the row by the recorded key. |
+| Fires when | A commit finds a staged object whose primary-key, generated or version column was changed by hand since it was loaded, or whose key was emptied; or a new object — a row from `make()`, or an entity whose `toRow()` hands one back — holding a value in its table's version column, whatever the value, `null` included. Refused before any SQL is sent: an UPDATE's `WHERE` comes from the key recorded at load, so a changed key would otherwise write one row's values to another, and the unit of work keeps the version itself — a new row takes it from the column's default, and each commit moves it on. `columnName` is the property the object holds the column under. A staged removal is not refused: its DELETE — or, on a table with the `softDeletes` option, the UPDATE that retires the row — selects the row by the recorded key. |
 
 ```
 The unit of work cannot write an entity of class 'Order' (table 'orders'): its
@@ -912,7 +934,7 @@ column's default, and each commit moves it on, so the application never
 writes it: leave it unset.
 ```
 
-**Resolution:** leave keys, generated columns and the version as loaded, and a new object's version unset. To change a key, create a new object with the new key and remove the old one.
+**Resolution:** leave keys, generated columns and the version as loaded, and a new object's version unset. To change a key, create a new object with the new key and remove the old one. How a version moves is on [ORM — Optimistic locking](./orm/optimistic-locking.md).
 
 ### `StaleEntityError`
 
@@ -920,7 +942,7 @@ writes it: leave it unset.
 |---|---|
 | `code` | `"database-stale-entity"` |
 | Fields | `reason: StaleEntityReason` (a union type from `voltis/database`) — `"update-affected-no-row"` or `"expected-version-mismatch"`; `tableName: string`; `entityName: string \| null`; `versionChecked: boolean` — whether the version was checked: required by the UPDATE beside the key, or compared by `expectVersion()`, which always checks it |
-| Fires when | An UPDATE a commit planned affected no row (`update-affected-no-row`): the row was deleted after this request loaded it, or — on a table with the `versionColumn` option — someone saved it since, through a repository or a query-builder write, which moves the version on too. None of the commit's writes stand and nothing is applied: a commit in its own transaction rolls back, a commit inside your transaction rolls back to its savepoint and your transaction carries on, and an UPDATE the commit ran on its own changed nothing. A retirement is the exception: a `remove()` on a table with the `softDeletes` option retires only a live row, so a row retired or deleted since the load is no failure, as a DELETE of a row already gone is none — the object is held as retired, with the values it was loaded with. Or `expectVersion()` found an object at another version than the one its caller saw (`expected-version-mismatch`): someone saved it after the caller saw it. That refusal comes at the call, before any SQL, so nothing was written. Neither message names a version. |
+| Fires when | An UPDATE a commit planned affected no row (`update-affected-no-row`): the row was deleted after this request loaded it, or — on a table with the `versionColumn` option — someone saved it since, through a repository or a query-builder write, which moves the version on too — unless it sets the version itself, which writes that value instead, or runs under `withoutVersioning()`, which leaves the version as it is, so a save of an object loaded before it is not refused ([Writing — Timestamps and versions](./query-builder/writing.md#timestamps-and-versions)). None of the commit's writes stand and nothing is applied: a commit in its own transaction rolls back, a commit inside your transaction rolls back to its savepoint and your transaction carries on, and an UPDATE the commit ran on its own changed nothing. A retirement is the exception: a `remove()` on a table with the `softDeletes` option retires only a live row, so a row retired or deleted since the load is no failure, as a DELETE of a row already gone is none — the object is held as retired, with the values it was loaded with. Or `expectVersion()` found an object at another version than the one its caller saw (`expected-version-mismatch`): someone saved it after the caller saw it. That refusal comes at the call, before any SQL, so nothing was written. Neither message names a version. |
 
 ```
 Updating an entity of class 'Order' (table 'orders') affected no row: the row
@@ -937,7 +959,7 @@ stands. Nothing was written. Show the caller the row as it is now, or let
 them retry.
 ```
 
-**Resolution:** load the row again and reapply the change, or let the caller retry — under optimistic locking, this error is the lock doing its job. For `expected-version-mismatch`, show the caller the row as it is now, with its new `versionOf()`, so they can decide again. At the HTTP boundary the framework's default handler answers it with a generic `409 Conflict`, unlogged; a userland mapping of it runs first.
+**Resolution:** load the row again and reapply the change, or let the caller retry — under optimistic locking, this error is the lock doing its job. For `expected-version-mismatch`, show the caller the row as it is now, with its new `versionOf()`, so they can decide again. At the HTTP boundary the framework's default handler answers it with a generic `409 Conflict`, unlogged; a userland mapping of it runs first ([Exception handling — Database errors](../core-concepts/exception-handling.md#database-errors--404-and-409)). The version round trip, and a 409 in the application's own words, are on [ORM — Optimistic locking](./orm/optimistic-locking.md).
 
 ### `CommitSpansConnectionsError`
 
@@ -945,7 +967,7 @@ them retry.
 |---|---|
 | `code` | `"database-commit-spans-connections"` |
 | Fields | `reason: CommitSpansConnectionsReason` (a union type from `voltis/database`) — `"staged-writes"` or `"ambient-transaction"`; `connectionNames: readonly string[]` |
-| Fires when | One commit would write through more than one connection: the staged writes belong to tables on different connections (`staged-writes` — a staged object with nothing changed has no write and does not count), or the commit ran inside a transaction — a `transactional()` or a `transaction()` callback — on another connection than the writes' (`ambient-transaction`). Refused before any SQL is sent. |
+| Fires when | One commit would write through more than one connection: the staged writes belong to tables on different connections (`staged-writes` — a staged object with nothing changed has no write and does not count), or the commit ran inside a transaction — a `transactional()` or a `transaction()` callback — on another connection than the writes', with none open on the writes' own connection (`ambient-transaction`). A transaction open on the writes' connection, nested or further out, takes the commit instead, which flushes into it. Refused before any SQL is sent. |
 
 ```
 commit() ran inside a transaction on connection 'analytics', but the staged
@@ -954,7 +976,7 @@ through that transaction. Open the transactional() on 'primary', or commit
 outside it.
 ```
 
-**Resolution:** one commit is one transaction on one connection. Commit each connection's writes in turn, and open a `transactional()` on the connection the writes belong to.
+**Resolution:** one commit is one transaction on one connection. Stage and commit each connection's writes in turn, and open a `transactional()` on the connection the writes belong to.
 
 ### `ManualTransactionOpenError`
 
@@ -962,7 +984,7 @@ outside it.
 |---|---|
 | `code` | `"database-manual-transaction-open"` |
 | Fields | `connectionName: string` |
-| Fires when | `commit()` has writes to make while a `beginTransaction()` handle is open, not yet committed or rolled back, on the connection those writes belong to, in the same request. Refused before any SQL is sent. |
+| Fires when | `commit()` has writes to make while a `beginTransaction()` handle is open, not yet committed or rolled back, on the connection those writes belong to, in the frame running the commit or in a frame it was opened inside (an in-process command counts its caller's handles). Refused before any SQL is sent. |
 
 ```
 commit() was called while a beginTransaction() handle is open on connection
@@ -1035,7 +1057,7 @@ row: put the missing row back or correct the key, or check the relation's
 declared key.
 ```
 
-**Resolution:** put the missing row back or correct the key, or check the relation's declared key. A foreign key constraint in the database prevents the dangling key in the first place.
+**Resolution:** put the missing row back or correct the key, or check the relation's declared key. A foreign key constraint in the database prevents the dangling key in the first place. How a load reads its rows is on [ORM — Relations](./orm/relations.md).
 
 ### `UpsertRaceError`
 
@@ -1086,6 +1108,7 @@ import {
     DatabaseError,
     InvalidCursorError,
     RecordNotFoundError,
+    StaleEntityError,
 } from 'voltis/database';
 
 export class DatabaseFailureHandler extends HttpExceptionHandler
@@ -1113,26 +1136,36 @@ export class DatabaseFailureHandler extends HttpExceptionHandler
             return context.response.json({ error: error.message }, HttpStatus.BAD_REQUEST);
         }
 
-        if (error instanceof RecordNotFoundError)
-        {
-            // firstOrFail() promised a row and found none. The framework
-            // default answers this with a generic 404 already; a handler
-            // that maps it shapes its own body.
-            return context.response.json({ error: 'Not found' }, HttpStatus.NOT_FOUND);
-        }
-
-        // QueryExecutionError, SqlCompilationError, EmptyResultError,
-        // AmbiguousColumnError and the builder's own refusals
-        // (QueryBuildError, SchemaDefinitionError, UnrestrictedWriteError)
-        // are code bugs by the time they escape a handler — fall through
-        // to the framework's 500 default rather than dressing them up.
+        // RecordNotFoundError (with EntityNotFoundError) and
+        // StaleEntityError fall through to the framework's generic 404
+        // and 409. Everything else — a statement the server refused, a
+        // timeout or a lost race that outlived its retries, a call-site
+        // bug — falls through to the framework's 500 rather than being
+        // dressed up.
         return null;
     }
 
     public override report(error: unknown, _context: Context): ExceptionReport
     {
-        // Database failures stay loud — the redacted message is safe to log.
-        return ExceptionReport.error(`Database failure: ${String(error)}`);
+        // A bad cursor, a missing row and a conflicting save stay out of
+        // the error log, as the framework's default keeps every 4xx out.
+        if (
+            error instanceof InvalidCursorError
+            || error instanceof RecordNotFoundError
+            || error instanceof StaleEntityError
+        )
+        {
+            return ExceptionReport.suppress();
+        }
+
+        // Database failures stay loud, with the stable code and the
+        // stack. Voltis adds no bound value to a message, though the
+        // server's own text may quote one.
+        return ExceptionReport.error('Database failure', {
+            code: error instanceof DatabaseError ? error.code : null,
+            error: String(error),
+            stack: error instanceof Error ? error.stack : undefined,
+        });
     }
 }
 ```
@@ -1140,14 +1173,13 @@ export class DatabaseFailureHandler extends HttpExceptionHandler
 registered on the kernel once:
 
 ```typescript
-// bootstrap/HttpKernel.ts — inside the kernel definition
-// Illustrative — assumes the DatabaseFailureHandler above.
-exceptionHandlers = [
+// Illustrative — inside the kernel definition in bootstrap/HttpKernel.ts; assumes the DatabaseFailureHandler above, DatabaseError from voltis/database and ExceptionHandlerMapping from voltis/http.
+protected override readonly exceptionHandlers: readonly ExceptionHandlerMapping[] = [
     { exceptions: [DatabaseError], handler: DatabaseFailureHandler },
 ];
 ```
 
-Prototype-chain dispatch means the one mapping receives every subclass — current and future — while more specific mappings, if you add them, win automatically.
+Prototype-chain dispatch means the one mapping receives every subclass — current and future — while more specific mappings, if you add them, win automatically. It receives `RecordNotFoundError` and `StaleEntityError` too, before the framework's default handler: returning `null` from `render()` leaves them the default's generic `404 Not Found` and `409 Conflict`, and what `report()` returns decides whether they are logged, since the default handler never reports an error a handler has reported.
 
 The `InvalidCursorError` branch serves the options form of `paginate()`. The request form — `paginate(context.request, …)` — translates the refusal itself into the client-facing `InvalidCursorException` (a `400` with the code `invalid_cursor`), which the framework's default handler renders, so a route that hands the terminal its request needs no branch here; see [Pagination — Errors](../pagination/errors.md#invalidcursorexception).
 
@@ -1229,4 +1261,11 @@ The not-found pair follows the same pattern: `RecordNotFoundError` declares its 
 - [Connections](./connections.md#redaction--targets-never-leak-credentials) — the redacted target form these messages carry.
 - [Query builder](./query-builder/index.md) — the pages behind the builder's own error group, [Streaming](./query-builder/streaming.md) behind `StreamIdleTimeoutError`, and [Pagination](./query-builder/pagination.md) behind `InvalidCursorError` and `CursorDirectionError`.
 - [Pagination — Errors](../pagination/errors.md) — the `PaginationError` family, and `InvalidCursorException`: the client-facing translation of the two cursor refusals above.
-- [Exception handling](../core-concepts/exception-handling.md) — the dispatch system the catch-all example plugs into.
+- [Exception handling](../core-concepts/exception-handling.md) — the dispatch system the catch-all example plugs into, and [the default 404 and 409](../core-concepts/exception-handling.md#database-errors--404-and-409) for `RecordNotFoundError` and `StaleEntityError`.
+- [ORM — The unit of work](./orm/unit-of-work.md) — staging, the commit and its refusals before any SQL: the behaviour behind the unit-of-work and repository errors.
+- [ORM — Where state lives](./orm/where-state-lives.md) — request-owned objects, `copyOf()` and freezing: the behaviour behind `RequestOwnedObjectError`, `UncopyableEntityError` and the freeze `TypeError`.
+- [ORM — Table repositories](./orm/table-repositories.md) — finders, keys and not found, `duplicateOf()` and the declaration checks behind `EntityNotFoundError` and `RepositoryDefinitionError`.
+- [ORM — Relations](./orm/relations.md) — declaring and loading relations: the behaviour behind `RelationIntegrityError` and the relation refusals of `RepositoryDefinitionError` and `QueryBuildError`.
+- [ORM — Optimistic locking](./orm/optimistic-locking.md) — the `versionColumn` option, `versionOf()` and `expectVersion()`: the behaviour behind `StaleEntityError`.
+- [Query builder — Soft deletes](./query-builder/soft-deletes.md) and [ORM — Soft deletes](./orm/soft-deletes.md) — the read filter, `withTrashed()` / `onlyTrashed()` and `restore()`, and the `QueryBuildError` refusals that guard them.
+- [The domain model — Errors](../core-concepts/domain-model.md#errors) — `DomainModelError` and its subclasses, the domain layer's own family beside this one.

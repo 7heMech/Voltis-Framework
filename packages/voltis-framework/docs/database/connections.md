@@ -51,13 +51,26 @@ export class EventArchiver
 
 Logical connections are **cached by name** — every `db('analytics')` call returns the same instance, so all callers share the entry's pools.
 
+The manager also answers which names are in play: `defaultConnectionName()` returns the name the bare surface resolves to, and throws `DatabaseNotConfiguredError` under `default: null`; `configuredConnectionNames()` returns every name declared under `database.connections`, in config order:
+
+```typescript
+import { DB } from 'voltis/database';
+
+DB.current().defaultConnectionName();       // → 'primary'
+DB.current().configuredConnectionNames();   // → ['primary', 'analytics']
+```
+
+A table declared with the `connection` option belongs to that named entry: the ORM's repositories read and write the table there, and a `commit()` writes its staged objects there, while a table without the option uses the default connection. The query builder does not route by the option — `db('analytics').from(events)` is how a builder addresses a named entry. See [Declaring tables](./schema/declaring-tables.md).
+
 Two errors own the failure modes here:
 
 - **`UnknownConnectionError`** — you named an entry that isn't configured. The message lists the names that are, so a typo reads as a typo.
-- **`DatabaseNotConfiguredError`** — the app declared `default: null` and something used the bare default surface (`db()`, `DB.*`, or resolving `DatabaseConnection` from the container). Named entries still work under a `null` default — `default: null` says "no *default* database", not "no databases":
+- **`DatabaseNotConfiguredError`** — the app declared `default: null` and something used the bare default surface (`db()`, `DB.*`, resolving `DatabaseConnection` from the container, `transactional()` with no `connection` option, or the ORM over a table with no `connection` option, since that table lives on the default connection: a repository read or upsert, or a `commit()` that writes what was staged for it — staging it outside a transaction resolves no connection, so the error comes at the commit). Named entries still work under a `null` default — `default: null` says "no *default* database", not "no databases":
 
 ```typescript
-// config/database.ts with default: null but a real 'analytics' entry:
+// Illustrative — with config/database.ts at default: null and a real 'analytics' entry
+import { db } from 'voltis/database';
+
 await db('analytics').select('select 1');   // fine
 await db().select('select 1');              // throws DatabaseNotConfiguredError
 ```
@@ -111,7 +124,7 @@ Postgres schema resolution order — PATH, but for schemas — as an array of na
 
 ### `statementTimeoutMs`
 
-A **server-side** kill switch for runaway queries on this entry's sessions, in milliseconds. When a query exceeds it, the *server* cancels the statement: the query rejects with [`StatementTimeoutError`](./errors.md#statementtimeouterror) (a `QueryExecutionError` subclass carrying SQLSTATE `57014`, "canceling statement due to statement timeout"), and — because cancellation is a query-level event — **the connection survives** and returns to the pool healthy. `null` means no server-side timeout.
+A **server-side** limit on how long one statement may run on this entry's sessions, in milliseconds — the guard against runaway queries. When a query exceeds it, the *server* cancels the statement: the query rejects with [`StatementTimeoutError`](./errors.md#statementtimeouterror) (a `QueryExecutionError` subclass carrying SQLSTATE `57014`, "canceling statement due to statement timeout"), and — because cancellation is a query-level event — **the connection survives** and returns to the pool healthy. `null` means no server-side timeout.
 
 This is a different instrument from the pool's `acquireTimeoutMs` (how long a caller waits for a connection) — one bounds waiting for capacity, the other bounds the query itself — and from `streaming.idleTimeoutMs`, which bounds how long a query builder `stream()` may sit between pulls. The three cover different phases: a suspended stream cursor looks *active* to the server, so `statement_timeout` is the only server-side guard that can end one no request will settle, and it only fires on a pull that is actually running. See [Streaming](./query-builder/streaming.md#what-a-stream-holds--read-this-before-you-ship-one).
 
@@ -136,3 +149,4 @@ The password is never included, whatever the failure. This is a family-wide guar
 - [Read/write splitting](./read-write-splitting.md) — what declaring sides changes, and how queries pick one.
 - [Monitoring](./monitoring.md) — the boot health check that probes each configured side, and what it reports.
 - [TLS](./tls.md) — encrypting the sessions this page establishes.
+- [Declaring tables](./schema/declaring-tables.md) — the `connection` table option, which places a table, its repository and its commits on a named entry.

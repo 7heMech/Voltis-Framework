@@ -104,6 +104,16 @@ Every operation resolves to a side by the first rule that applies:
 
 With no read side declared, there is nothing to route between — everything runs on the entry's single pool, and every rule above is a no-op.
 
+### Repositories and commits
+
+The ORM routes through the same rules, on the connection its table is declared on:
+
+- **A table repository's reads are read-natured.** Unpinned, they go to the read side unless a transaction claims them or sticky sends them to the write side; `this.posts.read` and `this.posts.write` pin a repository the way `db().read` pins a connection.
+- **An aggregate repository reads from the write side by default**, since it loads aggregates to change them; `.read` pins it to the read side when lag is acceptable.
+- **A `commit()` is write-natured.** Outside a transaction, its statements run on the write side and flag sticky, like any builder write; inside one, they run in that transaction, as every statement does.
+
+See [Table repositories](./orm/table-repositories.md) and [Aggregate repositories](./orm/aggregate-repositories.md).
+
 ---
 
 ## Pinned views — `read` and `write`
@@ -111,6 +121,7 @@ With no read side declared, there is nothing to route between — everything run
 `db().read` and `db().write` are the **full query surface**, pinned to one side:
 
 ```typescript
+// Illustrative — assumes an order id in hand
 import { db } from 'voltis/database';
 
 // A report that tolerates replica lag — read exactly what the replica has:
@@ -138,7 +149,7 @@ const rows = await db().read.sql`select * from daily_totals where day > ${since}
 
 A handle's side is resolved when it first **executes** — at consumption, under whatever pin and sticky state apply there — not when the handle is created.
 
-The write routing carries a second consequence: **executing an unpinned tagged template also flags sticky read-your-writes**. The router cannot know the template only read, so it records the invocation as having written — exactly as for a write verb — and on a split entry a single `` db().sql`select …` `` therefore moves every later plain read in that request onto the primary. The `db().read.sql` pin avoids both effects at once: the statement runs on the replica *and* nothing is flagged.
+The write routing carries a second consequence: **executing an unpinned tagged template also flags sticky read-your-writes**. The router cannot know the template only read, so it records the request as having written — exactly as for a write verb — and on a split entry a single `` db().sql`select …` `` therefore moves every later plain read in that request onto the primary. The `db().read.sql` pin avoids both effects at once: the statement runs on the replica *and* nothing is flagged.
 
 ---
 
@@ -146,11 +157,12 @@ The write routing carries a second consequence: **executing an unpinned tagged t
 
 Replication lag is real: commit an order on the primary, redirect, and the follow-up read may hit a replica that hasn't seen the order yet. Sticky closes exactly this gap, and it is **on by default** (`sticky: true`):
 
-- **Scope: one invocation.** The flag lives in the ambient request scope — one HTTP request, or one console command invocation. It is not a process-wide mode and never leaks between concurrent requests.
-- **Recorded on the write *attempt*.** The flag is set as the write routes, before it executes — so even a write that then *fails* flags the invocation, which is the safe direction: the transaction may have made progress, and your next read should look at the primary.
-- **"Write" means the routing rules' write-natured set — tagged templates included.** An unpinned `` sql`select …` `` flags the invocation even though its text only read, because [templates are never parsed](#tagged-templates-route-write); `db().read.sql` is the opt-out that neither leaves the replica nor flags.
-- **A fresh invocation starts clean.** The next request routes its reads to the replicas again.
-- **Frameless code is a no-op.** Outside any request or command frame (a standalone script, boot-time code), there is no invocation to scope the flag to — reads simply follow the rules above.
+- **Scope: one request.** The flag lives in the ambient request scope — one HTTP request, or one console command run. It is not a process-wide mode and never leaks between concurrent requests.
+- **A command called in-process shares its caller's flags.** `Application.callCommand(...)` runs the command as part of its caller's request, so the command's reads see the writes its caller made, and the command's writes send the caller's later reads to the write side. Work run through `container.runInScope()` is a request of its own, with flags of its own. A command that declares `runsInRequestScope = false` runs outside any request scope instead, where sticky does nothing. See [Where state lives](./orm/where-state-lives.md).
+- **Recorded on the write *attempt*.** The flag is set as the write routes, before it executes — so even a write that then *fails* flags the request, which is the safe direction: the transaction may have made progress, and your next read should look at the primary.
+- **"Write" means the routing rules' write-natured set — tagged templates included.** An unpinned `` sql`select …` `` flags the request even though its text only read, because [templates are never parsed](#tagged-templates-route-write); `db().read.sql` is the opt-out that neither leaves the replica nor flags.
+- **A fresh request starts clean.** The next request routes its reads to the replicas again.
+- **Frameless code is a no-op.** Outside any request or command frame (a standalone script, boot-time code), there is no request to scope the flag to — reads simply follow the rules above.
 - **Pins beat sticky, both ways.** `db().read.…` after a write still reads the replica — the pin is you saying "lag is fine here". And a write you pin to the read side does not flag stickiness.
 - **Per connection name.** A write on `db('analytics')` makes *analytics* reads sticky; the default connection's routing is untouched.
 
@@ -187,3 +199,4 @@ In-process, `db().stats()` reports the two pools separately — `{ write, read }
 - [Running queries](./running-queries.md) — the verbs whose names declare the write-or-read nature the routing rules act on.
 - [Database rules](../validation/database-rules.md) — the validation checks that read the write side, and join a transaction's session like any query.
 - [Query builder](./query-builder/index.md) — the builders whose nature is derived from the statement they compile, and the locking reads that need a transaction.
+- [Table repositories](./orm/table-repositories.md) — the `.read` / `.write` views on a repository, and where its reads route.
