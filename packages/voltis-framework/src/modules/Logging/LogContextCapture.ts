@@ -10,14 +10,15 @@
  * which refuses a read outside its request — is captured as a plain
  * copy of its own enumerable properties, a `Map` or a `Set` as a copy
  * of its entries, read here while the request runs, so formatting the
- * record later, in another request's turn or
- * after this one has ended, reads nothing from it; one the calling code
- * may not read is captured as the placeholder that names it, as
- * `console.log` prints it, so a log call never throws for it. So is a
- * class instance that holds one through its own enumerable properties,
- * such as a page of rows or a `Result` holding a row, since the
- * formatters read those properties when they write the record. An
- * `Error` is kept whatever it holds: the formatters read only its name,
+ * record later, in another request's turn or after this one has
+ * ended, reads nothing from it. One the calling code may not read is
+ * captured as the placeholder that names it, as `console.log` prints
+ * it, an owned array included, so a log call never throws for it. A
+ * class instance that holds an owned object through its own enumerable
+ * properties, such as a page of rows or a `Result` holding a row, is
+ * captured as a plain copy of those properties too, since the
+ * formatters read them when they write the record. An `Error` is kept
+ * whatever it holds: the formatters read only its name,
  * message, stack and cause. The keys are the ones the Database module's
  * `RequestOwnedObjectMarker` defines, read through the same `Symbol.for`
  * keys since Logging imports nothing from Database.
@@ -49,20 +50,8 @@ export class LogContextCapture
             return existingCopy;
         }
 
-        if (Array.isArray(value))
-        {
-            const arrayCopy: unknown[] = [];
-
-            copiesMade.set(value, arrayCopy);
-
-            for (const element of value)
-            {
-                arrayCopy.push(LogContextCapture.copyValue(element, copiesMade));
-            }
-
-            return arrayCopy;
-        }
-
+        // Asked before an array is copied, since an array a request owns
+        // refuses its elements where the calling code may not read it.
         if (LogContextCapture.REQUEST_OWNED_MARKER in value)
         {
             const refusalPlaceholder: unknown = Reflect.get(value, LogContextCapture.REQUEST_OWNED_REFUSAL);
@@ -76,6 +65,20 @@ export class LogContextCapture
             {
                 return LogContextCapture.copyCollection(value, copiesMade);
             }
+        }
+
+        if (Array.isArray(value))
+        {
+            const arrayCopy: unknown[] = [];
+
+            copiesMade.set(value, arrayCopy);
+
+            for (const element of value)
+            {
+                arrayCopy.push(LogContextCapture.copyValue(element, copiesMade));
+            }
+
+            return arrayCopy;
         }
 
         if (

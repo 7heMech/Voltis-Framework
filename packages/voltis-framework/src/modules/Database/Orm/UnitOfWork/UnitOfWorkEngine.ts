@@ -44,12 +44,17 @@ type UnitOfWorkScope =
  * a map weakly keyed by object, from each object a request's unit of
  * work has tracked to its record — the state that owns it, its key as
  * loaded and its snapshot. Being process-wide is what lets it recognise
- * an object another request loaded, which it refuses to write; being
- * weakly keyed, a record goes with its object. The objects themselves
- * are each request's own: a state hands out proxies that refuse a read
- * or a write from any other request's scope, or after their own has
- * ended, so what one request put in a singleton yields nothing to
- * another.
+ * an object another unit of work of the same request tracks — a
+ * command called in-process, or its caller — and a request's tracked
+ * object given to `load()` from work the request runs outside its
+ * frame, where no unit of work is active: it refuses either rather than
+ * write it through the wrong unit of work or attach rows to it.
+ * Another request's object is refused before that, by the ownership
+ * gate every verb that takes an object starts with. Being weakly keyed,
+ * a record goes with its object. The objects themselves are each
+ * request's own: a state hands out proxies that refuse a read or a
+ * write from any other request's scope, or after their own has ended,
+ * so what one request put in a singleton yields nothing to another.
  *
  * A transaction owns what the work inside it stages for its connection
  * and the callbacks the work queues: a `commit()` inside it writes that
@@ -61,8 +66,11 @@ type UnitOfWorkScope =
  * a command declaring `runsInRequestScope = false`), there is no state
  * to track reads with, staging and `afterCommit()` are refused, and
  * `commit()`, `discard()` and `clear()` do nothing, since nothing can
- * have been staged. After the scope a call belongs to has ended, every
- * call is refused.
+ * have been staged. After the scope a call belongs to has ended, the
+ * commit methods, the staging verbs, tracked reads (upserts included),
+ * `versionOf()` and `expectVersion()` are refused (`scope-ended`),
+ * while `claim()` hands an object back unchanged, so `make()` returns a
+ * plain row, and an entity built then is plain.
  */
 export class UnitOfWorkEngine
 {
@@ -242,9 +250,10 @@ export class UnitOfWorkEngine
     /**
      * Queues a callback for after the next successful commit. Queued
      * inside a transaction, it is withdrawn if a rollback undoes the work
-     * that queued it before a commit takes it; from work a rolled-back
-     * savepoint scope left running, it is refused like that work's
-     * statements.
+     * that queued it before a commit takes it, and dropped and reported
+     * at the transaction's COMMIT if no commit inside took it; from work
+     * a rolled-back savepoint scope left running, it is refused like that
+     * work's statements.
      */
     public afterCommit(callback: TransactionHook): void
     {

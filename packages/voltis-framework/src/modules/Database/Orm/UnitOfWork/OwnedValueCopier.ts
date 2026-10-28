@@ -65,10 +65,14 @@ export class OwnedValueCopier
     }
 
     /**
-     * A copy of `value` with nothing of any request in it, usable from
-     * any request and at any time: what `copyOf()` hands back. It reads
-     * through the objects the ORM hands out, so it is made in their own
-     * request, and refuses an entity with `UncopyableEntityError`.
+     * A copy of `value` with nothing of any request in it, a `Map`'s keys
+     * and a `Set`'s members aside, which are kept as they are, usable
+     * from any request and at any time: what `copyOf()` hands back. It
+     * reads through the objects the ORM hands out, so it is made in their
+     * own request, and refuses an entity loaded or built inside a live
+     * request scope with `UncopyableEntityError`; an entity loaded or
+     * built outside any request scope, or built in a scope that has
+     * ended, is kept as it is, as any other instance is.
      */
     public static copyOut<ValueType>(value: ValueType, lookup: OwnedObjectLookup): ValueType
     {

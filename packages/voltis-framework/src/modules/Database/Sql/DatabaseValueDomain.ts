@@ -75,11 +75,12 @@ export class DatabaseValueDomain
     /**
      * Whether a bind is, or holds, a string with a lone surrogate — text
      * no UTF-8 can carry — at any depth of an array or of a JSON
-     * document, a document's keys included. A document is walked as
-     * `JSON.stringify` serialises it: an object inside it by its own
-     * enumerable fields, while one with a `toJSON()` — a datetime
-     * primitive, a `Date` — serialises as it writes itself and is not
-     * walked, and bytes hold no text.
+     * document, a document's keys included. A document, and an object
+     * inside it, is walked by its own enumerable fields, each key checked
+     * whatever its value — one `JSON.stringify` would drop, such as
+     * `undefined`, included — while an object with a `toJSON()` — a
+     * datetime primitive, a `Date` — serialises as it writes itself and
+     * is not walked, and bytes hold no text.
      */
     public static holdsUnencodableText(value: unknown): boolean
     {

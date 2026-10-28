@@ -37,8 +37,9 @@ type RelatedRowsSelection = {
 
 /**
  * Loads requested relations onto the rows a repository read, one query
- * per relation per level for every row at once — two for a
- * `belongsToMany()`, its pivot and then its rows — the related rows
+ * per relation per level for every row at once — up to two for a
+ * `belongsToMany()`, its pivot and then the rows the pivot links, and
+ * none where no row holds a key to match — the related rows
  * selected by key with `= any(...)`, never a JOIN or a query per row —
  * then the relations nested under each, onto the rows just loaded.
  * Each loaded relation fills its property on every row, replacing what

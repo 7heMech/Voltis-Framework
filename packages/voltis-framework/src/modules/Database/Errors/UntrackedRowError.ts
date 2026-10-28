@@ -7,15 +7,16 @@ import type { UntrackedRowReason } from "@voltis/modules/Database/Types/Untracke
  * which no repository handed out in a request (a literal, a copy, a row
  * read with the query builder or outside any request scope, an entity
  * built outside any request, or a domain object that does not extend
- * `Entity`), an untracked object of this
- * request that already carries a database-generated key, an object
- * this request already holds through another repository or
- * table, a part an aggregate holds that belongs to another owner, a new
- * object whose INSERT collided with a stored row's primary key, an
- * object this request holds no record of, given to a call that reads
- * what it recorded, such as `versionOf()`, or an object whose row a
- * commit of this request deleted, staged again where its key cannot be
- * inserted again or given to such a call. `reason` names which.
+ * `Entity`), an untracked object of this request that already carries
+ * a database-generated key, an object this request already holds
+ * through another repository or table, a part an aggregate holds that
+ * belongs to another owner, an INSERT that collided with a stored row's
+ * primary key — a new object's, or an upsert's matched by another
+ * unique key — an object this request holds no record of, given to a
+ * call that reads what it recorded, such as `versionOf()`, or an object
+ * whose row a commit of this request deleted, staged again where its
+ * key cannot be inserted again or given to such a call. `reason` names
+ * which.
  */
 export class UntrackedRowError extends DatabaseError
 {
@@ -67,9 +68,10 @@ export class UntrackedRowError extends DatabaseError
                     `as a part. A part belongs to one owner: remove it from the owner that holds it, and give the ` +
                     `new owner a new part instead.`;
             case "primary-key-collision":
-                return `Inserting ${subject} collided with a stored row's primary key: the object is new to this ` +
-                    `unit of work, but a row with its key already exists. Find that row and change it, or give the ` +
-                    `new object a key of its own.`;
+                return `Inserting ${subject} collided with a stored row's primary key: a row with its key already ` +
+                    `exists. A new object's INSERT meets this when its key is taken, and an upsert's when it matches ` +
+                    `by another unique key than the primary key. Find that row and change it, or give the new row a ` +
+                    `key of its own.`;
             case "not-tracked":
                 return `The unit of work holds no record of ${subject} in this request, so it has nothing recorded ` +
                     `to read for it, as for a new object before the commit that inserts it, or one read outside any ` +

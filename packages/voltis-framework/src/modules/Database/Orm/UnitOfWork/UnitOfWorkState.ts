@@ -83,9 +83,13 @@ type InspectionHook = (depth: number, options: object, inspect: (value: unknown,
  * once its own request has ended. What is read off such an object is
  * owned the same way, or copied — a date as a copy whose setters write
  * through to the object's own — and a value stored on it is copied in,
- * a row or an entity aside, which keeps its identity, so the object
- * shares no mutable value with code another request can reach; an
- * entity's `#private` fields take no trap, and are the one exception.
+ * a row or an entity aside, which keeps its identity. So the object
+ * shares no plain object, array, `Map`, `Set`, bytes or date with code
+ * another request can reach, with these exceptions: any other class
+ * instance — a value object, a temporal value — is taken as immutable
+ * and kept as it is, a `Map`'s keys and a `Set`'s members are kept by
+ * identity, and an entity's `#private` fields take no trap, so what
+ * they hold is stored and read as given.
  * A request is a frame and the frames
  * opened inside it: a command called in-process is part of its caller's
  * request, so the two read each other's objects, while each stages only
@@ -495,9 +499,13 @@ export class UnitOfWorkState
     }
 
     /**
-     * A copy of `value` with nothing of any request in it — what
+     * A copy of `value` with nothing of any request in it, a `Map`'s keys
+     * and a `Set`'s members aside, which are kept as they are — what
      * `copyOf()` hands back — read through the objects the ORM hands out,
-     * in their own request.
+     * in their own request. An entity loaded or built inside a live
+     * request scope is refused with `UncopyableEntityError`; one loaded
+     * or built outside any request scope, or built in a scope that has
+     * ended, is kept as it is.
      */
     public static copyOut<ValueType>(value: ValueType): ValueType
     {
@@ -1249,7 +1257,9 @@ export class UnitOfWorkState
      * transaction (`surroundingSession`), it belongs to the work that
      * queued it: if a rollback undoes that work before a commit takes
      * the callback, the callback is withdrawn, so a retried attempt that
-     * queues it again runs it once.
+     * queues it again runs it once; and if the transaction's COMMIT is
+     * sent with no commit inside having taken it, it is dropped and
+     * reported there, never run by a later commit.
      */
     public queueAfterCommit(callback: TransactionHook, surroundingSession: TransactionSession | null): void
     {
@@ -1502,8 +1512,12 @@ export class UnitOfWorkState
      * `askingState` is the calling code's scope, or `null` outside any,
      * where every tracked object is another scope's. Another request's
      * object never reaches this check: `requireUsableObject()` refuses it
-     * first, so what is refused here is another unit of work of the same
-     * request — a command called in-process, or its caller.
+     * first, so what is refused here is an object another unit of work
+     * of the same request tracks — a command called in-process, or its
+     * caller — or, with `askingState` `null`, a request's own tracked
+     * object given to `load()` by work the request runs outside its
+     * frame through `RequestScope.runOutside()`, where no unit of work is
+     * active and `requireUsableObject()` lets the request's objects pass.
      */
     public static requireOwnedBy(persistedObject: object, record: PersistenceRecord, askingState: UnitOfWorkState | null): void
     {

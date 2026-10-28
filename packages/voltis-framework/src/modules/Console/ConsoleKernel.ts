@@ -86,8 +86,7 @@ type CommandGrammarSummary = {
  * `process.argv` and never calls `process.exit()` — only the
  * outermost entry (`bin/voltis.ts`, or the app's `main.ts`) exits,
  * once, with the returned code. That discipline is what makes
- * programmatic invocation (`call()`), a future REPL, and direct
- * testing cheap.
+ * programmatic invocation (`call()`) and direct testing cheap.
  *
  * Framework-internal naming note (collision with userland)
  * --------------------------------------------------------
@@ -386,8 +385,8 @@ export class ConsoleKernel
     /**
      * Programmatic invocation — re-enters the same pipeline with a
      * synthesised argv and returns the exit code instead of printing
-     * and exiting. Usable from application code (a route, a job, a
-     * scheduler) and the backbone of a future REPL.
+     * and exiting. Usable from application code: a route handler, a
+     * controller, another command.
      */
     public async call(
         commandName: string,

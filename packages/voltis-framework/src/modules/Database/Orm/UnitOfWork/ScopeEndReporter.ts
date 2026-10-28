@@ -78,8 +78,13 @@ export class ScopeEndReporter
      * Callbacks queued with `afterCommit()` wait for the next `commit()`,
      * which runs them once its writes stand, or hands them to the
      * transaction around it; a `transactional()` does not take them when
-     * its work returns. So a callback queued after the scope's last
-     * commit never runs, and this is how that is found.
+     * its work returns. One queued inside a transaction that no commit
+     * inside took is dropped and reported at that transaction's COMMIT
+     * (`TransactionEndReporter`). What is still waiting when the scope
+     * ends never runs, and this is how it is found: a callback queued
+     * after the scope's last commit outside any transaction, or inside
+     * one whose COMMIT comes after the scope ends — an in-process
+     * command's, or `runInScope()` work inside its caller's transaction.
      */
     private reportCallbacksNeverRun(state: UnitOfWorkState): void
     {

@@ -128,6 +128,15 @@ export class OnConflictArmBuilder<Target extends WriteTarget>
 
         if (this.insert.writtenStatement.columns.includes(columnName) === false)
         {
+            if (this.isStampedTimeColumn(column.$column))
+            {
+                throw new QueryBuildError(
+                    `doUpdateFromExcluded() cannot copy '${column.$column}' — the table's timestamps option stamps it, and the ` +
+                    `insert does not list it, so excluded.${columnName} would carry the insert's own stamp or the column's ` +
+                    "default rather than a proposed value; leave it to the stamps, or set it with doUpdate({ set })"
+                );
+            }
+
             throw new QueryBuildError(
                 `doUpdateFromExcluded() cannot copy '${column.$column}' — the insert does not supply it, so excluded.${columnName} would ` +
                 "carry the column's default rather than a proposed value; add it to the insert, or set it with doUpdate({ set })"
@@ -135,6 +144,15 @@ export class OnConflictArmBuilder<Target extends WriteTarget>
         }
 
         return columnName;
+    }
+
+    /** Whether a column is one of the two times the table's `timestamps` option stamps. */
+    private isStampedTimeColumn(columnPropertyName: string): boolean
+    {
+        const timestampColumns = this.target.$definition.timestampColumns;
+
+        return timestampColumns !== null
+            && (timestampColumns.createdAt === columnPropertyName || timestampColumns.updatedAt === columnPropertyName);
     }
 
     /** The insert's supplied columns minus the conflict columns and the primary key. */

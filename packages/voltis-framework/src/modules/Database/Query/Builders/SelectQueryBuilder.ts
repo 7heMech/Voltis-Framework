@@ -688,7 +688,11 @@ export class SelectQueryBuilder<State extends QueryState> extends StatementBuild
         return (rows.at(0) ?? null) as unknown as ResultOf<State> | null;
     }
 
-    /** `first()`, but zero rows is `RecordNotFoundError` — a mechanism error; the HTTP mapping is a userland handler's. */
+    /**
+     * `first()`, but zero rows is `RecordNotFoundError` — a mechanism
+     * error, which the framework's default handler answers with a 404
+     * at the HTTP boundary unless a userland mapping of it runs first.
+     */
     public async firstOrFail(this: ExecutableGuard<State, SelectQueryBuilder<State>>): Promise<ResultOf<State>>
     {
         const builder = this as unknown as SelectQueryBuilder<State>;

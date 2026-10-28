@@ -20,11 +20,12 @@ type FilledUuidKey<TableType extends AnyTable, Values extends object> =
 
 /**
  * What a table repository's `make()` returns: the values given,
- * writable, with a bytes cell read-only, since it is read as a copy,
- * plus a UUIDv7 key `make()` generates when the table's defaulted uuid
- * primary key was left out. Every other column the database fills — a
- * generated key, defaults — is absent until the commit that inserts the
- * row; `persisted(row)` then hands it back typed as the full row.
+ * writable, with a bytes cell read-only, since inside a request it is
+ * read as a copy, plus a UUIDv7 key `make()` generates when the table's
+ * defaulted uuid primary key was left out. Every other column the
+ * database fills — a generated key, defaults — is absent until the
+ * commit that inserts the row; `persisted(row)` then hands it back
+ * typed as the full row.
  */
 export type NewRow<TableType extends AnyTable, Values extends object> =
     & { -readonly [ColumnPropertyName in keyof Values]: HandedOutCell<Values[ColumnPropertyName]> }

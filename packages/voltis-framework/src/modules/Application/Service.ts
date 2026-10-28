@@ -18,13 +18,16 @@ import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/Tr
 export abstract class Service
 {
     /**
-     * Writes everything this request has staged, whichever repository
-     * staged it — a lone statement on its own, more in one transaction,
-     * and inside a transaction you opened, as a savepoint scope of it —
-     * and refuses before any SQL what it cannot write. The callbacks
-     * queued with `afterCommit()` run once the writes stand, or after
-     * the COMMIT of the transaction around it. Outside any request scope
-     * it does nothing; once the request has ended, it is refused.
+     * Writes everything staged in this request scope's unit of work,
+     * whichever repository staged it — a command called in-process has
+     * a unit of work of its own, so its commit writes only what it
+     * staged. A lone statement runs on its own, more in one
+     * transaction, and inside a transaction open on the writes'
+     * connection, as a savepoint scope of it. It refuses, before any
+     * SQL, what its plan shows it cannot write. The callbacks queued
+     * with `afterCommit()` run once the writes stand, or after the
+     * COMMIT of the transaction around it. Outside any request scope it
+     * does nothing; once its request scope has ended, it is refused.
      */
     protected async commit(): Promise<void>
     {
@@ -36,12 +39,15 @@ export abstract class Service
      * or the default connection — that commits when `work` returns and
      * rolls back when it throws. It writes nothing staged by itself:
      * staged writes reach the transaction through a `commit()` inside
-     * `work`, which flushes into it, and is refused for writes on another
-     * connection. `options` takes the transaction options, `retries`
-     * among them, and an `afterCommit` callback that receives what `work`
-     * returned and runs once, after the outermost COMMIT. Outside any
-     * request scope the transaction still runs: the commits inside it do
-     * nothing, and staging is refused.
+     * `work`, which flushes them into it; a commit whose writes belong
+     * to another connection is refused, unless a transaction is open on
+     * that connection too, which it flushes into instead. `options`
+     * takes the transaction options, `retries` among them, and an
+     * `afterCommit` callback that receives what `work` returned and runs
+     * once, after the outermost COMMIT. Outside any request scope the
+     * transaction still runs: the commits inside it do nothing, and
+     * staging is refused. Once its request scope has ended, it is
+     * refused.
      */
     protected async transactional<ResultType>(
         work: () => Promise<ResultType>,
@@ -52,9 +58,11 @@ export abstract class Service
     }
 
     /**
-     * Drops this request's staged writes, and the callbacks waiting for
-     * its next commit, without writing anything; the objects it loaded
-     * stay tracked. Outside any request scope it does nothing.
+     * Drops the writes staged in this request scope's unit of work, and
+     * the callbacks waiting for its next commit, without writing
+     * anything; the objects it loaded stay tracked. Outside any request
+     * scope it does nothing; once its request scope has ended, it is
+     * refused.
      */
     protected discard(): void
     {
@@ -63,10 +71,13 @@ export abstract class Service
 
     /**
      * Queues `callback` to run once the next `commit()` stands — after
-     * the real COMMIT when a transaction surrounds it. Queued inside a
-     * transaction, it is dropped if a rollback undoes the work that
-     * queued it first. Refused outside any request scope, where no
-     * commit would ever run it.
+     * the real COMMIT when a transaction surrounds that commit. Queued
+     * inside a transaction, it belongs to that transaction: a rollback
+     * of the work that queued it, before a commit takes it, drops it,
+     * and so does the transaction's COMMIT, with a warning, when no
+     * commit inside took it, so a later commit never runs it. Refused
+     * outside any request scope, where no commit would ever run it, and
+     * once its request scope has ended.
      */
     protected afterCommit(callback: () => void | Promise<void>): void
     {
@@ -78,7 +89,8 @@ export abstract class Service
      * batch it is on: a row read again builds a new object, and an object
      * the loop keeps still commits as an UPDATE when staged again.
      * Refused while writes are staged — `commit()` or `discard()` them
-     * first. Outside any request scope it does nothing.
+     * first. Outside any request scope it does nothing; once its
+     * request scope has ended, it is refused.
      */
     protected clear(): void
     {

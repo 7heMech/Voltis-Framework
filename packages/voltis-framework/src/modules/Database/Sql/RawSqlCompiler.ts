@@ -19,15 +19,17 @@ import type { NamedQueryParameters, QueryParameters } from "@voltis/modules/Data
  * Also owns the `…Returning` verbs' append rule
  * (`compileEnsuringReturningClause`): strip one trailing semicolon,
  * then — only when the statement has no TOP-LEVEL `returning` token of
- * its own AND its top-level command can carry one — append
- * `returning *` on a fresh line, so a trailing line comment can never
- * swallow it. A `returning` clause the caller wrote is always
- * respected (that is how columns are narrowed); a `returning` inside a
- * CTE body sits below the top level and never counts, so a CTE-wrapped
- * write still receives the append it needs; and a SELECT-natured
- * statement — including the `with ins as (insert … returning id)
- * select * from ins` read-back idiom — is left untouched, because
- * `select` cannot carry the clause and already returns its rows.
+ * its own AND its top-level command is not select-natured (`select`,
+ * `values`, `table`) — append `returning *` on a fresh line, so a
+ * trailing line comment can never swallow it; a command that cannot
+ * carry the clause then fails loud at the server. A `returning` clause
+ * the caller wrote is always respected (that is how columns are
+ * narrowed); a `returning` inside a CTE body sits below the top level
+ * and never counts, so a CTE-wrapped write still receives the append it
+ * needs; and a SELECT-natured statement — including the
+ * `with ins as (insert … returning id) select * from ins` read-back
+ * idiom — is left untouched, because `select` cannot carry the clause
+ * and already returns its rows.
  */
 export class RawSqlCompiler
 {

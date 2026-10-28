@@ -1,5 +1,6 @@
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { DuplicateTranslator } from "@voltis/modules/Database/Orm/Repositories/Internal/DuplicateTranslator";
 import { EntityPersistence } from "@voltis/modules/Database/Orm/Repositories/Internal/EntityPersistence";
@@ -193,7 +194,16 @@ export class PartBindings
 
     private static requireSameConnection(partName: string, part: AnyOwnedPart, ownerTable: AnyTable, repository: BindingRepository): void
     {
-        const defaultConnectionName = (): string => getGlobalDatabaseManager().defaultConnectionName();
+        const defaultConnectionName = (): string =>
+        {
+            // The unit of work's slot is read first, so a repository used
+            // before the Database module's boot is refused with that
+            // slot's message, which names repositories, rather than with
+            // the manager's, which names DB.* and db().
+            getGlobalUnitOfWorkEngine();
+
+            return getGlobalDatabaseManager().defaultConnectionName();
+        };
         const partConnectionName = part.table.$definition.connection ?? defaultConnectionName();
         const ownerConnectionName = ownerTable.$definition.connection ?? defaultConnectionName();
 

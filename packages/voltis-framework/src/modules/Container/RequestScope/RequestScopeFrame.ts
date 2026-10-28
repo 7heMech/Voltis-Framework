@@ -28,13 +28,16 @@ export type RequestScopeChannel = typeof RequestScopeChannel[keyof typeof Reques
  * shared by everything that runs inside it.
  *
  * `parentFrame` is the frame this one was opened in when both belong
- * to one request: a command an HTTP handler or another command calls
- * in-process opens a frame of its own whose parent is the caller's.
- * Every other frame starts a request of its own, with `null`: an HTTP
- * request, a command run from the command line, and out-of-band work.
- * The command keeps its own store, and with it its own unit of work;
- * the Database module's sticky routing and its open-manual-transaction
- * refusal span the request, through `RequestScope.liveFrameChain()`.
+ * to one request: a command called in-process — by an HTTP handler,
+ * another command, or out-of-band work — opens a frame of its own
+ * whose parent is the frame current at the call. Every other frame
+ * starts a request of its own, with `null`: an HTTP request, a command
+ * run from the command line, and out-of-band work. The command keeps
+ * its own store, and with it its own unit of work; what spans the
+ * request is the Database module's sticky routing and its
+ * open-manual-transaction refusal, through
+ * `RequestScope.liveFrameChain()`, and the ownership of the objects
+ * the ORM hands out, which the command shares with its caller.
  *
  * `channelContext` is typed `object` because the Container module sits
  * below Http and Console in the dependency graph and cannot name their

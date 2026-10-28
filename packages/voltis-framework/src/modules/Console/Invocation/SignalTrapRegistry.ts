@@ -10,7 +10,7 @@ type InstalledTrapListener = {
  * against the process when a command traps a signal, and the invoker
  * disposes the registry once `handle()` settles — so listeners never
  * leak across invocations in a long-lived process (programmatic
- * `kernel.call()` chains, or a future REPL).
+ * `kernel.call()` chains).
  */
 export class SignalTrapRegistry
 {

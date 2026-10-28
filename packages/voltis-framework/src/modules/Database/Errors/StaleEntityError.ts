@@ -4,11 +4,13 @@ import type { StaleEntityReason } from "@voltis/modules/Database/Types/StaleEnti
 
 /**
  * The unit of work found an object stale, and refused to go on with it.
- * Either an UPDATE a commit planned affected no row, because the row
- * was deleted after this request loaded it or, on a repository that
- * checks a version column, someone saved it since; or `expectVersion()`
- * found the object at another version than the one its caller saw.
- * `reason` names which. Either way nothing of the refused work stands:
+ * Either the UPDATE a commit planned to save or restore an object
+ * affected no row, because the row was deleted after this request
+ * loaded it or, on a repository that checks a version column, someone
+ * saved it since (a removal's retirement that finds no live row is no
+ * failure, and raises nothing); or `expectVersion()` found the object
+ * at another version than the one its caller saw. `reason` names which. 
+ * Either way nothing of the refused work stands:
  * a commit's writes are rolled back, or, for an UPDATE run on its own,
  * changed nothing, and `expectVersion()` runs before any SQL. So the
  * caller can load the row again and reapply the change. At the HTTP

@@ -70,8 +70,9 @@ type OwnerKeySource =
  * owner holds that the unit of work does not track is inserted, its via
  * column filled with the owner's key; a tracked one is compared with its
  * snapshot; one the owner held when loaded but holds no longer is
- * deleted; and removing an owner deletes its parts first, by their via
- * column. The same runs at every level of nested parts.
+ * removed — retired on a part table with the `softDeletes` option,
+ * deleted on any other; and deleting an owner deletes its parts first,
+ * by their via column. The same runs at every level of nested parts.
  *
  * The columns a commit writes itself are planned here too, from one
  * reading of the framework clock: on a table with the `timestamps`
@@ -85,10 +86,12 @@ type OwnerKeySource =
  * parts changed records it on its root, when the root has a version or
  * timestamps.
  *
- * Each write shape is read once, here, and copied — for an aggregate,
- * its repository's `toRow()` runs now, so an entity holding another's
- * unassigned database key fails before any SQL — so the plan holds what
- * is written, whatever the object does while the commit runs.
+ * Every write shape is read here, and what is written is a copy — for
+ * an aggregate, its repository's `toRow()` runs now, twice for a
+ * tracked object, whose key is checked before its values are compared,
+ * so an entity holding another's unassigned database key fails before
+ * any SQL — so the plan holds what is written, whatever the object
+ * does while the commit runs.
  */
 export class CommitPlanner
 {

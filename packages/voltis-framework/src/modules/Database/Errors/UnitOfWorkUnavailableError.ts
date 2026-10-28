@@ -5,9 +5,11 @@ import type { UnitOfWorkUnavailableReason } from "@voltis/modules/Database/Types
 /**
  * The unit of work could not serve a call. It lives in a request scope:
  * one per HTTP request and one per console command run. Outside any
- * scope, staging and `afterCommit()` are refused (`no-scope`); once the
- * scope a call belongs to has ended, every call is refused
- * (`scope-ended`).
+ * scope, the calls that need its state are refused (`no-scope`):
+ * staging and `unstage()`, `afterCommit()`, `versionOf()` and
+ * `expectVersion()` — while `commit()`, `discard()` and `clear()` do
+ * nothing there, and a repository read tracks nothing. Once the scope a
+ * call belongs to has ended, every call is refused (`scope-ended`).
  */
 export class UnitOfWorkUnavailableError extends DatabaseError
 {

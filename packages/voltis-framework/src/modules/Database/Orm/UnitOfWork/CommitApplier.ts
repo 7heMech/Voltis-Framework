@@ -34,8 +34,11 @@ type ExecutedPartsDelete = Extract<ExecutedWrite, { readonly operation: "delete-
  * it.
  *
  * Every change to the objects and their tracking is undone through the
- * journal if a rollback later undoes the writes. The staged set is never
- * restored: a retried attempt stages again.
+ * journal if a rollback later undoes the writes. What the commit took
+ * from the staged set is not staged again by that undo: a retried
+ * attempt stages again. What work inside a transaction unstaged or
+ * discarded is a different matter, put back on a rollback by the undos
+ * the unit of work registered when the work made the change.
  */
 export class CommitApplier
 {
@@ -103,7 +106,10 @@ export class CommitApplier
      * one that never landed fails as `StaleEntityError` on its next
      * update. Updated and removed objects stay as they were, so staging
      * them again writes them again, which is harmless if the first write
-     * stood. An owner whose parts changed records both the parts it held
+     * stood, except on a table with the `versionColumn` option: the first
+     * write moved the version on, so a save or a restore staged again
+     * fails with `StaleEntityError`, its UPDATE requiring the version
+     * loaded. An owner whose parts changed records both the parts it held
      * and the parts it holds now: an inserted part is tracked as stored,
      * and a removed one is deleted again by the next commit, harmlessly if
      * its row is already gone. Every entry the commit took leaves the

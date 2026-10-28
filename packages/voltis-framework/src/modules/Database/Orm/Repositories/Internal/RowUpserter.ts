@@ -30,12 +30,13 @@ import { Clock } from "@voltis/modules/DateTime/Clock";
 
 /**
  * A table repository's upserts, which write at once rather than at the
- * next commit: one statement, atomic, joining the transaction around
- * the call when there is one. Each matches its row by `match`, which
- * must name exactly the columns of one unique key the table declares —
- * a unique constraint, a unique index over plain columns without a
- * `WHERE`, or the primary key — since that key is the INSERT's conflict
- * target.
+ * next commit: one statement, atomic, joining the transaction open on
+ * the table's connection when there is one — a transaction open on
+ * another connection only does not take it. Each matches its row by
+ * `match`, which must name exactly the columns of one unique key the
+ * table declares — a unique constraint, a unique index over plain
+ * columns without a `WHERE`, or the primary key — since that key is
+ * the INSERT's conflict target.
  *
  * - `firstOrCreate()` inserts the row unless one matches, and writes
  *   nothing to a row that exists.

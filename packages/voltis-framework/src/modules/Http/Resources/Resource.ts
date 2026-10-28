@@ -50,8 +50,9 @@ export abstract class Resource<InputType>
      *
      * It is public because those static methods infer their output
      * type from it, and TypeScript cannot read a protected member's
-     * type through a generic. Calling it directly is harmless: it is
-     * exactly what `make()` does.
+     * type through a generic. Calling it directly skips what `make()`
+     * adds around it: passing `null` through, and refusing a promise or
+     * other thenable it returns with `AsyncResourceOutputError`.
      */
     public abstract toJson(input: InputType): unknown;
 

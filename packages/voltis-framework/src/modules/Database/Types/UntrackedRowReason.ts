@@ -15,7 +15,8 @@
  *   under another of its owner's parts, or one object held as a part
  *   twice in one commit.
  * - `primary-key-collision`: inserting the object collided with a stored
- *   row's primary key.
+ *   row's primary key — a new object's INSERT, or an upsert's whose
+ *   match is another unique key.
  * - `not-tracked`: a call that reads what the unit of work recorded for
  *   an object, such as its version, was given one this request holds no
  *   record of, such as a new object before the commit that inserts it,

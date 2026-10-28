@@ -33,8 +33,9 @@ type CapturedEntry = {
  * time rather than the whole table.
  *
  * ```ts
+ * // `read` is the walk's TrackedRead, begun before its first statement.
  * const { result: rows, capture } = await TrackingCapture.around(
- *     async () => await reader.hydrate(batch, "chunk()")
+ *     async () => await reader.hydrate(batch, read)
  * );
  *
  * yield rows;

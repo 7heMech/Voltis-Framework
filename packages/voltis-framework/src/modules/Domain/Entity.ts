@@ -40,10 +40,14 @@ import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConst
  * fields, JavaScript `#private` ones included, live on the request's
  * own object, and once the Database module is bound its class's methods
  * and accessors check the entity they run on, so one borrowed from the
- * prototype is refused on another request's entity too. Keep fields
- * TypeScript-private all the same: a function held in a field, such as
- * an arrow function, closes over the entity, and reads a `#private`
- * field unchecked when another request calls it.
+ * prototype is refused on another request's entity too. Only the
+ * entity a member runs on is checked, so a method or a static method
+ * that reads another entity's `#private` field reads it unchecked. Keep
+ * fields TypeScript-private all the same: a `#private` field takes no
+ * trap, so it stores what it is given, uncopied, and hands it out
+ * unowned; and a function held in a field, such as an arrow function,
+ * closes over the entity, and reads a `#private` field unchecked when
+ * another request calls it.
  */
 export abstract class Entity<IdType extends EntityKey>
 {

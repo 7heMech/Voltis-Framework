@@ -284,9 +284,11 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
     }
 
     /**
-     * Takes an object out of the next commit; it stays loaded. Refused
-     * with `CrossRequestEntityError` for another request's object, as
-     * staging it is.
+     * Takes an object out of the next commit; it stays loaded. Refused,
+     * as at staging, with `RequestOwnedObjectError` for another request's
+     * object, or one whose request has ended, and with
+     * `CrossRequestEntityError` for one another unit of work of this
+     * request tracks.
      */
     public unstage(persistedObject: StageableType): void
     {
@@ -307,12 +309,13 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      * A compile error on a table declared without the `versionColumn`
      * option, and refused with `QueryBuildError` should one reach it; then
      * with `UnitOfWorkUnavailableError` outside a live request scope; with
-     * `UntrackedRowError` for an object the request holds no record of —
-     * a new one before the commit that inserts it, or one a commit
-     * deleted — or holds through another repository; with
-     * `CrossRequestEntityError` for another request's object; and with
-     * `RepositoryDefinitionError` when the database holds no integer in
-     * the version column.
+     * `RequestOwnedObjectError` for another request's object, or one
+     * whose request has ended; with `UntrackedRowError` for an object the
+     * request holds no record of — a new one before the commit that
+     * inserts it, or one a commit deleted — or holds through another
+     * repository; with `CrossRequestEntityError` for one another unit of
+     * work of this request tracks; and with `RepositoryDefinitionError`
+     * when the database holds no integer in the version column.
      *
      * ```ts
      * const order = await this.orders.findOrFail(id);

@@ -8,9 +8,10 @@ import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
  * `cause`. Under the default `"log"` mode this class is never thrown:
  * failing hooks are logged at error level and the queue continues.
  * The unit of work's `afterCommit()` callbacks follow the same mode.
- * They also run after a `commit()` that had nothing to write, which
- * involves no connection, so a failure there has `connectionName`
- * `null`.
+ * They also run after a `commit()` that had nothing to write outside
+ * any transaction, which involves no connection, so a failure there
+ * has `connectionName` `null`; inside a transaction they are queued
+ * for its COMMIT and fail as its hooks do, naming its connection.
  *
  * Thrown after the connection is released, never translated from the
  * server.
@@ -22,7 +23,8 @@ export class AfterCommitHookError extends DatabaseError
     public override readonly code = "database-after-commit-hook-failed" as const;
     /**
      * The connection whose commit the hook followed, or `null` for a
-     * unit-of-work callback after a commit with nothing to write.
+     * unit-of-work callback after a commit with nothing to write,
+     * outside any transaction.
      */
     public readonly connectionName: string | null;
 

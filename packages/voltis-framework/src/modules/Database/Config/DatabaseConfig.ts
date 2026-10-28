@@ -163,8 +163,8 @@ export type ConnectionSideConfig = {
     readonly searchPath?: readonly string[] | null;
 
     /**
-     * Server-side kill switch for runaway queries on this side's
-     * sessions (Postgres counts it in milliseconds). `null` → no
+     * Server-side limit on how long one statement may run on this
+     * side's sessions (Postgres counts it in milliseconds). `null` → no
      * server-side statement timeout.
      */
     readonly statementTimeoutMs?: number | null;

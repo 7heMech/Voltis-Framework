@@ -134,13 +134,14 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
     /**
      * The row `match` finds, or one inserted from `match` and `values`
      * when none does — written at once, not at the next commit, and
-     * joining the transaction around the call. `match` names exactly the
-     * columns of one unique key the table declares, and the row it finds
-     * may be retired: the key covers retired rows too. Nothing is written
-     * to a row that exists. A concurrent transaction that removes the
-     * matching row between the INSERT and the read is retried once, then
-     * refused with `UpsertRaceError`. A versioned table's version is its
-     * writes' to move, so `values` may not name it.
+     * joining the transaction open on the table's connection, if any.
+     * `match` names exactly the columns of one unique key the table
+     * declares, and the row it finds may be retired: the key covers
+     * retired rows too. Nothing is written to a row that exists. A
+     * concurrent transaction that removes the matching row between the
+     * INSERT and the read is retried once, then refused with
+     * `UpsertRaceError`. A versioned table's version is its writes' to
+     * move, so `values` may not name it.
      *
      * The row comes back tracked: the object the request holds for its
      * key is brought up to date with it, or the row is tracked from now
@@ -164,9 +165,9 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
     /**
      * The row inserted from `match` and `values`, or the one `match`
      * finds, updated with `values` — a retired one included — written at
-     * once, not at the next commit, and joining the transaction around
-     * the call. `match` names exactly the columns of one unique key the
-     * table declares.
+     * once, not at the next commit, and joining the transaction open on
+     * the table's connection, if any. `match` names exactly the columns
+     * of one unique key the table declares.
      *
      * The update happens only when one of the values differs from what
      * the row holds — always, when a value is an encrypted column's or
@@ -196,10 +197,13 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
     /**
      * This repository, loading these relations on every read: each
      * relation once, one batched query per relation per level for all
-     * the rows read — two for a `belongsToMany()`, its pivot and then its
-     * rows — beside the repository's `defaultWith`. The rows' type gains
-     * exactly the relations named and, where the repository's type is
-     * known — to its callers, not inside its own methods — the defaults.
+     * the rows read — up to two for a `belongsToMany()`, its pivot and
+     * then the rows the pivot links, and none where no row has a key to
+     * match — beside the repository's `defaultWith`. The rows' type gains
+     * exactly the relations named and, from a `public` `defaultWith`, the
+     * defaults, wherever the repository's own class is the static type,
+     * its own methods included, and not through a base type such as
+     * `TableRepository<typeof comments>`.
      *
      * Refused here, before any SQL: a relation narrowed two different
      * ways, here or against `defaultWith`, with `QueryBuildError`; and a
@@ -231,13 +235,16 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
     /**
      * Loads these relations onto rows already read, in place, and hands
      * the same rows back typed with them: one batched query per relation
-     * per level for all the rows — two for a `belongsToMany()`, its pivot
-     * and then its rows — replacing what each property held. Loads only
+     * per level for all the rows — up to two for a `belongsToMany()`, its
+     * pivot and then the rows the pivot links, and none where no row has
+     * a key to match — replacing what each property held. Loads only
      * the relations named, and refuses what `with()` refuses, including a
-     * relation narrowed differently from `defaultWith`. A row another
-     * request's unit of work holds is refused with
-     * `CrossRequestEntityError` before any SQL: setting its relations
-     * would attach this request's rows to that request's object.
+     * relation narrowed differently from `defaultWith`. Before any SQL,
+     * another request's row, or one whose request has ended, is refused
+     * with its own `RequestOwnedObjectError`, and a row another unit of
+     * work of this request tracks with `CrossRequestEntityError`: setting
+     * its relations would attach rows to an object this unit of work does
+     * not own.
      *
      * ```ts
      * const latest = await this.posts.query().latest().limit(20).get();
@@ -411,7 +418,7 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
 
             throw new RepositoryDefinitionError(
                 this.repositoryName,
-                `entry ${position} of its defaultWith is not a handle of its own relations. List handles of ` +
+                `entry ${position + 1} of its defaultWith is not a handle of its own relations. List handles of ` +
                 `this.relations, such as this.relations.author, declared above defaultWith.`
             );
         });

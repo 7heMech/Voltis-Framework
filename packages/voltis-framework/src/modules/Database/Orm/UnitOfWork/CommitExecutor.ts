@@ -107,22 +107,25 @@ type CommitStatement =
  *
  * - Inside a transaction on the writes' connection, the writes go in a
  *   flush: a savepoint scope that makes work from outside it wait
- *   rather than refusing it. A failed flush rolls back to its savepoint,
- *   so the transaction stays usable and the staged set intact. A flush
- *   never waits on work outside it — it runs only its own statements,
- *   `toRow()` ran when the commit was planned, the callbacks run after
- *   the transaction commits, and the wait for an earlier commit comes
- *   before the scope opens — so the work it makes wait can never be
- *   what it is waiting for. Keep it that way.
+ *   rather than refusing it. A failed flush leaves the staged set
+ *   intact and rolls back to its savepoint, so the transaction stays
+ *   usable — unless the failure dooms it, as a lost connection, a
+ *   deadlock or a serialisation failure does, and the transaction can
+ *   only roll back. A flush never waits on work outside it — it runs
+ *   only its own statements, `toRow()` ran when the commit was planned,
+ *   the callbacks run after the transaction commits, and the wait for
+ *   an earlier commit comes before the scope opens — so the work it
+ *   makes wait can never be what it is waiting for. Keep it that way.
  * - One statement runs alone: a single statement is atomic.
  * - Two or more run in a transaction of their own, which the
  *   configured `database.transactions.defaultRetries` re-runs from the
  *   same statements.
  *
- * Refused before any SQL: writes for a connection other than the one a
- * surrounding transaction is on (`CommitSpansConnectionsError`), and a
- * commit beside a `beginTransaction()` handle open on the writes'
- * connection in this request (`ManualTransactionOpenError`).
+ * Refused before any SQL: a commit inside a transaction whose writes
+ * belong to a connection with no transaction open on it
+ * (`CommitSpansConnectionsError`), and a commit beside a
+ * `beginTransaction()` handle open on the writes' connection in this
+ * request (`ManualTransactionOpenError`).
  */
 export class CommitExecutor
 {

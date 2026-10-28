@@ -76,9 +76,12 @@ export type TableOptions<Name extends string, Definitions extends ColumnDefiniti
 
         /**
          * The connection the table lives on. The query builder does not
-         * route by it — addressing one stays `db(name)` — but the database
-         * validation rules read it to choose the connection their checks
-         * run on.
+         * route by it — addressing one stays `db(name)` — but the ORM
+         * does: a repository reads and writes the table through it, a
+         * commit writes the table's staged objects through it, and a
+         * staging belongs to the transaction open on it. Omitted, they
+         * use the default connection. The database validation rules read
+         * it too, to choose the connection their checks run on.
          */
         readonly connection?: string;
     }

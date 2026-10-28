@@ -14,9 +14,11 @@ export type TransactionalOptions<ResultType> = TransactionOptions & {
 
     /**
      * Runs once, after the outermost COMMIT, with what `work` returned,
-     * and after any callbacks queued inside `work`. A rolled-back or
-     * retried attempt discards it; a failure follows
-     * `database.transactions.afterCommitHookFailure`.
+     * and after the callbacks queued inside `work` that a commit inside
+     * it took; one no commit took is dropped at the COMMIT, never run.
+     * A rolled-back or retried attempt discards it. A failure follows
+     * the outermost transaction's mode: its `afterCommitHookFailure`
+     * option, else `database.transactions.afterCommitHookFailure`.
      */
     readonly afterCommit?: (result: ResultType) => void | Promise<void>;
 };

@@ -5,14 +5,18 @@ import type { RequestOwnedObjectReason } from "@voltis/modules/Database/Types/Re
 /**
  * An object the ORM handed out — a row or an entity a repository
  * loaded, a row from `make()`, an entity created inside a request —
- * was read or written outside the request that owns it: from another
- * request's scope (`other-request`), typically through a singleton
- * field or a cache the first request put it in; from code no request
- * runs, such as a timer or a listener set at boot (`outside-request`);
- * or after its own request had ended (`request-ended`), from a timer or
- * a promise that outlived it. The object refuses at the property,
- * before any value leaves it, so one request's data never reaches
- * another's response, or any code outside the request.
+ * was used outside the request that owns it: from another request's
+ * scope or its `runOutside()` work (`other-request`), typically through
+ * a singleton field or a cache the first request put it in; from code
+ * no request runs, such as a timer or a listener set at boot
+ * (`outside-request`); or after its own request had ended
+ * (`request-ended`), from a timer or a promise that outlived it. The
+ * object refuses at the property, before any value leaves it; a
+ * repository or unit-of-work call given it refuses it before any SQL,
+ * and assigning it onto another object refuses it too. So its data
+ * does not reach another request through the object — though a class
+ * instance it holds that the ORM neither owns nor copies, such as a
+ * value object, is handed out as it is, being taken as immutable.
  * Names the object's class and table, never a value.
  */
 export class RequestOwnedObjectError extends DatabaseError

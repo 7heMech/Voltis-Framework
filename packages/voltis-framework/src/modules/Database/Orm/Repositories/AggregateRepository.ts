@@ -92,10 +92,15 @@ export abstract class AggregateRepository<
     protected abstract toDomain(row: InferRow<TableType>, parts: PartsType): RootType;
 
     /**
-     * The root's write shape: the table's writable columns, without its
-     * key, which comes from the entity's id. Pure: it runs when the root
-     * is loaded, for its snapshot, and at every commit, to compare with
-     * that snapshot.
+     * The root's write shape: the columns it writes, by the property
+     * names the table declares them under. Over a one-column key the
+     * unit of work writes the entity's assigned id into the key column
+     * itself, whatever the mapping returns there; the type still asks
+     * for the key where the column has no default, and `getId()` gives
+     * it. Over a composite key the mapping returns the key cells. Pure:
+     * it runs when the root is loaded, for its snapshot, at every
+     * commit, to compare with that snapshot, and when the request ends,
+     * wherever the report of changes never staged runs.
      */
     protected abstract toRow(root: RootType): InferInsert<TableType>;
 

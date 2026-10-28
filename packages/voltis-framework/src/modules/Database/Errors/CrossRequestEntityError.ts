@@ -3,15 +3,17 @@ import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/Persiste
 
 /**
  * An object another unit of work of the same request tracks was handed
- * to this one — staged, removed, restored, unstaged, asked for its
- * version, or given to `load()`: an object a command called in-process
- * shares with its caller, which may read it but has a unit of work of
- * its own, or a request's object handed to code outside any request
- * scope. Every tracked object records the unit of work that owns it, so
- * the call is refused instead of writing it through the wrong unit of
- * work, or attaching one's rows to another's object. Another request's
- * object never gets this far: its own `RequestOwnedObjectError` refuses
- * it first.
+ * to this one — staged, removed, hard-deleted, restored, unstaged,
+ * asked for its version, given to `load()`, or met as a part when a
+ * commit is planned: an object a command called in-process shares with
+ * its caller, which may read it but has a unit of work of its own, or a
+ * request's tracked object given to `load()` by work that request runs
+ * outside its frame through `RequestScope.runOutside()`, where no unit
+ * of work is active. Every tracked object records the unit of work that
+ * owns it, so the call is refused instead of writing it through the
+ * wrong unit of work, or attaching one's rows to another's object.
+ * Another request's object never gets this far: its own
+ * `RequestOwnedObjectError` refuses it first.
  */
 export class CrossRequestEntityError extends DatabaseError
 {

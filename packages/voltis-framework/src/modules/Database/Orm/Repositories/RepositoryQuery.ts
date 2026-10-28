@@ -70,10 +70,10 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
     /**
      * Loads these relations onto every row the query hands back, beside
      * any already asked for — each relation once, one batched query per
-     * relation per level, two for a `belongsToMany()`. The rows' type
-     * gains exactly the relations named. A
-     * relation narrowed two different ways is refused with
-     * `QueryBuildError` here, before any SQL.
+     * relation per level, up to two for a `belongsToMany()`, and none
+     * where no row has a key to match. The rows' type gains exactly the
+     * relations named. A relation narrowed two different ways is
+     * refused with `QueryBuildError` here, before any SQL.
      */
     public with<Handles extends readonly RelationHandleFrom<TableType["$alias"]>[]>(
         this: RepositoryQuery<TableType, EntityType, true>,

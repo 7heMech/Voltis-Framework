@@ -56,7 +56,7 @@ export class EntityMethodGuard
 
             if (typeof descriptor.value === "function")
             {
-                Reflect.defineProperty(prototype, key, { ...descriptor, value: EntityMethodGuard.guarded(descriptor.value as ClassMember) });
+                Reflect.defineProperty(prototype, key, { ...descriptor, value: EntityMethodGuard.guarded(descriptor.value as ClassMember, EntityMethodGuard.memberNameOf(key, "")) });
             }
             else if (descriptor.get !== undefined || descriptor.set !== undefined)
             {
@@ -64,12 +64,12 @@ export class EntityMethodGuard
 
                 if (descriptor.get !== undefined)
                 {
-                    guardedDescriptor.get = EntityMethodGuard.guarded(descriptor.get as ClassMember);
+                    guardedDescriptor.get = EntityMethodGuard.guarded(descriptor.get as ClassMember, EntityMethodGuard.memberNameOf(key, "get "));
                 }
 
                 if (descriptor.set !== undefined)
                 {
-                    guardedDescriptor.set = EntityMethodGuard.guarded(descriptor.set as ClassMember);
+                    guardedDescriptor.set = EntityMethodGuard.guarded(descriptor.set as ClassMember, EntityMethodGuard.memberNameOf(key, "set "));
                 }
 
                 Reflect.defineProperty(prototype, key, guardedDescriptor);
@@ -77,8 +77,27 @@ export class EntityMethodGuard
         }
     }
 
-    /** `member`, run only once the object it is called on may be used by the calling code. */
-    private static guarded(member: ClassMember): ClassMember
+    /**
+     * The name a class gives the member it defines under `key`, read off
+     * the key rather than the member, so nothing reads a function's
+     * `name`: the key itself, after `get ` or `set ` for an accessor,
+     * and a symbol key's description in brackets.
+     */
+    private static memberNameOf(key: string | symbol, accessorPrefix: "" | "get " | "set "): string
+    {
+        if (typeof key === "string")
+        {
+            return accessorPrefix + key;
+        }
+
+        return key.description === undefined ? accessorPrefix : `${accessorPrefix}[${key.description}]`;
+    }
+
+    /**
+     * `member`, run only once the object it is called on may be used by
+     * the calling code, named `memberName` with the member's arity.
+     */
+    private static guarded(member: ClassMember, memberName: string): ClassMember
     {
         const guardedMember = function(this: unknown, ...memberArguments: unknown[]): unknown
         {
@@ -90,7 +109,7 @@ export class EntityMethodGuard
             return Reflect.apply(member, this, memberArguments);
         };
 
-        Object.defineProperty(guardedMember, "name", { value: member.name });
+        Object.defineProperty(guardedMember, "name", { value: memberName });
         Object.defineProperty(guardedMember, "length", { value: member.length });
 
         return guardedMember;

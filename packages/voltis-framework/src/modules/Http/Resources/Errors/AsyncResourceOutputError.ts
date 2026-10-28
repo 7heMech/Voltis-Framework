@@ -1,7 +1,8 @@
 import { ResourceError } from "@voltis/modules/Http/Resources/Errors/ResourceError";
 
 /**
- * Thrown when a resource's `toJson()` returns a promise.
+ * Thrown when a resource's `toJson()` returns a promise or another
+ * thenable.
  *
  * A resource shapes values it already holds, and `make()`,
  * `collection()` and `page()` hand back what `toJson()` returned, as it

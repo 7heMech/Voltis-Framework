@@ -1005,7 +1005,11 @@ export class HttpResponse
      * that closes it, and the failure as it was otherwise (a BigInt, a
      * `toJSON()` or getter that threw). A `TypeError` is the only
      * failure a cycle produces, so the locator walks the value only
-     * then, and a value that serialises pays nothing.
+     * then, and a value that serialises pays nothing. The walk re-reads
+     * the value, so this holds for a value that reads the same each
+     * time: one whose getter threw a `TypeError` on the first read only,
+     * and holds a cycle beyond it, is reported as that cycle, with the
+     * getter's error as its cause.
      */
     private static explainSerialisationFailure(data: unknown, serialisationError: unknown): unknown
     {
