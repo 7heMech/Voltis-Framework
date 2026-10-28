@@ -222,7 +222,7 @@ An entity that freezes itself in its constructor passes a unit test, where it is
 
 ## Out-of-band work — `container.runInScope()`
 
-Work that runs outside any request — a script, a scheduled task, a warm-up at boot — has no unit of work: outside a scope, a repository read is untracked and the staging verbs are refused ([The unit of work — outside a request](./unit-of-work.md#outside-a-request-and-after-one)). `container.runInScope(work)` runs the work in a request scope of its own, where repositories, the unit of work and request-scoped services behave as they do in a request. Here the Blog module makes sure its default tags exist when the app boots, through the `TagRepository` from [Upserts](./upserts.md):
+Work that runs outside any request — a script, a scheduled task, a warm-up at boot — has no unit of work: outside a scope, a repository read is untracked and the staging verbs are refused ([The unit of work — outside a request](./unit-of-work.md#outside-a-request-and-after-one)). `container.runInScope(work)` runs the work in a request scope of its own, where repositories, the unit of work and request-scoped services behave as they do in a request. Here the Blog module warms its `PostCache` when the app boots, reading the newest posts through its `PostRepository`:
 
 ```typescript
 // modules/Blog/BlogModule.ts
@@ -231,10 +231,8 @@ import type { ServiceContainer } from 'voltis/container';
 import { Router } from 'voltis/http';
 
 import { PostCache } from '@modules/Blog/Application/Services/PostCache';
-import { TagRepository } from '@modules/Blog/Infrastructure/Persistence/TagRepository';
+import { PostRepository } from '@modules/Blog/Infrastructure/Persistence/PostRepository';
 import { registerBlogRoutes } from '@modules/Blog/Interface/Routes/blog.routes';
-
-const DEFAULT_TAG_NAMES: readonly string[] = ['news', 'releases'];
 
 export class BlogModule extends Module
 {
@@ -249,14 +247,17 @@ export class BlogModule extends Module
         const router = await container.resolve(Router);
         registerBlogRoutes(router);
 
+        const cache = await container.resolve(PostCache);
+
         // Out-of-band work: boot() runs in no request, so it opens a scope of its own.
         await container.runInScope(async (store) =>
         {
-            const tags = await container.resolve(TagRepository, store);
+            const posts = await container.resolve(PostRepository, store);
 
-            for (const name of DEFAULT_TAG_NAMES)
+            for (const post of await posts.query().latest().limit(20).get())
             {
-                await tags.firstOrCreate({ name });
+                // Values, not the row: the row is this scope's own, and refuses every later request.
+                cache.put({ id: post.id, title: post.title, slug: post.slug });
             }
         });
     }
@@ -266,6 +267,7 @@ export class BlogModule extends Module
 - **`work` receives the scope's store.** Resolve services through it, so a request-scoped dependency has one instance for the whole scope. Code that reads the scope itself — repositories, the unit of work, request-scoped facades — needs nothing passed.
 - **The scope ends when `work` settles.** It ends `completed` when `work` returns, and the request-end report runs as at the end of a request; it ends `failed` with reason `threw` when `work` throws, the report stays silent, and the error propagates unchanged. `runInScope()` resolves to what `work` returns. How a scope's end is handed to the code listening for it is on [The request lifecycle](../../architecture/request-lifecycle.md).
 - **Return values, not objects.** The objects `work` reads belong to its scope, which has ended by the time `runInScope()` returns: one returned or kept is refused with `request-ended`. Return what you need as values, a `copyOf()` copy or a DTO.
+- **Boot work runs in every process that boots the app** — the server, and every command that boots it — so a warm-up like this one reads and never writes, and a read that fails fails the boot.
 
 ### Called from inside a request
 

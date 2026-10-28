@@ -19,7 +19,7 @@ These are the bases for *your* exceptions. They are not the Domain module's own 
 
 Domain and application exceptions are plain TypeScript classes that extend `DomainException` or `AppException`. They describe *what went wrong in business terms* — not how to express it over HTTP. The decision of which HTTP status code to use, what JSON shape to return, and how to log the error all happen at the `Interface/` layer, written by you in a `ControllerExceptionHandler` or `HttpExceptionHandler`.
 
-This keeps your domain logic portable, testable, and free of framework coupling. A domain service that throws `InsufficientStockException` is just as valid behind a CLI command as behind an HTTP controller — it never needs to know which channel it's running in.
+This keeps your domain logic portable, testable, and free of framework coupling. Domain code that throws `InsufficientStockException` is just as valid behind a CLI command as behind an HTTP controller — it never needs to know which channel it's running in.
 
 ---
 
@@ -28,67 +28,76 @@ This keeps your domain logic portable, testable, and free of framework coupling.
 A domain exception signals a business rule violation. Extend `DomainException` from `voltis/exceptions`:
 
 ```
-modules/Shop/
+modules/Catalogue/
   Domain/
     Exceptions/
       InsufficientStockException.ts
 ```
 
 ```typescript
-// modules/Shop/Domain/Exceptions/InsufficientStockException.ts
-
+// modules/Catalogue/Domain/Exceptions/InsufficientStockException.ts
 import { DomainException } from 'voltis/exceptions';
 
+// More of a SKU was asked for than is in stock.
 export class InsufficientStockException extends DomainException
 {
-    public readonly productId: string;
+    public readonly sku: string;
     public readonly requested: number;
     public readonly available: number;
 
-    public constructor(
-        productId: string,
-        requested: number,
-        available: number,
-        options?: { cause?: unknown }
-    )
+    public constructor(sku: string, requested: number, available: number, options?: { cause?: unknown })
     {
-        super(
-            `Product '${productId}' has only ${available} unit(s) in stock; ${requested} requested.`,
-            options
-        );
-        this.name = "InsufficientStockException";
-        this.productId = productId;
+        super(`Only ${available} of '${sku}' is in stock; ${requested} requested.`, options);
+        this.name = 'InsufficientStockException';
+        this.sku = sku;
         this.requested = requested;
         this.available = available;
     }
 }
 ```
 
-Throw it from your domain logic — an entity guarding its own rule, or a domain service working on the objects it is given. No `voltis/http` import anywhere in the domain layer:
+Throw it from your domain logic — an entity guarding its own rule, or a domain service working on the objects it is given. Here the `StockItem` aggregate refuses to reserve more than it holds, with no `voltis/http` import anywhere in the domain layer:
 
 ```typescript
-// modules/Shop/Domain/Services/StockAllocationService.ts
+// modules/Catalogue/Domain/Entities/StockItem.ts
+import { Identity } from 'voltis/domain';
 
-import type { Stock } from '@modules/Shop/Domain/Entities/Stock';
-import { InsufficientStockException } from '@modules/Shop/Domain/Exceptions/InsufficientStockException';
+import { AggregateRoot } from '@shared/Domain/AggregateRoot';
+import { InsufficientStockException } from '@modules/Catalogue/Domain/Exceptions/InsufficientStockException';
 
-export class StockAllocationService
+// The stock of one SKU, keyed by the SKU itself.
+export class StockItem extends AggregateRoot<string>
 {
-    public allocate(stock: Stock, quantity: number): void
+    private constructor(identity: Identity<string>, private available: number)
     {
-        if (stock.available() < quantity)
+        super(identity);
+    }
+
+    public static reconstitute(sku: string, available: number): StockItem
+    {
+        return new StockItem(Identity.of(sku), available);
+    }
+
+    public reserve(quantity: number): void
+    {
+        if (quantity > this.available)
         {
-            throw new InsufficientStockException(stock.productId(), quantity, stock.available());
+            throw new InsufficientStockException(this.getId(), quantity, this.available);
         }
 
-        stock.reserve(quantity);
+        this.available -= quantity;
+    }
+
+    public getAvailable(): number
+    {
+        return this.available;
     }
 }
 ```
 
-The domain service has no idea this exception will eventually become a `422 Unprocessable Entity`. That mapping is someone else's job — the interface layer.
+The aggregate has no idea this exception will eventually become a `422 Unprocessable Entity`. That mapping is someone else's job — the interface layer.
 
-It holds no repository either. The domain layer never imports a repository or its contract: the application layer loads the `Stock` through its module's repository contract, hands it to the domain service, and stages and commits the result ([The domain model](./domain-model.md), [Module structure](../architecture/module-structure.md)).
+Nor does it hold a repository. The domain layer never imports a repository or its contract: the application layer loads the `StockItem` through its module's repository contract, calls `reserve()` and stages it — the `Catalogue` module's `StockReservations` service does exactly that, and leaves the commit to its caller ([Aggregate repositories — one aggregate per transaction](../database/orm/aggregate-repositories.md#one-aggregate-per-transaction), [Module structure](../architecture/module-structure.md)).
 
 ---
 
@@ -97,29 +106,31 @@ It holds no repository either. The domain layer never imports a repository or it
 Application exceptions signal coordination failures at the application layer. Extend `AppException` from `voltis/exceptions`:
 
 ```
-modules/Shop/
+modules/Catalogue/
   Application/
     Exceptions/
-      OrderAlreadyProcessedException.ts
+      UnknownSkuException.ts
 ```
 
 ```typescript
-// modules/Shop/Application/Exceptions/OrderAlreadyProcessedException.ts
-
+// modules/Catalogue/Application/Exceptions/UnknownSkuException.ts
 import { AppException } from 'voltis/exceptions';
 
-export class OrderAlreadyProcessedException extends AppException
+// A request named a SKU the catalogue holds no stock for.
+export class UnknownSkuException extends AppException
 {
-    public readonly orderId: string;
+    public readonly sku: string;
 
-    public constructor(orderId: string, options?: { cause?: unknown })
+    public constructor(sku: string, options?: { cause?: unknown })
     {
-        super(`Order '${orderId}' has already been processed and cannot be modified.`, options);
-        this.name = "OrderAlreadyProcessedException";
-        this.orderId = orderId;
+        super(`The catalogue holds no stock for '${sku}'.`, options);
+        this.name = 'UnknownSkuException';
+        this.sku = sku;
     }
 }
 ```
+
+`StockReservations` throws it for a SKU with no stock row. A request that names something that does not exist is an application outcome, not a broken business rule, so its exception is an `AppException`.
 
 ### Wrapping lower-level errors with cause
 
@@ -128,16 +139,16 @@ When application code catches a lower-level failure — an adapter for an outsid
 ```typescript
 // Illustrative — a handler over a WarehouseInterface contract, whose adapter
 // calls an outside service; WarehouseUnavailableException is an AppException
-// built like OrderAlreadyProcessedException above.
-public async handle(action: ReserveStockAction): Promise<void>
+// built like UnknownSkuException above.
+public async handle(action: SyncStockAction): Promise<void>
 {
     try
     {
-        await this.warehouse.reserve(action.productId, action.quantity);
+        await this.warehouse.syncCount(action.sku);
     }
     catch (warehouseError)
     {
-        throw new WarehouseUnavailableException(action.productId, { cause: warehouseError });
+        throw new WarehouseUnavailableException(action.sku, { cause: warehouseError });
     }
 }
 ```
@@ -157,19 +168,18 @@ Two choices:
 A `ControllerExceptionHandler` intercepts exceptions for a specific controller. Specific exception types are matched with `instanceof`, and the handler decides the HTTP status, response shape, and log level:
 
 ```typescript
-// modules/Shop/Interface/Controllers/Exceptions/ShopControllerExceptionHandler.ts
-
+// modules/Catalogue/Interface/Controllers/Exceptions/StockControllerExceptionHandler.ts
 import type { Context, HttpResponse } from 'voltis/http';
 import { ControllerExceptionHandler, ExceptionReport } from 'voltis/http';
-import { InsufficientStockException } from '@modules/Shop/Domain/Exceptions/InsufficientStockException';
-import { OrderAlreadyProcessedException } from '@modules/Shop/Application/Exceptions/OrderAlreadyProcessedException';
+import { UnknownSkuException } from '@modules/Catalogue/Application/Exceptions/UnknownSkuException';
+import { InsufficientStockException } from '@modules/Catalogue/Domain/Exceptions/InsufficientStockException';
 
-export class ShopControllerExceptionHandler extends ControllerExceptionHandler
+export class StockControllerExceptionHandler extends ControllerExceptionHandler
 {
     public override report(error: unknown, _context: Context): ExceptionReport
     {
         return ExceptionReport.warn(
-            error instanceof Error ? error.message : "Shop domain error.",
+            error instanceof Error ? error.message : 'Catalogue error.',
             { error: error instanceof Error ? error.message : String(error) }
         );
     }
@@ -180,24 +190,24 @@ export class ShopControllerExceptionHandler extends ControllerExceptionHandler
         {
             return context.response.json(
                 {
-                    code: "insufficient_stock",
+                    code: 'insufficient_stock',
                     message: error.message,
-                    productId: error.productId,
+                    sku: error.sku,
                     available: error.available,
                 },
                 422
             );
         }
 
-        if (error instanceof OrderAlreadyProcessedException)
+        if (error instanceof UnknownSkuException)
         {
             return context.response.json(
                 {
-                    code: "order_already_processed",
+                    code: 'unknown_sku',
                     message: error.message,
-                    orderId: error.orderId,
+                    sku: error.sku,
                 },
-                409
+                404
             );
         }
 
@@ -210,9 +220,9 @@ export class ShopControllerExceptionHandler extends ControllerExceptionHandler
 Attach it to the controller:
 
 ```typescript
-export class ShopControllerDefinition extends Controller
+export class StockControllerDefinition extends Controller
 {
-    protected static override exceptionHandler = ShopControllerExceptionHandler;
+    protected static override exceptionHandler = StockControllerExceptionHandler;
 
     // ...
 }
@@ -225,13 +235,13 @@ Declare an `HttpExceptionHandler` on `bootstrap/HttpKernel.ts` for mappings that
 ```typescript
 import type { ExceptionHandlerMapping } from 'voltis/http';
 import { HttpKernelDefinition } from 'voltis/http';
-import { InsufficientStockException } from '@modules/Shop/Domain/Exceptions/InsufficientStockException';
-import { ShopDomainExceptionHandler } from '@modules/Shop/Interface/Exceptions/ShopDomainExceptionHandler';
+import { InsufficientStockException } from '@modules/Catalogue/Domain/Exceptions/InsufficientStockException';
+import { CatalogueExceptionHandler } from '@modules/Catalogue/Interface/Exceptions/CatalogueExceptionHandler';
 
 export class HttpKernel extends HttpKernelDefinition
 {
     protected override readonly exceptionHandlers: readonly ExceptionHandlerMapping[] = [
-        { exceptions: [InsufficientStockException], handler: ShopDomainExceptionHandler },
+        { exceptions: [InsufficientStockException], handler: CatalogueExceptionHandler },
     ];
 }
 ```
@@ -285,8 +295,8 @@ Specific handlers and the catch-all work together cleanly. The closest registere
 import type { ExceptionHandlerMapping } from 'voltis/http';
 import { HttpKernelDefinition } from 'voltis/http';
 import { AppException, DomainException } from 'voltis/exceptions';
-import { InsufficientStockException } from '@modules/Shop/Domain/Exceptions/InsufficientStockException';
-import { ShopDomainExceptionHandler } from '@modules/Shop/Interface/Exceptions/ShopDomainExceptionHandler';
+import { InsufficientStockException } from '@modules/Catalogue/Domain/Exceptions/InsufficientStockException';
+import { CatalogueExceptionHandler } from '@modules/Catalogue/Interface/Exceptions/CatalogueExceptionHandler';
 import { DomainExceptionAuditHandler } from '@shared/Interface/Exceptions/DomainExceptionAuditHandler';
 
 export class HttpKernel extends HttpKernelDefinition
@@ -295,7 +305,7 @@ export class HttpKernel extends HttpKernelDefinition
         // Specific — shapes the response for a known exception.
         // Wins over the DomainException catch-all below when
         // InsufficientStockException is thrown.
-        { exceptions: [InsufficientStockException], handler: ShopDomainExceptionHandler },
+        { exceptions: [InsufficientStockException], handler: CatalogueExceptionHandler },
 
         // Catch-all — sees every DomainException that no specific handler claimed.
         // New domain exceptions added in future modules flow here automatically.
@@ -311,8 +321,8 @@ What happens for each exception type:
 
 | Thrown exception | Extends | Handler used | Why |
 |---|---|---|---|
-| `InsufficientStockException` | `DomainException` | `ShopDomainExceptionHandler` | Specific match wins — closer ancestor |
-| `OrderAlreadyProcessedException` | `AppException` | `AppExceptionAuditHandler` | No specific handler; walks chain to `AppException` catch-all |
+| `InsufficientStockException` | `DomainException` | `CatalogueExceptionHandler` | Specific match wins — closer ancestor |
+| `UnknownSkuException` | `AppException` | `AppExceptionAuditHandler` | No specific handler; walks chain to `AppException` catch-all |
 | `SomeNewDomainException` | `DomainException` | `DomainExceptionAuditHandler` | No specific handler; walks chain to `DomainException` catch-all |
 | Unregistered plain `Error` | `Error` | Framework default (500) | No userland handler matches |
 

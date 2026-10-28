@@ -238,40 +238,7 @@ export class OrderRepository
 }
 ```
 
-The Application layer depends on a contract, not on that class. It extends `AggregateRepositoryContract`, which already declares `find()`, `findOrFail()`, `findMany()`, `stage()`, `remove()` and `unstage()`, so it adds only the module's own finder:
-
-```typescript
-// modules/Orders/Application/Contracts/OrderRepositoryInterface.ts
-import type { AggregateRepositoryContract } from 'voltis/application';
-import type { Order } from '@modules/Orders/Domain/Entities/Order';
-
-// The orders the Application layer changes: the repository's own verbs
-// from AggregateRepositoryContract, and the module's one finder.
-export interface OrderRepositoryInterface extends AggregateRepositoryContract<Order>
-{
-    findForCustomer(customerId: number): Promise<readonly Order[]>;
-}
-```
-
-The module's service provider binds it to the repository:
-
-```typescript
-// modules/Orders/Infrastructure/Providers/OrdersServiceProvider.ts
-import { ServiceProvider } from 'voltis/system';
-import type { ServiceContainer } from 'voltis/container';
-import { OrderRepository } from '@modules/Orders/Infrastructure/Persistence/OrderRepository';
-import { OrderSummaryReadModel } from '@modules/Orders/Infrastructure/Persistence/OrderSummaryReadModel';
-
-// The module's composition root: one binding per contract the Application layer depends on.
-export class OrdersServiceProvider extends ServiceProvider
-{
-    public register(container: ServiceContainer): void
-    {
-        container.bind('OrderRepositoryInterface', OrderRepository);
-        container.bind('OrderSummaryReadModelInterface', OrderSummaryReadModel);
-    }
-}
-```
+The Application layer depends on a contract, `OrderRepositoryInterface`, not on that class: it extends `AggregateRepositoryContract`, which declares `find()`, `findOrFail()`, `findMany()`, `stage()`, `remove()` and `unstage()`, so it adds only the module's own `findForCustomer()`, and the module's service provider binds it to the repository ([Aggregate repositories — the contract](./aggregate-repositories.md#the-contract)).
 
 A handler builds the order through its own factory, stages it, commits, and hands back the new id — never the order itself:
 
@@ -313,7 +280,7 @@ insert into "orders" ("id", "customer_id", "status", "created_at", "updated_at")
 insert into "order_lines" ("id", "sku", "quantity", "unit_price", "order_id") values ($1, $2, $3, $4, $5), ($6, $7, $8, $9, $10) returning …
 ```
 
-The customer's order list reads through a read model over the builder instead — `OrderSummaryReadModel`, which the provider binds beside the repository — so nothing is loaded whole or tracked for a screen. [Aggregate repositories](./aggregate-repositories.md) covers the root, the parts, the contract and read models.
+The customer's order list reads through a read model over the builder instead — `OrderSummaryReadModel`, which the service provider binds beside the repository — so nothing is loaded whole or tracked for a screen. [Aggregate repositories](./aggregate-repositories.md) covers the root, the parts, the contract and read models.
 
 ---
 

@@ -52,7 +52,8 @@ The only required override is `schema()`. Everything else is optional.
 ## Using it from a controller
 
 ```typescript
-// Illustrative — CreateEventAction and its CreateEventHandler, whose handle() returns the new event's id, are your own
+// Illustrative — CreateEventAction (a title and a LocalDateTime) and its CreateEventHandler, whose handle() returns the new event's id, are your own
+import { LocalTime } from 'voltis/datetime';
 import { Context, Controller, HttpResponse, HttpStatus, bindController } from 'voltis/http';
 import { CreateEventAction } from '@modules/Calendar/Application/Actions/CreateEvent/CreateEventAction';
 import { CreateEventHandler } from '@modules/Calendar/Application/Actions/CreateEvent/CreateEventHandler';
@@ -74,7 +75,9 @@ export class CalendarControllerDefinition extends Controller
         //     startsAt: LocalDate;
         //     endsAt: LocalDate }
 
-        const eventId = await this.createEvent.handle(new CreateEventAction(data));
+        // The event starts at the beginning of its first day.
+        const date = data.startsAt.atTime(LocalTime.MIDNIGHT);
+        const eventId = await this.createEvent.handle(new CreateEventAction(data.title, date));
 
         return context.response.json({ data: { id: eventId } }, HttpStatus.CREATED);
     }

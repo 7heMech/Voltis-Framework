@@ -497,13 +497,13 @@ export const stockItems = table('stock_items', {
 }, { versionColumn: true });
 ```
 
-`StockItem` is an `AggregateRoot<string>` with no parts, whose `reserve()` refuses more than is available with `InsufficientStockException`. `StockItemRepository` maps it with a `toDomain()` and a `toRow()` that leaves the version out, and `CatalogueServiceProvider` binds it to `StockItemRepositoryInterface`, the contract shown under [The contract](#the-contract). Other modules change stock through `Catalogue`'s application service, which changes and stages the stock items and leaves the commit to its caller:
+`StockItem` is an `AggregateRoot<string>` with no parts, whose `reserve()` refuses more than is available with `InsufficientStockException`, a domain exception; a SKU with no stock row is refused with `UnknownSkuException`, an application one ([Domain and application exceptions](../../core-concepts/domain-exceptions.md)). `StockItemRepository` maps it with a `toDomain()` and a `toRow()` that leaves the version out, and `CatalogueServiceProvider` binds it to `StockItemRepositoryInterface`, the contract shown under [The contract](#the-contract). Other modules change stock through `Catalogue`'s application service, which changes and stages the stock items and leaves the commit to its caller:
 
 ```typescript
 // modules/Catalogue/Application/Services/StockReservations.ts
 import { Service } from '@shared/Application/Services/Service';
 import type { StockItemRepositoryInterface } from '@modules/Catalogue/Application/Contracts/StockItemRepositoryInterface';
-import { InsufficientStockException } from '@modules/Catalogue/Domain/Exceptions/InsufficientStockException';
+import { UnknownSkuException } from '@modules/Catalogue/Application/Exceptions/UnknownSkuException';
 
 /** One SKU and how many of it to reserve. */
 export type StockRequest = {
@@ -528,8 +528,8 @@ export class StockReservations extends Service
 
             if (item === undefined)
             {
-                // a SKU with no stock row has none to reserve
-                throw new InsufficientStockException(request.sku);
+                // the catalogue holds no stock row for this SKU
+                throw new UnknownSkuException(request.sku);
             }
 
             item.reserve(request.quantity);   // refuses more than is available

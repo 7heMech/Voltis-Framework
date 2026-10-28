@@ -59,32 +59,11 @@ bun voltis create:table audit-log --shared --uuid
 
 It is one of the [`create:*` commands](../../console/generators.md), and like the others it runs on the bootless tier, with no config, `.env` or boot.
 
-### Names
+### Names and options
 
-The `name` argument is the table's name, in any casing:
+The `name` argument is the table's name, in any casing: `CalendarEvents` and `calendar-events` both write `CalendarEventsTable.ts`, declaring `'calendar_events'` and exporting `calendarEvents`. `create:repository` and `create:resource` derive the same names from their `--table` option, so what they write imports this declaration ([Generators — the `--table` option](../../console/generators.md#the---table-option)).
 
-- **The file** is `<Name>Table.ts`, with the suffix never doubled: `users` and `UsersTable` both write `UsersTable.ts`.
-- **The table name** is the snake-cased name: `CalendarEvents` and `calendar-events` both declare `'calendar_events'`.
-- **The `const`** is the camelCase name, with a leading acronym lowered as one word: `CalendarEvents` exports `calendarEvents`, and `HTTPLog` exports `httpLog` over `'http_log'`.
-
-`create:repository` and `create:resource` take a `--table` option and derive the same file and `const` names from it, so the repository or resource they write imports the declaration `create:table` wrote ([Generators — the `--table` option](../../console/generators.md#the---table-option)).
-
-A name is refused, with nothing written, when its `const` would be a reserved word — `class`, or `NULL`, which lowers to `null` — or one of the identifiers the generated file imports: `table`, `idPrimaryKey`, `uuidPrimaryKey` and `timestamps`:
-
-```
-Cannot derive a class name from 'class'. 'class' would export the declaration as 'class', which is a reserved word or one of the identifiers the generated file imports. Name the table itself (e.g. 'Classes' or 'ClassRooms').
-```
-
-The bare word `table` is refused before that, because it names only the kind of file, with the guidance every generator gives for that. Every name refusal is an `InvalidGeneratorNameError` — [Generators — a name that cannot become a class](../../console/generators.md#a-name-that-cannot-become-a-class).
-
-### Options
-
-| Option | Effect |
-|---|---|
-| `-m`, `--module` | The target module. Omitted, a single module is targeted automatically; with several, an interactive run asks and a non-interactive run is refused with `Cannot prompt for '--module' while running non-interactively. Provide the value explicitly, or remove --no-interaction / run in a TTY.` |
-| `--shared` | Write to `shared/Infrastructure/Persistence/Schema/` instead of a module's directory. |
-| `--uuid` | Declare `uuidPrimaryKey()` as the key instead of `idPrimaryKey()`. |
-| `--force` | Overwrite an existing file. Without it, an existing file is refused and left untouched: `'<path>' already exists. Pass --force to overwrite it.` |
+Beside the shared `--module` (`-m`) and `--force`, it takes `--shared`, which writes to `shared/Infrastructure/Persistence/Schema/`, and `--uuid`, which declares `uuidPrimaryKey()` as the key in place of `idPrimaryKey()`. The naming rules and the names it refuses — a reserved word, or one of the file's own imports, as the export — are on [Generators](../../console/generators.md#what-each-command-writes), with each refusal's message under [When a generator refuses](../../console/generators.md#when-a-generator-refuses).
 
 ### The generated file
 

@@ -307,7 +307,7 @@ export const databaseConfig: DatabaseConfigShape = {
 With `default: null`:
 
 - Boot succeeds, and the serve startup box shows `Database  not configured`.
-- Any use of `db()`, `DB.*`, an injected `DatabaseConnection`, a repository read or upsert over a table with no `connection` option, a `commit()` that writes what was staged for such a table, or `transactional()` with no `connection` option throws `DatabaseNotConfiguredError` — at the point of use, not at boot. Staging an object for such a table outside a transaction resolves no connection, so the error comes at the `commit()`, not the `stage()`.
+- Any use of `db()`, `DB.*`, an injected `DatabaseConnection`, a repository read or upsert over a table with no `connection` option, a `commit()` that writes what was staged for such a table, or `transactional()` with no `connection` option throws `DatabaseNotConfiguredError` — at the point of use, not at boot. Staging an object for such a table outside a transaction resolves no connection, so the error comes at the `commit()`, not the `stage()` — except through an aggregate repository with parts, whose first use checks that its parts' tables share the root's connection, which resolves the default, so its first `stage()` throws.
 - Named entries may still exist under a `null` default: `db('analytics')` works while the bare `db()` throws. See [Connections](./connections.md).
 
 ---

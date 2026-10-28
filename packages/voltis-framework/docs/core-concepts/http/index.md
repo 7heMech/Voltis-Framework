@@ -137,7 +137,7 @@ For the complete walkthrough — including the per-request DI scope and the thre
 
 ---
 
-## See also
+## Related
 
 - [Routing](../routing.md) — how URLs map to handlers before a request reaches the HTTP layer, and the route-handler return contract.
 - [Middleware](../middleware.md) — the pipeline the `Context` flows through, and the response-return contract that relies on the shared `context.response`.

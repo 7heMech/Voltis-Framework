@@ -10,7 +10,7 @@ public static readonly signature = defineSignature('email:send')
     .argument('channel', { default: 'smtp' })
     .array('attachments', { optional: true })
     .option('queue', { shortcut: 'Q', default: 'transactional' })
-    .option('tag', { array: true })
+    .option('tag', { array: true, optional: true })
     .flag('force', { shortcut: 'f' });
 ```
 
@@ -39,7 +39,8 @@ Named values, accepted anywhere in argv:
 .option('queue')                                   // --queue <value>, may be absent
 .option('queue', { default: 'transactional' })     // absent → the default
 .option('queue', { optional: false })              // must be passed
-.option('tag', { array: true })                    // repeatable: --tag a --tag b
+.option('tag', { array: true })                    // repeatable: --tag a --tag b, at least once
+.option('tag', { array: true, optional: true })    // repeatable, may be absent → []
 .flag('force')                                     // boolean: present → true
 ```
 
@@ -57,7 +58,7 @@ A smushed short option (`-Qredis`) is always a parse error (exit `2`) with a sug
 .option('queue', { shortcut: 'Q' })
 ```
 
-- Exactly **one character**.
+- Exactly **one character**, counted in UTF-16 code units, so an emoji, which takes two, is refused.
 - Must not collide with another shortcut in the same signature, or with a reserved global shortcut (`-h`, `-q`, `-n`, `-v`, `-V`).
 - Scoped per command — two different commands may both use `-f`.
 

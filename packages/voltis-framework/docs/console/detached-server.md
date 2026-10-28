@@ -54,7 +54,7 @@ bun voltis server:start --entry custom/entry.ts  # spawns any entry, resolved ag
 
 ### A boot failure never detaches
 
-`server:start` is all-or-nothing: **exit `0` means a serving instance; exit `1` means nothing is left running.** If the child dies during boot — a config error, a failed env validation — the command surfaces the child's fatal output in *your* terminal and cleans up:
+`server:start` is all-or-nothing: **exit `0` means a serving instance; exit `1` means nothing is left running** — unless the command reports a timed-out child it could not confirm terminated, and says to check for a survivor. If the child dies during boot — a config error, a failed env validation — the command surfaces the child's fatal output in *your* terminal and cleans up:
 
 ```
 Starting detached server from 'main.ts'...
@@ -95,7 +95,7 @@ Read-only, and scriptable by exit code: `0` means serving, non-zero means not.
 
 The counters come from the status snapshot the server refreshes every 30 seconds, so they can be up to one heartbeat stale; the HTTP probe is always live. A heartbeat much older than that gets its own warning — the process is alive but may be wedged.
 
-**Stopped cleanly** — `Server is not running.`, exit `1`. A graceful shutdown removes its instance files on the way out, so no files means a deliberate stop.
+**Stopped cleanly** — `Server is not running.`, exit `1`. A graceful shutdown removes its instance files when its HTTP drain ends, its first step, so no files means a shutdown got at least that far; a process forced down after the drain leaves none either.
 
 **Exited uncleanly** — the state that makes crashes visible. The pid file is present but its process is dead; since a graceful stop would have cleaned up, the last instance crashed or was force-killed:
 
@@ -115,7 +115,7 @@ Clean up the stale files with
   bun voltis server:stop
 ```
 
-The forensics come free from the final heartbeat snapshot. The wording is deliberately honest — "crashed **or was force-killed**" — because a `kill -9`, a double-Ctrl+C force exit, and a genuine crash all leave identical evidence. `server:status` never mutates the files; sweeping them is `server:stop`'s job.
+The forensics come free from the final heartbeat snapshot. The wording is deliberately honest — "crashed **or was force-killed**" — because a `kill -9`, a double-Ctrl+C force exit, and a genuine crash before the shutdown's drain has finished all leave identical evidence. `server:status` never mutates the files; sweeping them is `server:stop`'s job.
 
 ## `server:stop`
 
@@ -132,7 +132,7 @@ Server stopped — pid 43210, 151ms.
 
 ## `server:restart`
 
-`server:stop` then `server:start` as one coherent narrative, with the same `--entry` / `--dist` / `--timeout` options passing through. Not running yet? It says so and starts fresh. Entry flags validate **before** the stop half, so contradictory input can never stop a healthy server and then refuse to start again — and a stop that cannot guarantee the old instance is gone aborts the restart rather than colliding with the single-instance guard.
+`server:stop` then `server:start` as one coherent narrative, with the same `--entry` / `--dist` / `--timeout` options passing through. Not running yet? It says so and starts fresh. The `--entry` + `--dist` conflict and an invalid `--timeout` are refused **before** the stop half, so that input can never stop a healthy server and then refuse to start again; a missing entry file is caught only by the start half, after the old instance has stopped — and a stop that cannot guarantee the old instance is gone aborts the restart rather than colliding with the single-instance guard.
 
 ## The instance files
 
@@ -140,10 +140,10 @@ Both live under the app's `storage/framework/` and exist only while an instance 
 
 | File | Contents | Written | Removed |
 |---|---|---|---|
-| `server.pid` | The instance's pid, plain text — `kill $(cat server.pid)` works | After a successful bind | On settled shutdown |
-| `server.status.json` | pid, started-at, heartbeat timestamp, bound host/port/url, app name and environment, requests served, active requests, the resolved shutdown budget, the entry, the log file paths | After a successful bind, refreshed every 30s | On settled shutdown |
+| `server.pid` | The instance's pid, plain text — `kill $(cat server.pid)` works | After a successful bind | When the HTTP server stops, at the end of the shutdown's drain step |
+| `server.status.json` | pid, started-at, heartbeat timestamp, bound host/port/url, app name and environment, requests served, active requests, the resolved shutdown budget, the entry, the log file paths | After a successful bind, refreshed every 30s | When the HTTP server stops, at the end of the shutdown's drain step |
 
-The first status write doubles as `server:start`'s readiness signal — it only happens after the listener has genuinely bound. Both files are written by the *server process itself*, whichever way it was started; the commands only ever read them (and sweep them when stale). Force exits and `SIGKILL` leave the files behind by design — that leftover is exactly what `server:status` reads as the unclean-exit state, and stale detection reclaims it on the next start.
+The first status write doubles as `server:start`'s readiness signal — it only happens after the listener has genuinely bound. Both files are written by the *server process itself*, whichever way it was started; the commands only ever read them (and sweep them when stale). A force exit, a `SIGKILL` or a crash before the drain completes leaves the files behind by design — that leftover is exactly what `server:status` reads as the unclean-exit state, and stale detection reclaims it on the next start.
 
 ## The single-instance guard
 
@@ -165,7 +165,7 @@ A detached child's terminal is nobody's terminal, so its output model changes de
 
 - **Structured logs are unaffected** — everything flows to your configured file transports (`storage/logs/app.log` and friends) exactly as in the foreground. The console log transport is replaced with a null transport for the detached child only; your `config/logging.ts` is untouched.
 - **At least one file-backed transport is required.** A config whose only transports are consoles would leave the detached child logging to nothing at all once the console is suppressed — so the boot fails loudly instead, and `server:start` surfaces the error (with the fix spelled out) in your terminal and exits `1`. A detached server with nowhere to log is a misconfiguration, not a mode; add a `file` or `rotating-file` transport, or serve in the foreground.
-- **`storage/logs/server-console.log` is the safety net**, not a log file. The child's raw stdout/stderr are redirected there to catch the output that *cannot* go through the logger: fatal boot errors that strike before file logging is configured, and the few deliberately-raw lines the shutdown sequence writes after the logger has closed. On a healthy run it stays empty — content in it is always worth reading, and it is what `server:start` tails into your terminal when a boot fails. It is append-only and never rotated.
+- **`storage/logs/server-console.log` is the safety net**, not a log file. The child's raw stdout/stderr are redirected there to catch the output that *cannot* go through the logger: fatal boot errors that strike before file logging is configured, and the few deliberately-raw lines the shutdown sequence writes after the logger has closed. It stays empty while a healthy instance runs, and each graceful stop appends the shutdown's progress lines — anything else in it is always worth reading, and it is what `server:start` tails into your terminal when a boot fails. It is append-only and never rotated.
 
 Nothing else changes: the graceful-shutdown machinery, the request pipeline, and every config setting behave identically to a foreground `serve`.
 
@@ -173,7 +173,7 @@ Nothing else changes: the graceful-shutdown machinery, the request pipeline, and
 
 | Command | `0` | `1` | `2` |
 |---|---|---|---|
-| `server:start` | Serving instance confirmed | Refused (already running), boot failed, or readiness timed out — nothing left running | Invalid input (`--entry` + `--dist`) |
+| `server:start` | Serving instance confirmed | Refused (already running), boot failed, or readiness timed out — nothing left running, unless it reports a child it could not confirm terminated | Invalid input (`--entry` + `--dist`) |
 | `server:status` | Running | Not running (cleanly stopped or unclean exit) | — |
 | `server:stop` | Stopped, or was not running | Could not stop (survived signals, or identity uncorroborated) | Invalid `--timeout` |
 | `server:restart` | Stopped (if needed) and started | Either half failed | Invalid input |

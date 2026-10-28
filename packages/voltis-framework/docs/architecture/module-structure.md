@@ -204,7 +204,7 @@ An aggregate — its root, the entities it owns, and its repository — belongs 
 
 - **What `shared/` holds instead.** The base classes every module's classes extend — `shared/Domain/AggregateRoot.ts` is the class a root extends, not an aggregate — app-wide wiring such as middleware, the tables no single module owns, and thin contracts several modules depend on ([App-wide contracts](#app-wide-contracts)).
 - **A shared table is still fine.** A table no single module owns is declared in `shared/Infrastructure/Persistence/Schema/`, and a table repository in `shared/Infrastructure/Persistence/` reads and writes its rows: `bun voltis create:repository AuditLog --shared --table=audit-log`. A table one module owns is declared once, in that module; another module that needs it imports that declaration, as `OrdersTable.ts` imports Accounts' `users` for its foreign key.
-- **`--aggregate` refuses `--shared`.** `bun voltis create:repository Order --aggregate --shared` is refused with `CommandFailedError` before anything is written, since the shared tree holds no aggregate root for the repository to map ([Generators — When a generator refuses](../console/generators.md#when-a-generator-refuses)).
+- **`--aggregate` refuses `--shared`**, since the shared tree holds no aggregate root for the repository to map ([Generators — When a generator refuses](../console/generators.md#when-a-generator-refuses)).
 
 ---
 

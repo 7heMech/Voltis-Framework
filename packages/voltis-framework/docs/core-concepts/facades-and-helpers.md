@@ -66,7 +66,7 @@ The generated file is a slot-backed abstract class with a TODO service alias. Tw
 // Illustrative — modules/Billing/Interface/Facades/Cart.ts after wiring
 // up a userland CartService with a total() method.
 import { GlobalServiceSlot, Lifetime } from 'voltis/container';
-import { CartService } from '@modules/Billing/Domain/Services/CartService';
+import { CartService } from '@modules/Billing/Application/Services/CartService';
 
 export abstract class Cart
 {
@@ -196,7 +196,7 @@ Some services are honestly **per-request**: the current visit, and the signed-in
 bun voltis create:facade Visit -m Calendar --request-scoped --helper
 ```
 
-The generated file differs from the singleton family in these visible ways. Fully wired — this is the example-app's `Visit` facade over a per-request `CalendarVisit` service — it looks like this:
+The generated file differs from the singleton family in these visible ways. Fully wired, it looks like this — modelled on the example-app's `Visit` facade over a per-request `CalendarVisit` service:
 
 ```ts
 // Illustrative — modules/Calendar/Interface/Facades/Visit.ts after wiring
@@ -316,16 +316,7 @@ Pick the channel by who is opening the frame: **`OUT_OF_BAND`** for real work ou
 
 ### How a scope ended — `ScopeOutcome`
 
-Disposing a store tells its disposal listeners how the scope ended, as a `ScopeOutcome` (a type exported from `voltis/container`): `{ outcome: 'completed' }`, or `{ outcome: 'failed', reason }`. The reason says why, never what was thrown — the exception handler reports that, once:
-
-| Reason | The scope failed because |
-| --- | --- |
-| `threw` | the route handler, a command or `runInScope()` work threw, or a middleware's throw reached the kernel — whatever then answered the throw. A throw that is a request's own abort unwinding records `disconnected` or `shutdown` instead. A middleware's own throw that an outer middleware catches around `next()` and answers records nothing, so the request ends `completed` ([Request lifecycle — How a scope ends](../architecture/request-lifecycle.md#how-a-scope-ends--scopeoutcome)) |
-| `producer-failed` | a streamed response's producer failed after the headers were sent |
-| `disconnected` | the client went away before the response completed |
-| `shutdown` | a graceful shutdown cut the request off |
-
-The unit of work reads it to stay silent about a scope that failed. Where each kernel disposes its store, and what that means for middleware, is on [Request lifecycle](../architecture/request-lifecycle.md).
+Disposing a store tells its disposal listeners how the scope ended, as a `ScopeOutcome` (a type exported from `voltis/container`): completed, or failed with a reason that says why, never what was thrown. The unit of work reads it to stay silent about a scope that failed. The reasons, and where each kernel disposes its store, are on [Request lifecycle — How a scope ends](../architecture/request-lifecycle.md#how-a-scope-ends--scopeoutcome).
 
 ### The frame API
 

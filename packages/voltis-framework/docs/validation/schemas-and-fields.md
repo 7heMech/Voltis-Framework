@@ -621,9 +621,9 @@ You can declare a field of either type — `checkType()` does a basic shape chec
 
 ---
 
-## What's next
+## Related
 
-- **[Rules reference](./rules.md)** — every rule on every field type, including default messages and async-or-not.
-- **[Database rules](./database-rules.md)** — `.unique()` and `.exists()` on string and number fields, checked against a table column.
-- **[Cross-field constraints](./cross-field.md)** — `v.ref(...)`, `.when(...)`, and `.refine(...)`.
-- **[Messages and errors](./messages-and-errors.md)** — customising failure messages, the `ErrorBag`, and bail mechanics.
+- [Rules reference](./rules.md) — every rule on every field type, including default messages and async-or-not.
+- [Database rules](./database-rules.md) — `.unique()` and `.exists()` on string and number fields, checked against a table column.
+- [Cross-field constraints](./cross-field.md) — `v.ref(...)`, `.when(...)`, and `.refine(...)`.
+- [Messages and errors](./messages-and-errors.md) — customising failure messages, the `ErrorBag`, and bail mechanics.

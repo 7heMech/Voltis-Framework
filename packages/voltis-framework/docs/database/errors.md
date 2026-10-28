@@ -121,12 +121,14 @@ These fire at the point of *use*, when code reaches for a connection the config 
 |---|---|
 | `code` | `"database-not-configured"` |
 | Fields | — |
-| Fires when | `database.default` is `null` and something used the default surface — `db()`, a `DB.*` verb, resolving `DatabaseConnection` from the container, a repository read or upsert over a table with no `connection` option, a `commit()` that writes what was staged for such a table, or `transactional()` with no `connection` option. Staging an object for such a table outside a transaction resolves no connection, so the `stage()` passes and the `commit()` throws. |
+| Fires when | `database.default` is `null` and something used the default surface — `db()`, a `DB.*` verb, resolving `DatabaseConnection` from the container, a repository read or upsert over a table with no `connection` option, a `commit()` that writes what was staged for such a table, or `transactional()` with no `connection` option. Staging an object for such a table outside a transaction resolves no connection, so the `stage()` passes and the `commit()` throws — except through an aggregate repository with parts, whose first use checks that its parts' tables share the root's connection, which resolves the default, so its first `stage()` throws. |
 
 ```
 No database is configured: 'database.default' is null. Point 'database.default'
 at one of the entries in 'database.connections' (config/database.ts) before
-using db(), DB, or an injected DatabaseConnection.
+using the default connection: db(), DB, an injected DatabaseConnection, or a
+repository, commit() or transactional() over a table or call with no
+'connection' option.
 ```
 
 **Resolution:** either the app genuinely has no default database — then make the caller name a connection: `db('name')` for a query, the `connection` option on a table that lives on another database (its repositories read and its commits write there), and the `connection` option of `transactional()` — or `default` should name one of your entries.

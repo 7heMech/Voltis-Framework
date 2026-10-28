@@ -137,19 +137,23 @@ A typed-ref API (where `v.ref('password')` knows it points to a `string` field f
 
 `.when()` applies different rules to a field based on another field's value. The chain method takes a dependency path and a spec with `is` / `then` / `otherwise`.
 
+A branch that changes whether the field is required — `optional()` on a required field, `required()` on an optional one — changes the field's type, which `.when()`'s types do not follow yet, so that branch's result is cast with `as never`. The field validates as the branch returns it; typed conditional optionality is *Not yet implemented* ([Type inference and `.when()`](#type-inference-and-when)). A branch that only adds rules needs no cast:
+
 ```typescript
 import { v } from 'voltis/validation';
 
 const schema = v.schema({
     accountType: v.enum(['personal', 'business'] as const),
+    // Required for a business account, optional otherwise.
     companyName: v.string().when('accountType', {
         is: 'business',
-        then: function(field) { return field.required().max(255); },
-        otherwise: function(field) { return field.optional(); },
+        then: function(field) { return field.max(255); },
+        otherwise: function(field) { return field.optional() as never; },
     }),
-    vatNumber: v.string().when('accountType', {
+    // Optional unless the account is a business one.
+    vatNumber: v.string().optional().when('accountType', {
         is: function(value) { return value === 'business'; },
-        then: function(field) { return field.required().matches(/^[A-Z]{2}[0-9]+$/); },
+        then: function(field) { return field.required().matches(/^[A-Z]{2}[0-9]+$/) as never; },
     }),
 });
 ```
@@ -187,9 +191,9 @@ v.string().min(2).when('accountType', {
 
 ### Type inference and `.when()`
 
-In this release `.when(...)` does NOT change the inferred output type. The field's TypeScript shape is fixed at chain time; the conditional behaviour only affects runtime rule selection. If you need a field that's typed as optional only when another field has a specific value, declare it as `.optional()` on the type level and use `.when()` for the runtime gate.
+In this release `.when(...)` does NOT change the inferred output type. The field's TypeScript shape is fixed at chain time; the conditional behaviour only affects runtime rule selection. If you need a field that's typed as optional only when another field has a specific value, declare it as `.optional()` on the type level and use `.when()` for the runtime gate, casting the branch that calls `required()` as shown above.
 
-Tighter type narrowing for conditional fields is on the roadmap.
+Tighter type narrowing for conditional fields, and branches typed to change a field's optionality, are *Not yet implemented*.
 
 ---
 
@@ -334,3 +338,12 @@ The wildcard convention applies to:
 - Schema-local messages passed to `v.schema(shape, messages, attributes)`
 
 The framework checks exact-path matches first, then walks any wildcard keys for the first match. See [Messages and errors](./messages-and-errors.md#wildcard-matching) for the full lookup order.
+
+---
+
+## Related
+
+- [Schemas and fields](./schemas-and-fields.md) — the field types `v.ref()`, `.when()` and `.refine()` attach to.
+- [Rules reference](./rules.md) — every rule, the comparison rules that take a `v.ref()` among them.
+- [Messages and errors](./messages-and-errors.md) — custom messages, the `:reference` placeholder and the wildcard lookup order.
+- [Form requests](./form-requests.md) — declaring a schema with cross-field rules on a request class.

@@ -438,3 +438,12 @@ public override messages(): Record<string, string>
 ```
 
 This approach gives you full control today without forcing a layer on apps that don't need one. When the first-party layer lands, this pattern will keep working as the manual escape hatch.
+
+---
+
+## Related
+
+- [Rules reference](./rules.md) — each rule's default message and its placeholders.
+- [Cross-field constraints](./cross-field.md) — the `:reference` placeholder, and refinements that report at a field.
+- [Form requests](./form-requests.md) — `messages()` and `attributes()` on a request class.
+- [Schemas and fields](./schemas-and-fields.md) — the fields whose failures the messages describe.

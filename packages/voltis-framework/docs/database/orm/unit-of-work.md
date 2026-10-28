@@ -441,7 +441,7 @@ A commit that deletes an object's row — `hardDelete()`, `remove()` on a table 
 - **On a table whose key the database generates**, that key cannot be inserted again, so staging the object — `stage()`, `remove()`, `hardDelete()` or `restore()`, at the call or when a later commit plans it, or as a part its owner holds again — is refused with [`UntrackedRowError`](../errors.md#untrackedrowerror) (`deleted-by-commit`).
 - **On either kind of key**, `versionOf()`, `expectVersion()` and `persisted()` refuse it the same way: it has no stored columns or version left.
 
-To store a deleted row's values again, create a new object. TODO: a review is planned of whether staging such an object again on an application-assigned key should go on inserting its row again, or be refused as it is on a generated key.
+To store a deleted row's values again, create a new object.
 
 ---
 

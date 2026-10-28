@@ -247,7 +247,7 @@ afterEach(() => {
 });
 ```
 
-This is the framework's own test code. `makeEncryptionManager(overrides?)`, which builds a manager with sensible defaults, is a framework test helper, and `resetGlobalEncryptionManager()` clears the facade's slot. Both live under `@voltis/*`, outside the public API, so an app cannot import either.
+This is the framework's own test code. `makeEncryptionManager(overrides?)`, which builds a manager with sensible defaults, is a framework test helper, and `resetGlobalEncryptionManager()` clears the facade's slot. Both live under `@voltis/*`, outside the public API, so an app cannot import either. A way for an app's own tests to build a manager and reset the facade belongs with the userland testing helpers, which are planned (*Not yet implemented*).
 
 ### `Lockbox.current()`
 
