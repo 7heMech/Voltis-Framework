@@ -28,6 +28,7 @@ HKDF is deterministic — same `APP_KEY` + same `info` always produces the same 
 ## Basic usage
 
 ```typescript
+// Illustrative — assumes userId and sessionData, strings of your own
 import { Lockbox } from 'voltis/encryption';
 
 // Each purpose gets its own derived key
@@ -63,6 +64,7 @@ This pre-flight check fails fast — the manager rejects the call before derivin
 If you're handed a token and don't know which `forPurpose(...)` to apply, use `Lockbox.inspect(token)` to read the purpose without decrypting:
 
 ```typescript
+// Illustrative — assumes token, an encrypted payload
 import { Lockbox } from 'voltis/encryption';
 
 const inspectResult = Lockbox.inspect(token);
@@ -86,6 +88,7 @@ The pattern is mostly useful for tooling — migration scripts, payload inspecto
 The selectors are chainable in either order, immutable in both. Both calls below produce the same payload:
 
 ```typescript
+// Illustrative — assumes value, the plaintext to encrypt
 import { Lockbox, EncryptionAlgorithm } from 'voltis/encryption';
 
 const a = await Lockbox.driver(EncryptionAlgorithm.Aes128Gcm).forPurpose('email').encrypt(value);
@@ -218,37 +221,68 @@ When to escalate to Pattern 2:
 
 Decrypt every payload under the old purpose, re-encrypt it under the new purpose, write it back. Then delete the old read path entirely.
 
+A sweep belongs in a console command, whose `handle()` runs in a request scope of its own. The command below moves a `notes` table shaped like the one on [Key rotation — Re-encryption sweeps](./key-rotation.md#re-encryption-sweeps), but whose tokens were sealed under a `note` purpose, to `note-body`, walking it through its table repository a batch at a time and committing each batch:
+
 ```typescript
-import { Lockbox, KeyNotFoundError, TamperedPayloadError } from 'voltis/encryption';
+// modules/Notes/Interface/Commands/MoveNotePurposeCommand.ts
+import { defineSignature } from 'voltis/console';
+import { Lockbox, TamperedPayloadError } from 'voltis/encryption';
 
-// In a background job iterating the affected data
-for await (const row of rowsWithEncryptedColumn()) {
-    const oldPurposeResult = await Lockbox
-        .forPurpose('email-verify')
-        .tryDecrypt(row.encryptedColumn, { aad: `row:${row.id}` });
+import { NoteRepository } from '@modules/Notes/Infrastructure/Persistence/NoteRepository';
+import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';
 
-    if (!oldPurposeResult.ok) {
-        if (oldPurposeResult.error instanceof TamperedPayloadError) {
-            // Almost certainly already migrated under the new purpose.
-            // Verify and skip.
-            continue;
-        }
-        throw oldPurposeResult.error; // KeyNotFoundError, etc.
+export class MoveNotePurposeCommand extends ConsoleCommand
+{
+    public static readonly signature = defineSignature('notes:move-purpose');
+
+    public static readonly description = "Re-encrypt every note from the 'note' purpose to 'note-body'.";
+
+    public constructor(private readonly notes: NoteRepository)
+    {
+        super();
     }
 
-    row.encryptedColumn = await Lockbox
-        .forPurpose('verify-email')
-        .encrypt(oldPurposeResult.value, { aad: `row:${row.id}` });
+    public async handle(): Promise<number>
+    {
+        await this.notes.query().chunk(500, async (batch) =>
+        {
+            for (const note of batch)
+            {
+                const oldPurposeResult = await Lockbox
+                    .forPurpose('note')
+                    .tryDecrypt(note.encryptedBody, { aad: `row:notes:${note.id}` });
 
-    await row.save();
+                if (oldPurposeResult.ok === false)
+                {
+                    if (oldPurposeResult.error instanceof TamperedPayloadError)
+                    {
+                        // Almost certainly already moved to the new purpose.
+                        continue;
+                    }
+
+                    throw oldPurposeResult.error; // KeyNotFoundError, etc.
+                }
+
+                note.encryptedBody = await Lockbox
+                    .forPurpose('note-body')
+                    .encrypt(oldPurposeResult.value, { aad: `row:notes:${note.id}` });
+
+                this.notes.stage(note);
+            }
+
+            await this.commit(); // writes this batch's moved notes
+        });
+
+        return this.succeed("Every note is under the 'note-body' purpose.");
+    }
 }
 ```
 
-The `tryDecrypt` + `TamperedPayloadError`-skip dance is the safety net: running the sweep twice (or against partially-migrated data) is idempotent, because already-migrated rows fail the old-purpose decrypt cleanly and get skipped.
+The `tryDecrypt` + `TamperedPayloadError`-skip dance is the safety net: running the sweep twice (or against partially-migrated data) is idempotent, because already-migrated rows fail the old-purpose decrypt cleanly and get skipped. Each batch's `commit()` writes the rows it staged, so a sweep that stops part-way keeps the batches it committed; a throw inside the callback ends the walk, and that batch's staged rows are never committed by the sweep. A query-builder `update()` is the alternative when the table has no repository, as on [Key rotation](./key-rotation.md#re-encryption-sweeps).
 
 Use Pattern 2 when:
 - Pattern 1 isn't acceptable (data never expires, compliance demands a clean cutover).
-- You can run a background job over the affected dataset without blocking production.
+- You can run a sweep command over the affected dataset without blocking production.
 - You're prepared to handle partial-sweep failure modes (network blip mid-sweep, process restart) — the `TamperedPayloadError`-skip path makes the sweep restartable, but if your dataset is large enough that "restart from the top" is unacceptable, you'll want resumable cursoring.
 
 ### Why the framework can't do this for you
@@ -288,3 +322,4 @@ This is invisible to userland — the cache only matters if you're writing a str
 - [Key rotation](./key-rotation.md) — how purposes interact with `APP_KEY` rotation.
 - [Wire format](./wire-format.md) — how `purpose` appears in the envelope and what gets bound into the auth tag.
 - [Encrypted columns](../database/query-builder/encrypted-columns.md) — the database module's purpose-minting consumer: the derived `database.column:…` names, the rename hazard, and reading the tokens yourself.
+- [ORM — Working at scale](../database/orm/working-at-scale.md) — a repository's `chunk()`, the walk the Pattern 2 command uses.
