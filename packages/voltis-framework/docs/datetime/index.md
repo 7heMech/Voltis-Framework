@@ -2,7 +2,7 @@
 
 Voltis ships a first-party DateTime module that owns every time and date primitive the framework uses. Every value you touch is a Voltis class with a stable, immutable API designed to align with Java `java.time` and TC39 Temporal — the underlying implementation is an internal detail the public surface never exposes.
 
-The module is the single source of truth for time across the framework: the validation layer's date / time / instant / duration validators, the logger's record timestamp, the (planned) job scheduler's recurrence rules, and any application code that asks "what time is it now?".
+The module is the single source of truth for time across the framework: the validation layer's date / time / instant / duration validators, the logger's record timestamp, the times a commit or a query-builder write stamps on a table declared with the `timestamps` option, a domain event's `occurredAt`, and any application code that asks "what time is it now?". A job scheduler's recurrence rules will read it too: *Not yet implemented*. The exceptions are on [Clock and testing](./clock-and-testing.md): a time the database computes, such as a column default, and the time inside a UUIDv7 key.
 
 ---
 
@@ -83,7 +83,9 @@ Read [The type model](./type-model.md) for the decision rules in full.
 Every reading of the current moment in the framework routes through the bound `Clock`. Production uses `SystemClock` (reads `Date.now()`); tests bind `FrozenClock` or `OffsetClock` and read deterministically.
 
 ```typescript
-import { Clock, Instant } from 'voltis/datetime';
+// Illustrative — assumes myService and token, your own
+import { expect } from 'bun:test';
+import { Clock, Duration, Instant } from 'voltis/datetime';
 
 // Production code, anywhere:
 const tokenIssuedAt = Clock.now();
@@ -108,11 +110,15 @@ Two userland files drive the module's defaults:
 
 ```typescript
 // config/app.ts — declared in env.schema.ts, populated from .env
+import { env } from 'voltis/config';
+
 export const appConfig = {
     timezone: env<string>('APP_TIMEZONE', 'UTC'),    // IANA zone
     locale:   env<string>('APP_LOCALE',   'en-GB'),  // BCP-47 locale for .format()
 };
+```
 
+```typescript
 // config/datetime.ts — DateTime-specific tunables
 import { IsoPrecision, Weekday } from 'voltis/datetime';
 
@@ -153,7 +159,7 @@ The internal implementation is intentionally hidden behind a single adapter seam
 
 ---
 
-## See also
+## Related
 
 - [Validation overview](../validation/index.md) — for the bigger picture of how datetime validators fit into form requests
 - [HTTP headers](../core-concepts/http/headers.md) — `request.tryDateHeader(name)` and the auto-stamped `Date` response header consume the HTTP-date parser

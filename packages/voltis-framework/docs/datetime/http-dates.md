@@ -51,7 +51,9 @@ Instant.fromHttpDate('garbage');
 Use for **peer-supplied input** — any HTTP header that came in from a client. Returns `Result<Instant, InvalidHttpDateError>` so middleware can branch to `400 Bad Request` without an unhandled throw escaping into the framework's default `500` path.
 
 ```typescript
+// Illustrative — assumes headerValue, a header's raw string
 import { Instant } from 'voltis/datetime';
+import { BadRequestException } from 'voltis/http';
 
 const result = Instant.tryFromHttpDate(headerValue);
 
@@ -122,12 +124,16 @@ Instant.fromIso('1994-11-06T08:49:37.999Z').toHttpDate();
 This is the format expected by every HTTP-date header you'll emit:
 
 ```typescript
-// In a controller:
+// Illustrative — PostController's show action, as on Resources
+const id = await context.request.paramAs('id', v.number().integer().positive());
+const post = await this.posts.with(this.posts.relations.author).findOrFail(id);
+
 return context.response
-    .json(post)
-    .setHeader('Last-Modified', post.updatedAt.toHttpDate())
-    .setHeader('Expires',        post.expiresAt.toHttpDate());
+    .json({ data: PostResource.make(post) })
+    .setHeader('Last-Modified', post.updatedAt.toHttpDate());
 ```
+
+`post.updatedAt` is an `Instant`, which the framework stamps from the bound clock on a table declared with the `timestamps` option — [ORM — Timestamps](../database/orm/timestamps.md) says when. The body goes out through a [resource](../core-concepts/http/resources.md), which chooses the fields a client sees, rather than the row itself.
 
 The framework auto-stamps the `Date` response header for you — see [HTTP request headers](../core-concepts/http/headers.md#the-date-response-header-is-auto-stamped). You don't need to set it manually.
 
@@ -138,7 +144,8 @@ The framework auto-stamps the `Date` response header for you — see [HTTP reque
 Parse failures surface as `InvalidHttpDateError`, which extends [`DateTimeError`](./index.md) — so a catch-all userland handler `{ exceptions: [DateTimeError], handler: ... }` matches it automatically via prototype-chain dispatch.
 
 ```typescript
-import { InvalidHttpDateError } from 'voltis/datetime';
+// Illustrative — assumes headerValue, a header's raw string
+import { Instant, InvalidHttpDateError } from 'voltis/datetime';
 
 const result = Instant.tryFromHttpDate(headerValue);
 
@@ -182,10 +189,11 @@ The first reason is the load-bearing one. The strict-validation tests in the par
 
 ---
 
-## See also
+## Related
 
 - [HTTP request headers](../core-concepts/http/headers.md) — `request.tryDateHeader(name)` for reading date headers from incoming requests, and the auto-stamped `Date` response header.
 - [Caching and conditional requests](../core-concepts/http/caching.md) — how `Last-Modified` and `If-Modified-Since` drive `304 Not Modified` via `response.isNotModified()`.
+- [ORM — Timestamps](../database/orm/timestamps.md) — when a commit stamps the `updatedAt` a `Last-Modified` header is built from.
 - [The type model](./type-model.md) — why HTTP-date parsing returns `Instant` (a UTC point on the timeline) rather than `ZonedDateTime` (`GMT` is implicit; there is no calendar context to recover).
 - [Result](../utilities/result.md) — the discipline `tryFromHttpDate` follows.
 - [Exception handling](../core-concepts/exception-handling.md) — `InvalidHttpDateError` extends `DateTimeError`, so a family-level catch-all handler covers it.

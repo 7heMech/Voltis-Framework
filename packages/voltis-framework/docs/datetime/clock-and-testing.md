@@ -1,6 +1,8 @@
 # Clock and testing
 
-The DateTime module has one piece of mutable state: the currently bound `Clock`. Every readable-as-now operation in the framework routes through it — log timestamps, scheduled job firings, `Clock.now()` in your own code, the `now()` helper — so freezing the clock in a test makes every downstream "now" deterministic without touching `Date.now`, `performance.now`, or any process globals.
+The DateTime module has one piece of mutable state: the currently bound `Clock`. The framework's readable-as-now operations route through it — log timestamps, the `Date` response header, the times a commit or a query-builder write stamps on a table declared with the `timestamps` option, a domain event's `occurredAt`, `Clock.now()` in your own code, the `now()` helper — so freezing the clock in a test makes every downstream "now" deterministic without touching `Date.now`, `performance.now`, or any process globals.
+
+Some times never come from the bound clock: a time the database computes — a column default such as `timestamptz().default(now())`, or a `now()` from `voltis/database` written into a query — which is the server's clock, and the time inside a UUIDv7 key — from `Identity.uuid()`, or the key a table repository's `make()` fills for a defaulted uuid key — which is the real time. What a commit and a builder write stamp, and when, is on [ORM — Timestamps](../database/orm/timestamps.md) and [Writing — Timestamps and versions](../database/query-builder/writing.md#timestamps-and-versions).
 
 This is the standard test-friendly clock pattern from Java (`java.time.Clock`), .NET (`TimeProvider`), and Symfony (`ClockInterface`), with a static facade for ergonomics and an injectable instance for DI.
 
@@ -20,6 +22,8 @@ This is the standard test-friendly clock pattern from Java (`java.time.Clock`), 
 ## A quick tour
 
 ```typescript
+// Illustrative — assumes issueToken and isExpired, functions of your own
+import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { Clock, Duration, FrozenClock, type IanaTimeZone, Instant, SystemClock } from 'voltis/datetime';
 
 // Production code — works without any setup. The default-clock factory
@@ -203,6 +207,11 @@ Clock.now();    // → real time + 15 minutes
 ```typescript
 // modules/Auth/Application/Services/TokenService.ts
 import { Clock, Duration, type Instant } from 'voltis/datetime';
+
+export type Token = {
+    readonly issuedAt: Instant;
+    readonly expiresAt: Instant;
+};
 
 export class TokenService
 {
@@ -388,9 +397,10 @@ test('Clock.today() projects the frozen instant through the configured zone', ()
 
 ---
 
-## See also
+## Related
 
 - [The type model](./type-model.md) — for the difference between `Instant.now()` and `Clock.now()`
 - [Durations](./durations.md) — for the calendar-vs-time-units split that drives `Clock.travel`
 - [Configuration](./configuration.md) — for the default-zone resolution chain
 - [Facades & Helpers](../core-concepts/facades-and-helpers.md) — where `Clock` sits in the framework-wide facade story
+- [ORM — Timestamps](../database/orm/timestamps.md) — the stamps a commit takes from the bound clock, so a frozen clock fixes them
