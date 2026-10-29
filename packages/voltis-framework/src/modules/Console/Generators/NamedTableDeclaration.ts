@@ -15,7 +15,11 @@ import { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition
  * Built from the option's value, it refuses one that names no table,
  * or whose declaration `create:table` would refuse; it then says which
  * tree the declaration is imported from, and how to create it while it
- * is missing.
+ * is missing. The naming keeps the casing a word is given after its
+ * first letter, so `--table=POSTS` names `POSTSTable.ts`, and the file
+ * is found by that exact name only: `PostsTable.ts` does not count as
+ * it, though a disk that matches names case-insensitively finds it for
+ * `POSTSTable.ts`.
  */
 export class NamedTableDeclaration
 {
@@ -77,10 +81,10 @@ export class NamedTableDeclaration
     /**
      * The tree the declaration is imported from, for a file written to
      * `targetModuleName` (`null` is the shared tree): the target's own
-     * `Schema/` when it declares the table; for a module, the shared
-     * tree's when only that declares it — a table no single module owns,
-     * which a module imports rather than declares a second time; and
-     * otherwise the target's, where `create:table` would write it. A
+     * `Schema/` when it holds the declaration's file; for a module, the
+     * shared tree's when only that holds it — a table no single module
+     * owns, which a module imports rather than declares a second time;
+     * and otherwise the target's, where `create:table` would write it. A
      * shared target never imports from a module.
      */
     public declaringTreeFor(basePath: string, targetModuleName: string | null): string | null
@@ -92,7 +96,11 @@ export class NamedTableDeclaration
         return isSharedOnly ? null : targetModuleName;
     }
 
-    /** Whether the declaration's file exists in a module's `Schema/`, or the shared tree's for `null`. */
+    /**
+     * Whether the declaration's file exists in a module's `Schema/`, or
+     * the shared tree's for `null`, under exactly its name: a file cased
+     * otherwise is missing, whatever the disk's own lookup would find.
+     */
     public existsIn(basePath: string, moduleName: string | null): boolean
     {
         const pathResolver = new TargetPathResolver(basePath);

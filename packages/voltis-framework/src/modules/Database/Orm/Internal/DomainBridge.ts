@@ -35,8 +35,13 @@ export class DomainBridge
     }
 
     /**
-     * Whether two column values are equal by value, as value objects and
-     * the datetime primitives define it.
+     * Whether two column values are equal by value: a value object or a
+     * datetime primitive by its own `equals()`, a document, an array or
+     * bytes by content, and a `Date` by its class and the time it holds.
+     * A snapshot holds a copy of each date, never the date itself, so a
+     * date edited in place no longer equals its copy, nor does one
+     * replaced by a date of another time or class, while one replaced by
+     * a date of the same class and time does.
      */
     public static valuesEqual(left: unknown, right: unknown): boolean
     {

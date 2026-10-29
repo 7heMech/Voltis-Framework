@@ -10,8 +10,10 @@ import { NotAVoltisAppRootError } from "@voltis/modules/Console/Errors/NotAVolti
  * `shared/<directory…>/` for shared ones, the directory being whatever
  * layer and kind the generator declares (`Interface/Commands`,
  * `Infrastructure/Persistence/Schema`, …). Also owns module
- * discovery (a plain directory scan — no boot needed) and the
- * fail-loud "is this a Voltis app at all?" check.
+ * discovery (a plain directory scan — no boot needed), the
+ * case-sensitive check of whether a file exists under the name a
+ * generator gives it, and the fail-loud "is this a Voltis app at
+ * all?" check.
  */
 export class TargetPathResolver
 {

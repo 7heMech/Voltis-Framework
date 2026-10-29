@@ -65,7 +65,7 @@ export class ForeignKeyResolver
                 node,
                 `its related table '${ForeignKeyResolver.tableName(target)}' declares no primary key, and the rows a ` +
                 `relation loads are tracked by their key. Declare one with .primaryKey() on a column, or the table's ` +
-                `primaryKey setting for a composite key.`
+                `primaryKey option for a composite key.`
             );
         }
 

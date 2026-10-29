@@ -21,17 +21,23 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
  * over its `AggregateRepository`, mapping rows to the root named after
  * the repository (`OrderRepository` maps `Order`, imported from the
  * module's `Domain/Entities/`). The file is `<Name>Repository.ts`.
- * `--table` names the table it persists, in any case, as `create:table`
- * took it, and the stub then imports that declaration
- * (`NamedTableDeclaration`) — `--table=calendar-events` imports
- * `calendarEvents` from `CalendarEventsTable`, out of the target's own
- * `Schema/`, or the shared tree's when only that declares it — and
- * compiles once what it imports exists; while a declaration or root
- * does not, the next steps say how to create it. Without `--table`,
- * the stub leaves a TODO to import the table. An aggregate
- * repository's next steps also lead to its contract, in the module's
- * `Application/Contracts/`: declaring it while it is missing, binding
- * it to the repository, and injecting it where handlers change roots.
+ * `--table` names the table it persists, as `create:table` took it,
+ * and the stub then imports that declaration (`NamedTableDeclaration`)
+ * — `--table=calendar-events` imports `calendarEvents` from
+ * `CalendarEventsTable`, out of the target's own `Schema/`, or the
+ * shared tree's when only that declares it — and compiles once what it
+ * imports exists; while a declaration or root does not, the next steps
+ * say how to create it. Without `--table`, the stub leaves a TODO to
+ * import the table. An aggregate repository's next steps also lead to
+ * its contract, in the module's `Application/Contracts/`: declaring it
+ * while it is missing, binding it to the repository, and injecting it
+ * where handlers change roots. A declaration, root or contract counts
+ * as existing only when its directory lists its file under exactly
+ * the name the command gives it
+ * (`TargetPathResolver.existsCaseSensitively`), so a file whose name
+ * differs from that only in case is not taken for it, even on a disk
+ * that matches names case-insensitively; the directories above the
+ * file are found as the filesystem finds them.
  */
 export class RepositoryCreateCommand extends Generator
 {
