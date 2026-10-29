@@ -1,8 +1,28 @@
+import { existsSync, readdirSync } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { join as joinPath, relative as relativePath, resolve as resolvePath, sep as pathSeparator } from "node:path";
+import {
+    basename as basenamePath,
+    dirname as dirnamePath,
+    join as joinPath,
+    relative as relativePath,
+    resolve as resolvePath,
+    sep as pathSeparator,
+} from "node:path";
 
 import { GeneratorPathEscapeError } from "@voltis/modules/Console/Errors/GeneratorPathEscapeError";
 import { NotAVoltisAppRootError } from "@voltis/modules/Console/Errors/NotAVoltisAppRootError";
+
+export type TargetPathResolverOptions = {
+    /**
+     * Test seam only: the filesystem's own lookup of a path, which
+     * `existsCaseSensitively()` asks before it reads the directory's
+     * listing, overridden so a test can model a disk that matches
+     * names case-insensitively on one that does not. Production
+     * callers never pass it — the resolver looks paths up with
+     * `existsSync`.
+     */
+    readonly pathExists?: (absolutePath: string) => boolean;
+};
 
 /**
  * Knows where generated artefacts land in the userland MVC+DDD layout:
@@ -21,9 +41,13 @@ export class TargetPathResolver
 
     private readonly basePath: string;
 
-    public constructor(basePath: string)
+    /** The filesystem's own lookup of a path: `existsSync`, unless a test models another disk. */
+    private readonly pathExists: (absolutePath: string) => boolean;
+
+    public constructor(basePath: string, options: TargetPathResolverOptions = {})
     {
         this.basePath = basePath;
+        this.pathExists = options.pathExists ?? existsSync;
     }
 
     public async assertVoltisAppRoot(): Promise<void>
@@ -53,6 +77,29 @@ export class TargetPathResolver
             joinPath(this.basePath, "shared"),
             joinPath(this.basePath, "shared", ...directorySegments, fileName)
         );
+    }
+
+    /**
+     * Whether the file `absolutePath` names exists under exactly that
+     * name: the filesystem finds it — a dangling link or a missing
+     * directory it does not — and its directory lists it cased as
+     * given. A disk that matches names case-insensitively, as macOS's
+     * does by default, finds `PostsTable.ts` for `POSTSTable.ts`, and
+     * an import written for the second then fails on a case-sensitive
+     * disk. The file's own name is compared exactly, character for
+     * character, with no case folding or Unicode normalisation; the
+     * directories above it are found as the filesystem finds them.
+     * Throws the filesystem's own error when the directory cannot be
+     * listed — one that can be searched but not read, say.
+     */
+    public existsCaseSensitively(absolutePath: string): boolean
+    {
+        if (this.pathExists(absolutePath) === false)
+        {
+            return false;
+        }
+
+        return readdirSync(dirnamePath(absolutePath)).includes(basenamePath(absolutePath));
     }
 
     /**

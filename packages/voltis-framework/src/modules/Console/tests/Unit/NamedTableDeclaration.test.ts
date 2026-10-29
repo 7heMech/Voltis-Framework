@@ -166,6 +166,57 @@ describe("NamedTableDeclaration", () => {
         });
     });
 
+    describe("a --table value cased differently from the declaration's file", () => {
+        // create:table's naming keeps a value's casing after each word's
+        // first letter, so --table=POSTS names POSTSTable.ts and never
+        // PostsTable.ts. The temp directories here sit on the machine's own
+        // disk, which on macOS matches names case-insensitively by default:
+        // there, a lookup by path would find PostsTable.ts for POSTSTable.ts,
+        // and the import written from it would fail on a case-sensitive disk.
+        test.each([
+            ["POSTS", "POSTSTable", "PostsTable"],
+            ["calendarevents", "CalendareventsTable", "CalendarEventsTable"],
+            ["posts", "PostsTable", "POSTSTable"],
+        ])(
+            "%j names %s, and a declaration on disk as %s is missing from both the module's Schema/ and the shared tree's",
+            async (rawTableName, namedFileName, declaredFileName) => {
+                await declareTable(declaredFileName, "Billing");
+                await declareTable(declaredFileName, null);
+                const declaration = NamedTableDeclaration.fromTableOption(rawTableName);
+
+                expect(declaration.fileName).toBe(namedFileName);
+                expect(declaration.existsIn(tempBasePath, "Billing")).toBe(false);
+                expect(declaration.existsIn(tempBasePath, null)).toBe(false);
+            }
+        );
+
+        test("a value differing from the file only in a word's first letter names that very file, which is found", async () => {
+            await declareTable("PostsTable", "Billing");
+
+            expect(NamedTableDeclaration.fromTableOption("posts").existsIn(tempBasePath, "Billing")).toBe(true);
+            expect(NamedTableDeclaration.fromTableOption("Posts").existsIn(tempBasePath, "Billing")).toBe(true);
+        });
+
+        test("a table only the shared tree declares, on disk under another casing, is not imported from there: the module is the declaring tree", async () => {
+            await declareTable("PostsTable", null);
+            const declaration = NamedTableDeclaration.fromTableOption("POSTS");
+
+            expect(declaration.declaringTreeFor(tempBasePath, "Billing")).toBe("Billing");
+            expect(declaration.importPathFrom("Billing")).toBe("@modules/Billing/Infrastructure/Persistence/Schema/POSTSTable");
+            expect(declaration.createTableCommandFor("Billing")).toBe("bun voltis create:table POSTS -m Billing");
+        });
+
+        test("a module holding the table under another casing does not shadow the shared tree's declaration of the very name: the shared tree is the declaring tree", async () => {
+            await declareTable("PostsTable", "Billing");
+            await declareTable("POSTSTable", null);
+            const declaration = NamedTableDeclaration.fromTableOption("POSTS");
+
+            expect(declaration.declaringTreeFor(tempBasePath, "Billing")).toBeNull();
+            expect(declaration.existsIn(tempBasePath, null)).toBe(true);
+            expect(declaration.importPathFrom(null)).toBe("@shared/Infrastructure/Persistence/Schema/POSTSTable");
+        });
+    });
+
     describe("the create:table command for a missing declaration", () => {
         test("names the table as its file carries it, so the command writes that very file", () => {
             expect(NamedTableDeclaration.fromTableOption("calendar events").createTableCommandFor("Billing")).toBe(

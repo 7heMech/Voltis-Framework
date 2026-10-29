@@ -1,5 +1,3 @@
-import { existsSync } from "node:fs";
-
 import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
 import { Generator } from "@voltis/modules/Console/Generators/Generator";
 import { NamedTableDeclaration } from "@voltis/modules/Console/Generators/NamedTableDeclaration";
@@ -293,8 +291,9 @@ export class RepositoryCreateCommand extends Generator
         const rootName = RepositoryCreateCommand.rootNameOf(className);
         const rootRelativePath = ["modules", targetModuleName, ...RepositoryCreateCommand.ROOT_DIRECTORY, `${rootName}.ts`].join("/");
         const pathResolver = new TargetPathResolver(this.context.basePath);
+        const rootPath = pathResolver.modulePath(targetModuleName, RepositoryCreateCommand.ROOT_DIRECTORY, `${rootName}.ts`);
 
-        if (existsSync(pathResolver.modulePath(targetModuleName, RepositoryCreateCommand.ROOT_DIRECTORY, `${rootName}.ts`)))
+        if (pathResolver.existsCaseSensitively(rootPath))
         {
             return [mappingStep];
         }
@@ -328,8 +327,9 @@ export class RepositoryCreateCommand extends Generator
 
         const contractRelativePath = ["modules", targetModuleName, ...RepositoryCreateCommand.CONTRACT_DIRECTORY, `${contractName}.ts`].join("/");
         const pathResolver = new TargetPathResolver(this.context.basePath);
+        const contractPath = pathResolver.modulePath(targetModuleName, RepositoryCreateCommand.CONTRACT_DIRECTORY, `${contractName}.ts`);
 
-        if (existsSync(pathResolver.modulePath(targetModuleName, RepositoryCreateCommand.CONTRACT_DIRECTORY, `${contractName}.ts`)))
+        if (pathResolver.existsCaseSensitively(contractPath))
         {
             return bindingAndInjectionSteps;
         }

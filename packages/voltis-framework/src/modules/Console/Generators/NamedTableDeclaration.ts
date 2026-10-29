@@ -1,5 +1,3 @@
-import { existsSync } from "node:fs";
-
 import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
 import { Generator } from "@voltis/modules/Console/Generators/Generator";
 import { TableDeclarationNaming } from "@voltis/modules/Console/Generators/TableDeclarationNaming";
@@ -109,7 +107,7 @@ export class NamedTableDeclaration
             ? pathResolver.sharedPath(TableDeclarationNaming.DECLARATION_DIRECTORY, declarationFileName)
             : pathResolver.modulePath(moduleName, TableDeclarationNaming.DECLARATION_DIRECTORY, declarationFileName);
 
-        return existsSync(declarationPath);
+        return pathResolver.existsCaseSensitively(declarationPath);
     }
 
     /** The alias path the declaration is imported by from a module's tree, or the shared tree's for `null`, unescaped. */
