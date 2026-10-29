@@ -181,26 +181,26 @@ describe("IdentityMap", () => {
     });
 
     describe("forgetEntry() and forget()", () => {
-        test("forgetEntry() drops the key's entry when it is the one named", () => {
+        test("forgetEntry() drops the key's entry when it is the one named, and says it let it go", () => {
             const identityMap = new IdentityMap();
             const entry = entryFor("3");
 
             identityMap.track(noteRows, "3", entry);
-            identityMap.forgetEntry(noteRows, "3", entry);
 
+            expect(identityMap.forgetEntry(noteRows, "3", entry)).toBe(true);
             expect(identityMap.findEntry(noteRows, "3")).toBeNull();
             expect(identityMap.size).toBe(0);
         });
 
-        test("forgetEntry() of an entry another object has taken the key from leaves the key's new entry held", () => {
+        test("forgetEntry() of an entry another object has taken the key from leaves the key's new entry held, and says it let nothing go", () => {
             const identityMap = new IdentityMap();
             const displacedEntry = entryFor("3");
             const replacementEntry = entryFor("3");
 
             identityMap.track(noteRows, "3", displacedEntry);
             identityMap.track(noteRows, "3", replacementEntry);
-            identityMap.forgetEntry(noteRows, "3", displacedEntry);
 
+            expect(identityMap.forgetEntry(noteRows, "3", displacedEntry)).toBe(false);
             expect(identityMap.findEntry(noteRows, "3")).toBe(replacementEntry);
             expect(identityMap.size).toBe(1);
         });
@@ -220,7 +220,7 @@ describe("IdentityMap", () => {
             const identityMap = new IdentityMap();
             const entry = entryFor("3");
 
-            identityMap.forgetEntry(noteRows, "3", entry);
+            expect(identityMap.forgetEntry(noteRows, "3", entry)).toBe(false);
             identityMap.forget(labelRows, "3");
             identityMap.track(noteRows, "3", entry);
             identityMap.forget(noteRows, "4");
@@ -234,6 +234,82 @@ describe("IdentityMap", () => {
 
             expect(identityMap.size).toBe(0);
             expect([...identityMap.trackedEntries()]).toEqual([]);
+        });
+    });
+
+    describe("forgetEntriesWhere()", () => {
+        test("drops every entry the predicate picks, across mappings and tables and under whatever key holds it, keeps the rest, and the count follows", () => {
+            const identityMap = new IdentityMap();
+            const pickedNoteRow = entryFor("1");
+            const keptNoteRow = entryFor("2");
+            const pickedLabelRow = entryFor("1", labelRows);
+            const pickedNoteEntity = entryFor("1", noteEntities);
+
+            // Recorded under "3" and held under "9": the key the map holds
+            // it under is the one it leaves.
+            const pickedUnderAnotherKey = entryFor("3");
+            const pickedEntries = new Set([pickedNoteRow, pickedLabelRow, pickedNoteEntity, pickedUnderAnotherKey]);
+
+            identityMap.track(noteRows, "1", pickedNoteRow);
+            identityMap.track(noteRows, "2", keptNoteRow);
+            identityMap.track(labelRows, "1", pickedLabelRow);
+            identityMap.track(noteEntities, "1", pickedNoteEntity);
+            identityMap.track(noteRows, "9", pickedUnderAnotherKey);
+            identityMap.forgetEntriesWhere((entry) => pickedEntries.has(entry));
+
+            expect(identityMap.size).toBe(1);
+            expect([...identityMap.trackedEntries()]).toEqual([keptNoteRow]);
+            expect(identityMap.findEntry(noteRows, "1")).toBeNull();
+            expect(identityMap.findEntry(labelRows, "1")).toBeNull();
+            expect(identityMap.findEntry(noteEntities, "1")).toBeNull();
+            expect(identityMap.findEntry(noteRows, "9")).toBeNull();
+            expect(identityMap.findEntry(noteRows, "2")).toBe(keptNoteRow);
+        });
+
+        test("a predicate that picks nothing, or a map that holds nothing, changes nothing", () => {
+            const identityMap = new IdentityMap();
+            const emptyIdentityMap = new IdentityMap();
+            const entry = entryFor("1");
+
+            identityMap.track(noteRows, "1", entry);
+            identityMap.forgetEntriesWhere(() => false);
+            emptyIdentityMap.forgetEntriesWhere(() => true);
+
+            expect(identityMap.size).toBe(1);
+            expect(identityMap.findEntry(noteRows, "1")).toBe(entry);
+            expect(emptyIdentityMap.size).toBe(0);
+        });
+
+        test("keys spelled like an object's own property names, and the empty key, are dropped like any other, and touch no other key", () => {
+            const identityMap = new IdentityMap();
+            const awkwardKeys = ["__proto__", "constructor", "toString", ""];
+            const keptEntry = entryFor("1");
+
+            for (const awkwardKey of awkwardKeys)
+            {
+                identityMap.track(noteRows, awkwardKey, entryFor(awkwardKey));
+            }
+
+            identityMap.track(noteRows, "1", keptEntry);
+            identityMap.forgetEntriesWhere((entry) => entry !== keptEntry);
+
+            expect(identityMap.size).toBe(1);
+            expect(awkwardKeys.map((awkwardKey) => identityMap.findEntry(noteRows, awkwardKey))).toEqual([null, null, null, null]);
+            expect(identityMap.findEntry(noteRows, "1")).toBe(keptEntry);
+        });
+
+        test("a key it dropped holds an entry again, counted once, when a later read tracks one", () => {
+            const identityMap = new IdentityMap();
+            const droppedEntry = entryFor("1");
+            const rebuiltEntry = entryFor("1");
+            const factory = countingFactory(rebuiltEntry);
+
+            identityMap.track(noteRows, "1", droppedEntry);
+            identityMap.forgetEntriesWhere((entry) => entry === droppedEntry);
+
+            expect(identityMap.objectFor(noteRows, "1", factory.create)).toBe(rebuiltEntry.trackedObject);
+            expect(factory.calls()).toBe(1);
+            expect(identityMap.size).toBe(1);
         });
     });
 

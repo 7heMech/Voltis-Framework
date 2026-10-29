@@ -186,6 +186,7 @@ describe("voltis/database export surface", () => {
             "ChunkBoundary",
             "ColumnDecryptionError",
             "ColumnNaming",
+            "CommitInReadOnlyTransactionError",
             "CommitIntegrityError",
             "CommitSpansConnectionsError",
             "ConnectionAcquireTimeoutError",

@@ -9,14 +9,15 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
 /**
  * The snapshot a tracked object's write shape is later compared against.
  *
- * Regression: a snapshot that held a JSON document, an array or a byte
- * array by reference changed along with the row, so an edit made inside
- * the cell compared equal to its own snapshot and was never seen as a
- * change. The in-place edit cases compare through `DomainBridge`, the
- * judge the unit of work itself uses, in both directions: an untouched
- * cell must still compare equal, or every commit would rewrite it, and
- * an edited one must not. The rest pin what the copy is — where it
- * shares, what it keeps as it was — beside what the judge makes of it.
+ * Regression: a snapshot that held a JSON document, an array, a byte
+ * array or a `Date` by reference changed along with the row, so an edit
+ * made inside the cell compared equal to its own snapshot and was never
+ * seen as a change. The in-place edit cases compare through
+ * `DomainBridge`, the judge the unit of work itself uses, in both
+ * directions: an untouched cell must still compare equal, or every
+ * commit would rewrite it, and an edited one must not. The rest pin what
+ * the copy is — where it shares, what it keeps as it was — beside what
+ * the judge makes of it.
  */
 
 function expectInPlaceEditSeen<CellType extends DatabaseValue>(
@@ -37,6 +38,11 @@ function expectInPlaceEditSeen<CellType extends DatabaseValue>(
 function captureCells(cells: Record<string, unknown>): Record<string, unknown>
 {
     return WriteShapeSnapshot.capture(cells as WriteShape) as Record<string, unknown>;
+}
+
+/** A `Date` of a class of the application's own. */
+class Deadline extends Date
+{
 }
 
 describe("WriteShapeSnapshot", () => {
@@ -62,6 +68,36 @@ describe("WriteShapeSnapshot", () => {
         test("a byte changed in a Buffer, the shape the driver returns for bytea — its copy compares by bytes", () => {
             expectInPlaceEditSeen(Buffer.from([1, 2, 3]), (bytes) => {
                 bytes[0] = 9;
+            });
+        });
+
+        test("a Date that is the whole cell, as a jsonb<Date> document is: its copy compares by time", () => {
+            expectInPlaceEditSeen(new Date(Date.UTC(2026, 9, 1, 10)), (occurredAt) => {
+                occurredAt.setUTCHours(15);
+            });
+        });
+
+        test("a Date at the top of a JSON document", () => {
+            expectInPlaceEditSeen({ at: new Date(Date.UTC(2026, 9, 1, 10)) }, (document) => {
+                document.at.setUTCHours(15);
+            });
+        });
+
+        test("a Date nested in an object inside a JSON document", () => {
+            expectInPlaceEditSeen({ window: { start: new Date(Date.UTC(2026, 9, 1, 9)) } }, (document) => {
+                document.window.start.setUTCMinutes(30);
+            });
+        });
+
+        test("a Date in an array inside a JSON document", () => {
+            expectInPlaceEditSeen({ remindAt: [new Date(Date.UTC(2026, 9, 1, 9, 45))] }, (document) => {
+                document.remindAt[0]!.setUTCDate(2);
+            });
+        });
+
+        test("a Date edited by one millisecond", () => {
+            expectInPlaceEditSeen({ at: new Date(Date.UTC(2026, 9, 1, 10)) }, (document) => {
+                document.at.setUTCMilliseconds(1);
             });
         });
     });
@@ -173,26 +209,59 @@ describe("WriteShapeSnapshot", () => {
             expect(copy[1]).toBeUndefined();
             expect(DomainBridge.valuesEqual(sparse, copy)).toBe(true);
         });
+
+        test("a Date is copied as a Date holding the same time, which compares equal to it, as another Date of that time does, while one a millisecond later does not", () => {
+            const occurredAt = new Date(Date.UTC(2026, 9, 1, 10));
+            const copy = captureCells({ column: occurredAt })["column"] as Date;
+
+            expect(copy).not.toBe(occurredAt);
+            expect(Object.getPrototypeOf(copy)).toBe(Date.prototype);
+            expect(copy.getTime()).toBe(occurredAt.getTime());
+            expect(DomainBridge.valuesEqual(occurredAt, copy)).toBe(true);
+            expect(DomainBridge.valuesEqual(new Date(occurredAt.getTime()), copy)).toBe(true);
+            expect(DomainBridge.valuesEqual(new Date(occurredAt.getTime() + 1), copy)).toBe(false);
+        });
+
+        test("a Date a cell holds twice, and one two cells share, is copied once, as an object is", () => {
+            const occurredAt = new Date(0);
+            const snapshot = captureCells({ history: [occurredAt, occurredAt], current: { at: occurredAt } });
+            const [firstCopy, secondCopy] = snapshot["history"] as readonly Date[];
+
+            expect(firstCopy).not.toBe(occurredAt);
+            expect(secondCopy).toBe(firstCopy);
+            expect((snapshot["current"] as { readonly at: Date }).at).toBe(firstCopy);
+        });
+
+        test("a Date of a class of the application's own is copied as one of that class, which compares equal to it", () => {
+            const deadline = new Deadline(Date.UTC(2026, 9, 1));
+            const copy = captureCells({ column: deadline })["column"];
+
+            expect(copy).not.toBe(deadline);
+            expect(copy).toBeInstanceOf(Deadline);
+            expect(DomainBridge.valuesEqual(deadline, copy)).toBe(true);
+        });
+
+        test.each([
+            ["a Date at the epoch itself", 0],
+            ["a Date before the epoch", -86_400_000],
+            ["a Date at the latest time one can hold", 8.64e15],
+            ["a Date at the earliest time one can hold", -8.64e15],
+            ["an invalid Date, which holds no time", Number.NaN],
+        ])("%s is copied holding the same time, and its copy compares equal to it", (_description, time) => {
+            const occurredAt = new Date(time);
+            const copy = captureCells({ column: occurredAt })["column"] as Date;
+
+            expect(copy).not.toBe(occurredAt);
+            expect(Object.is(copy.getTime(), occurredAt.getTime())).toBe(true);
+            expect(DomainBridge.valuesEqual(occurredAt, copy)).toBe(true);
+        });
     });
 
-    describe("a cell compared by identity or never changed in place is kept as it is", () => {
-        test("a datetime primitive, which is immutable, is the same object in the snapshot", () => {
+    describe("an immutable cell is kept as it is", () => {
+        test("a datetime primitive is the same object in the snapshot", () => {
             const createdAt = Instant.fromEpochMilliseconds(0);
 
             expect(captureCells({ column: createdAt })["column"]).toBe(createdAt);
-        });
-
-        test("a Date is kept as it is: one replaced counts as a change, the same instant included, and one edited in place does not", () => {
-            const occurredAt = new Date(0);
-            const snapshot = captureCells({ column: occurredAt });
-
-            expect(snapshot["column"]).toBe(occurredAt);
-            expect(DomainBridge.valuesEqual(new Date(0), snapshot["column"])).toBe(false);
-
-            occurredAt.setTime(86_400_000);
-
-            // The documented limit: the snapshot holds the edited Date itself.
-            expect(DomainBridge.valuesEqual(occurredAt, snapshot["column"])).toBe(true);
         });
     });
 });

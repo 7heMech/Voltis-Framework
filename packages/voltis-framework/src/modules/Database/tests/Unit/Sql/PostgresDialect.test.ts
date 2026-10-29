@@ -190,6 +190,13 @@ describe("PostgresDialect", () => {
         });
     });
 
+    describe("the bind-parameter limit", () => {
+        test("the most parameters one statement binds is published on the dialect seam — the largest 16-bit count", () => {
+            expect(dialect.maximumBindParameters).toBe(65_535);
+            expect(PostgresDialect.MAXIMUM_BIND_PARAMETERS).toBe(65_535);
+        });
+    });
+
     describe("the terminal and savepoint vocabulary", () => {
         test("commit and rollback compose as bare single statements with no binds", () => {
             expect(dialect.composeCommitStatement()).toEqual({ text: "commit", parameters: [] });

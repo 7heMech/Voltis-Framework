@@ -128,13 +128,13 @@ function refusedDeclarations(): void
     table("bare", { id: idPrimaryKey(), ...timestamps() }, { timestamps: { createdAt: "createdAt" } });
     // @ts-expect-error — and nothing beside them: a deletedAt here would never be stamped
     table("bare", { id: idPrimaryKey(), ...timestamps(), ...softDeletes() }, { timestamps: { createdAt: "createdAt", updatedAt: "updatedAt", deletedAt: "deletedAt" } });
-    // @ts-expect-error — the timestamps setting takes true or an object, never false
+    // @ts-expect-error — the timestamps option takes true or an object, never false
     table("bare", { id: idPrimaryKey(), ...timestamps() }, { timestamps: false });
     // @ts-expect-error — true means a column named version, which this table does not declare
     table("bare", { id: idPrimaryKey(), revision: integer().default(1) }, { versionColumn: true });
     // @ts-expect-error — a name must be a declared column
     table("bare", { id: idPrimaryKey(), version: integer().default(1) }, { versionColumn: "revision" });
-    // @ts-expect-error — the versionColumn setting takes true or a name, never false
+    // @ts-expect-error — the versionColumn option takes true or a name, never false
     table("bare", { id: idPrimaryKey(), version: integer().default(1) }, { versionColumn: false });
 }
 

@@ -156,6 +156,26 @@ function expectScopeConflict(work: () => unknown): SavepointScopeConflictError
     throw new Error("expected a SavepointScopeConflictError, but the work was accepted");
 }
 
+/** Run work a settled session must refuse, and hand back the refusal it threw. */
+function expectSettledRefusal(work: () => unknown): TransactionSettledError
+{
+    try
+    {
+        work();
+    }
+    catch (thrown)
+    {
+        if (thrown instanceof TransactionSettledError)
+        {
+            return thrown;
+        }
+
+        throw thrown;
+    }
+
+    throw new Error("expected a TransactionSettledError, but the work was accepted");
+}
+
 let restoreLogger: (() => void) | null = null;
 
 function captureLogs(): CapturingTransport
@@ -255,10 +275,13 @@ describe("TransactionSession", () => {
             expect(harness.executedTexts()).toEqual(["boom", "rollback to savepoint recovery_probe"]);
 
             await harness.session.settleWith(null, "rolled back");
-            expect(() => harness.session.executeStatement(
+
+            const refusal = expectSettledRefusal(() => harness.session.executeStatement(
                 statement("too late"),
                 guardedContext({ guard: "recovery" })
-            )).toThrow(TransactionSettledError);
+            ));
+
+            expect([refusal.work, refusal.settledOutcome]).toEqual(["handle use", "rolled back"]);
         });
 
         test("clearing the aborted state after savepoint recovery restores the session — but a connection-class doom stays", async () => {
@@ -311,6 +334,7 @@ describe("TransactionSession", () => {
 
             expect(secondSettle).toBeInstanceOf(TransactionSettledError);
             expect((secondSettle as TransactionSettledError).settledOutcome).toBe("committed");
+            expect((secondSettle as TransactionSettledError).work).toBe("handle use");
         });
 
         test("a null terminal statement settles WITHOUT touching the driver — the connection-loss skip path", async () => {
@@ -337,8 +361,8 @@ describe("TransactionSession", () => {
             const harness = buildSessionHarness();
             const settlement = harness.session.settleWith(statement("commit"), "committed");
 
-            expect(() => harness.session.executeStatement(statement("too late"), guardedContext()))
-                .toThrow(TransactionSettledError);
+            expect(expectSettledRefusal(() => harness.session.executeStatement(statement("too late"), guardedContext())).work)
+                .toBe("handle use");
 
             await settlement;
             expect(harness.executedTexts()).toEqual(["commit"]);
@@ -364,6 +388,7 @@ describe("TransactionSession", () => {
             }
             expect(lateUse).toBeInstanceOf(TransactionSettledError);
             expect((lateUse as TransactionSettledError).settledOutcome).toBe("rolled back");
+            expect((lateUse as TransactionSettledError).work).toBe("handle use");
         });
 
         test("a terminal statement lost to the CONNECTION reports through the aborted guard — the honest story for the commit ambiguity", async () => {
@@ -565,8 +590,8 @@ describe("TransactionSession", () => {
             expect(harness.session.drainAfterCommitHooks()).toEqual([]);
 
             await harness.session.settleWith(null, "rolled back");
-            expect(() => harness.session.queueAfterCommitHook(() => undefined)).toThrow(TransactionSettledError);
-            expect(() => harness.session.queueAfterRollbackHook(() => undefined)).toThrow(TransactionSettledError);
+            expect(expectSettledRefusal(() => harness.session.queueAfterCommitHook(() => undefined)).work).toBe("handle use");
+            expect(expectSettledRefusal(() => harness.session.queueAfterRollbackHook(() => undefined)).work).toBe("handle use");
         });
 
         test("the handle binding is a loud two-step — reading an unbound handle fails rather than returning nothing", () => {
@@ -801,8 +826,8 @@ describe("TransactionSession", () => {
             harness.session.claimStreamSlot(streamDescription());
             await harness.session.settleWith(null, "rolled back");
 
-            expect(() => harness.session.enqueueStreamWork(async () => "read", { allowAborted: true }))
-                .toThrow(TransactionSettledError);
+            expect(expectSettledRefusal(() => harness.session.enqueueStreamWork(async () => "read", { allowAborted: true })).work)
+                .toBe("handle use");
         });
 
         test("an aborted session refuses a read but ALLOWS a close — a cursor on an aborted transaction is what still needs closing", async () => {
@@ -1187,6 +1212,148 @@ describe("TransactionSession", () => {
             }
 
             expect(refusal).toBeInstanceOf(TransactionSettledError);
+            expect((refusal as TransactionSettledError).work).toBe("handle use");
+        });
+    });
+
+    describe("the transaction's own rollback listeners undo state built across the whole transaction", () => {
+        test("run when the transaction rolls back, after every listener a scope of its work registered, newest first among their own, and are counted with them", () => {
+            const harness = buildSessionHarness();
+            const runOrder: string[] = [];
+            const scope = harness.session.openSavepointScope();
+
+            harness.session.registerTransactionRollbackListener(() =>
+            {
+                runOrder.push("transaction's own, first");
+            });
+            harness.session.registerRollbackListener(() =>
+            {
+                runOrder.push("top level");
+            });
+            SavepointScopeContext.run(harness.session, scope, () =>
+            {
+                harness.session.registerRollbackListener(() =>
+                {
+                    runOrder.push("scope");
+                });
+                harness.session.registerTransactionRollbackListener(() =>
+                {
+                    runOrder.push("transaction's own, from the scope");
+                });
+            });
+            harness.session.closeSavepointScope(scope, "released");
+            harness.session.registerTransactionRollbackListener(() =>
+            {
+                runOrder.push("transaction's own, last");
+            });
+
+            expect(harness.session.runAllRollbackListeners()).toBe(5);
+            expect(runOrder).toEqual([
+                "scope",
+                "top level",
+                "transaction's own, last",
+                "transaction's own, from the scope",
+                "transaction's own, first",
+            ]);
+            expect(harness.session.runAllRollbackListeners()).toBe(0);
+        });
+
+        test("are transaction-level: a savepoint scope's rollback leaves them in place, one registered from inside the scope included, and the transaction's rollback runs them", () => {
+            const harness = buildSessionHarness();
+            const runs: string[] = [];
+            const scope = harness.session.openSavepointScope();
+
+            SavepointScopeContext.run(harness.session, scope, () =>
+            {
+                harness.session.registerTransactionRollbackListener(() =>
+                {
+                    runs.push("registered inside the scope");
+                });
+            });
+
+            expect(harness.session.runRollbackListenersRegisteredIn(scope)).toBe(0);
+            harness.session.closeSavepointScope(scope, "rolled back");
+            expect(runs).toEqual([]);
+
+            expect(harness.session.runAllRollbackListeners()).toBe(1);
+            expect(runs).toEqual(["registered inside the scope"]);
+        });
+
+        test("are accepted from work a scope that has already rolled back left running: no scope owns them, and the transaction's rollback is still to come", () => {
+            const harness = buildSessionHarness();
+            const runs: string[] = [];
+            const failedScope = harness.session.openSavepointScope();
+
+            harness.session.closeSavepointScope(failedScope, "rolled back");
+            SavepointScopeContext.run(harness.session, failedScope, () =>
+            {
+                harness.session.registerTransactionRollbackListener(() =>
+                {
+                    runs.push("from the failed scope's work");
+                });
+            });
+
+            expect(harness.session.runAllRollbackListeners()).toBe(1);
+            expect(runs).toEqual(["from the failed scope's work"]);
+        });
+
+        test("are dropped unrun with the journal when the work may stand, and counted with it, so a later rollback runs none", () => {
+            const harness = buildSessionHarness();
+            const runs: string[] = [];
+
+            harness.session.registerRollbackListener(() =>
+            {
+                runs.push("scoped");
+            });
+            harness.session.registerTransactionRollbackListener(() =>
+            {
+                runs.push("transaction's own");
+            });
+            harness.session.registerTransactionRollbackListener(() =>
+            {
+                runs.push("transaction's own, second");
+            });
+
+            expect(harness.session.dropRollbackListeners()).toBe(3);
+            expect(harness.session.runAllRollbackListeners()).toBe(0);
+            expect(runs).toEqual([]);
+        });
+
+        test("a listener that throws is logged at ERROR naming the connection, and the rest still run", async () => {
+            const transport = captureLogs();
+            const harness = buildSessionHarness();
+            const runs: string[] = [];
+
+            harness.session.registerTransactionRollbackListener(() =>
+            {
+                runs.push("registered first, so run last");
+            });
+            harness.session.registerTransactionRollbackListener(() =>
+            {
+                throw new Error("the listener's own failure");
+            });
+
+            expect(harness.session.runAllRollbackListeners()).toBe(2);
+            expect(runs).toEqual(["registered first, so run last"]);
+
+            await log().flush();
+
+            const failures = transport.records().filter((record) => record.level === LogLevel.ERROR);
+
+            expect(failures).toHaveLength(1);
+            expect(failures[0]?.message).toContain("A rollback listener on 'session-unit' failed while undoing in-memory state for the transaction");
+            expect(failures[0]?.context).toEqual({ connection: "session-unit", rolledBackScope: "the transaction", error: "the listener's own failure" });
+        });
+
+        test("registration is refused once settlement has begun, when nothing would ever run it", async () => {
+            const harness = buildSessionHarness();
+
+            await harness.session.settleWith(statement("rollback"), "rolled back");
+
+            const refusal = expectSettledRefusal(() => harness.session.registerTransactionRollbackListener(() => undefined));
+
+            expect([refusal.work, refusal.settledOutcome, refusal.connectionName]).toEqual(["handle use", "rolled back", "session-unit"]);
+            expect(harness.session.runAllRollbackListeners()).toBe(0);
         });
     });
 

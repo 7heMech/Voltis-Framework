@@ -68,12 +68,15 @@ function unionsHoldTheirMembers(): void
         Expect<Equal<
             UntrackedRowReason,
             | "not-request-owned"
+            | "value-of-another-object"
             | "carries-generated-key"
+            | "other-table"
             | "tracked-elsewhere"
             | "part-owned-elsewhere"
             | "primary-key-collision"
             | "not-tracked"
             | "deleted-by-commit"
+            | "row-written-twice"
         >>,
         Expect<Equal<StaleEntityReason, "update-affected-no-row" | "expected-version-mismatch">>,
         Expect<Equal<CommitSpansConnectionsReason, "staged-writes" | "ambient-transaction">>,
@@ -86,6 +89,7 @@ function unionsHoldTheirMembers(): void
         Expect<Equal<UnitOfWorkUnavailableError["reason"], UnitOfWorkUnavailableReason>>,
         Expect<Equal<UnitOfWorkUnavailableError["operation"], UnitOfWorkOperation>>,
         Expect<Equal<UntrackedRowError["reason"], UntrackedRowReason>>,
+        Expect<Equal<UntrackedRowError["otherTableName"], string | null>>,
         Expect<Equal<StaleEntityError["reason"], StaleEntityReason>>,
         Expect<Equal<CommitSpansConnectionsError["reason"], CommitSpansConnectionsReason>>,
         Expect<Equal<ImmutableColumnChangedError["columnKind"], ImmutableColumnKind>>,

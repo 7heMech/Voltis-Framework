@@ -7,6 +7,7 @@ import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/Per
 import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
 import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
+import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
@@ -31,6 +32,7 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
 const notes = table("notes", { id: serial().primaryKey(), body: text() });
 const labels = table("labels", { id: serial().primaryKey(), name: text() });
 const codes = table("codes", { code: text().primaryKey(), meaning: text() });
+const reminders = table("reminders", { id: serial().primaryKey(), schedule: jsonb<{ at: Date }>() });
 
 class NoteRepository extends TableRepository<typeof notes>
 {
@@ -62,9 +64,20 @@ class CodeRepository extends TableRepository<typeof codes>
     }
 }
 
+class ReminderRepository extends TableRepository<typeof reminders>
+{
+    protected readonly table = reminders;
+
+    public trackingBinding(): PersistenceBinding
+    {
+        return this.binding;
+    }
+}
+
 const noteRows = new NoteRepository().trackingBinding();
 const labelRows = new LabelRepository().trackingBinding();
 const codeRows = new CodeRepository().trackingBinding();
+const reminderRows = new ReminderRepository().trackingBinding();
 
 // Listed through a record, so a new way for a scope to fail does not
 // compile here until it is added.
@@ -329,6 +342,21 @@ describe("ScopeEndReporter: tracked objects changed but never staged", () => {
         reporter.report(state, { outcome: "completed" });
 
         expect(await warningsWritten(transport)).toEqual([]);
+    }));
+
+    // Regression: the snapshot held a Date inside a document by reference,
+    // so a date edited in place changed the snapshot with it and was
+    // never reported.
+    test("a Date edited in place inside a tracked object's document is a change, and an object whose date is left alone is not", inTestRequestScope(async () => {
+        const transport = captureLogs();
+        const { state, reporter } = scopeUnder();
+        const editedReminder = load(state, reminderRows, { id: 1, schedule: { at: new Date(Date.UTC(2026, 9, 1, 10)) } });
+
+        load(state, reminderRows, { id: 2, schedule: { at: new Date(Date.UTC(2026, 9, 1, 10)) } });
+        editedReminder.schedule.at.setUTCHours(15);
+        reporter.report(state, { outcome: "completed" });
+
+        expect(await unstagedChangeReports(transport)).toEqual([{ changedObjectCount: 1, changedObjectsByTable: { reminders: 1 } }]);
     }));
 });
 

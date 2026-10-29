@@ -281,3 +281,43 @@ describe("PostgresQueryGrammar — writes", () => {
         });
     });
 });
+
+describe("a statement binding more parameters than one PostgreSQL statement can carry", () => {
+    /**
+     * What the refusal says of a statement one parameter past the limit:
+     * the count and the limit, and never a bound value.
+     */
+    const ONE_PAST_THE_LIMIT_REFUSAL =
+        "The query cannot be built: the statement binds 65536 parameters, more than the 65535 one PostgreSQL statement can carry; " +
+        "split it into several statements of at most 65535 parameters each";
+
+    /** `count` new teams, each binding one parameter: its name. */
+    function teamRows(count: number): readonly { readonly name: string }[]
+    {
+        return Array.from({ length: count }, (_, index) => ({ name: `team ${index + 1}` }));
+    }
+
+    test("an insert binding exactly 65,535 parameters compiles: the limit itself is allowed", () => {
+        expect(builders.insert(teams).values(teamRows(65_535)).toSql().parameters).toHaveLength(65_535);
+    });
+
+    test("Regression: one parameter past the limit is refused as the statement compiles, naming the count and the limit and no value", () => {
+        const refusal = captureQueryBuildError(() => builders.insert(teams).values(teamRows(65_536)).toSql());
+
+        expect(refusal.message).toBe(ONE_PAST_THE_LIMIT_REFUSAL);
+        expect(refusal.message).not.toContain("team 1");
+    });
+
+    test("every parameter of the statement counts, not only its rows: rows at the limit beside an upsert arm's bound value are refused", () => {
+        const upsert = builders.insert(teams).values(teamRows(65_535)).onConflict(teams.id).doUpdate({ set: { name: "renamed" } });
+
+        expect(captureQueryBuildError(() => upsert.toSql()).message).toBe(ONE_PAST_THE_LIMIT_REFUSAL);
+    });
+
+    test("an insert inside a select's WITH clause is counted with the select that runs it: the refusal is the whole statement's, whatever its kind", () => {
+        const inserted = builders.insert(teams).values(teamRows(65_536)).returning(teams.id).as("inserted");
+
+        expect(captureQueryBuildError(() => builders.with(inserted).from(inserted).select(inserted.id).toSql()).message)
+            .toBe(ONE_PAST_THE_LIMIT_REFUSAL);
+    });
+});

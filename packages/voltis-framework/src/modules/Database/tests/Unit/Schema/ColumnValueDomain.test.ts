@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { ColumnValueDomain } from "@voltis/modules/Database/Schema/ColumnValueDomain";
+import { Instant } from "@voltis/modules/DateTime/Instant";
+import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 
 /**
  * The judge of a value against a column's SQL type, run before any SQL.
@@ -19,7 +21,10 @@ import { ColumnValueDomain } from "@voltis/modules/Database/Schema/ColumnValueDo
  * `judgeKeyInput()` is the check a repository's finders run on a key:
  * every spelling the server reads is readable, with no canonical form,
  * so a key is never reported missing because of how it was written.
- * The live tier runs the same spellings past the server itself.
+ * The live tier runs the same spellings past the server itself. A cell
+ * that is not a string, a number, a bigint or a boolean is no key of an
+ * integer, uuid or text column, whatever its string form: that is the
+ * finders' own rule, which the server is not asked about.
  *
  * `storedFormOfKey()` is the one form the server stores a readable key
  * in and hands back, which a commit matches the keys an INSERT returns
@@ -30,6 +35,37 @@ const INT8_MAXIMUM_TEXT = "9223372036854775807";
 const INT8_MINIMUM_TEXT = "-9223372036854775808";
 
 const CANONICAL_UUID = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
+
+/**
+ * Key cells that are not strings, numbers, bigints or booleans. Several
+ * have a string form that an integer, uuid or text key reads —
+ * `String(["1"])` is "1" — which the judge must never read in the
+ * cell's place.
+ */
+const NON_SCALAR_CELLS: readonly unknown[] = [
+    null,
+    undefined,
+    [],
+    ["1"],
+    [1],
+    [CANONICAL_UUID],
+    [["1"]],
+    new Date(0),
+    new Date(Number.NaN),
+    new Uint8Array([0x31]),             // the byte of "1"
+    new Uint8Array(16),                 // a uuid's binary size
+    { id: 1 },
+    { toString: function (): string { return "1"; } },
+    Object.create(null),
+    new Map([["id", 1]]),
+    new Set(["1"]),
+    new String("1"),
+    new Number(1),
+    Object(1n),
+    Promise.resolve(1),
+    Symbol("1"),
+    function (): number { return 1; },
+];
 
 describe("ColumnValueDomain.accepts() — the value a database validation rule checks", () => {
     describe("text, varchar and citext — any well-formed string without NUL", () => {
@@ -448,8 +484,8 @@ describe("ColumnValueDomain.judgeKeyInput() — a finder's key cell, as the serv
             }
         });
 
-        test("refuses anything else: a number, surrounding whitespace, unmatched braces, NUL and a lone surrogate", () => {
-            for (const cell of [5, 5n, "", ` ${CANONICAL_UUID}`, `{${CANONICAL_UUID}`, CANONICAL_UUID.slice(0, -1), `${CANONICAL_UUID}\u0000`, `${CANONICAL_UUID.slice(0, -1)}\uD800`, "not-a-uuid"])
+        test("refuses anything else: a number, a boolean, surrounding whitespace, unmatched braces, NUL and a lone surrogate", () => {
+            for (const cell of [5, 5n, true, "", ` ${CANONICAL_UUID}`, `{${CANONICAL_UUID}`, CANONICAL_UUID.slice(0, -1), `${CANONICAL_UUID}\u0000`, `${CANONICAL_UUID.slice(0, -1)}\uD800`, "not-a-uuid"])
             {
                 expect(ColumnValueDomain.judgeKeyInput(cell, "uuid")).toBe("unreadable");
             }
@@ -472,6 +508,23 @@ describe("ColumnValueDomain.judgeKeyInput() — a finder's key cell, as the serv
         });
     });
 
+    // Regression: a cell of any kind but a string, a number, a bigint or
+    // a boolean was unjudged, so an array or a Date given to a finder was
+    // bound as given and reached the server.
+    describe("a cell that is not a string, a number, a bigint or a boolean is no key of an integer, uuid or text column", () => {
+        test.each([...integerTypes, "uuid", ...textTypes])("%s finds every such cell unreadable, whatever its string form", (sqlType: string) => {
+            // The string forms the judge must never read in the cells' place.
+            expect(String(["1"])).toBe("1");
+            expect(String([CANONICAL_UUID])).toBe(CANONICAL_UUID);
+            expect(String(new Number(1))).toBe("1");
+
+            for (const cell of NON_SCALAR_CELLS)
+            {
+                expect(ColumnValueDomain.judgeKeyInput(cell, sqlType)).toBe("unreadable");
+            }
+        });
+    });
+
     describe("what the judge does not model is unjudged, so the server decides", () => {
         test.each(["numeric", "timestamptz", "bytea", "bool", "bpchar", "jsonb", ""])("a key column of type '%s'", (sqlType: string) => {
             for (const cell of ["1", "abc", 1, 1.5, 1n, true])
@@ -480,8 +533,8 @@ describe("ColumnValueDomain.judgeKeyInput() — a finder's key cell, as the serv
             }
         });
 
-        test.each([...integerTypes, ...textTypes, "uuid"])("a cell of a kind the driver does not send as plain text, for %s", (sqlType: string) => {
-            for (const cell of [null, undefined, new Date(0), new Uint8Array([1]), { id: 1 }, [1], Symbol("key")])
+        test.each(["timestamptz", "date", "bytea", "numeric", "jsonb", ""])("a cell of any other kind for a key column of type '%s', the values that type takes among them", (sqlType: string) => {
+            for (const cell of [...NON_SCALAR_CELLS, Instant.fromEpochMilliseconds(0), LocalDate.of(2026, 10, 28)])
             {
                 expect(ColumnValueDomain.judgeKeyInput(cell, sqlType)).toBe("unjudged");
             }
@@ -554,11 +607,17 @@ describe("ColumnValueDomain.storedFormOfKey() — a readable key as the server s
         expect(ColumnValueDomain.storedFormOfKey("\uD800", "citext")).toBeNull();
     });
 
-    test("a type or a cell kind the judge does not model has no stored form either, so the key is compared as given", () => {
+    test("a type the judge does not model has no stored form either, so the key is compared as given", () => {
         expect(ColumnValueDomain.storedFormOfKey("1", "numeric")).toBeNull();
         expect(ColumnValueDomain.storedFormOfKey("\\x01", "bytea")).toBeNull();
+    });
+
+    test("a cell that is not a string, a number, a bigint or a boolean has no stored form either, whatever its string form", () => {
         expect(ColumnValueDomain.storedFormOfKey(new Date(0), "uuid")).toBeNull();
         expect(ColumnValueDomain.storedFormOfKey(new Uint8Array([1]), "int4")).toBeNull();
         expect(ColumnValueDomain.storedFormOfKey(null, "text")).toBeNull();
+        expect(ColumnValueDomain.storedFormOfKey(["7"], "int4")).toBeNull();
+        expect(ColumnValueDomain.storedFormOfKey([CANONICAL_UUID], "uuid")).toBeNull();
+        expect(ColumnValueDomain.storedFormOfKey(new String("7"), "text")).toBeNull();
     });
 });

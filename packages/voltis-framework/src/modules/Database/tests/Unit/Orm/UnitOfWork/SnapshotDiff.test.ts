@@ -8,10 +8,10 @@ import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 /**
  * The comparison behind a commit's UPDATE and the request-end report:
  * an object's write shape now against its snapshot, column by column,
- * by value. A column only the snapshot holds is one the object no longer
- * holds, so it counts as changed — except a versioned table's version,
- * which an entity's mapping never returns and its snapshot keeps only
- * for the commit's version check.
+ * by value, a `Date` by the time it holds. A column only the snapshot
+ * holds is one the object no longer holds, so it counts as changed —
+ * except a versioned table's version, which an entity's mapping never
+ * returns and its snapshot keeps only for the commit's version check.
  */
 
 const UNMANAGED: ManagedColumns = { version: null, createdAt: null, updatedAt: null, softDelete: null };
@@ -21,6 +21,12 @@ const VERSIONED: ManagedColumns = { ...UNMANAGED, version: { columnPropertyName:
 function changedColumnsOf(writeShape: Record<string, unknown>, snapshot: Record<string, unknown>, managedColumns: ManagedColumns = UNMANAGED): readonly string[]
 {
     return SnapshotDiff.changedColumns(writeShape as WriteShape, snapshot as WriteShape, managedColumns);
+}
+
+/** A schedule document holding a date nested in an object and a date in an array, at the times given. */
+function scheduleOf(windowStartTime: number, remindAtTime: number): Record<string, unknown>
+{
+    return { window: { start: new Date(windowStartTime) }, remindAt: [new Date(remindAtTime)] };
 }
 
 describe("SnapshotDiff.changedColumns()", () => {
@@ -51,6 +57,23 @@ describe("SnapshotDiff.changedColumns()", () => {
 
         expect(changedColumnsOf({ at: Instant.fromEpochMilliseconds(1_000) }, { at: loadedAt })).toEqual([]);
         expect(changedColumnsOf({ at: Instant.fromEpochMilliseconds(2_000) }, { at: loadedAt })).toEqual(["at"]);
+    });
+
+    // Regression: a Date was compared by identity, so a snapshot could
+    // not hold a copy of one, and a date edited in place inside a document
+    // was never seen as a change.
+    test("a Date compares by the time it holds, as the cell, nested in a document or in an array inside one: another Date of that time is unchanged, another time is a change", () => {
+        const snapshot = { at: new Date(1_000), schedule: scheduleOf(1_000, 1_000) };
+
+        expect(changedColumnsOf({ at: new Date(1_000), schedule: scheduleOf(1_000, 1_000) }, snapshot)).toEqual([]);
+        expect(changedColumnsOf({ at: new Date(2_000), schedule: scheduleOf(1_000, 1_000) }, snapshot)).toEqual(["at"]);
+        expect(changedColumnsOf({ at: new Date(1_000), schedule: scheduleOf(2_000, 1_000) }, snapshot)).toEqual(["schedule"]);
+        expect(changedColumnsOf({ at: new Date(1_000), schedule: scheduleOf(1_000, 2_000) }, snapshot)).toEqual(["schedule"]);
+    });
+
+    test("a Date never equals the ISO text JSON writes it as, nor a datetime primitive holding its time", () => {
+        expect(changedColumnsOf({ schedule: { at: new Date(0) } }, { schedule: { at: "1970-01-01T00:00:00.000Z" } })).toEqual(["schedule"]);
+        expect(changedColumnsOf({ at: new Date(0) }, { at: Instant.fromEpochMilliseconds(0) })).toEqual(["at"]);
     });
 
     test("a column holding SQL NULL now, or no longer, counts as a change", () => {

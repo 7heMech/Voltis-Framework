@@ -399,7 +399,7 @@ describe("TableDefinition", () => {
             expect(definition.primaryKey).toEqual(["b", "a"]);
         });
 
-        test("the primaryKey setting declares a composite key in the order given", () => {
+        test("the primaryKey option declares a composite key in the order given", () => {
             expect(declareTable("t", { a: integer(), b: integer() }, { primaryKey: ["b", "a"] }).primaryKey).toEqual(["b", "a"]);
         });
 
@@ -410,27 +410,27 @@ describe("TableDefinition", () => {
         test("declaring the key BOTH ways is refused — the two would silently disagree", () => {
             const error = captureSchemaDefinitionError(() => declareTable("t", { a: serial().primaryKey() }, { primaryKey: ["a"] }));
 
-            expect(error.message).toContain("declare the primary key once — either .primaryKey() on a column or the primaryKey setting, not both");
+            expect(error.message).toContain("declare the primary key once — either .primaryKey() on a column or the primaryKey option, not both");
             expect(error.columnName).toBeNull();
         });
 
-        test("an empty primaryKey setting is refused by its own guard, not read as 'no key'", () => {
+        test("an empty primaryKey option is refused by its own guard, not read as 'no key'", () => {
             const error = captureSchemaDefinitionError(() => declareTable("t", { a: integer() }, { primaryKey: [] }));
 
-            expect(error.message).toContain("the primaryKey setting needs at least one column");
+            expect(error.message).toContain("the primaryKey option needs at least one column");
         });
 
-        test("a primaryKey setting naming an undeclared property is refused, naming it", () => {
+        test("a primaryKey option naming an undeclared property is refused, naming it", () => {
             const error = captureSchemaDefinitionError(() => declareTable("t", { a: integer() }, { primaryKey: ["b"] }));
 
-            expect(error.message).toContain("the primaryKey setting names 'b', which is not a declared column");
+            expect(error.message).toContain("the primaryKey option names 'b', which is not a declared column");
             expect(error.columnName).toBe("b");
         });
 
-        test("a primaryKey setting naming the same property twice is refused by the duplicate guard", () => {
+        test("a primaryKey option naming the same property twice is refused by the duplicate guard", () => {
             const error = captureSchemaDefinitionError(() => declareTable("t", { a: integer(), b: integer() }, { primaryKey: ["a", "a"] }));
 
-            expect(error.message).toContain("the primaryKey setting names a column twice");
+            expect(error.message).toContain("the primaryKey option names a column twice");
         });
     });
 
@@ -476,7 +476,7 @@ describe("TableDefinition", () => {
         });
     });
 
-    describe("the softDeletes setting", () => {
+    describe("the softDeletes option", () => {
         test("true means the deletedAt column softDeletes() declares", () => {
             const definition = declareTable("t", { a: text(), ...softDeletes() }, { softDeletes: true });
 
@@ -489,22 +489,25 @@ describe("TableDefinition", () => {
             expect(definition.softDeleteColumn).toBe("archivedAt");
         });
 
-        test("a deletedAt column alone turns nothing on: without the setting every row stays live", () => {
+        test("a deletedAt column alone turns nothing on: without the option every row stays live", () => {
             expect(declareTable("t", { a: text(), ...softDeletes() }).softDeleteColumn).toBeNull();
         });
 
         test("true on a table that declares no deletedAt column is refused, naming the fix", () => {
             const error = captureSchemaDefinitionError(() => declareTable("t", { a: text() }, { softDeletes: true }));
 
-            expect(error.message).toContain("the softDeletes setting is true, which means the deletedAt column softDeletes() declares");
-            expect(error.message).toContain("spread ...softDeletes() into the columns");
+            expect(error.message).toContain(
+                "the softDeletes option is true, which means the deletedAt column softDeletes() declares, and no " +
+                "deletedAt column is declared; spread ...softDeletes() into the columns, or name the column that " +
+                "marks a row retired"
+            );
             expect([error.tableName, error.columnName]).toEqual(["t", "deletedAt"]);
         });
 
         test("a string naming no declared column is refused by its own message", () => {
             const error = captureSchemaDefinitionError(() => declareTable("t", { a: text() }, { softDeletes: "archivedAt" }));
 
-            expect(error.message).toContain("the softDeletes setting names 'archivedAt', which is not a declared column");
+            expect(error.message).toContain("the softDeletes option names 'archivedAt', which is not a declared column");
         });
 
         test("true runs the checks a named column does: a NOT NULL deletedAt is refused", () => {
@@ -519,16 +522,24 @@ describe("TableDefinition", () => {
             expect(error.message).toContain("the softDeletes column must be a timestamptz");
         });
 
-        test("a value that is neither true nor a column name is refused without echoing it", () => {
-            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text(), ...softDeletes() }, { softDeletes: false as never }));
+        test.each([
+            ["false", false],
+            ["null", null],
+            ["a number", 1],
+            ["an object", { column: "archivedAt" }],
+        ] as const)("%s is refused, naming the forms the option takes, never echoing it", (_case, givenValue) => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text(), ...softDeletes() }, { softDeletes: givenValue as never }));
 
-            expect(error.message).toContain("the softDeletes setting takes true");
-            expect(error.message).not.toContain("'false'");
+            // The whole message, so nothing of the value can ride beside the fixed text.
+            expect(error.message).toBe(
+                "Invalid schema definition for table 't': the softDeletes option takes true, for the deletedAt column " +
+                "softDeletes() declares, or the property name of the column that marks a row retired"
+            );
             expect(error.columnName).toBeNull();
         });
     });
 
-    describe("the timestamps setting", () => {
+    describe("the timestamps option", () => {
         test("true means the createdAt and updatedAt columns timestamps() declares", () => {
             const definition = declareTable("t", { a: text(), ...timestamps() }, { timestamps: true });
 
@@ -545,7 +556,7 @@ describe("TableDefinition", () => {
             expect(definition.timestampColumns).toEqual({ createdAt: "publishedAt", updatedAt: "editedAt" });
         });
 
-        test("the timestamps() columns alone turn nothing on: without the setting no write stamps them", () => {
+        test("the timestamps() columns alone turn nothing on: without the option no write stamps them", () => {
             expect(declareTable("t", { a: text(), ...timestamps() }).timestampColumns).toBeNull();
         });
 
@@ -553,7 +564,7 @@ describe("TableDefinition", () => {
             const error = captureSchemaDefinitionError(() => declareTable("t", { a: text() }, { timestamps: true }));
 
             expect(error.message).toContain(
-                "the timestamps setting is true, which means the createdAt and updatedAt columns timestamps() declares, " +
+                "the timestamps option is true, which means the createdAt and updatedAt columns timestamps() declares, " +
                 "and no 'createdAt' or 'updatedAt' column is declared; spread ...timestamps() into the columns, or name " +
                 "the two columns to stamp"
             );
@@ -574,7 +585,7 @@ describe("TableDefinition", () => {
                 { timestamps: { createdAt: "createdAt", updatedAt: "editedAt" } }
             ));
 
-            expect(error.message).toContain("the timestamps setting names 'editedAt' for its updatedAt, which is not a declared column");
+            expect(error.message).toContain("the timestamps option names 'editedAt' for its updatedAt, which is not a declared column");
             expect(error.columnName).toBe("editedAt");
         });
 
@@ -618,18 +629,20 @@ describe("TableDefinition", () => {
             ["an object missing updatedAt", { createdAt: "createdAt" }],
             ["an object with a key beside the two", { createdAt: "createdAt", updatedAt: "updatedAt", deletedAt: "deletedAt" }],
             ["an object whose names are not strings", { createdAt: 1, updatedAt: 2 }],
-        ] as const)("%s is refused, naming the forms the setting takes, never echoing it", (_case, givenSetting) => {
-            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text(), ...timestamps() }, { timestamps: givenSetting as never }));
+        ] as const)("%s is refused, naming the forms the option takes, never echoing it", (_case, givenValue) => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text(), ...timestamps() }, { timestamps: givenValue as never }));
 
-            expect(error.message).toContain(
-                "the timestamps setting takes true, for the createdAt and updatedAt columns timestamps() declares, or " +
-                "an object with exactly the keys createdAt and updatedAt, each the property name of a declared column"
+            // The whole message, so nothing of the value can ride beside the fixed text.
+            expect(error.message).toBe(
+                "Invalid schema definition for table 't': the timestamps option takes true, for the createdAt and " +
+                "updatedAt columns timestamps() declares, or an object with exactly the keys createdAt and updatedAt, " +
+                "each the property name of a declared column"
             );
             expect(error.columnName).toBeNull();
         });
     });
 
-    describe("the versionColumn setting", () => {
+    describe("the versionColumn option", () => {
         test("true means a column named version", () => {
             expect(declareTable("t", { a: text(), version: integer().default(1) }, { versionColumn: true }).versionColumn).toBe("version");
         });
@@ -638,7 +651,7 @@ describe("TableDefinition", () => {
             expect(declareTable("t", { a: text(), revision: bigint().default("1") }, { versionColumn: "revision" }).versionColumn).toBe("revision");
         });
 
-        test("a version column alone turns nothing on: without the setting no write moves or checks it", () => {
+        test("a version column alone turns nothing on: without the option no write moves or checks it", () => {
             expect(declareTable("t", { a: text(), version: integer().default(1) }).versionColumn).toBeNull();
         });
 
@@ -646,7 +659,7 @@ describe("TableDefinition", () => {
             const error = captureSchemaDefinitionError(() => declareTable("t", { a: text() }, { versionColumn: true }));
 
             expect(error.message).toContain(
-                "the versionColumn setting is true, which means a column named version, and none is declared; declare " +
+                "the versionColumn option is true, which means a column named version, and none is declared; declare " +
                 "version: integer().default(1), or name the column that versions each row"
             );
             expect([error.tableName, error.columnName]).toEqual(["t", "version"]);
@@ -655,7 +668,7 @@ describe("TableDefinition", () => {
         test("a string naming no declared column is refused by its own message", () => {
             const error = captureSchemaDefinitionError(() => declareTable("t", { a: text() }, { versionColumn: "revision" }));
 
-            expect(error.message).toContain("the versionColumn setting names 'revision', which is not a declared column");
+            expect(error.message).toContain("the versionColumn option names 'revision', which is not a declared column");
         });
 
         test.each([
@@ -698,10 +711,14 @@ describe("TableDefinition", () => {
             ["null", null],
             ["a number", 1],
             ["an object", { column: "version" }],
-        ] as const)("%s is refused, naming the forms the setting takes, never echoing it", (_case, givenSetting) => {
-            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text(), version: integer().default(1) }, { versionColumn: givenSetting as never }));
+        ] as const)("%s is refused, naming the forms the option takes, never echoing it", (_case, givenValue) => {
+            const error = captureSchemaDefinitionError(() => declareTable("t", { a: text(), version: integer().default(1) }, { versionColumn: givenValue as never }));
 
-            expect(error.message).toContain("the versionColumn setting takes true, for a column named version, or the property name of the column");
+            // The whole message, so nothing of the value can ride beside the fixed text.
+            expect(error.message).toBe(
+                "Invalid schema definition for table 't': the versionColumn option takes true, for a column named " +
+                "version, or the property name of the column that versions each row"
+            );
             expect(error.columnName).toBeNull();
         });
     });
@@ -718,7 +735,8 @@ describe("TableDefinition", () => {
             ));
 
             expect(error.message).toContain(
-                `the column '${repeatedColumn}' is named for two jobs among the softDeletes, timestamps and versionColumn settings`
+                `the column '${repeatedColumn}' is named for two jobs among the softDeletes, timestamps and versionColumn ` +
+                `options, and each needs a column of its own`
             );
             expect(error.columnName).toBe(repeatedColumn);
         });
@@ -735,7 +753,7 @@ describe("TableDefinition", () => {
         });
     });
 
-    describe("the comment and connection settings", () => {
+    describe("the comment and connection options", () => {
         test("both are recorded as declared", () => {
             const definition = declareTable("t", { a: text() }, { comment: "Registered accounts", connection: "analytics" });
 
@@ -820,13 +838,13 @@ describe("TableDefinition", () => {
                 (): unknown => declareTable("t", { a: text() }, { connection: "" }),
                 "a connection name must be a non-empty identifier without NUL characters",
             ],
-        ])("the settings are judged in order — table name, '__proto__', schema, comment, connection — so a declaration faulty from %s onward reports that guard", (_, declaration, expectedPhrase) => {
+        ])("the name and the options are judged in order — table name, '__proto__', schema, comment, connection — so a declaration faulty from %s onward reports that guard", (_, declaration, expectedPhrase) => {
             const error = captureSchemaDefinitionError(declaration);
 
             expect(error.message).toContain(expectedPhrase);
         });
 
-        test("the settings are judged before the columns — an empty comment on a column-less table reports the comment", () => {
+        test("the options are judged before the columns — an empty comment on a column-less table reports the comment", () => {
             const error = captureSchemaDefinitionError(() => declareTable("t", {}, { comment: "" }));
 
             expect(error.message).toContain("a table comment must be non-empty without NUL characters");
@@ -839,7 +857,7 @@ describe("TableDefinition", () => {
             expect(declareTable("t", { id: serial().primaryKey(), name: text() }).primaryKeyName).toBe("t_pkey");
         });
 
-        test("the primaryKey setting derives ONE '<table>_pkey' — a composite key is still one constraint", () => {
+        test("the primaryKey option derives ONE '<table>_pkey' — a composite key is still one constraint", () => {
             expect(declareTable("t", { a: integer(), b: integer() }, { primaryKey: ["a", "b"] }).primaryKeyName).toBe("t_pkey");
         });
 

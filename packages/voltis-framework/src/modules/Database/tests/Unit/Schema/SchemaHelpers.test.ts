@@ -495,7 +495,7 @@ describe("the schema declaration helpers", () => {
             expect(table("widgets", { id: serial() }).id.$table).toBe("widgets");
         });
 
-        test("table() passes the comment and connection settings through to the definition it builds", () => {
+        test("table() passes the comment and connection options through to the definition it builds", () => {
             const declared = table("widgets", { id: serial() }, { comment: "the widget catalogue", connection: "analytics" });
 
             expect(declared.$definition.comment).toBe("the widget catalogue");

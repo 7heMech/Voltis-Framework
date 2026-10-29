@@ -348,16 +348,25 @@ describe("UnitOfWorkState classification: what staging and removal may write", (
         expect(refusal.message).toContain("an entity of class 'Note' (table 'notes')");
     }));
 
-    test.each([...CLASSIFYING_VERBS])("%s() of a row this request tracks through another table is refused as tracked-elsewhere, naming the table asked for", inTestRequestScope((verb) => {
+    test.each([...CLASSIFYING_VERBS])("%s() of a row this request tracks through another table is refused as other-table, naming the table asked for and the row's own", inTestRequestScope((verb) => {
         const state = stateOf();
         const loadedNote = load(state, noteRows, { id: 1, body: "first" });
 
         const refusal = FailureCapture.thrown(() => callVerb(state, verb, loadedNote, labelRows), UntrackedRowError);
 
-        expect(refusal.reason).toBe("tracked-elsewhere");
-        expect(refusal.tableName).toBe("labels");
-        expect(refusal.message).toContain("already holds the object through another repository or table");
+        expect([refusal.reason, refusal.tableName, refusal.otherTableName, refusal.entityName]).toEqual(["other-table", "labels", "notes", null]);
+        expect(refusal.message).toContain("The unit of work cannot take a row of table 'notes' through a repository of table 'labels'");
         expect(state.stagedSet.size).toBe(0);
+    }));
+
+    test.each([...CLASSIFYING_VERBS])("%s() of an entity this request tracks, asked for through another table's rows, is refused as other-table, naming the entity's class from its own mapping", inTestRequestScope((verb) => {
+        const state = stateOf();
+        const loadedNote = load(state, noteEntities, { id: 1, body: "first" }, () => new Note(1, "first"));
+
+        const refusal = FailureCapture.thrown(() => callVerb(state, verb, loadedNote, labelRows), UntrackedRowError);
+
+        expect([refusal.reason, refusal.tableName, refusal.otherTableName, refusal.entityName]).toEqual(["other-table", "labels", "notes", "Note"]);
+        expect(refusal.message).toContain("cannot take an entity of class 'Note' (table 'notes') through a repository of table 'labels'");
     }));
 
     test.each([...CLASSIFYING_VERBS])("%s() of a row this request tracks as a row, asked for through an entity mapping over the same table, is refused as tracked-elsewhere", inTestRequestScope((verb) => {
@@ -366,12 +375,25 @@ describe("UnitOfWorkState classification: what staging and removal may write", (
 
         const refusal = FailureCapture.thrown(() => callVerb(state, verb, loadedNote, noteEntities), UntrackedRowError);
 
-        expect(refusal.reason).toBe("tracked-elsewhere");
-        expect(refusal.tableName).toBe("notes");
+        expect([refusal.reason, refusal.tableName, refusal.otherTableName, refusal.entityName]).toEqual(["tracked-elsewhere", "notes", null, null]);
+        expect(refusal.message).toContain(
+            "The unit of work cannot take a row of table 'notes' through this repository: this request already holds the " +
+            "object through another repository of the same table"
+        );
         expect(state.stagedSet.size).toBe(0);
     }));
 
-    test.each([...CLASSIFYING_VERBS])("%s() of a new object already staged through another table is refused as tracked-elsewhere, and its staged save stays as it was", inTestRequestScope((verb) => {
+    test.each([...CLASSIFYING_VERBS])("%s() of an entity this request tracks, asked for through the rows of the same table, is refused as tracked-elsewhere, named by its class", inTestRequestScope((verb) => {
+        const state = stateOf();
+        const loadedNote = load(state, noteEntities, { id: 1, body: "first" }, () => new Note(1, "first"));
+
+        const refusal = FailureCapture.thrown(() => callVerb(state, verb, loadedNote, noteRows), UntrackedRowError);
+
+        expect([refusal.reason, refusal.tableName, refusal.entityName]).toEqual(["tracked-elsewhere", "notes", "Note"]);
+        expect(refusal.message).toContain("The unit of work cannot take an entity of class 'Note' (table 'notes') through this repository");
+    }));
+
+    test.each([...CLASSIFYING_VERBS])("%s() of a new object already staged through another table is refused as other-table, and its staged save stays as it was", inTestRequestScope((verb) => {
         const state = stateOf();
         const unsavedNote = state.own({ body: "unsaved" }, null);
 
@@ -379,8 +401,20 @@ describe("UnitOfWorkState classification: what staging and removal may write", (
 
         const refusal = FailureCapture.thrown(() => callVerb(state, verb, unsavedNote, labelRows), UntrackedRowError);
 
-        expect(refusal.reason).toBe("tracked-elsewhere");
+        expect([refusal.reason, refusal.tableName, refusal.otherTableName]).toEqual(["other-table", "labels", "notes"]);
         expect(state.stagedSet.operationFor(unsavedNote)).toBe("save");
+        expect(state.stagedSet.bindingFor(unsavedNote)).toBe(noteRows);
+    }));
+
+    test.each([...CLASSIFYING_VERBS])("%s() of a new object already staged as a row, asked for through an entity mapping over the same table, is refused as tracked-elsewhere", inTestRequestScope((verb) => {
+        const state = stateOf();
+        const unsavedNote = state.own({ body: "unsaved" }, null);
+
+        state.stage(unsavedNote, noteRows);
+
+        const refusal = FailureCapture.thrown(() => callVerb(state, verb, unsavedNote, noteEntities), UntrackedRowError);
+
+        expect([refusal.reason, refusal.tableName, refusal.otherTableName]).toEqual(["tracked-elsewhere", "notes", null]);
         expect(state.stagedSet.bindingFor(unsavedNote)).toBe(noteRows);
     }));
 
@@ -412,12 +446,147 @@ describe("UnitOfWorkState classification: what staging and removal may write", (
     }));
 });
 
+describe("UnitOfWorkState: a row make() made belongs to the table it was made for", () => {
+    test("ownNewRow() hands the row back owned, and staging it through any binding over its own table as a row classifies it as new", inTestRequestScope(() => {
+        const state = stateOf();
+        const newNote = state.ownNewRow({ body: "made" }, notes.$definition);
+        const secondNoteRows: PersistenceBinding = { ...noteRows };
+
+        expect(state.classify(newNote, noteRows)).toEqual({ persistence: "new" });
+        expect(state.classify(newNote, secondNoteRows)).toEqual({ persistence: "new" });
+    }));
+
+    test.each([...CLASSIFYING_VERBS])("%s() of a new row made for another table is refused as other-table, naming both tables, and stages nothing", inTestRequestScope((verb) => {
+        const state = stateOf();
+        const newNote = state.ownNewRow({ body: "made" }, notes.$definition);
+
+        const refusal = FailureCapture.thrown(() => callVerb(state, verb, newNote, labelRows), UntrackedRowError);
+
+        expect([refusal.reason, refusal.tableName, refusal.otherTableName, refusal.entityName]).toEqual(["other-table", "labels", "notes", null]);
+        expect(refusal.message).toContain("The unit of work cannot take a row of table 'notes' through a repository of table 'labels'");
+        expect(state.stagedSet.size).toBe(0);
+    }));
+
+    test.each([...CLASSIFYING_VERBS])("%s() of a new row made for its table, asked for through an entity mapping over that table, is refused as tracked-elsewhere before the mapping reads it", inTestRequestScope((verb) => {
+        const state = stateOf();
+        const newAccount = state.ownNewRow({ email: "made@example.test" }, accounts.$definition);
+        const readsOfTheRow: string[] = [];
+
+        // The database generates the accounts key, so classifying a new
+        // object reads its key through the mapping — an aggregate's
+        // toRow(), which a row does not satisfy.
+        const accountEntities: PersistenceBinding = {
+            ...accountRows,
+            mapping: NoteEntityMapping,
+            readKey: function(persistedObject: object)
+            {
+                readsOfTheRow.push("readKey");
+
+                return accountRows.readKey(persistedObject);
+            },
+        };
+
+        const refusal = FailureCapture.thrown(() => callVerb(state, verb, newAccount, accountEntities), UntrackedRowError);
+
+        expect([refusal.reason, refusal.tableName, refusal.otherTableName]).toEqual(["tracked-elsewhere", "accounts", null]);
+        expect(readsOfTheRow).toEqual([]);
+        expect(state.stagedSet.size).toBe(0);
+    }));
+
+    test("a new row another unit of work of the request made is placed for this one too: its table is read from the scope that owns it", inTestRequestScope(() => {
+        const registry = new PersistenceRegistry();
+        const commandScope = stateOf(registry);
+        const callerScope = stateOf(registry);
+        const madeByCommand = commandScope.ownNewRow({ body: "made in the command" }, notes.$definition);
+
+        const refusal = FailureCapture.thrown(() => callerScope.stage(madeByCommand, labelRows), UntrackedRowError);
+
+        expect([refusal.reason, refusal.otherTableName]).toEqual(["other-table", "notes"]);
+        expect(callerScope.classify(madeByCommand, noteRows)).toEqual({ persistence: "new" });
+    }));
+
+    test("an object own() owned, not made by make(), has no place until it is staged, so the first binding to stage it may", inTestRequestScope(() => {
+        const state = stateOf();
+        const ownedNote = state.own({ body: "owned" }, null);
+
+        expect(state.classify(ownedNote, labelRows)).toEqual({ persistence: "new" });
+    }));
+
+    test("a call that reads what was recorded refuses a new row made for another table as other-table, and one made for its own table as not-tracked", inTestRequestScope(() => {
+        const state = stateOf();
+        const newNote = state.ownNewRow({ body: "made" }, notes.$definition);
+
+        const otherTableRefusal = FailureCapture.thrown(() => state.requireTrackedEntry(newNote, labelRows), UntrackedRowError);
+        const ownTableRefusal = FailureCapture.thrown(() => state.requireTrackedEntry(newNote, noteRows), UntrackedRowError);
+
+        expect([otherTableRefusal.reason, otherTableRefusal.tableName, otherTableRefusal.otherTableName]).toEqual(["other-table", "labels", "notes"]);
+        expect([ownTableRefusal.reason, ownTableRefusal.tableName, ownTableRefusal.otherTableName]).toEqual(["not-tracked", "notes", null]);
+    }));
+});
+
+describe("UnitOfWorkState.requireRowOf(): what persisted() may hand back typed as a row of its table", () => {
+    test("a row recorded as a row of the table passes, whichever binding over the table recorded it", inTestRequestScope(() => {
+        const registry = new PersistenceRegistry();
+        const state = stateOf(registry);
+        const loadedNote = load(state, { ...noteRows }, { id: 1, body: "first" });
+
+        expect(() => UnitOfWorkState.requireRowOf(loadedNote, registry.recordFor(loadedNote), notes.$definition, state)).not.toThrow();
+    }));
+
+    test("a row recorded under another table is refused as other-table, naming the table asked for and the row's own", inTestRequestScope(() => {
+        const registry = new PersistenceRegistry();
+        const state = stateOf(registry);
+        const loadedNote = load(state, noteRows, { id: 1, body: "first" });
+
+        const refusal = FailureCapture.thrown(() => UnitOfWorkState.requireRowOf(loadedNote, registry.recordFor(loadedNote), labels.$definition, state), UntrackedRowError);
+
+        expect([refusal.reason, refusal.tableName, refusal.otherTableName, refusal.entityName]).toEqual(["other-table", "labels", "notes", null]);
+    }));
+
+    test("an entity recorded under another table is refused as other-table, named by its class", inTestRequestScope(() => {
+        const registry = new PersistenceRegistry();
+        const state = stateOf(registry);
+        const loadedNote = load(state, noteEntities, { id: 1, body: "first" }, () => new Note(1, "first"));
+
+        const refusal = FailureCapture.thrown(() => UnitOfWorkState.requireRowOf(loadedNote, registry.recordFor(loadedNote), labels.$definition, state), UntrackedRowError);
+
+        expect([refusal.reason, refusal.otherTableName, refusal.entityName]).toEqual(["other-table", "notes", "Note"]);
+    }));
+
+    test("an entity recorded under the table, as an aggregate repository's root, is refused as tracked-elsewhere: an entity is no row", inTestRequestScope(() => {
+        const registry = new PersistenceRegistry();
+        const state = stateOf(registry);
+        const loadedNote = load(state, noteEntities, { id: 1, body: "first" }, () => new Note(1, "first"));
+
+        const refusal = FailureCapture.thrown(() => UnitOfWorkState.requireRowOf(loadedNote, registry.recordFor(loadedNote), notes.$definition, state), UntrackedRowError);
+
+        expect([refusal.reason, refusal.tableName, refusal.otherTableName]).toEqual(["tracked-elsewhere", "notes", null]);
+    }));
+
+    test("an untracked new row made for another table is refused as other-table; one made for the table passes, for persisted() to refuse as not persisted", inTestRequestScope(() => {
+        const state = stateOf();
+        const newNote = state.ownNewRow({ body: "made" }, notes.$definition);
+
+        const refusal = FailureCapture.thrown(() => UnitOfWorkState.requireRowOf(newNote, null, labels.$definition, state), UntrackedRowError);
+
+        expect([refusal.reason, refusal.otherTableName]).toEqual(["other-table", "notes"]);
+        expect(() => UnitOfWorkState.requireRowOf(newNote, null, notes.$definition, state)).not.toThrow();
+    }));
+
+    test("an object the unit of work places nowhere — owned but not made, or plain — passes", inTestRequestScope(() => {
+        const state = stateOf();
+
+        expect(() => UnitOfWorkState.requireRowOf(state.own({ body: "owned" }, null), null, labels.$definition, state)).not.toThrow();
+        expect(() => UnitOfWorkState.requireRowOf({ body: "plain" }, null, labels.$definition, state)).not.toThrow();
+    }));
+});
+
 describe("UnitOfWorkState: an object whose row a commit of the scope deleted", () => {
     test.each([...CLASSIFYING_VERBS])("%s() of one holding a key the database generates is refused as deleted-by-commit, naming its table, and stages nothing", inTestRequestScope((verb) => {
         const state = stateOf();
         const deletedAccount = state.own({ id: 5, email: "deleted@example.test" }, null);
 
-        state.recordDeletedByCommit(deletedAccount);
+        state.recordDeletedByCommit(deletedAccount, accountRows);
 
         const refusal = FailureCapture.thrown(() => callVerb(state, verb, deletedAccount, accountRows), UntrackedRowError);
 
@@ -431,7 +600,7 @@ describe("UnitOfWorkState: an object whose row a commit of the scope deleted", (
         const state = stateOf();
         const deletedNote = state.own({ id: 5, body: "deleted" }, null);
 
-        state.recordDeletedByCommit(deletedNote);
+        state.recordDeletedByCommit(deletedNote, noteRows);
         state.stage(deletedNote, noteRows);
 
         expect(state.classify(deletedNote, noteRows).persistence).toBe("new");
@@ -443,8 +612,8 @@ describe("UnitOfWorkState: an object whose row a commit of the scope deleted", (
         const deletedNote = { id: 5, body: "deleted" };
         const deletedAccount = { id: 6, email: "deleted@example.test" };
 
-        state.recordDeletedByCommit(deletedNote);
-        state.recordDeletedByCommit(deletedAccount);
+        state.recordDeletedByCommit(deletedNote, noteRows);
+        state.recordDeletedByCommit(deletedAccount, accountRows);
 
         expect(FailureCapture.thrown(() => state.requireTrackedEntry(deletedNote, noteRows), UntrackedRowError).reason).toBe("deleted-by-commit");
         expect(FailureCapture.thrown(() => state.requireTrackedEntry(deletedAccount, accountRows), UntrackedRowError).reason).toBe("deleted-by-commit");
@@ -455,7 +624,7 @@ describe("UnitOfWorkState: an object whose row a commit of the scope deleted", (
         const state = stateOf();
         const account = state.own({ id: 5, email: "put-back@example.test" }, null);
 
-        state.recordDeletedByCommit(account);
+        state.recordDeletedByCommit(account, accountRows);
         state.withdrawDeletedByCommit(account);
 
         expect(state.wasDeletedByCommit(account)).toBe(false);
@@ -467,7 +636,7 @@ describe("UnitOfWorkState: an object whose row a commit of the scope deleted", (
         const state = stateOf();
         const loadedAccount = load(state, accountRows, { id: 5, email: "loaded@example.test" });
 
-        state.recordDeletedByCommit(loadedAccount);
+        state.recordDeletedByCommit(loadedAccount, accountRows);
 
         expect(state.classify(loadedAccount, accountRows).persistence).toBe("tracked");
         expect(state.requireTrackedEntry(loadedAccount, accountRows).trackedObject).toBe(loadedAccount);
@@ -477,11 +646,153 @@ describe("UnitOfWorkState: an object whose row a commit of the scope deleted", (
         const state = stateOf();
         const deletedAccount = state.own({ id: 5, email: "deleted@example.test" }, null);
 
-        state.recordDeletedByCommit(deletedAccount);
+        state.recordDeletedByCommit(deletedAccount, accountRows);
         state.clear();
 
         expect(state.wasDeletedByCommit(deletedAccount)).toBe(true);
         expect(FailureCapture.thrown(() => state.stage(deletedAccount, accountRows), UntrackedRowError).reason).toBe("deleted-by-commit");
+    }));
+});
+
+describe("UnitOfWorkState: a row a commit deleted keeps the place it was deleted from", () => {
+    test.each([...CLASSIFYING_VERBS])("%s() of one through another table is refused as other-table, naming both tables, before the key check", inTestRequestScope((verb) => {
+        const state = stateOf();
+        const deletedNote = state.own({ id: 5, body: "deleted" }, null);
+
+        state.recordDeletedByCommit(deletedNote, noteRows);
+
+        const refusal = FailureCapture.thrown(() => callVerb(state, verb, deletedNote, labelRows), UntrackedRowError);
+
+        expect([refusal.reason, refusal.tableName, refusal.otherTableName]).toEqual(["other-table", "labels", "notes"]);
+        expect(state.stagedSet.size).toBe(0);
+    }));
+
+    test("one through another mapping of its table is refused as tracked-elsewhere, named by the mapping it was deleted from", inTestRequestScope(() => {
+        const state = stateOf();
+        const deletedNote = state.own(new Note(5, "deleted"), "Note");
+
+        state.recordDeletedByCommit(deletedNote, noteEntities);
+
+        const refusal = FailureCapture.thrown(() => state.stage(deletedNote, noteRows), UntrackedRowError);
+
+        expect([refusal.reason, refusal.tableName, refusal.entityName]).toEqual(["tracked-elsewhere", "notes", "Note"]);
+    }));
+
+    test("a call that reads what was recorded refuses one through another table as other-table, and through its own as deleted-by-commit", inTestRequestScope(() => {
+        const state = stateOf();
+        const deletedNote = state.own({ id: 5, body: "deleted" }, null);
+
+        state.recordDeletedByCommit(deletedNote, noteRows);
+
+        const otherTableRefusal = FailureCapture.thrown(() => state.requireTrackedEntry(deletedNote, labelRows), UntrackedRowError);
+        const ownTableRefusal = FailureCapture.thrown(() => state.requireTrackedEntry(deletedNote, noteRows), UntrackedRowError);
+
+        expect([otherTableRefusal.reason, otherTableRefusal.tableName, otherTableRefusal.otherTableName]).toEqual(["other-table", "labels", "notes"]);
+        expect([ownTableRefusal.reason, ownTableRefusal.tableName]).toEqual(["deleted-by-commit", "notes"]);
+    }));
+
+    test("requireRowOf() refuses one through another table in the scope that deleted it, and outside any scope knows of no deletion", inTestRequestScope(() => {
+        const state = stateOf();
+        const deletedNote = state.own({ id: 5, body: "deleted" }, null);
+
+        state.recordDeletedByCommit(deletedNote, noteRows);
+
+        const refusal = FailureCapture.thrown(() => UnitOfWorkState.requireRowOf(deletedNote, null, labels.$definition, state), UntrackedRowError);
+
+        expect([refusal.reason, refusal.tableName, refusal.otherTableName]).toEqual(["other-table", "labels", "notes"]);
+        expect(() => UnitOfWorkState.requireRowOf(deletedNote, null, notes.$definition, state)).not.toThrow();
+        expect(() => UnitOfWorkState.requireRowOf(deletedNote, null, labels.$definition, null)).not.toThrow();
+    }));
+
+    test("the place is withdrawn with the record, so a withdrawn object is placed nowhere again", inTestRequestScope(() => {
+        const state = stateOf();
+        const note = state.own({ id: 5, body: "put back" }, null);
+
+        state.recordDeletedByCommit(note, noteRows);
+        state.withdrawDeletedByCommit(note);
+
+        expect(state.placeDeletedByCommit(note)).toBeNull();
+        expect(state.classify(note, labelRows).persistence).toBe("new");
+    }));
+});
+
+describe("UnitOfWorkState: what an object staged and not yet tracked is placed as", () => {
+    test("a call that reads what was recorded refuses one staged through another table as other-table, and one staged through its own as not-tracked", inTestRequestScope(() => {
+        const state = stateOf();
+        const unsavedNote = state.own({ body: "unsaved" }, null);
+
+        state.stage(unsavedNote, noteRows);
+
+        const otherTableRefusal = FailureCapture.thrown(() => state.requireTrackedEntry(unsavedNote, labelRows), UntrackedRowError);
+        const ownTableRefusal = FailureCapture.thrown(() => state.requireTrackedEntry(unsavedNote, noteRows), UntrackedRowError);
+
+        expect([otherTableRefusal.reason, otherTableRefusal.tableName, otherTableRefusal.otherTableName]).toEqual(["other-table", "labels", "notes"]);
+        expect([ownTableRefusal.reason, ownTableRefusal.tableName]).toEqual(["not-tracked", "notes"]);
+    }));
+
+    test("requireRowOf() refuses one staged through another table in the scope that staged it, and outside any scope passes it", inTestRequestScope(() => {
+        const state = stateOf();
+        const unsavedNote = state.own({ body: "unsaved" }, null);
+
+        state.stage(unsavedNote, noteRows);
+
+        const refusal = FailureCapture.thrown(() => UnitOfWorkState.requireRowOf(unsavedNote, null, labels.$definition, state), UntrackedRowError);
+
+        expect([refusal.reason, refusal.otherTableName]).toEqual(["other-table", "notes"]);
+        expect(() => UnitOfWorkState.requireRowOf(unsavedNote, null, notes.$definition, state)).not.toThrow();
+        expect(() => UnitOfWorkState.requireRowOf(unsavedNote, null, labels.$definition, null)).not.toThrow();
+    }));
+
+    test("an entity staged through its mapping is refused by requireRowOf() as tracked-elsewhere, named by its class", inTestRequestScope(() => {
+        const state = stateOf();
+        const unsavedNote = state.own(new Note(0, "unsaved"), "Note");
+
+        state.stage(unsavedNote, { ...noteEntities, keyIsDatabaseGenerated: false });
+
+        const refusal = FailureCapture.thrown(() => UnitOfWorkState.requireRowOf(unsavedNote, null, notes.$definition, state), UntrackedRowError);
+
+        expect([refusal.reason, refusal.tableName, refusal.entityName]).toEqual(["tracked-elsewhere", "notes", "Note"]);
+    }));
+});
+
+describe("UnitOfWorkState: a value read off an owned object is no row or entity of its own", () => {
+    /** A row this scope tracks, holding a document, and the document as read off it: a value it owns. */
+    function documentReadOffALoadedRow(state: UnitOfWorkState): object
+    {
+        const loadedNote = load(state, noteRows, { id: 1, body: "first" }, () => ({ id: 1, body: "first", meta: { tag: "kept" } }));
+
+        return (loadedNote as { readonly meta: object }).meta;
+    }
+
+    test.each([...CLASSIFYING_VERBS])("%s() of one is refused as value-of-another-object, through any table, and stages nothing", inTestRequestScope((verb) => {
+        const state = stateOf();
+        const readDocument = documentReadOffALoadedRow(state);
+
+        const otherTableRefusal = FailureCapture.thrown(() => callVerb(state, verb, readDocument, labelRows), UntrackedRowError);
+        const ownTableRefusal = FailureCapture.thrown(() => callVerb(state, verb, readDocument, noteRows), UntrackedRowError);
+
+        expect([otherTableRefusal.reason, otherTableRefusal.tableName, otherTableRefusal.entityName]).toEqual(["value-of-another-object", "labels", null]);
+        expect([ownTableRefusal.reason, ownTableRefusal.tableName]).toEqual(["value-of-another-object", "notes"]);
+        expect(state.stagedSet.size).toBe(0);
+    }));
+
+    test("a call that reads what was recorded, and requireRowOf(), refuse one the same way, in a scope or outside one", inTestRequestScope(() => {
+        const state = stateOf();
+        const readDocument = documentReadOffALoadedRow(state);
+
+        const recordedRefusal = FailureCapture.thrown(() => state.requireTrackedEntry(readDocument, labelRows), UntrackedRowError);
+        const rowRefusal = FailureCapture.thrown(() => UnitOfWorkState.requireRowOf(readDocument, null, labels.$definition, state), UntrackedRowError);
+        const framelessRowRefusal = FailureCapture.thrown(() => UnitOfWorkState.requireRowOf(readDocument, null, labels.$definition, null), UntrackedRowError);
+
+        expect([recordedRefusal.reason, rowRefusal.reason, framelessRowRefusal.reason]).toEqual(["value-of-another-object", "value-of-another-object", "value-of-another-object"]);
+    }));
+
+    test("an object own() owned, a row make() made and a plain object are no values: none is refused as one", inTestRequestScope(() => {
+        const state = stateOf();
+
+        expect(state.classify(state.own({ body: "owned" }, null), noteRows).persistence).toBe("new");
+        expect(state.classify(state.ownNewRow({ body: "made" }, notes.$definition), noteRows).persistence).toBe("new");
+        expect(FailureCapture.thrown(() => state.classify({ body: "plain" }, noteRows), UntrackedRowError).reason).toBe("not-request-owned");
     }));
 });
 
