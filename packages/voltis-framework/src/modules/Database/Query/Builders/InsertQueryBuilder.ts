@@ -112,7 +112,11 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
      * One row or many, typed by `$insert`: every column that appears in
      * any row is bound for every row, with `default` where a row omits
      * it — one statement, one round trip. Serial and defaulted columns
-     * are optional and come back through `returning()`.
+     * are optional and come back through `returning()`. A statement
+     * binding more than the 65,535 parameters one statement can carry —
+     * its rows' cells and every other value it binds — is refused with
+     * `QueryBuildError` as it compiles, at its terminal or `toSql()`,
+     * before any SQL.
      */
     public values(
         rows: InsertValues<Target["$definitions"], never> | readonly InsertValues<Target["$definitions"], never>[]

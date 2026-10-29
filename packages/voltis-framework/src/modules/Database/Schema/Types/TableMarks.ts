@@ -6,8 +6,8 @@ import type { NoVersionColumnTable } from "@voltis/modules/Database/Schema/Types
 /**
  * The type-only marks `table()` gives a table for each option it was
  * declared without: `softDeletes`, `timestamps` and `versionColumn`.
- * Each setting is the option's type as `table()` inferred it, so
- * `undefined` means the option was left out. A declared option leaves
+ * Each type parameter is the option's type as `table()` inferred it,
+ * so `undefined` means the option was left out. A declared option leaves
  * its mark off, which `unknown` keeps out of the intersection. The
  * `primaryKey` option works the other way: declared, it marks the table
  * with its key's names (`DeclaredPrimaryKeyTable`), and left out, it

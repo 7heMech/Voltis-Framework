@@ -21,7 +21,12 @@ export interface QueryGrammar
 {
     readonly dialect: SqlDialect;
 
-    /** Compiles a whole statement (an `explain` included) for execution — internal projection aliases, the map beside the text. */
+    /**
+     * Compiles a whole statement (an `explain` included) for execution —
+     * internal projection aliases, the map beside the text. Refused with
+     * `QueryBuildError` when it binds more parameters than one statement
+     * of the dialect can carry (`SqlDialect.maximumBindParameters`).
+     */
     compile(statement: StatementNode, options?: CompileOptions): CompiledQuery;
 
     /**

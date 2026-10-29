@@ -270,7 +270,7 @@ export class TableDefinition
     }
 
     /**
-     * The `softDeletes` setting, checked against the column it means:
+     * The `softDeletes` option, checked against the column it means:
      * `true` means `deletedAt`, the column `softDeletes()` declares, and
      * a string names a column declared another way. The column must be
      * declared, nullable (a live row holds `null`), and a `timestamptz`
@@ -286,7 +286,7 @@ export class TableDefinition
         if (declaredSetting !== true && typeof declaredSetting !== "string")
         {
             throw new SchemaDefinitionError(
-                "the softDeletes setting takes true, for the deletedAt column softDeletes() declares, or the property " +
+                "the softDeletes option takes true, for the deletedAt column softDeletes() declares, or the property " +
                 "name of the column that marks a row retired",
                 { tableName: this.name, columnName: null }
             );
@@ -299,10 +299,10 @@ export class TableDefinition
         {
             throw new SchemaDefinitionError(
                 declaredSetting === true
-                    ? "the softDeletes setting is true, which means the deletedAt column softDeletes() declares, and no " +
+                    ? "the softDeletes option is true, which means the deletedAt column softDeletes() declares, and no " +
                       "deletedAt column is declared; spread ...softDeletes() into the columns, or name the column that " +
                       "marks a row retired"
-                    : `the softDeletes setting names '${columnPropertyName}', which is not a declared column`,
+                    : `the softDeletes option names '${columnPropertyName}', which is not a declared column`,
                 { tableName: this.name, columnName: columnPropertyName }
             );
         }
@@ -329,7 +329,7 @@ export class TableDefinition
     }
 
     /**
-     * The `timestamps` setting, checked against the columns it means:
+     * The `timestamps` option, checked against the columns it means:
      * `true` means `createdAt` and `updatedAt`, the columns `timestamps()`
      * declares, and an object names two columns declared another way.
      * Each must be declared, a `timestamptz` (a stamped time is an
@@ -351,7 +351,7 @@ export class TableDefinition
             if (missingColumns.length > 0)
             {
                 throw new SchemaDefinitionError(
-                    `the timestamps setting is true, which means the createdAt and updatedAt columns timestamps() ` +
+                    `the timestamps option is true, which means the createdAt and updatedAt columns timestamps() ` +
                     `declares, and no ${missingColumns.map((columnPropertyName) => `'${columnPropertyName}'`).join(" or ")} ` +
                     `column is declared; spread ...timestamps() into the columns, or name the two columns to stamp`,
                     { tableName: this.name, columnName: missingColumns[0] ?? null }
@@ -359,15 +359,15 @@ export class TableDefinition
             }
 
             return {
-                createdAt: this.requireTimestampColumn(conventional.createdAt),
-                updatedAt: this.requireTimestampColumn(conventional.updatedAt),
+                createdAt: this.requireTimestampColumn(conventional.createdAt, "createdAt"),
+                updatedAt: this.requireTimestampColumn(conventional.updatedAt, "updatedAt"),
             };
         }
 
         if (TableDefinition.isTimestampsObjectForm(declaredSetting) === false)
         {
             throw new SchemaDefinitionError(
-                "the timestamps setting takes true, for the createdAt and updatedAt columns timestamps() declares, or " +
+                "the timestamps option takes true, for the createdAt and updatedAt columns timestamps() declares, or " +
                 "an object with exactly the keys createdAt and updatedAt, each the property name of a declared column",
                 { tableName: this.name, columnName: null }
             );
@@ -381,17 +381,18 @@ export class TableDefinition
 
     /**
      * A timestamp column's property name, refused unless it is a declared
-     * `timestamptz` the database does not generate. `job` names the key
-     * of an object setting that named it, for the message.
+     * `timestamptz` the database does not generate. `job` names the time
+     * the column stamps, as the option's object form keys it, for the
+     * message.
      */
-    private requireTimestampColumn(columnPropertyName: string, job: "createdAt" | "updatedAt" | null = null): string
+    private requireTimestampColumn(columnPropertyName: string, job: "createdAt" | "updatedAt"): string
     {
         const column = this.columnsByProperty.get(columnPropertyName);
 
         if (column === undefined)
         {
             throw new SchemaDefinitionError(
-                `the timestamps setting names '${columnPropertyName}' for its ${job ?? "times"}, which is not a declared column`,
+                `the timestamps option names '${columnPropertyName}' for its ${job}, which is not a declared column`,
                 { tableName: this.name, columnName: columnPropertyName }
             );
         }
@@ -418,7 +419,7 @@ export class TableDefinition
     }
 
     /**
-     * The `versionColumn` setting, checked against the column it means:
+     * The `versionColumn` option, checked against the column it means:
      * `true` means a column named `version`, and a string names a column
      * declared another way. The column must be a NOT NULL integer outside
      * the primary key, not generated (every UPDATE moves it), and filled
@@ -436,7 +437,7 @@ export class TableDefinition
         if (declaredSetting !== true && typeof declaredSetting !== "string")
         {
             throw new SchemaDefinitionError(
-                "the versionColumn setting takes true, for a column named version, or the property name of the column " +
+                "the versionColumn option takes true, for a column named version, or the property name of the column " +
                 "that versions each row",
                 { tableName: this.name, columnName: null }
             );
@@ -449,9 +450,9 @@ export class TableDefinition
         {
             throw new SchemaDefinitionError(
                 declaredSetting === true
-                    ? "the versionColumn setting is true, which means a column named version, and none is declared; " +
+                    ? "the versionColumn option is true, which means a column named version, and none is declared; " +
                       "declare version: integer().default(1), or name the column that versions each row"
-                    : `the versionColumn setting names '${columnPropertyName}', which is not a declared column`,
+                    : `the versionColumn option names '${columnPropertyName}', which is not a declared column`,
                 { tableName: this.name, columnName: columnPropertyName }
             );
         }
@@ -522,14 +523,14 @@ export class TableDefinition
         {
             throw new SchemaDefinitionError(
                 `the column '${repeatedName}' is named for two jobs among the softDeletes, timestamps and versionColumn ` +
-                `settings, and each needs a column of its own`,
+                `options, and each needs a column of its own`,
                 { tableName: this.name, columnName: repeatedName }
             );
         }
     }
 
     /**
-     * Whether the `timestamps` setting is in its object form: an object
+     * Whether the `timestamps` option is in its object form: an object
      * with exactly the keys `createdAt` and `updatedAt`, each a string. A
      * missing key would leave a time unstamped, and another key — a
      * `deletedAt` set here, say — would be ignored, so both are refused.
@@ -563,14 +564,14 @@ export class TableDefinition
         if (flaggedColumns.length > 0)
         {
             throw new SchemaDefinitionError(
-                "declare the primary key once — either .primaryKey() on a column or the primaryKey setting, not both",
+                "declare the primary key once — either .primaryKey() on a column or the primaryKey option, not both",
                 { tableName: this.name, columnName: null }
             );
         }
 
         if (declaredKey.length === 0)
         {
-            throw new SchemaDefinitionError("the primaryKey setting needs at least one column", { tableName: this.name, columnName: null });
+            throw new SchemaDefinitionError("the primaryKey option needs at least one column", { tableName: this.name, columnName: null });
         }
 
         for (const propertyName of declaredKey)
@@ -578,7 +579,7 @@ export class TableDefinition
             if (this.columnsByProperty.has(propertyName) === false)
             {
                 throw new SchemaDefinitionError(
-                    `the primaryKey setting names '${propertyName}', which is not a declared column`,
+                    `the primaryKey option names '${propertyName}', which is not a declared column`,
                     { tableName: this.name, columnName: propertyName }
                 );
             }
@@ -586,7 +587,7 @@ export class TableDefinition
 
         if (new Set(declaredKey).size !== declaredKey.length)
         {
-            throw new SchemaDefinitionError("the primaryKey setting names a column twice", { tableName: this.name, columnName: null });
+            throw new SchemaDefinitionError("the primaryKey option names a column twice", { tableName: this.name, columnName: null });
         }
 
         return declaredKey;

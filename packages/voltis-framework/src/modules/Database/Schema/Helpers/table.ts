@@ -21,7 +21,8 @@ import type { TableOptions } from "@voltis/modules/Database/Schema/Types/TableOp
  * repository has no version for `versionOf()` / `expectVersion()`. A
  * table declared with the `primaryKey` option is marked with its key's
  * names (`DeclaredPrimaryKeyTable`), so a repository's finders take its
- * key as they take one flagged with `.primaryKey()`.
+ * key, and `make()`'s row is typed with the uuid key it fills, as for
+ * one flagged with `.primaryKey()`.
  *
  * Two phases when the options carry a constraint callback: the table
  * is built from its columns first, the callbacks run against that

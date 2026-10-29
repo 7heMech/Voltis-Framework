@@ -250,6 +250,8 @@ export class PostgresQueryGrammar implements QueryGrammar
         const emission = new StatementEmission(sink, ScopeStack.restricted(options.outerScope ?? []), this.dialect, options.statementTime ?? null);
         const projection = this.emitStatement(statement, emission, ProjectionAliasing.Internal);
 
+        this.requireParametersWithinLimit(sink.parameters.length);
+
         return { statement: this.finish(sink, statement), projection: PostgresQueryGrammar.toProjectionMap(projection) };
     }
 
@@ -1750,6 +1752,28 @@ export class PostgresQueryGrammar implements QueryGrammar
     // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
+
+    /**
+     * Refuses, with `QueryBuildError`, a statement binding more
+     * parameters than one statement can carry — every parameter it
+     * binds, its WITH clause's and an upsert arm's included. Sent, its
+     * parameter count would reach the server wrapped, and the server's
+     * refusal would read as a lost connection; refused as it compiles,
+     * nothing is sent. A builder spliced into a tagged template is not
+     * counted here: its binds join the template's own.
+     */
+    private requireParametersWithinLimit(parameterCount: number): void
+    {
+        const maximumParameterCount = this.dialect.maximumBindParameters;
+
+        if (parameterCount > maximumParameterCount)
+        {
+            throw new QueryBuildError(
+                `the statement binds ${parameterCount} parameters, more than the ${maximumParameterCount} one PostgreSQL ` +
+                `statement can carry; split it into several statements of at most ${maximumParameterCount} parameters each`
+            );
+        }
+    }
 
     private finish(sink: SpliceSink, statement: StatementNode): CompiledStatement
     {

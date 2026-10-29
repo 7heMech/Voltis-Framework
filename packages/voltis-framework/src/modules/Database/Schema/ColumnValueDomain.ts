@@ -32,9 +32,12 @@ type IntegerInputRadix = 2 | 8 | 10 | 16;
  * `judgeKeyInput()` judges a finder's key cell as the server reads the
  * text the driver sends for it, with no canonical form: any spelling
  * the server reads is `readable`, so a key is never reported missing
- * because of how it was written. `storedFormOfKey()` gives the one
- * form the server stores such a key in and hands back, which the
- * commit matches the keys an INSERT returns by.
+ * because of how it was written, while a cell that is not a string, a
+ * number, a bigint or a boolean is `unreadable` for every type it
+ * models, whatever its string form, since the finders take no such
+ * cell as a key of these columns. `storedFormOfKey()` gives the one
+ * form the server stores such a key in and hands back, which the commit
+ * matches the keys an INSERT returns by.
  */
 export class ColumnValueDomain
 {
@@ -92,10 +95,10 @@ export class ColumnValueDomain
     }
 
     /**
-     * What the server makes of a finder's key cell sent for a column of
-     * `sqlType`. The cell is judged as the text the driver sends: a
-     * string as written, and a number, a bigint or a boolean as
-     * `String()` writes it.
+     * Whether a finder takes a key cell as a key of a column of
+     * `sqlType`. A string, a number, a bigint or a boolean is judged as
+     * the server reads the text the driver sends for it: a string as
+     * written, and the others as `String()` writes them.
      *
      *  - `int2`, `int4`, `serial`, `int8` and `bigserial`: the integer
      *    input rules of PostgreSQL 18, the supported floor — whitespace
@@ -106,35 +109,42 @@ export class ColumnValueDomain
      *  - `text`, `varchar` and `citext`: any string but one holding a
      *    NUL or a lone surrogate, which no text column can store.
      *
-     * Any other type, and a cell of any other kind, is `unjudged`: the
-     * argument checks and the query builder's value checks see it as
-     * before.
+     * For these types a cell of any other kind — an array, a `Date`,
+     * bytes, any other object — is `unreadable` whatever its string
+     * form. That is the finders' rule, wider than the server's: an
+     * integer or uuid column refuses an array, which the driver sends as
+     * an array literal, and a `Date`, sent as a timestamp, while bytes,
+     * sent in binary, may be a value of any of these types, and a text
+     * column reads an array literal or a timestamp as text. Any other
+     * type is `unjudged`, whatever the cell, so the query builder's
+     * value checks and the server decide.
      */
     public static judgeKeyInput(cell: unknown, sqlType: string): KeyInputVerdict
     {
         const inputText = ColumnValueDomain.keyInputText(cell);
-
-        if (inputText === null)
-        {
-            return "unjudged";
-        }
 
         switch (sqlType)
         {
             case "text":
             case "varchar":
             case "citext":
-                return ColumnValueDomain.verdict(ColumnValueDomain.isStorableText(inputText));
+                return ColumnValueDomain.verdict(inputText !== null && ColumnValueDomain.isStorableText(inputText));
             case "uuid":
-                return ColumnValueDomain.verdict(ColumnValueDomain.UUID_INPUT.test(inputText));
+                return ColumnValueDomain.verdict(inputText !== null && ColumnValueDomain.UUID_INPUT.test(inputText));
             case "int2":
-                return ColumnValueDomain.verdict(ColumnValueDomain.readsAsIntegerWithin(inputText, ColumnValueDomain.INT2_MINIMUM, ColumnValueDomain.INT2_MAXIMUM));
+                return ColumnValueDomain.verdict(
+                    inputText !== null && ColumnValueDomain.readsAsIntegerWithin(inputText, ColumnValueDomain.INT2_MINIMUM, ColumnValueDomain.INT2_MAXIMUM)
+                );
             case "int4":
             case "serial":
-                return ColumnValueDomain.verdict(ColumnValueDomain.readsAsIntegerWithin(inputText, ColumnValueDomain.INT4_MINIMUM, ColumnValueDomain.INT4_MAXIMUM));
+                return ColumnValueDomain.verdict(
+                    inputText !== null && ColumnValueDomain.readsAsIntegerWithin(inputText, ColumnValueDomain.INT4_MINIMUM, ColumnValueDomain.INT4_MAXIMUM)
+                );
             case "int8":
             case "bigserial":
-                return ColumnValueDomain.verdict(ColumnValueDomain.readsAsIntegerWithin(inputText, ColumnValueDomain.INT8_MINIMUM, ColumnValueDomain.INT8_MAXIMUM));
+                return ColumnValueDomain.verdict(
+                    inputText !== null && ColumnValueDomain.readsAsIntegerWithin(inputText, ColumnValueDomain.INT8_MINIMUM, ColumnValueDomain.INT8_MAXIMUM)
+                );
             default:
                 return "unjudged";
         }
@@ -146,10 +156,11 @@ export class ColumnValueDomain
      * uuid lowercased, without braces, in its 8-4-4-4-12 groups; an
      * integer in plain decimal, without whitespace, a `+`, a prefix,
      * underscores or leading zeros; text as written. `null` for a cell
-     * the server would refuse, and for one whose type or kind the judge
-     * does not model, which is compared as given. So an uppercase uuid,
-     * or `"007"` for an integer key, is the same key as the server's own
-     * spelling of it.
+     * the judge finds `unreadable` — one the server would refuse, or one
+     * that is not a string, a number, a bigint or a boolean — and for one
+     * of a type the judge does not model; such a cell is compared as
+     * given. So an uppercase uuid, or `"007"` for an integer key, is the
+     * same key as the server's own spelling of it.
      */
     public static storedFormOfKey(cell: unknown, sqlType: string): string | null
     {
@@ -198,7 +209,12 @@ export class ColumnValueDomain
         return isReadable ? "readable" : "unreadable";
     }
 
-    /** The text the driver sends for a key cell, or `null` for a cell of a kind the key mode does not judge. */
+    /**
+     * The text the driver sends for a key cell that is a string, a
+     * number, a bigint or a boolean, or `null` for a cell of any other
+     * kind, which the key mode finds unreadable for every type it
+     * models.
+     */
     private static keyInputText(cell: unknown): string | null
     {
         switch (typeof cell)
