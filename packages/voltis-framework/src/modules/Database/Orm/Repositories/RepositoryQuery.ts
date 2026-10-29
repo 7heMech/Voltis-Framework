@@ -41,8 +41,11 @@ import type { OffsetPageRequestOptions } from "@voltis/modules/Pagination/Reques
  * A table repository's query also loads relations with `with()` and
  * filters by them with `whereHas()` / `whereDoesntHave()`:
  * `LoadsRelations` is `true` for a query that can, and stays `boolean`
- * where that is not known, so a query of either tier fits the two-
- * argument type.
+ * where that is not known. A query of either tier fits the two-argument
+ * type of its table and objects, so a reusable scope typed with that
+ * type fits `pipe()`, `when()`, `unless()`, `whenPresent()` and
+ * `whenAbsent()`, and the query they hand back keeps the flag of the
+ * query they were called on.
  *
  * Immutable like the builder under it: every call returns a new query.
  */
@@ -72,8 +75,12 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      * any already asked for — each relation once, one batched query per
      * relation per level, up to two for a `belongsToMany()`, and none
      * where no row has a key to match. The rows' type gains exactly the
-     * relations named. A relation narrowed two different ways is
-     * refused with `QueryBuildError` here, before any SQL.
+     * relations named. Refused with `QueryBuildError` here, before any
+     * SQL, here or against the repository's `defaultWith`: two different
+     * relations under one name in one place of the load — among the
+     * relations it names at its top, or under one relation — and one
+     * relation narrowed two different ways or asked for both with and
+     * without its retired rows.
      */
     public with<Handles extends readonly RelationHandleFrom<TableType["$alias"]>[]>(
         this: RepositoryQuery<TableType, EntityType, true>,
@@ -134,11 +141,12 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
 
     /**
      * Applies a plain function to the query — how a repository keeps a
-     * reusable scope.
+     * reusable scope, which may be typed with the two-argument form: the
+     * query `pipe()` hands back keeps this query's relation-loading flag.
      */
-    public pipe(transform: (query: RepositoryQuery<TableType, EntityType, LoadsRelations>) => RepositoryQuery<TableType, EntityType, LoadsRelations>): RepositoryQuery<TableType, EntityType, LoadsRelations>
+    public pipe(transform: (query: RepositoryQuery<TableType, EntityType, LoadsRelations>) => RepositoryQuery<TableType, EntityType>): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
-        return transform(this);
+        return this.keepRelationLoading(transform(this));
     }
 
     /**
@@ -147,10 +155,10 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      */
     public when(
         condition: boolean,
-        callback: (query: RepositoryQuery<TableType, EntityType, LoadsRelations>) => RepositoryQuery<TableType, EntityType, LoadsRelations>
+        callback: (query: RepositoryQuery<TableType, EntityType, LoadsRelations>) => RepositoryQuery<TableType, EntityType>
     ): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
-        return QueryOptionValidator.requireBoolean(condition, "when()") ? callback(this) : this;
+        return QueryOptionValidator.requireBoolean(condition, "when()") ? this.keepRelationLoading(callback(this)) : this;
     }
 
     /**
@@ -159,10 +167,10 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      */
     public unless(
         condition: boolean,
-        callback: (query: RepositoryQuery<TableType, EntityType, LoadsRelations>) => RepositoryQuery<TableType, EntityType, LoadsRelations>
+        callback: (query: RepositoryQuery<TableType, EntityType, LoadsRelations>) => RepositoryQuery<TableType, EntityType>
     ): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
-        return QueryOptionValidator.requireBoolean(condition, "unless()") ? this : callback(this);
+        return QueryOptionValidator.requireBoolean(condition, "unless()") ? this : this.keepRelationLoading(callback(this));
     }
 
     /**
@@ -171,10 +179,10 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      */
     public whenPresent<Value>(
         value: Value | null | undefined,
-        callback: (query: RepositoryQuery<TableType, EntityType, LoadsRelations>, value: NonNullable<Value>) => RepositoryQuery<TableType, EntityType, LoadsRelations>
+        callback: (query: RepositoryQuery<TableType, EntityType, LoadsRelations>, value: NonNullable<Value>) => RepositoryQuery<TableType, EntityType>
     ): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
-        return value === null || value === undefined ? this : callback(this, value);
+        return value === null || value === undefined ? this : this.keepRelationLoading(callback(this, value));
     }
 
     /**
@@ -183,10 +191,10 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      */
     public whenAbsent(
         value: unknown,
-        callback: (query: RepositoryQuery<TableType, EntityType, LoadsRelations>) => RepositoryQuery<TableType, EntityType, LoadsRelations>
+        callback: (query: RepositoryQuery<TableType, EntityType, LoadsRelations>) => RepositoryQuery<TableType, EntityType>
     ): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
-        return value === null || value === undefined ? callback(this) : this;
+        return value === null || value === undefined ? this.keepRelationLoading(callback(this)) : this;
     }
 
     public orderBy(...orders: readonly OrderExpression<TableType["$alias"]>[]): RepositoryQuery<TableType, EntityType, LoadsRelations>
@@ -369,11 +377,15 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      * read of one of those rows builds a new object, while an object the
      * app keeps keeps its record and commits as an UPDATE when staged.
      * One the request held before the batch stays in the identity map,
-     * and one already staged still commits. The callback form lets go of
-     * each batch once its callback returns, `false` included, so only a
-     * callback that throws leaves its batch there; the generator form
-     * lets go of a batch when it is resumed for the next one, so a walk
-     * stopped early keeps its last batch there.
+     * and one already staged still commits. A commit that would write a
+     * row through both a released object and the new one is refused.
+     * The callback form lets go of each batch once its callback returns,
+     * `false` included, so only a callback that throws leaves its batch
+     * there; the generator form lets go of a batch when it is resumed for
+     * the next one, so a walk its consumer stops early keeps its last
+     * batch there. A batch whose loading throws — building its objects,
+     * or loading their relations or parts — is let go of in both forms
+     * before the error ends the walk.
      */
     public chunk(size: number, options?: ChunkOptions<RepositoryQueryState>): AsyncGenerator<readonly EntityType[], void, undefined>;
     public chunk(
@@ -440,7 +452,11 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
         }
     }
 
-    /** A batch's rows handed out, with every object their hydration started tracking captured. */
+    /**
+     * A batch's rows handed out, with every object their hydration
+     * started tracking captured — or, when the hydration throws, let go
+     * of before the error propagates.
+     */
     private async hydrateBatch(batch: readonly DatabaseRow[], read: TrackedRead): Promise<{ readonly result: readonly EntityType[]; readonly capture: TrackingCapture }>
     {
         return await TrackingCapture.around(async () => await this.reader.hydrate(batch, read));
@@ -508,5 +524,21 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
     private derive(builder: SelectQueryBuilder<RepositoryQueryState>): RepositoryQuery<TableType, EntityType, LoadsRelations>
     {
         return new RepositoryQuery(builder, this.reader, this.table);
+    }
+
+    /**
+     * The query a callback handed back, typed with this query's
+     * relation-loading flag, which the two-argument form a scope may be
+     * typed with leaves open. Every call here that builds a query from
+     * another builds one that can load relations exactly when the other
+     * can, so a callback that builds on the query it was given hands
+     * back one that can exactly when this query can. The flag is a type
+     * alone: `with()`, `whereHas()` and `whereDoesntHave()` check the
+     * reader again when called, and refuse a query whose reader loads
+     * none with `QueryBuildError`.
+     */
+    private keepRelationLoading(query: RepositoryQuery<TableType, EntityType>): RepositoryQuery<TableType, EntityType, LoadsRelations>
+    {
+        return query as RepositoryQuery<TableType, EntityType, LoadsRelations>;
     }
 }

@@ -17,10 +17,32 @@ type BelongsToKeys = Extract<ResolvedRelationKeys, { readonly kind: "belongs-to"
 type HasKeys = Extract<ResolvedRelationKeys, { readonly kind: "has-one" | "has-many" }>;
 type BelongsToManyKeys = Extract<ResolvedRelationKeys, { readonly kind: "belongs-to-many" }>;
 
+/**
+ * A related row a load read: the row as the database stores it, whose
+ * cells say where it is placed, and the object attached for it — inside
+ * a request scope the request's own object for the row, with any edits
+ * the request has made to it, and outside one the stored row itself.
+ */
+type LoadedRelatedRow = {
+    readonly storedRow: DatabaseRow;
+    readonly attachedRow: object;
+};
+
 /** A related row a pivot links, with its place in the related table's key order. */
-type LinkedRow = {
-    readonly row: object;
+type LinkedRow = LoadedRelatedRow & {
     readonly position: number;
+};
+
+/**
+ * A row a relation is loaded onto, with the row its keys are read off:
+ * a row the load starts from is its own key row, unsaved edits
+ * included, and a related row the load read has the row the database
+ * returned for it, so the relations nested under it ask with the keys
+ * it is stored under.
+ */
+type OwnerRow = {
+    readonly row: object;
+    readonly keyRow: object;
 };
 
 /** How a select of related rows is narrowed and ordered. */
@@ -48,10 +70,21 @@ type RelatedRowsSelection = {
  *
  * - Keys are matched by their string form, so a key read as a string
  *   meets the same key read as a number.
+ * - A related row is placed by the cells the database stores for it —
+ *   read off the row the load's select returned, never off the object
+ *   attached for it — so an unsaved edit to a key the load matches it
+ *   by (its foreign key, its primary key, or the column a foreign key
+ *   references) moves it nowhere: it is attached where its stored row
+ *   belongs. The relations nested under it ask with those stored cells
+ *   too, so every level below the first is read as the database stores
+ *   it. The rows the load starts from — a read's own rows, or those
+ *   handed to `load()` — are read as they are, unsaved edits included:
+ *   the keys they hold say which related rows the first level asks for.
  * - Inside a request scope the related rows are tracked as their
  *   table's rows: a row reached by two paths is one object, and the
  *   request's own object for a row it already holds is the one
- *   attached. Outside any scope they are attached untracked.
+ *   attached, with any edits the request has made to it. Outside any
+ *   scope they are attached untracked.
  * - A related table with the `softDeletes` option has its retired rows
  *   left out, through every kind of relation, unless the handle asked
  *   for them with `withTrashed()`: a `belongsTo()` whose key holds a
@@ -81,24 +114,35 @@ export class RelationLoader
      */
     public async load(owners: readonly object[], requested: readonly RequestedRelation[]): Promise<void>
     {
-        const distinctOwners = [...new Set(owners)];
+        await this.loadOnto([...new Set(owners)].map((owner) => ({ row: owner, keyRow: owner })), requested);
+    }
 
+    /**
+     * Loads `requested` onto `owners`, which hold each row once, and then
+     * the relations under each onto the related rows just loaded, their
+     * keys read off the rows the database returned for them.
+     */
+    private async loadOnto(owners: readonly OwnerRow[], requested: readonly RequestedRelation[]): Promise<void>
+    {
         for (const requestedRelation of requested)
         {
-            const loadedRows = await this.loadRelation(distinctOwners, requestedRelation);
+            const loadedRows = await this.loadRelation(owners, requestedRelation);
 
             if (requestedRelation.nested.length > 0 && loadedRows.length > 0)
             {
-                await this.load(loadedRows, requestedRelation.nested);
+                await this.loadOnto(
+                    loadedRows.map((loadedRow) => ({ row: loadedRow.attachedRow, keyRow: loadedRow.storedRow })),
+                    requestedRelation.nested
+                );
             }
         }
     }
 
     /**
      * Loads one relation onto every owner, handing back the distinct
-     * related rows attached.
+     * related rows attached, each with its stored row.
      */
-    private async loadRelation(owners: readonly object[], requested: RequestedRelation): Promise<readonly object[]>
+    private async loadRelation(owners: readonly OwnerRow[], requested: RequestedRelation): Promise<readonly LoadedRelatedRow[]>
     {
         const resolution = requested.node.resolve(this.context.repositoryName);
         const keys = resolution.keys;
@@ -117,12 +161,12 @@ export class RelationLoader
 
     /**
      * Each owner's key cell selects the related row whose referenced
-     * column holds it. A null key cell leaves the relation `null`, and
-     * points at no row when the column is NOT NULL. A key whose row is
-     * retired leaves it `null` too, unless the handle asked for retired
-     * rows. Any other key that finds no row points at no row, an
-     * integrity failure unless the relation is narrowed, since a
-     * narrowed relation's row need not match.
+     * column holds it in the database. A null key cell leaves the
+     * relation `null`, and points at no row when the column is NOT NULL.
+     * A key whose row is retired leaves it `null` too, unless the handle
+     * asked for retired rows. Any other key that finds no row points at
+     * no row, an integrity failure unless the relation is narrowed, since
+     * a narrowed relation's row need not match.
      *
      * Retired rows are read in the same statement as live ones and set
      * aside here, untracked, rather than left out in SQL, so a retired
@@ -130,36 +174,36 @@ export class RelationLoader
      * second query.
      */
     private async loadBelongsTo(
-        owners: readonly object[],
+        owners: readonly OwnerRow[],
         requested: RequestedRelation,
         resolution: RelationResolution,
         keys: BelongsToKeys
-    ): Promise<readonly object[]>
+    ): Promise<readonly LoadedRelatedRow[]>
     {
         const target = requested.node.relation.target;
         const readRows = await this.selectRelatedRows(
             requested,
             resolution,
             keys.targetColumn,
-            RelationLoader.distinctCells(owners, keys.ownerColumn),
+            RelationLoader.distinctCells(owners.map((owner) => owner.keyRow), keys.ownerColumn),
             { includesRetiredRows: true, isOrderedByKey: false }
         );
         const hiddenRetiredRows = new Set(
             requested.includesRetiredRows ? [] : readRows.filter((readRow) => RelationLoader.isRetired(target, readRow))
         );
         const relatedRows = this.trackRelatedRows(resolution, readRows.filter((readRow) => hiddenRetiredRows.has(readRow) === false));
-        const relatedRowsByKey = RelationLoader.indexByCell(relatedRows, (relatedRow) => relatedRow, keys.targetColumn);
+        const relatedRowsByKey = RelationLoader.indexByCell(relatedRows, (relatedRow) => relatedRow.storedRow, keys.targetColumn);
         const hiddenRowsByKey = RelationLoader.indexByCell([...hiddenRetiredRows], (hiddenRow) => hiddenRow, keys.targetColumn);
-        const attachedRows = new Set<object>();
+        const attachedEntries = new Map<object, LoadedRelatedRow>();
 
         for (const owner of owners)
         {
-            const keyCell = RelationLoader.cellOf(owner, keys.ownerColumn);
+            const keyCell = RelationLoader.cellOf(owner.keyRow, keys.ownerColumn);
             const normalisedKey = keyCell === null ? null : PrimaryKeyMatcher.normaliseCell(keyCell);
-            const relatedRow = normalisedKey === null ? null : relatedRowsByKey.get(normalisedKey) ?? null;
+            const relatedEntry = normalisedKey === null ? null : relatedRowsByKey.get(normalisedKey) ?? null;
             const pointsAtNoRow = normalisedKey === null
                 ? keys.isNullable === false
-                : relatedRow === null && hiddenRowsByKey.has(normalisedKey) === false;
+                : relatedEntry === null && hiddenRowsByKey.has(normalisedKey) === false;
 
             if (pointsAtNoRow && requested.narrowing === null)
             {
@@ -170,44 +214,44 @@ export class RelationLoader
                 );
             }
 
-            if (relatedRow !== null)
+            if (relatedEntry !== null)
             {
-                attachedRows.add(relatedRow);
+                attachedEntries.set(relatedEntry.attachedRow, relatedEntry);
             }
 
-            RelationLoader.attach(owner, requested, relatedRow);
+            RelationLoader.attach(owner.row, requested, relatedEntry?.attachedRow ?? null);
         }
 
-        return [...attachedRows];
+        return [...attachedEntries.values()];
     }
 
     /**
      * Each owner's referenced cell selects the related rows whose foreign
-     * key holds it: all of them for a `hasMany()`, and one or none for a
-     * `hasOne()`.
+     * key holds it in the database: all of them for a `hasMany()`, and
+     * one or none for a `hasOne()`.
      */
     private async loadHas(
-        owners: readonly object[],
+        owners: readonly OwnerRow[],
         requested: RequestedRelation,
         resolution: RelationResolution,
         keys: HasKeys
-    ): Promise<readonly object[]>
+    ): Promise<readonly LoadedRelatedRow[]>
     {
-        const keyCells = RelationLoader.distinctCells(owners, keys.ownerColumn);
+        const keyCells = RelationLoader.distinctCells(owners.map((owner) => owner.keyRow), keys.ownerColumn);
         const relatedRows = this.trackRelatedRows(resolution, await this.selectRelatedRows(requested, resolution, keys.targetColumn, keyCells, {
             includesRetiredRows: requested.includesRetiredRows,
             isOrderedByKey: true,
         }));
-        const relatedRowsByKey = RelationLoader.groupByCell(relatedRows, keys.targetColumn);
+        const relatedRowsByKey = RelationLoader.groupByStoredCell(relatedRows, keys.targetColumn);
 
         for (const owner of owners)
         {
-            const keyCell = RelationLoader.cellOf(owner, keys.ownerColumn);
+            const keyCell = RelationLoader.cellOf(owner.keyRow, keys.ownerColumn);
             const ownerRelatedRows = keyCell === null ? [] : relatedRowsByKey.get(PrimaryKeyMatcher.normaliseCell(keyCell)) ?? [];
 
             if (keys.kind === "has-many")
             {
-                RelationLoader.attach(owner, requested, [...ownerRelatedRows]);
+                RelationLoader.attach(owner.row, requested, [...ownerRelatedRows]);
                 continue;
             }
 
@@ -224,25 +268,27 @@ export class RelationLoader
                 );
             }
 
-            RelationLoader.attach(owner, requested, onlyRelatedRow ?? null);
+            RelationLoader.attach(owner.row, requested, onlyRelatedRow ?? null);
         }
 
         return relatedRows;
     }
 
     /**
-     * Each owner's referenced cell selects its pivot rows, and their
-     * other key the related rows. A pivot row whose related row did not
-     * load — retired, outside the narrowing, or gone — links nothing.
+     * Each owner's referenced cell selects its pivot rows — plain rows
+     * read from the database, never a pivot row the request holds — and
+     * their other key the related rows, matched against the column each
+     * related row stores. A pivot row whose related row did not load —
+     * retired, outside the narrowing, or gone — links nothing.
      */
     private async loadBelongsToMany(
-        owners: readonly object[],
+        owners: readonly OwnerRow[],
         requested: RequestedRelation,
         resolution: RelationResolution,
         keys: BelongsToManyKeys
-    ): Promise<readonly object[]>
+    ): Promise<readonly LoadedRelatedRow[]>
     {
-        const ownerKeyCells = RelationLoader.distinctCells(owners, keys.ownerColumn);
+        const ownerKeyCells = RelationLoader.distinctCells(owners.map((owner) => owner.keyRow), keys.ownerColumn);
         const pivotRows = ownerKeyCells.length === 0
             ? []
             : await this.selectFrom(keys.pivot).where(RelationLoader.columnOf(keys.pivot, keys.pivotOwnerColumn).in(ownerKeyCells)).get();
@@ -257,8 +303,8 @@ export class RelationLoader
         // Each related row keeps its place in the related table's key
         // order, which every owner's list follows.
         const relatedEntriesByKey = RelationLoader.indexByCell(
-            relatedRows.map((relatedRow, position) => ({ row: relatedRow, position: position })),
-            (entry) => entry.row,
+            relatedRows.map((relatedRow, position) => ({ ...relatedRow, position: position })),
+            (entry) => entry.storedRow,
             keys.targetColumn
         );
         const linkedEntriesByOwnerKey = new Map<string, Map<object, LinkedRow>>();
@@ -281,19 +327,19 @@ export class RelationLoader
 
             // Keyed by the row, so a related row two pivot rows link is
             // listed once.
-            linkedEntries.set(linkedEntry.row, linkedEntry);
+            linkedEntries.set(linkedEntry.attachedRow, linkedEntry);
             linkedEntriesByOwnerKey.set(normalisedOwnerKey, linkedEntries);
         }
 
         for (const owner of owners)
         {
-            const ownerKeyCell = RelationLoader.cellOf(owner, keys.ownerColumn);
+            const ownerKeyCell = RelationLoader.cellOf(owner.keyRow, keys.ownerColumn);
             const linkedEntries = ownerKeyCell === null
                 ? undefined
                 : linkedEntriesByOwnerKey.get(PrimaryKeyMatcher.normaliseCell(ownerKeyCell));
             const orderedEntries = [...(linkedEntries?.values() ?? [])].toSorted((first, second) => first.position - second.position);
 
-            RelationLoader.attach(owner, requested, orderedEntries.map((entry) => entry.row));
+            RelationLoader.attach(owner.row, requested, orderedEntries.map((entry) => entry.attachedRow));
         }
 
         return relatedRows;
@@ -338,13 +384,16 @@ export class RelationLoader
     }
 
     /**
-     * `rows`, read from the related table, tracked as that table's rows
-     * inside a request scope — each the request's own object for its row
-     * — and handed back as they are outside one. A row with no value in
-     * a key column is refused either way, as a repository's own read
-     * refuses one.
+     * `rows`, read from the related table, each with the object attached
+     * for it: inside a request scope the row tracked as that table's
+     * row — the request's own object for it, which may carry unsaved
+     * edits when the request already held one — and outside one the row
+     * itself. The row is kept beside that object, since what it stores,
+     * not what the object holds now, says where the load places it. A
+     * row with no value in a key column is refused either way, as a
+     * repository's own read refuses one.
      */
-    private trackRelatedRows(resolution: RelationResolution, rows: readonly DatabaseRow[]): readonly object[]
+    private trackRelatedRows(resolution: RelationResolution, rows: readonly DatabaseRow[]): readonly LoadedRelatedRow[]
     {
         // Asked once the rows are back, so a load that outlives its
         // request is refused rather than tracked into an ended scope.
@@ -353,10 +402,13 @@ export class RelationLoader
 
         if (state === null)
         {
-            return rows;
+            return rows.map((row) => ({ storedRow: row, attachedRow: row }));
         }
 
-        return keyedRows.map(({ row, key }) => state.trackLoaded(resolution.targetBinding, key, row, () => row));
+        return keyedRows.map(({ row, key }) => ({
+            storedRow: row,
+            attachedRow: state.trackLoaded(resolution.targetBinding, key, row, () => row),
+        }));
     }
 
     /**
@@ -414,12 +466,14 @@ export class RelationLoader
      * related row; a `belongsToMany()` to find the row each pivot row
      * links to.
      *
-     * Each entry is stored under the value its row holds in
+     * Each entry is stored under the value its stored row holds in
      * `columnPropertyName`, turned into a string, so the key 5 read as a
      * number and "5" read as a string find the same row. A row with no
      * value there is left out, and when two rows hold the same value,
-     * the first is kept. An entry is a row, or something that carries
-     * one; `rowOf` says which row an entry holds.
+     * the first is kept. An entry is a stored row, or something that
+     * carries one; `storedRowOf` says which row an entry holds, as the
+     * database returned it, so a held object's unsaved edit never
+     * decides where its entry is found.
      *
      * ```ts
      * // rows: [{ id: 1, name: "ann" }, { id: 2, name: "bob" }]
@@ -429,7 +483,7 @@ export class RelationLoader
      */
     private static indexByCell<EntryType>(
         entries: readonly EntryType[],
-        rowOf: (entry: EntryType) => object,
+        storedRowOf: (entry: EntryType) => object,
         columnPropertyName: string
     ): ReadonlyMap<string, EntryType>
     {
@@ -437,7 +491,7 @@ export class RelationLoader
 
         for (const entry of entries)
         {
-            const cell = RelationLoader.cellOf(rowOf(entry), columnPropertyName);
+            const cell = RelationLoader.cellOf(storedRowOf(entry), columnPropertyName);
             const normalisedKey = cell === null ? null : PrimaryKeyMatcher.normaliseCell(cell);
 
             if (normalisedKey !== null && entriesByKey.has(normalisedKey) === false)
@@ -450,21 +504,26 @@ export class RelationLoader
     }
 
     /**
-     * Every row holding each cell of `columnPropertyName`, in order, by
-     * the cell's string form.
+     * The object attached for each related row, grouped by the cell its
+     * stored row holds in `columnPropertyName` — by the cell's string
+     * form, in the order the rows were read. A row whose stored cell is
+     * null is in no group.
      */
-    private static groupByCell(rows: readonly object[], columnPropertyName: string): ReadonlyMap<string, readonly object[]>
+    private static groupByStoredCell(
+        relatedRows: readonly LoadedRelatedRow[],
+        columnPropertyName: string
+    ): ReadonlyMap<string, readonly object[]>
     {
         const rowsByKey = new Map<string, object[]>();
 
-        for (const row of rows)
+        for (const { storedRow, attachedRow } of relatedRows)
         {
-            const cell = RelationLoader.cellOf(row, columnPropertyName);
+            const cell = RelationLoader.cellOf(storedRow, columnPropertyName);
 
             if (cell !== null)
             {
                 const normalisedKey = PrimaryKeyMatcher.normaliseCell(cell);
-                rowsByKey.set(normalisedKey, [...(rowsByKey.get(normalisedKey) ?? []), row]);
+                rowsByKey.set(normalisedKey, [...(rowsByKey.get(normalisedKey) ?? []), attachedRow]);
             }
         }
 

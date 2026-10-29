@@ -9,9 +9,10 @@ import type {
  * staged writes belong to tables on different connections, or the
  * commit ran inside a transaction on another connection, with none
  * open on the one the writes belong to — inside one open there too,
- * nested or outer, the commit flushes into that one instead. A commit
- * is one transaction on one connection, so it is refused before any
- * SQL is sent.
+ * nested or outer, the commit flushes into that one instead, or is
+ * refused with `CommitInReadOnlyTransactionError` when that one is
+ * read-only. A commit is one transaction on one connection, so it is
+ * refused before any SQL is sent.
  */
 export class CommitSpansConnectionsError extends DatabaseError
 {

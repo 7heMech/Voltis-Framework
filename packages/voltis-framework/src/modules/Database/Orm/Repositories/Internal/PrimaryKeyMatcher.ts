@@ -16,8 +16,8 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  * building the conditions and ordering that select rows by key. Keys
  * are normalised to strings, so a key read as a string — a plain
  * `bigint()` — meets the same key read as a number. It also judges
- * whether the server can read a finder's key at all, so a key no row
- * can hold is reported missing without a query, and gives a key in the
+ * whether a finder looks a key up at all, so a key the finders do not
+ * look up is reported missing without a query, and gives a key in the
  * form the server stores it, so the key an INSERT returns, or a key an
  * object re-spells, meets the key as the object or its record holds it.
  */
@@ -50,7 +50,7 @@ export class PrimaryKeyMatcher
                 repositoryName,
                 `the table '${PersistedSubject.tableNameOf(definition)}' declares no primary key, and a repository ` +
                 `finds, tracks and writes rows by their key. Declare one with .primaryKey() on a column, or the ` +
-                `table's primaryKey setting for a composite key.`
+                `table's primaryKey option for a composite key.`
             );
         }
 
@@ -72,20 +72,14 @@ export class PrimaryKeyMatcher
      */
     public readKey(persistedObject: object): RecordedKey | null
     {
-        const cells: Record<string, DatabaseValue> = {};
+        const cells = this.readCells(persistedObject);
 
-        for (const keyPropertyName of this.keyPropertyNames)
-        {
-            const cell = Reflect.get(persistedObject, keyPropertyName) as DatabaseValue | undefined;
+        return cells === null ? null : this.recordedKeyOf(cells);
+    }
 
-            if (cell === undefined || cell === null)
-            {
-                return null;
-            }
-
-            cells[keyPropertyName] = cell;
-        }
-
+    /** A key's cells with their normalised form, which the identity map keys a row by. */
+    public recordedKeyOf(cells: RecordedKey["cells"]): RecordedKey
+    {
         return { cells: cells, normalised: this.normalise(cells) };
     }
 
@@ -166,12 +160,17 @@ export class PrimaryKeyMatcher
     }
 
     /**
-     * A finder's key argument as a recorded key: the key column's value
-     * for a one-column key, or an object naming every key column — and
-     * nothing else — for a composite one. Refused with `QueryBuildError`
-     * otherwise, naming the columns, never a value.
+     * A finder's key argument as its key's cells, as given and not yet
+     * normalised: the key column's value for a one-column key, or the
+     * cells of an object naming every key column — and nothing else —
+     * for a composite one. Refused with `QueryBuildError` otherwise,
+     * naming the columns, never a value. On a table type that shows no
+     * key, a finder's type takes both forms (`RepositoryKey`), so this is
+     * what refuses the wrong one there. The judge reads the cells before
+     * `recordedKeyOf()` takes their string forms, since a cell the
+     * finders do not look up may have none.
      */
-    public keyFromArgument(key: unknown, operation: KeyFinderOperation): RecordedKey
+    public keyCellsFromArgument(key: unknown, operation: KeyFinderOperation): RecordedKey["cells"]
     {
         if (this.keyPropertyNames.length === 1)
         {
@@ -185,15 +184,13 @@ export class PrimaryKeyMatcher
                 );
             }
 
-            const cells = { [keyPropertyName]: key as DatabaseValue };
-
-            return { cells: cells, normalised: this.normalise(cells) };
+            return { [keyPropertyName]: key as DatabaseValue };
         }
 
         const namedColumns = PrimaryKeyMatcher.isPlainObject(key) ? Object.keys(key) : null;
-        const recordedKey = namedColumns === null ? null : this.readKey(key as object);
+        const cells = namedColumns === null ? null : this.readCells(key as object);
 
-        if (recordedKey === null || namedColumns === null || namedColumns.length !== this.keyPropertyNames.length)
+        if (cells === null || namedColumns === null || namedColumns.length !== this.keyPropertyNames.length)
         {
             throw new QueryBuildError(
                 `${operation} takes an object naming every key column of ` +
@@ -202,27 +199,59 @@ export class PrimaryKeyMatcher
             );
         }
 
-        return recordedKey;
+        return cells;
     }
 
     /**
-     * Whether the server can read every cell of a finder's key as input
-     * for its column. A cell it cannot — an integer out of its type's
-     * range, or not an integer; a malformed uuid; text holding a NUL or
-     * a lone surrogate — is one no row holds, and a lookup sent with it
-     * would fail rather than find nothing. A cell is judged as written,
-     * never rewritten, and one whose column type the judge does not
-     * model counts as readable, so the server decides.
+     * Whether a finder looks a key up: whether the key judge reads every
+     * cell as a key of its column. It does not read an integer out of
+     * its type's range, or not an integer, a malformed uuid, or text
+     * holding a NUL or a lone surrogate — none of which the server can
+     * read as its column's type — nor, on any of these types, a cell
+     * that is not a string, a number, a bigint or a boolean, such as an
+     * array, a `Date` or bytes, which the finders take as no key of such
+     * a column. A cell is judged as given, before the finder takes its
+     * string form, and never rewritten; one whose column type the judge
+     * does not model counts as readable, so the query builder's value
+     * checks and the server decide.
      */
-    public isReadableKey(key: RecordedKey): boolean
+    public isReadableKey(cells: RecordedKey["cells"]): boolean
     {
         return this.keyColumnTypes.every(
-            (keyColumn) => ColumnValueDomain.judgeKeyInput(key.cells[keyColumn.propertyName], keyColumn.sqlType) !== "unreadable"
+            (keyColumn) => ColumnValueDomain.judgeKeyInput(cells[keyColumn.propertyName], keyColumn.sqlType) !== "unreadable"
         );
     }
 
+    /**
+     * Key cells to build a lookup's statement text over, for the
+     * not-found error of a lookup the key judge ended before any SQL.
+     * The text holds a placeholder for each cell, never its value. A
+     * cell of a type the judge models is replaced by the empty string:
+     * such a column binds a value as it is, so the stand-in gets the
+     * placeholder any readable key gets, while the cell itself the
+     * builder may refuse to bind, such as a promise or a lone
+     * surrogate, or splice as an expression, such as a column. A cell
+     * of any other type is kept as given, a string made well-formed,
+     * since the comparison such a column builds can depend on its
+     * value: a vector column's takes an array alone.
+     */
+    public cellsForStatementText(cells: RecordedKey["cells"]): RecordedKey["cells"]
+    {
+        return Object.fromEntries(this.keyColumnTypes.map((keyColumn) =>
+        {
+            const cell = cells[keyColumn.propertyName] as DatabaseValue;
+
+            if (ColumnValueDomain.judgeKeyInput(cell, keyColumn.sqlType) !== "unjudged")
+            {
+                return [keyColumn.propertyName, ""];
+            }
+
+            return [keyColumn.propertyName, typeof cell === "string" ? cell.toWellFormed() : cell];
+        }));
+    }
+
     /** The condition that selects the row with this key. */
-    public whereKey(key: RecordedKey): BooleanExpression<string>
+    public whereKey(key: Pick<RecordedKey, "cells">): BooleanExpression<string>
     {
         const conditions = this.keyPropertyNames.map(
             (keyPropertyName) => this.keyColumn(keyPropertyName).eq(key.cells[keyPropertyName] as NonNullable<DatabaseValue>)
@@ -259,8 +288,8 @@ export class PrimaryKeyMatcher
      * and the key judge rewrites the cell the way the server writes that
      * type out — a uuid lowercased and regrouped, an integer read by the
      * server's input rules and printed in plain decimal, text as given.
-     * A type or cell kind the judge does not model is normalised as
-     * given instead.
+     * A cell the judge finds unreadable, or one of a type it does not
+     * model, is normalised as given instead.
      */
     private storedFormOfCell(keyPropertyName: string, cell: DatabaseValue): string
     {
@@ -268,6 +297,29 @@ export class PrimaryKeyMatcher
         const storedForm = sqlType === null ? null : ColumnValueDomain.storedFormOfKey(cell, sqlType);
 
         return storedForm ?? PrimaryKeyMatcher.normaliseCell(cell);
+    }
+
+    /**
+     * The cells an object holds in the key columns, or `null` when any is
+     * absent or null.
+     */
+    private readCells(persistedObject: object): RecordedKey["cells"] | null
+    {
+        const cells: Record<string, DatabaseValue> = {};
+
+        for (const keyPropertyName of this.keyPropertyNames)
+        {
+            const cell = Reflect.get(persistedObject, keyPropertyName) as DatabaseValue | undefined;
+
+            if (cell === undefined || cell === null)
+            {
+                return null;
+            }
+
+            cells[keyPropertyName] = cell;
+        }
+
+        return cells;
     }
 
     private keyColumn(keyPropertyName: string): Expression<DatabaseValue, string, boolean>

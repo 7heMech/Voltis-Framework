@@ -29,8 +29,8 @@ export class RelationHandle<RootAlias extends string, Steps extends readonly Any
 
     // Type-only: no value at runtime, read by the compiler alone. It is
     // what loading the handle adds to a row, step by step, and the alias
-    // of the table the path starts from, which keeps one repository's
-    // handles out of another's `with()`.
+    // of the table the path starts from, which keeps the handles of a
+    // repository over another table out of `with()`.
     declare public readonly $loads: { readonly root: RootAlias; readonly steps: Steps };
 
     /** The relations this handle comes from. */

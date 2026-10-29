@@ -3,14 +3,19 @@ import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 /**
  * The database's answer to a commit statement did not match the plan:
  * rows returned by an INSERT that do not match the keys sent, an UPDATE
- * that affected more than one row, or a DELETE that affected more rows
- * than it named. Nothing is applied to the objects in memory, so one
- * row's values are never attached to another object. A commit inside a
- * transaction is rolled back, and its staged writes stay staged. A
- * statement the commit ran on its own has already taken effect, which
- * `rolledBack` says, so the commit's staged writes are cleared and its
- * afterCommit callbacks dropped: a retried `commit()` writes nothing
- * twice. Ordinary use cannot reach it; it guards against a driver,
+ * that affected more than one row, a DELETE that affected more rows
+ * than it named, or — from an INSERT the commit ran on its own — rows
+ * that could not be decoded, the decode failure then being its `cause`.
+ * Nothing is applied to the objects in memory, so one row's values are
+ * never attached to another object. A commit inside a transaction is
+ * rolled back, and its staged writes stay staged. A statement the
+ * commit ran on its own cannot be, which `rolledBack` says: its writes
+ * stand, or may, so the commit's staged writes are cleared and its
+ * afterCommit callbacks dropped, and a retried `commit()` writes
+ * nothing twice. Ordinary use reaches it only through a lone INSERT
+ * returning a value its column's declaration cannot read — an int8
+ * beyond 2^53 - 1 read `asNumber()`, a temporal value the datetime
+ * primitives cannot represent; otherwise it guards against a driver,
  * trigger or rule changing the rows a statement targeted.
  */
 export class CommitIntegrityError extends DatabaseError
@@ -22,14 +27,15 @@ export class CommitIntegrityError extends DatabaseError
 
     /**
      * Whether the commit's writes were rolled back: `false` for a
-     * statement the commit ran on its own, which has taken effect, so
-     * the commit's staged writes were cleared and its callbacks dropped.
+     * statement the commit ran on its own, whose writes stand, or may,
+     * so the commit's staged writes were cleared and its callbacks
+     * dropped.
      */
     public readonly rolledBack: boolean;
 
     /**
-     * @param expectation What the plan expected and what came back, as
-     * counts and column names.
+     * @param expectation What the plan expected and what came back —
+     * counts, column names, or what could not be read — never a value.
      */
     public constructor(tableName: string, expectation: string, rolledBack: boolean, options?: { cause?: unknown })
     {

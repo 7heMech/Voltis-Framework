@@ -72,15 +72,26 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
     private defaultedUuidKeyMemo: { readonly keyPropertyName: string | null } | null = null;
 
     /**
-     * A new row: the values given, and a UUIDv7 key when the table's
-     * defaulted uuid key was left out. Nothing is written until it is
-     * staged and committed; columns the database fills stay absent until
-     * then, and `persisted(row)` hands the row back typed in full after.
+     * A new row: the values given, and a UUIDv7 key when the table's key
+     * is one uuid column with a default — flagged with `.primaryKey()` or
+     * named by the `primaryKey` option — and the values left it out. The
+     * row's type holds that key too wherever the table's type shows it:
+     * `typeof` the table always does, while a hand-written
+     * `TableReference<…>` annotation drops the option's mark, so the
+     * type then leaves out a key the option names, though the row holds
+     * it. Nothing is written until it is staged and committed; columns
+     * the database fills, a composite key's defaulted columns among them,
+     * stay absent until then, and `persisted(row)` hands the row back
+     * typed in full after.
      * A key the table does not write — a generated column, an unknown
      * property — is a compile error. The row holds a copy of each value,
      * as a value assigned to it is stored, so a document, an array or
      * bytes the caller keeps are not the row's. Inside a request the row
-     * is that request's own, usable only there, as a loaded row is.
+     * is that request's own, usable only there, as a loaded row is, and
+     * belongs to this repository's table: a repository of another table
+     * refuses to stage it or hand it back from `persisted()`, and an
+     * aggregate repository refuses to stage it, each with
+     * `UntrackedRowError`, before any SQL.
      */
     public make<Values extends InferInsert<TableType>>(
         values: Values & { readonly [ColumnPropertyName in Exclude<keyof Values, keyof InferInsert<TableType>>]: never }
@@ -94,25 +105,35 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
             row[defaultedUuidKeyName] = Bun.randomUUIDv7();
         }
 
-        return getGlobalUnitOfWorkEngine().claim(row, null) as NewRow<TableType, Values>;
+        return getGlobalUnitOfWorkEngine().claimNewRow(row, this.table.$definition) as NewRow<TableType, Values>;
     }
 
     /**
      * The same row, typed as the full stored row, once the unit of work
-     * holds a record of it: after the commit that inserted it, or for a
-     * row a repository loaded in a request. Any other row is refused
-     * with `RowNotPersistedError` — one made with `make()` before its
-     * commit, or one read with the query builder or outside any request
-     * scope — since its stored columns are not known. A row a commit of
-     * this request deleted is refused with `UntrackedRowError`
-     * (`deleted-by-commit`), since it has none left, and another
-     * request's row with its own `RequestOwnedObjectError`.
+     * holds a record of it as a row of this repository's table: after the
+     * commit that inserted it, or for a row a repository of this table, or
+     * a relation load, read in a request. An object the unit of work
+     * places elsewhere is refused first, with `UntrackedRowError`: a row
+     * of another table — loaded, staged or committed through a repository
+     * of it, deleted there by a commit of this request, or made for it
+     * with `make()` — as `other-table`, naming both tables; an aggregate
+     * root of this table, as `tracked-elsewhere`; and a value read off an
+     * object the ORM handed out, as `value-of-another-object`. Any other
+     * row it holds no record of is refused with `RowNotPersistedError` —
+     * one made with `make()` for this table before its commit, or one
+     * read with the query builder or outside any request scope — since
+     * its stored columns are not known; one a commit of this request
+     * deleted from this table, with `UntrackedRowError`
+     * (`deleted-by-commit`), since it has none left. Another request's
+     * row is refused before any of these, with its own
+     * `RequestOwnedObjectError`.
      */
     public persisted(row: StageableRow<TableType>): MutableRow<TableType>
     {
         const engine = getGlobalUnitOfWorkEngine();
 
         engine.requireUsableObject(row);
+        engine.requireRowOf(row, this.table.$definition);
 
         if (engine.isTracked(row) === false)
         {
@@ -124,10 +145,10 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
             throw new RowNotPersistedError(this.tableName);
         }
 
-        // A row the unit of work holds a record of carries every stored
-        // column, so the cast is honest: a repository reads rows in full,
-        // and a committed insert is recorded only once refreshed from what
-        // the INSERT returned.
+        // The unit of work holds a record of the object as a row of this
+        // table, so it carries every stored column and the cast is honest:
+        // a repository reads rows in full, and a committed insert is
+        // recorded only once refreshed from what the INSERT returned.
         return row as MutableRow<TableType>;
     }
 
@@ -205,10 +226,14 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
      * its own methods included, and not through a base type such as
      * `TableRepository<typeof comments>`.
      *
-     * Refused here, before any SQL: a relation narrowed two different
-     * ways, here or against `defaultWith`, with `QueryBuildError`; and a
-     * relation the schema does not support, with
-     * `RepositoryDefinitionError`.
+     * Refused here, before any SQL, with `QueryBuildError`, here or
+     * against `defaultWith`: two different relations under one name in
+     * one place of the load — among the relations it names at its top,
+     * or under one relation — such as another repository object's beside
+     * this one's own; and one relation narrowed two different ways or
+     * asked for both with and without its retired rows. Refused with
+     * `RepositoryDefinitionError`: a relation the schema does not
+     * support.
      *
      * ```ts
      * const post = await this.posts.with(comments.author, tags).findOrFail(id);
@@ -239,12 +264,20 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
      * pivot and then the rows the pivot links, and none where no row has
      * a key to match — replacing what each property held. Loads only
      * the relations named, and refuses what `with()` refuses, including a
-     * relation narrowed differently from `defaultWith`. Before any SQL,
-     * another request's row, or one whose request has ended, is refused
-     * with its own `RequestOwnedObjectError`, and a row another unit of
-     * work of this request tracks with `CrossRequestEntityError`: setting
-     * its relations would attach rows to an object this unit of work does
-     * not own.
+     * relation narrowed differently from `defaultWith`, and another
+     * repository object's relation under a name `defaultWith` loads in
+     * the same place. Before any SQL, another request's row, or one
+     * whose request has ended, is refused with its own
+     * `RequestOwnedObjectError`, and a row another unit of work of this
+     * request tracks with `CrossRequestEntityError`: setting its
+     * relations would attach rows to an object this unit of work does
+     * not own. So is, with `UntrackedRowError`, an object this request
+     * holds for elsewhere — a row of another table, as `other-table`,
+     * an aggregate root of this one, as `tracked-elsewhere` — and a value
+     * read off an object the ORM handed out, as
+     * `value-of-another-object`, since the relations would be read off
+     * cells it does not hold as this table's. A row read with the query
+     * builder passes.
      *
      * ```ts
      * const latest = await this.posts.query().latest().limit(20).get();
@@ -270,7 +303,7 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
 
         const read = getGlobalUnitOfWorkEngine().beginRead("load()");
 
-        getGlobalUnitOfWorkEngine().requireOwnObjects(rows, read);
+        getGlobalUnitOfWorkEngine().requireOwnRowsOf(rows, this.table.$definition, read);
 
         await this.loadRelations(rows, requested, read);
 
@@ -482,11 +515,17 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
      *
      * `make()` generates a key only when the table's primary key is one
      * uuid column the database would otherwise fill from its default,
-     * such as `uuidPrimaryKey()`: making the UUIDv7 in the app gives the
-     * new row its key before it is committed. Every other key is left
-     * alone — for example a numeric key the database assigns on INSERT
+     * such as `uuidPrimaryKey()`, or such a column the `primaryKey`
+     * option names: making the UUIDv7 in the app gives the new row its
+     * key before it is committed. Every other key is left alone — for
+     * example a numeric key the database assigns on INSERT
      * (`idPrimaryKey()`, `serial()`), a uuid key with no default, which
-     * the caller must give, or a composite key.
+     * the caller must give, or a composite key, its uuid columns with
+     * defaults included. `NewRow` types the same rule for a table type
+     * that shows its key, so the two change together; this reads the
+     * declaration itself, so it also fills a key the option names on a
+     * table typed by a hand-written `TableReference<…>` annotation, whose
+     * type shows no key.
      */
     private get defaultedUuidKeyName(): string | null
     {

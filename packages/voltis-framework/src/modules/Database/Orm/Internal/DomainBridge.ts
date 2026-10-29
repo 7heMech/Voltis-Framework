@@ -45,7 +45,7 @@ export class DomainBridge
      */
     public static valuesEqual(left: unknown, right: unknown): boolean
     {
-        return StructuralEquality.equals(left, right);
+        return StructuralEquality.equalsComparingDatesByTime(left, right);
     }
 
     /**

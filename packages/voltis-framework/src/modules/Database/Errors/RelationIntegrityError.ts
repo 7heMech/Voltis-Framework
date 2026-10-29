@@ -2,13 +2,17 @@ import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 
 /**
  * Loading a `belongsTo()` relation found a row whose foreign key points
- * at no row of the related table: a key no related row holds, live or
- * retired, or a NOT NULL key holding null. A key whose row is retired
- * is no failure: the relation loads `null` for it, or the retired row
- * when the handle asks with `withTrashed()`. A narrowed relation, whose
- * row need not match, is never checked. A dangling key is reported
- * instead of handing back a `null` that either the type rules out or
- * the row's own key contradicts.
+ * at no row of the related table: a key no related row holds in the
+ * database, live or retired, or a NOT NULL key holding null. The rows a
+ * load starts from are read as they hold them, so an unsaved edit to
+ * one's foreign key that names no row trips it; a related row the load
+ * read is read as the database stores it, at every level, so an unsaved
+ * edit to a key of a related row the request holds never does. A key
+ * whose row is retired is no failure: the relation loads `null` for it,
+ * or the retired row when the handle asks with `withTrashed()`. A
+ * narrowed relation, whose row need not match, is never checked. A
+ * dangling key is reported instead of handing back a `null` that either
+ * the type rules out or the row's own key contradicts.
  */
 export class RelationIntegrityError extends DatabaseError
 {
