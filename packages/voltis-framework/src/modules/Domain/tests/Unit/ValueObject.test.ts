@@ -70,6 +70,15 @@ class Measurement extends ValueObject<number>
     }
 }
 
+/** Wraps a plain object holding a `Date`. */
+class Deadline extends ValueObject<{ readonly due: Date }>
+{
+    public static create(due: Date): Deadline
+    {
+        return new Deadline({ due: due });
+    }
+}
+
 describe("ValueObject.getValue()", () => {
     test("answers with the value it wraps, an object as the same reference", () => {
         const fields: AddressFields = { street: "1 Station Road", postcode: "AB1 2CD" };
@@ -110,5 +119,12 @@ describe("ValueObject.equals()", () => {
 
     test("a wrapped NaN equals itself, as the domain's one equality makes every value equal itself", () => {
         expect(Measurement.create(Number.NaN).equals(Measurement.create(Number.NaN))).toBe(true);
+    });
+
+    test("a Date the value holds is compared by identity: the same Date is the same value, another holding the same time is not", () => {
+        const due = new Date(Date.UTC(2026, 9, 1));
+
+        expect(Deadline.create(due).equals(Deadline.create(due))).toBe(true);
+        expect(Deadline.create(due).equals(Deadline.create(new Date(due.getTime())))).toBe(false);
     });
 });

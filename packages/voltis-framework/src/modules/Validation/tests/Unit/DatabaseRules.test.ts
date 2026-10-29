@@ -146,7 +146,7 @@ describe("the database validation rules", () => {
             expect(database.statements().filter((statement) => statement.side === "read")).toEqual([]);
         });
 
-        test("a table's connection setting chooses the connection the check runs on", async () => {
+        test("a table's connection option chooses the connection the check runs on", async () => {
             const database = bindDatabase();
 
             await v.schema({ title: v.string().unique(reports.title) }).validateWithoutThrow({ title: "Quarterly" });
@@ -492,6 +492,14 @@ describe("the database validation rules", () => {
             const database = bindDatabase();
 
             expect(await errorsOf(v.schema({ score: v.number().bail().unique(accounts.score) }), { score: 32_768 })).toEqual({ score: ["The score is invalid."] });
+            expect(database.statements()).toEqual([]);
+        });
+
+        test("Regression: in a bail().integer().exists() chain an integer past the safe range stops at integer(), with its safe-range message — the value check never runs, and nothing is sent", async () => {
+            const database = bindDatabase();
+
+            expect(await errorsOf(v.schema({ teamId: v.number().bail().integer().exists(teams.id) }), { teamId: 2 ** 53 }))
+                .toEqual({ teamId: ["Must be an integer between -9007199254740991 and 9007199254740991."] });
             expect(database.statements()).toEqual([]);
         });
 

@@ -1118,6 +1118,14 @@ describe("HttpRequest", () => {
                 expect(id).toBe(42);
             });
 
+            test("a route param of 9007199254740991, the largest safe integer, is read as that number", async () => {
+                const request = requestWithParams({ id: "9007199254740991" });
+
+                const id = await request.paramAs("id", v.number().integer().positive());
+
+                expect(id).toBe(Number.MAX_SAFE_INTEGER);
+            });
+
             test("does not mutate request.params or affect request.param() — three access patterns coexist", async () => {
                 // Critical isolation pin: the new typed accessor
                 // must coexist with the typed-destructure pattern
@@ -1183,6 +1191,29 @@ describe("HttpRequest", () => {
                 if (caught instanceof ValidationException)
                 {
                     expect(caught.errors.id!.join(" ")).toContain("positive");
+                }
+            });
+
+            test.each([
+                ["9007199254740993 (parsed to its rounded neighbour 2^53)", "9007199254740993"],
+                ["1e21 (parsed to an integer past the safe range)", "1e21"],
+            ])("Regression: a route param of %s is refused by .integer() and never handed on as a number", async (_label, rawId) => {
+                const request = requestWithParams({ id: rawId });
+
+                let caught: unknown = null;
+                try
+                {
+                    await request.paramAs("id", v.number().integer().positive());
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(ValidationException);
+                if (caught instanceof ValidationException)
+                {
+                    expect(caught.errors.id).toEqual(["Must be an integer between -9007199254740991 and 9007199254740991."]);
                 }
             });
 

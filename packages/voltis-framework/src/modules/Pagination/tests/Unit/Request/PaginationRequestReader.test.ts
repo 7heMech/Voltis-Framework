@@ -99,7 +99,7 @@ describe("PaginationRequestReader", () => {
             expect((await reader.readKeyset(requestFor(query))).size).toBe(size);
         });
 
-        test.each(["?size=0", "?size=101", "?size=1e21", "?size=-0", "?size=4503599627370495"])(
+        test.each(["?size=0", "?size=101", "?size=-0", "?size=4503599627370495"])(
             "%s → 422 on size: Must be between 1 and 100.",
             async (query) => {
                 const failure = await captureValidationError(() => reader.readKeyset(requestFor(query)));
@@ -119,6 +119,15 @@ describe("PaginationRequestReader", () => {
 
             expect(failure.errors["size"]).toContain("Must be an integer.");
             expect(failure.errors["size"]).toContain("Must be between 1 and 100.");
+        });
+
+        test("?size=1e21 → both the safe-range and the between messages — an integer past the safe range is refused as an integer too", async () => {
+            const failure = await captureValidationError(() => reader.readKeyset(requestFor("?size=1e21")));
+
+            expect(failure.errors["size"]).toEqual([
+                "Must be an integer between -9007199254740991 and 9007199254740991.",
+                "Must be between 1 and 100.",
+            ]);
         });
 
         test.each(["?size=abc", "?size=NaN", "?size=%20", "?size=%EF%BC%91%EF%BC%92"])(
@@ -363,7 +372,7 @@ describe("PaginationRequestReader", () => {
             expect(failure.message).toBe("Pagination option 'withTotal' is invalid: takes true or false — received 'yes'.");
         });
 
-        test.each(["?page=0", "?page=-1", "?page=-0", "?page=1e21"])(
+        test.each(["?page=0", "?page=-1", "?page=-0"])(
             "%s → 422 on page: Must be between 1 and the ceiling at the default size",
             async (query) => {
                 const failure = await captureValidationError(() => reader.readOffset(requestFor(query)));
@@ -376,6 +385,15 @@ describe("PaginationRequestReader", () => {
             const failure = await captureValidationError(() => reader.readOffset(requestFor("?page=1.5")));
 
             expect(failure.errors["page"]).toContain("Must be an integer.");
+        });
+
+        test("?page=1e21 → both the safe-range and the between messages — an integer past the safe range is refused as an integer too", async () => {
+            const failure = await captureValidationError(() => reader.readOffset(requestFor("?page=1e21")));
+
+            expect(failure.errors["page"]).toEqual([
+                "Must be an integer between -9007199254740991 and 9007199254740991.",
+                `Must be between 1 and ${PAGE_CEILING_AT_SIZE_20}.`,
+            ]);
         });
 
         test.each(["?page=abc", "?page=NaN", "?page=%20"])("%s → 422 on page: The page field must be a number.", async (query) => {

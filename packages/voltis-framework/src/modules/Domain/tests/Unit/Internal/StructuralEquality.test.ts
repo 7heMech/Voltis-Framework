@@ -10,22 +10,25 @@ import {
     ZonedDateTime,
 } from "@voltis/modules/DateTime/main";
 import { StructuralEquality } from "@voltis/modules/Domain/Internal/StructuralEquality";
+import { ValueObject } from "@voltis/modules/Domain/ValueObject";
 
 /**
- * The domain's one value-equality judge: value objects compare their
- * values with it, and the unit of work decides with it whether a
- * column changed. Every case asks both ways round, since equality that
- * depends on which side asks is no equality.
+ * The domain's value-equality judge, through its two entry points:
+ * value objects compare their values with `equals()`, and the unit of
+ * work decides with `equalsComparingDatesByTime()` whether a column
+ * changed since its snapshot, which holds a copy of each date. Every
+ * case asks both ways round, since equality that depends on which side
+ * asks is no equality.
  */
 
 const LONDON: IanaTimeZone = "Europe/London" as IanaTimeZone;
 const UTC: IanaTimeZone = "UTC" as IanaTimeZone;
 
 /** Whether the judge finds the pair equal, failing loud when the two orders disagree. */
-function equalEitherWay(left: unknown, right: unknown): boolean
+function equalEitherWay(left: unknown, right: unknown, judge: (left: unknown, right: unknown) => boolean = StructuralEquality.equals): boolean
 {
-    const forwards = StructuralEquality.equals(left, right);
-    const backwards = StructuralEquality.equals(right, left);
+    const forwards = judge(left, right);
+    const backwards = judge(right, left);
 
     if (forwards !== backwards)
     {
@@ -33,6 +36,17 @@ function equalEitherWay(left: unknown, right: unknown): boolean
     }
 
     return forwards;
+}
+
+/**
+ * `holder` given one more own key, defined non-enumerable: a hidden key,
+ * which `Object.keys()` and `JSON.stringify()` both skip.
+ */
+function withHiddenKey<HolderType extends object>(holder: HolderType, hiddenKey: PropertyKey, hiddenValue: unknown): HolderType
+{
+    Object.defineProperty(holder, hiddenKey, { value: hiddenValue, enumerable: false, writable: true, configurable: true });
+
+    return holder;
 }
 
 /** A three-element array with no element at index 1: a hole, not an `undefined`. */
@@ -87,6 +101,22 @@ class LooseAnswer
     }
 }
 
+/**
+ * An `equals()` each instance holds as a field of its own, so every
+ * instance holds a different function.
+ */
+class Badge
+{
+    public readonly code: string;
+
+    public readonly equals = (other: Badge): boolean => other.code === this.code;
+
+    public constructor(code: string)
+    {
+        this.code = code;
+    }
+}
+
 /** An instance with no `equals()`, so equal only to itself. */
 class Coordinates
 {
@@ -98,6 +128,50 @@ class Coordinates
         this.latitude = latitude;
         this.longitude = longitude;
     }
+}
+
+/** A `Date` of a class of the application's own. */
+class Deadline extends Date
+{
+}
+
+/** A `Date` whose own `equals()` calls two times on one UTC day the same. */
+class CalendarDay extends Date
+{
+    public equals(other: CalendarDay): boolean
+    {
+        return other.toISOString().slice(0, 10) === this.toISOString().slice(0, 10);
+    }
+}
+
+/** A `Date` whose `getTime()` answers the epoch, whatever time it holds. */
+class EpochReportingDate extends Date
+{
+    public override getTime(): number
+    {
+        return 0;
+    }
+}
+
+/** A value object holding a date: compared by its own `equals()`, which asks `StructuralEquality.equals()`. */
+class DueBy extends ValueObject<{ due: Date }>
+{
+    public static create(due: Date): DueBy
+    {
+        return new DueBy({ due: due });
+    }
+}
+
+/** The judge for a comparison with a copy: every rule of `equals()`, but a `Date` by the time it holds. */
+function comparingDatesByTime(left: unknown, right: unknown): boolean
+{
+    return StructuralEquality.equalsComparingDatesByTime(left, right);
+}
+
+/** A document holding one date nested in an object and one in an array inside it, the second at the time given. */
+function scheduleRemindingAt(remindAtTime: number): Record<string, unknown>
+{
+    return { window: { start: new Date(0), remindAt: [new Date(remindAtTime)] } };
 }
 
 describe("primitives", () => {
@@ -226,6 +300,85 @@ describe("plain objects, by key set and recursion", () => {
     });
 });
 
+describe("plain objects' key sets: both sides' visible keys, compared before any value", () => {
+    test("a hidden key never stands in for a visible one: { a: 1 } and { b: 2 } hiding a: 1 differ, whichever side asks", () => {
+        // Regression: the key check counted both sides' visible keys, then
+        // asked only whether the right side owned each of the left's,
+        // hidden or not, so this pair compared equal one way round and
+        // unequal the other.
+        const hidingA = withHiddenKey({ b: 2 }, "a", 1);
+
+        expect([StructuralEquality.equals({ a: 1 }, hidingA), StructuralEquality.equals(hidingA, { a: 1 })]).toEqual([false, false]);
+    });
+
+    test("two objects each hiding the key the other shows differ, though each owns every key the other shows", () => {
+        // Regression: owning the other side's keys passed the key check
+        // both ways round, so this pair compared equal whichever side asked.
+        expect(equalEitherWay(withHiddenKey({ a: 1 }, "b", 2), withHiddenKey({ b: 2 }, "a", 1))).toBe(false);
+    });
+
+    test("a key one side shows and the other hides is a difference, as JSON would write it for one side only", () => {
+        expect(equalEitherWay({ a: 1, b: 2 }, withHiddenKey({ a: 1 }, "b", 2))).toBe(false);
+    });
+
+    test("a hidden key is compared on neither side, so visible keys holding equal values are equal, whatever each side hides", () => {
+        expect(equalEitherWay({ a: 1 }, withHiddenKey({ a: 1 }, "b", 2))).toBe(true);
+        expect(equalEitherWay(withHiddenKey({ a: 1 }, "b", 2), withHiddenKey({ a: 1 }, "b", 3))).toBe(true);
+    });
+
+    test("the visible key sets decide at every depth, and for an object with a null prototype too", () => {
+        const prototypeFreeHidingA = withHiddenKey(Object.assign(Object.create(null) as Record<string, unknown>, { b: 2 }), "a", 1);
+
+        expect(equalEitherWay({ inner: { a: 1 } }, { inner: withHiddenKey({ b: 2 }, "a", 1) })).toBe(false);
+        expect(equalEitherWay({ a: 1 }, prototypeFreeHidingA)).toBe(false);
+    });
+
+    test("a symbol key is compared on neither side, whether it is visible or hidden", () => {
+        const tag = Symbol("tag");
+
+        expect(equalEitherWay({ a: 1, [tag]: "first" }, { a: 1 })).toBe(true);
+        expect(equalEitherWay({ a: 1, [tag]: "first" }, { a: 1, [tag]: "second" })).toBe(true);
+        expect(equalEitherWay(withHiddenKey({ a: 1 }, tag, "first"), { a: 1, [tag]: "second" })).toBe(true);
+    });
+
+    test("the key sets are compared before any value, so nothing is read off either side when they differ, not even a hidden equals", () => {
+        let valueReads = 0;
+        const countingReads = Object.defineProperties({ b: 3 } as Record<string, unknown>, {
+            a: {
+                get: function()
+                {
+                    valueReads += 1;
+
+                    return 1;
+                },
+                enumerable: true,
+                configurable: true,
+            },
+            equals: {
+                get: function()
+                {
+                    valueReads += 1;
+
+                    return undefined;
+                },
+                enumerable: false,
+                configurable: true,
+            },
+        });
+
+        expect(equalEitherWay({ a: 1, c: 3 }, countingReads)).toBe(false);
+        expect(valueReads).toBe(0);
+    });
+
+    test("a key matches only the other side's own key of exactly that name: never one it inherits, nor another normal form of it", () => {
+        // Reading __proto__ or constructor on an object that lacks the key
+        // finds Object.prototype's member, so only an own-key match is one.
+        expect(equalEitherWay(JSON.parse("{\"__proto__\": {}}"), { other: 1 })).toBe(false);
+        expect(equalEitherWay({ constructor: Object }, { other: 1 })).toBe(false);
+        expect(equalEitherWay({ "Ren\u00E9e": 1 }, { "Rene\u0301e": 1 })).toBe(false);
+    });
+});
+
 describe("objects with an equals() method, by that method", () => {
     test("two instances of one class compare by its method", () => {
         expect(equalEitherWay(new Temperature(20), new Temperature(20))).toBe(true);
@@ -269,6 +422,64 @@ describe("objects with an equals() method, by that method", () => {
     });
 });
 
+describe("an equals() method decides only between objects that both carry one, never between plain objects", () => {
+    test("a plain object's hidden equals function is never called, so it equals one without it, whichever side asks", () => {
+        // Regression: the method was looked up on the left side only, and
+        // on a plain object too, so each of these pairs compared equal one
+        // way round and unequal the other.
+        let calls = 0;
+        const refusingEquals = function(): boolean
+        {
+            calls += 1;
+
+            return false;
+        };
+        const prototypeFreeHidingEquals = withHiddenKey(Object.assign(Object.create(null) as Record<string, unknown>, { a: 1 }), "equals", refusingEquals);
+
+        expect(equalEitherWay({ a: 1 }, withHiddenKey({ a: 1 }, "equals", refusingEquals))).toBe(true);
+        expect(equalEitherWay({ inner: { a: 1 } }, { inner: withHiddenKey({ a: 1 }, "equals", refusingEquals) })).toBe(true);
+        expect(equalEitherWay(prototypeFreeHidingEquals, { a: 1 })).toBe(true);
+        expect(calls).toBe(0);
+    });
+
+    test("a hidden equals never stands in for a visible key: { a: 1 } and { b: 2 } hiding a: 1 and an equals comparing a differ, whichever side asks", () => {
+        const hidingAAndEquals = withHiddenKey(withHiddenKey({ b: 2 }, "a", 1), "equals", function(this: Record<string, unknown>, other: Record<string, unknown>): boolean
+        {
+            return other["a"] === this["a"];
+        });
+
+        expect([StructuralEquality.equals({ a: 1 }, hidingAAndEquals), StructuralEquality.equals(hidingAAndEquals, { a: 1 })]).toEqual([false, false]);
+    });
+
+    test("two plain objects hiding different equals functions are equal when their visible keys are, whichever side asks", () => {
+        expect(equalEitherWay(withHiddenKey({ a: 1 }, "equals", () => true), withHiddenKey({ a: 1 }, "equals", () => false))).toBe(true);
+    });
+
+    test("a visible equals function on a plain object is data: equal only to the same function, and never called", () => {
+        let calls = 0;
+        const countingEquals = function(): boolean
+        {
+            calls += 1;
+
+            return true;
+        };
+
+        expect(equalEitherWay({ a: 1, equals: countingEquals }, { a: 1, equals: countingEquals })).toBe(true);
+        expect(equalEitherWay({ a: 1, equals: countingEquals }, { a: 1, equals: function(): boolean { return true; } })).toBe(false);
+        expect(equalEitherWay({ a: 1, equals: countingEquals }, { a: 1 })).toBe(false);
+        expect(calls).toBe(0);
+    });
+
+    test("an instance holding an own equals its class lacks never equals an instance without one, whichever side asks", () => {
+        expect(equalEitherWay(withHiddenKey(new Coordinates(51.5, -0.1), "equals", () => true), new Coordinates(51.5, -0.1))).toBe(false);
+    });
+
+    test("an equals() each instance holds as a field of its own decides, though every instance holds a different function", () => {
+        expect(equalEitherWay(new Badge("gold"), new Badge("gold"))).toBe(true);
+        expect(equalEitherWay(new Badge("gold"), new Badge("silver"))).toBe(false);
+    });
+});
+
 describe("everything else, equal only to itself", () => {
     test("a Date equals only itself, though another holds the same time", () => {
         const date = new Date(0);
@@ -288,6 +499,107 @@ describe("everything else, equal only to itself", () => {
             equalEitherWay(set, new Set([1])),
             equalEitherWay(coordinates, new Coordinates(51.5, -0.1)),
         ]).toEqual([false, false, false]);
+    });
+
+    test("equals() compares a Date by identity wherever it sits, inside a plain object or an array too", () => {
+        const date = new Date(0);
+
+        expect([equalEitherWay({ at: date }, { at: date }), equalEitherWay([date], [date])]).toEqual([true, true]);
+        expect([equalEitherWay({ at: date }, { at: new Date(0) }), equalEitherWay([date], [new Date(0)])]).toEqual([false, false]);
+    });
+});
+
+describe("equalsComparingDatesByTime(): every rule of equals(), but a Date by the time it holds", () => {
+    // The judge for a comparison with a copy, where identity cannot hold:
+    // a copy of a date is never the date itself.
+    test("two Dates holding the same time are equal, and a millisecond apart they are not", () => {
+        expect(equalEitherWay(new Date(1_000), new Date(1_000), comparingDatesByTime)).toBe(true);
+        expect(equalEitherWay(new Date(1_000), new Date(1_001), comparingDatesByTime)).toBe(false);
+    });
+
+    test("a Date compares by its time inside a plain object, inside an array, and nested deeper", () => {
+        expect(equalEitherWay({ at: new Date(0) }, { at: new Date(0) }, comparingDatesByTime)).toBe(true);
+        expect(equalEitherWay([new Date(0)], [new Date(0)], comparingDatesByTime)).toBe(true);
+        expect(equalEitherWay(scheduleRemindingAt(5), scheduleRemindingAt(5), comparingDatesByTime)).toBe(true);
+        expect(equalEitherWay(scheduleRemindingAt(5), scheduleRemindingAt(6), comparingDatesByTime)).toBe(false);
+    });
+
+    test("a Date never equals one of another class holding the same time, while two of one subclass compare by their time", () => {
+        expect(equalEitherWay(new Date(0), new Deadline(0), comparingDatesByTime)).toBe(false);
+        expect(equalEitherWay(new Deadline(0), new Deadline(0), comparingDatesByTime)).toBe(true);
+        expect(equalEitherWay(new Deadline(0), new Deadline(1), comparingDatesByTime)).toBe(false);
+    });
+
+    test("two invalid Dates are equal, as NaN equals NaN, and an invalid Date never equals a valid one", () => {
+        expect(equalEitherWay(new Date(Number.NaN), new Date(Number.NaN), comparingDatesByTime)).toBe(true);
+        expect(equalEitherWay(new Date(Number.NaN), new Date(0), comparingDatesByTime)).toBe(false);
+    });
+
+    test("the earliest and the latest time a Date can hold compare like any other", () => {
+        expect(equalEitherWay(new Date(-8.64e15), new Date(-8.64e15), comparingDatesByTime)).toBe(true);
+        expect(equalEitherWay(new Date(8.64e15), new Date(8.64e15), comparingDatesByTime)).toBe(true);
+        expect(equalEitherWay(new Date(-8.64e15), new Date(8.64e15), comparingDatesByTime)).toBe(false);
+    });
+
+    test("a Date never equals its time as a number, the ISO text JSON writes it as, an Instant of its time, or an empty object", () => {
+        const date = new Date(0);
+
+        expect([
+            equalEitherWay(date, 0, comparingDatesByTime),
+            equalEitherWay(date, "1970-01-01T00:00:00.000Z", comparingDatesByTime),
+            equalEitherWay(date, Instant.fromEpochMilliseconds(0), comparingDatesByTime),
+            equalEitherWay(date, {}, comparingDatesByTime),
+        ]).toEqual([false, false, false, false]);
+    });
+
+    test("a Date of a class with an equals() of its own compares by its time, which a copy of it carries, where equals() asks the class", () => {
+        const morning = new CalendarDay(Date.UTC(2026, 9, 1, 9));
+        const evening = new CalendarDay(Date.UTC(2026, 9, 1, 17));
+
+        expect(equalEitherWay(morning, evening, comparingDatesByTime)).toBe(false);
+        expect(equalEitherWay(morning, evening)).toBe(true);
+    });
+
+    test("an object with an equals() method is still compared by that method, so a value object holding a date compares it by identity, inside a document too", () => {
+        const due = new Date(Date.UTC(2026, 9, 1, 10));
+        const copyOfDue = new Date(due.getTime());
+
+        expect(equalEitherWay(DueBy.create(due), DueBy.create(copyOfDue), comparingDatesByTime)).toBe(false);
+        expect(equalEitherWay({ deadline: DueBy.create(due) }, { deadline: DueBy.create(copyOfDue) }, comparingDatesByTime)).toBe(false);
+        expect(equalEitherWay(DueBy.create(due), DueBy.create(due), comparingDatesByTime)).toBe(true);
+    });
+
+    test("the time is read off the date itself, so a class overriding getTime() cannot make two times equal", () => {
+        expect(equalEitherWay(new EpochReportingDate(1_000), new EpochReportingDate(2_000), comparingDatesByTime)).toBe(false);
+        expect(equalEitherWay(new EpochReportingDate(1_000), new EpochReportingDate(1_000), comparingDatesByTime)).toBe(true);
+    });
+
+    test("every other value compares as equals() compares it", () => {
+        const map = new Map([["a", 1]]);
+
+        expect([
+            equalEitherWay(new Uint8Array([1, 2]), Buffer.from([1, 2]), comparingDatesByTime),
+            equalEitherWay({ name: "Ada", tags: ["admin"] }, { tags: ["admin"], name: "Ada" }, comparingDatesByTime),
+            equalEitherWay(Instant.fromEpochMilliseconds(5), Instant.fromEpochMilliseconds(5), comparingDatesByTime),
+            equalEitherWay(Number.NaN, Number.NaN, comparingDatesByTime),
+            equalEitherWay(map, map, comparingDatesByTime),
+        ]).toEqual([true, true, true, true, true]);
+        expect([
+            equalEitherWay(map, new Map([["a", 1]]), comparingDatesByTime),
+            equalEitherWay({ name: "Ada" }, { name: "Ada", role: "admin" }, comparingDatesByTime),
+            equalEitherWay(new Temperature(20), new Reading(20), comparingDatesByTime),
+            equalEitherWay(7, "7", comparingDatesByTime),
+        ]).toEqual([false, false, false, false]);
+    });
+
+    test("a cycle holding a Date ends, its date compared by time", () => {
+        const left: Record<string, unknown> = { at: new Date(0) };
+        const right: Record<string, unknown> = { at: new Date(0) };
+
+        left["self"] = left;
+        right["self"] = right;
+
+        expect(equalEitherWay(left, right, comparingDatesByTime)).toBe(true);
     });
 });
 
