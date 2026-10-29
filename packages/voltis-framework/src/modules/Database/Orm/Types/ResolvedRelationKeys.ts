@@ -3,7 +3,10 @@ import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 /**
  * Which columns a relation matches rows by, once its foreign keys are
  * found, all by property name: `ownerColumn` is read on the rows the
- * relation loads onto, and `targetColumn` on the related rows.
+ * relation loads onto — as they hold it on the rows a load starts
+ * from, and as the database stores it on a related row the load read
+ * — and `targetColumn` on the related rows, as the database stores
+ * them.
  *
  * - `belongs-to`: the owner's foreign key, and the related column it
  *   references; `isNullable` when the owner's column is.

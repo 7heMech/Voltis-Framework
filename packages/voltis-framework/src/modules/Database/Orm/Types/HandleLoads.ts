@@ -12,7 +12,10 @@ type LoadsOfHandle<Handle> = Handle extends { readonly $loads: { readonly steps:
     : never;
 
 /**
- * The loads a list of handles asks for, merged: handles that share a
- * relation load it once, with their nested relations combined.
+ * The loads a list of handles asks for, merged by relation name:
+ * handles that share a relation load it once, with their nested
+ * relations combined. Two different relations under one name, from
+ * the relations of two repository objects, intersect here too; in one
+ * place of a load, the load refuses them at run time, before any SQL.
  */
 export type HandleLoads<Handles extends readonly unknown[]> = IntersectionOf<LoadsOfHandle<Handles[number]>>;

@@ -112,8 +112,11 @@ export type PlannedWrite =
         readonly selection: PartRowSelection;
 
         /**
-         * The tracked parts among the rows deleted, which leave the unit
-         * of work once the DELETE stands.
+         * The tracked parts the removed owners' records hold, which leave
+         * the unit of work once the DELETE stands. A row the DELETE takes
+         * that no owner's record holds — one added since the owner was
+         * loaded — is not among them, so an object held for it stays
+         * tracked.
          */
         readonly removedEntries: readonly TrackedObjectEntry[];
     };
