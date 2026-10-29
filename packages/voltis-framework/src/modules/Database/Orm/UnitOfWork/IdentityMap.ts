@@ -9,7 +9,11 @@ import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefin
  * request comes back as the same object. Each is held as its entry, the
  * one the persistence registry holds, so every object here comes with
  * its record. Holds its entries strongly until the scope ends or
- * `clear()` drops them.
+ * `clear()` drops them, unless one leaves sooner: a `chunk()` batch
+ * released, an object whose row a commit deleted, one a transaction
+ * that rolled back first loaded, one a commit's INSERT displaced by
+ * taking its key, and one whose tracking a rollback took back with the
+ * INSERT or upsert that tracked it.
  */
 export class IdentityMap
 {
@@ -76,16 +80,44 @@ export class IdentityMap
 
     /**
      * Stops tracking `entry` under this key, and only `entry`: an entry
-     * another object took the key with since is left alone.
+     * another object took the key with since is left alone. Whether the
+     * key held `entry`, and so let it go.
      */
-    public forgetEntry(binding: PersistenceBinding, normalisedKey: string, entry: TrackedObjectEntry): void
+    public forgetEntry(binding: PersistenceBinding, normalisedKey: string, entry: TrackedObjectEntry): boolean
     {
         const entriesByKey = this.entriesByMapping.get(binding.mapping)?.get(binding.table);
 
-        if (entriesByKey?.get(normalisedKey) === entry)
+        if (entriesByKey?.get(normalisedKey) !== entry)
         {
-            entriesByKey.delete(normalisedKey);
-            this.trackedObjectCount -= 1;
+            return false;
+        }
+
+        entriesByKey.delete(normalisedKey);
+        this.trackedObjectCount -= 1;
+
+        return true;
+    }
+
+    /**
+     * Stops tracking every entry `shouldForget` picks, under whatever
+     * key holds it: a transaction that rolled back lets go of the
+     * objects it first loaded, whatever they are tracked as.
+     */
+    public forgetEntriesWhere(shouldForget: (entry: TrackedObjectEntry) => boolean): void
+    {
+        for (const entriesByTable of this.entriesByMapping.values())
+        {
+            for (const entriesByKey of entriesByTable.values())
+            {
+                for (const [normalisedKey, entry] of entriesByKey)
+                {
+                    if (shouldForget(entry))
+                    {
+                        entriesByKey.delete(normalisedKey);
+                        this.trackedObjectCount -= 1;
+                    }
+                }
+            }
         }
     }
 

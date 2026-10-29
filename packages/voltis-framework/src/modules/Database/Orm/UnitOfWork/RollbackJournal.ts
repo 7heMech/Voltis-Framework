@@ -6,13 +6,16 @@ import type { TransactionSession } from "@voltis/modules/Database/Transactions/T
  * of a transaction's work, if a rollback later undoes that work: the
  * transaction's own rollback, a retried attempt's included, or the
  * rollback of a savepoint scope around the change. It undoes what a
- * commit inside a transaction applied to its objects, and withdraws a
- * callback queued inside a transaction that no commit has taken yet.
- * Each undo is a rollback listener on the transaction's session,
- * registered from the scope of the calling code, so it runs when that
- * scope's work is undone — and registered before the change it undoes
- * is made, since a scope that has already rolled back refuses the
- * registration, and then nothing is changed.
+ * commit inside a transaction applied to its objects, withdraws a
+ * callback queued inside a transaction that no commit has taken yet,
+ * and, when the transaction itself rolls back, lets go of the objects
+ * first loaded inside it. Each undo `record()` takes is a rollback
+ * listener on the transaction's session, registered from the scope of
+ * the calling code, so it runs when that scope's work is undone — and
+ * registered before the change it undoes is made, since a scope that
+ * has already rolled back refuses the registration, and then nothing
+ * is changed. One `recordForTransaction()` takes is the transaction's
+ * own, which only the transaction's rollback runs.
  *
  * An undo runs while the request the scope belongs to lives, not only
  * while the scope does: a command called in-process that committed
@@ -106,5 +109,36 @@ export class RollbackJournal
                 state.runWithOwnershipCheckLifted(undo);
             }
         }, "unit-of-work change");
+    }
+
+    /**
+     * Registers `undo` to run only if the transaction itself rolls back
+     * — an attempt before a retry included — and never at the rollback
+     * of a savepoint scope inside it, whatever scope the calling code
+     * runs in. It runs after every undo `record()` registered, so it
+     * meets memory as those undos left it, and a COMMIT drops it unrun,
+     * even one whose answer was lost. Like `record()`'s undos, it must
+     * be synchronous, runs with the ownership check lifted and does
+     * nothing once the request has ended; a journal made with
+     * `forStandingCommit()` records nothing. The registration throws
+     * once the transaction has begun to settle, so call it before the
+     * change `undo` reverses, which is then never made.
+     */
+    public recordForTransaction(undo: () => undefined): void
+    {
+        if (this.session === null)
+        {
+            return;
+        }
+
+        const state = this.state;
+
+        this.session.registerTransactionRollbackListener(() =>
+        {
+            if (state.hasRequestEnded() === false)
+            {
+                state.runWithOwnershipCheckLifted(undo);
+            }
+        });
     }
 }

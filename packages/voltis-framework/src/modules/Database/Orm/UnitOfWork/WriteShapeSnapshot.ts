@@ -1,21 +1,24 @@
+import { OwnedValueCopier } from "@voltis/modules/Database/Orm/UnitOfWork/OwnedValueCopier";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 
 /**
  * Takes the snapshot a tracked object's write shape is later compared
  * against: a copy sharing nothing the object can change in place. A
- * JSON document, an array or a byte array held by reference would change
- * along with the object, so an edit made inside the cell would compare
- * equal to its own snapshot and never be written. A commit's plan copies
- * the values it writes the same way, so an edit made while the commit
- * runs cannot change them.
+ * JSON document, an array, a byte array or a `Date` held by reference
+ * would change along with the object, so an edit made inside the cell
+ * would compare equal to its own snapshot and never be written. A
+ * commit's plan copies the values it writes the same way, so an edit
+ * made while the commit runs cannot change them.
  *
- * It copies what `StructuralEquality` compares by content — arrays,
- * plain objects and `Uint8Array`s — so an unchanged copy still compares
- * equal to the cell it came from. Every other cell is either immutable
- * (a string, a number, a datetime primitive) or compared by identity (a
- * `Date`), and is kept as it is: a `Date` replaced counts as a change,
- * one edited in place does not.
+ * It copies arrays, plain objects and `Uint8Array`s, which the unit of
+ * work compares by content, and every `Date`, at any depth, which it
+ * compares by its class and the time it holds
+ * (`DomainBridge.valuesEqual()`), so an unchanged copy still compares
+ * equal to the cell it came from. A date is copied with its class
+ * (`OwnedValueCopier.copyOfDate()`). Every other value a column holds —
+ * a string, a number, a datetime primitive — is immutable, and is kept
+ * as it is.
  */
 export class WriteShapeSnapshot
 {
@@ -57,6 +60,14 @@ export class WriteShapeSnapshot
             copiesMade.set(cell, bytesCopy);
 
             return bytesCopy;
+        }
+
+        if (cell instanceof Date)
+        {
+            const dateCopy = OwnedValueCopier.copyOfDate(cell);
+            copiesMade.set(cell, dateCopy);
+
+            return dateCopy;
         }
 
         if (WriteShapeSnapshot.isArrayCell(cell))

@@ -5,12 +5,15 @@ import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome"
 import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
 import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
 import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
+import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { TableConnection } from "@voltis/modules/Database/Orm/Internal/TableConnection";
 import { PartMembership } from "@voltis/modules/Database/Orm/Parts/PartMembership";
+import type { CommitPlan } from "@voltis/modules/Database/Orm/Types/CommitPlan";
 import type { OwnedObjectLookup } from "@voltis/modules/Database/Orm/Types/OwnedObjectLookup";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
+import type { PersistencePlace } from "@voltis/modules/Database/Orm/Types/PersistencePlace";
 import type { PersistenceRecord } from "@voltis/modules/Database/Orm/Types/PersistenceRecord";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { RequestOwnership } from "@voltis/modules/Database/Orm/Types/RequestOwnership";
@@ -32,6 +35,7 @@ import type { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork
 import { WriteShapeSnapshot } from "@voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import type { StagedEntry } from "@voltis/modules/Database/Orm/Types/StagedEntry";
+import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
 import type { TransactionCommitOutcome } from "@voltis/modules/Database/Types/TransactionCommitListener";
 import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
@@ -52,14 +56,17 @@ type QueuedAfterCommitCallback = {
 /**
  * One object a scope owns: the object itself, which holds its values,
  * the proxy the scope hands out for it, the class name a refusal names,
- * or `null` for a row, and whether it is held as an object the ORM
- * hands out as itself or as a value read off one.
+ * or `null` for a row, whether it is held as an object the ORM hands
+ * out as itself or as a value read off one, and, for a row `make()`
+ * made, the table it was made for, which is the one place it may be
+ * staged; `null` for any other object.
  */
 type OwnedObjectRecord = {
     readonly ownedObject: object;
     readonly proxy: object;
     readonly entityName: string | null;
     readonly heldAs: Exclude<RequestOwnership, "none">;
+    readonly newRowTable: TableDefinition | null;
 };
 
 /** The hook `console.log`, `Bun.inspect` and `util.inspect` call to render an object. */
@@ -179,11 +186,19 @@ export class UnitOfWorkState
     // inside it took.
     private readonly transactionsDroppingUncommittedWork: WeakSet<TransactionSession> = new WeakSet();
 
-    // The objects whose rows this scope's commits deleted, until a commit
-    // inserts a row for one again, so the refusals that meet one can say
-    // so. Held weakly, keeping no object alive, and kept through clear(),
+    // The objects this scope first loaded inside each transaction, which
+    // leave the identity map if it rolls back. Held weakly, so an object
+    // a chunk() batch released stays collectable while the transaction
+    // is open.
+    private readonly entriesFirstLoadedIn: WeakMap<TransactionSession, WeakSet<TrackedObjectEntry>> = new WeakMap();
+
+    // The objects whose rows this scope's commits deleted, each with the
+    // place its row was deleted from, until a commit inserts a row for
+    // one again: the refusals that meet one say so, and a repository of
+    // another place refuses it as it refuses any object placed there.
+    // Held weakly, keeping no object alive, and kept through clear(),
     // which leaves the rows deleted.
-    private readonly objectsDeletedByCommit: WeakSet<object> = new WeakSet();
+    private readonly placesDeletedByCommit: WeakMap<object, PersistencePlace> = new WeakMap();
 
     private ended: boolean = false;
     private hasLoggedTrackingWarning: boolean = false;
@@ -311,7 +326,19 @@ export class UnitOfWorkState
      */
     public own<ObjectType extends object>(object: ObjectType, entityName: string | null): ObjectType
     {
-        return this.wrapOwned(object, entityName, "object");
+        return this.wrapOwned(object, entityName, "object", null);
+    }
+
+    /**
+     * A new row `make()` built, owned as `own()` owns a row, with the
+     * table it was made for recorded: a row belongs to that table from
+     * the start, so staging it through a repository of another table, or
+     * through an aggregate repository, is refused, and so is
+     * `persisted()` of it through a repository of another table.
+     */
+    public ownNewRow<RowType extends object>(row: RowType, table: TableDefinition): RowType
+    {
+        return this.wrapOwned(row, null, "object", table);
     }
 
     /**
@@ -323,10 +350,15 @@ export class UnitOfWorkState
      */
     private ownReadValue(value: object): object
     {
-        return this.wrapOwned(value, null, "value");
+        return this.wrapOwned(value, null, "value", null);
     }
 
-    private wrapOwned<ObjectType extends object>(object: ObjectType, entityName: string | null, heldAs: OwnedObjectRecord["heldAs"]): ObjectType
+    private wrapOwned<ObjectType extends object>(
+        object: ObjectType,
+        entityName: string | null,
+        heldAs: OwnedObjectRecord["heldAs"],
+        newRowTable: TableDefinition | null
+    ): ObjectType
     {
         if (UnitOfWorkState.OWNERS.has(object))
         {
@@ -350,7 +382,7 @@ export class UnitOfWorkState
         });
 
         const proxy = new Proxy(target, this.ownershipHandler);
-        const record: OwnedObjectRecord = { ownedObject: object, proxy: proxy, entityName: entityName, heldAs: heldAs };
+        const record: OwnedObjectRecord = { ownedObject: object, proxy: proxy, entityName: entityName, heldAs: heldAs, newRowTable: newRowTable };
 
         UnitOfWorkState.OWNERS.set(proxy, this);
         this.ownedObjectsByTarget.set(target, record);
@@ -587,12 +619,17 @@ export class UnitOfWorkState
      * request scope, an entity built outside any request, or a domain
      * object that does not extend `Entity` — since the unit of work
      * tracks only objects that belong to their request, and a plain
-     * object, once tracked, would be readable from any request.
+     * object, once tracked, would be readable from any request. Refuses,
+     * too, a value read off an object the request owns
+     * (`refuseValueOfAnotherObject()`), which the request owns only as
+     * part of that object.
      */
     private static requireRequestOwned(stagedObject: object, binding: PersistenceBinding): void
     {
         if (UnitOfWorkState.OWNERS.has(stagedObject))
         {
+            UnitOfWorkState.refuseValueOfAnotherObject(stagedObject, binding.table);
+
             return;
         }
 
@@ -607,6 +644,26 @@ export class UnitOfWorkState
             PersistedSubject.tableNameOf(binding.table),
             PersistedSubject.entityNameOf(stagedObject, binding.mapping)
         );
+    }
+
+    /**
+     * Refuses a value read off an object the ORM handed out — a jsonb
+     * document or a list cell of a row, a collection an entity holds —
+     * with `UntrackedRowError` (`value-of-another-object`): the request
+     * owns it as part of that object, which writes it, and never as a
+     * row or an entity of its own. Staged through a repository whose
+     * rows share its keys, it would be inserted as a row of that table,
+     * and the columns the INSERT hands back written onto it, inside the
+     * object it was read off. Any other object passes.
+     */
+    private static refuseValueOfAnotherObject(candidate: object, requestedTable: TableDefinition): void
+    {
+        const owner = UnitOfWorkState.OWNERS.get(candidate);
+
+        if (owner !== undefined && owner.recordForProxy(candidate).heldAs === "value")
+        {
+            throw new UntrackedRowError("value-of-another-object", PersistedSubject.tableNameOf(requestedTable), null);
+        }
     }
 
     /** The record of the object behind a proxy: every proxy `own()` makes has one. */
@@ -893,14 +950,20 @@ export class UnitOfWorkState
      * object `materialise` builds from `storedRow`, recorded with the key
      * it was loaded under, a snapshot of its write shape (with the
      * version the row holds, on a versioned binding), the parts it owns,
-     * and whether the row is retired. Synchronous from the lookup to the
-     * recording, so two reads of one row resolving together still share
-     * one object.
+     * and whether the row is retired. An object loaded the first time
+     * inside a transaction open on its table's connection leaves the
+     * identity map if that transaction itself rolls back
+     * (`entriesFirstLoadedInTransactionOf()`). Synchronous from the
+     * lookup to the recording, so two reads of one row resolving
+     * together still share one object.
      */
     public trackLoaded(binding: PersistenceBinding, key: RecordedKey, storedRow: DatabaseRow, materialise: () => object): object
     {
         const trackedObject = this.identityMap.objectFor(binding, key.normalised, () =>
         {
+            // Found, with its undo registered, before the object is
+            // tracked, as the journal requires.
+            const entriesFirstLoadedInTransaction = this.entriesFirstLoadedInTransactionOf(binding);
             const materialisedObject = materialise();
             const loadedObject = this.own(materialisedObject, PersistedSubject.entityNameOf(materialisedObject, binding.mapping));
             const entry = {
@@ -917,6 +980,7 @@ export class UnitOfWorkState
 
             this.registry.register(entry);
             TrackingCapture.noteTracked(this.identityMap, binding, key.normalised, entry);
+            entriesFirstLoadedInTransaction?.add(entry);
 
             return entry;
         });
@@ -924,6 +988,54 @@ export class UnitOfWorkState
         this.warnIfTrackingTooManyObjects();
 
         return trackedObject;
+    }
+
+    /**
+     * The objects this scope has first loaded inside the transaction a
+     * read of `binding`'s table runs in — the one open on the table's
+     * connection, which the read joins — or `null` when none is open
+     * there, a read inside a transaction on another connection only
+     * included. The first object loaded inside a transaction registers
+     * the undo that lets them all go if the transaction itself rolls
+     * back, an attempt before a retry included, so the next read of
+     * each row builds a fresh object from what the database holds then,
+     * rather than handing back one the undone work edited. An object no
+     * read inside the transaction first loaded — one this scope held
+     * when the transaction began, or one other work of the request
+     * loaded meanwhile outside it — is not among them: it stays, with
+     * whatever the work changed on it. A savepoint scope's rollback lets
+     * none go.
+     */
+    private entriesFirstLoadedInTransactionOf(binding: PersistenceBinding): WeakSet<TrackedObjectEntry> | null
+    {
+        if (TransactionScope.innermostActiveSession() === null)
+        {
+            return null;
+        }
+
+        const session = TransactionScope.activeSessionFor(TableConnection.nameOf(binding.table));
+
+        if (session === null)
+        {
+            return null;
+        }
+
+        const heldEntries = this.entriesFirstLoadedIn.get(session);
+
+        if (heldEntries !== undefined)
+        {
+            return heldEntries;
+        }
+
+        const firstLoadedEntries = new WeakSet<TrackedObjectEntry>();
+
+        RollbackJournal.forTransaction(session, this).recordForTransaction(() =>
+        {
+            this.identityMap.forgetEntriesWhere((trackedEntry) => firstLoadedEntries.has(trackedEntry));
+        });
+        this.entriesFirstLoadedIn.set(session, firstLoadedEntries);
+
+        return firstLoadedEntries;
     }
 
     /**
@@ -1088,9 +1200,11 @@ export class UnitOfWorkState
      * drops and reports whatever no commit inside it took. The undo is
      * registered before the change, as the journal requires, so a change
      * from a scope that has already rolled back is refused and never
-     * made. With no transaction open on the object's connection — outside
-     * any, or inside one on another connection only — the change is made
-     * as it is, and waits for the next commit.
+     * made, and so is one from work a transaction on the object's
+     * connection left running once it settled (`TransactionSettledError`).
+     * With no transaction around the calling code on the object's
+     * connection — outside any, or inside one on another connection only
+     * — the change is made as it is, and waits for the next commit.
      */
     private applyStagingChange(stagedObject: object, binding: PersistenceBinding, change: (session: TransactionSession | null) => void): void
     {
@@ -1118,19 +1232,74 @@ export class UnitOfWorkState
     }
 
     /**
-     * The transaction open on the connection an object is written
-     * through, or `null`. With no transaction open at all — the common
-     * case — there is nothing to look up, so the connection's name is
-     * resolved only inside one.
+     * The transaction a change for an object belongs to: the one the
+     * calling code runs in on the connection the object is written
+     * through, or `null`; refused once it has settled
+     * (`requireUnsettledTransaction()`). With no transaction around the
+     * calling code at all — the common case — there is nothing to look
+     * up, so the connection's name is resolved only inside one.
      */
     private static transactionOnConnectionOf(binding: PersistenceBinding): TransactionSession | null
     {
-        if (TransactionScope.innermostActiveSession() === null)
+        if (TransactionScope.innermostSession() === null)
         {
             return null;
         }
 
-        return TransactionScope.activeSessionFor(TableConnection.nameOf(binding.table));
+        return UnitOfWorkState.requireUnsettledTransaction(TransactionScope.sessionFor(TableConnection.nameOf(binding.table)));
+    }
+
+    /**
+     * `session`, the transaction a change to the unit of work would
+     * belong to — a staging, `unstage()`, `discard()`, `afterCommit()`
+     * or a `commit()` — unless it has settled, from the moment it began
+     * to: the calling code is then work the transaction started and did
+     * not await, and the change is refused with `TransactionSettledError`
+     * (`unit-of-work change`) before it is made, as one from a
+     * rolled-back savepoint scope's work is. Let through, the change
+     * would join the request's unit of work, and a commit — from that
+     * work, or a later one — would write what is staged, or run what is
+     * queued, outside the transaction, after a rollback too.
+     */
+    private static requireUnsettledTransaction(session: TransactionSession | null): TransactionSession | null
+    {
+        const settledOutcome = session?.settledOutcome ?? null;
+
+        if (session === null || settledOutcome === null)
+        {
+            return session;
+        }
+
+        throw new TransactionSettledError(session.connectionName, settledOutcome, "unit-of-work change");
+    }
+
+    /**
+     * Refuses, before any SQL, a commit from work a transaction started
+     * and did not await, once that transaction has begun to settle, as
+     * the staging verbs, `discard()` and `afterCommit()` refuse such
+     * work: a commit that writes, when the transaction the calling code
+     * runs in on the connection its writes go through is that one; and
+     * a commit with nothing to write, when it would hand on callbacks and
+     * that transaction is the innermost one the calling code runs in.
+     * Let through, the commit would run outside the transaction — on a
+     * pooled connection, after its rollback too — writing what the
+     * transaction's work staged and running what it queued. A commit
+     * that takes no callback and writes nothing changes nothing outside
+     * the scope, and passes.
+     */
+    public requireCommitOutsideSettledTransaction(plan: CommitPlan): void
+    {
+        if (plan.outcome === "writes")
+        {
+            UnitOfWorkState.requireUnsettledTransaction(TransactionScope.sessionFor(plan.connectionName));
+
+            return;
+        }
+
+        if (this.pendingAfterCommitCallbacks.length > 0)
+        {
+            UnitOfWorkState.requireUnsettledTransaction(TransactionScope.innermostSession());
+        }
     }
 
     /**
@@ -1175,15 +1344,16 @@ export class UnitOfWorkState
         const droppedCallbackCount = this.pendingAfterCommitCallbacks.length - callbacksKept.length;
 
         this.pendingAfterCommitCallbacks.splice(0, this.pendingAfterCommitCallbacks.length, ...callbacksKept);
-        TransactionEndReporter.report(session.connectionName, outcome, droppedEntries, droppedCallbackCount);
+        TransactionEndReporter.report(session.connectionName, session.beginModes.readOnly, outcome, droppedEntries, droppedCallbackCount);
     }
 
     /**
      * Takes an object out of the next commit; it stays tracked. Refused,
      * as staging it is, for another request's object, and for one another
-     * unit of work of this request tracks. Inside a transaction on the
-     * object's connection, a rollback of the work that unstaged it stages
-     * it again as it was.
+     * unit of work of this request tracks; and, when the object is
+     * staged, from work a transaction on its connection left running
+     * once it settled. Inside a transaction on the object's connection, a
+     * rollback of the work that unstaged it stages it again as it was.
      */
     public unstage(stagedObject: object): void
     {
@@ -1207,25 +1377,36 @@ export class UnitOfWorkState
     }
 
     /**
-     * Records that a commit of this scope deleted an object's row. The
-     * commit's apply records it as the object stops being tracked; a
-     * rollback that undoes the deletion withdraws it, and so does a later
-     * commit that inserts the object's row again.
+     * Records that a commit of this scope deleted an object's row, and
+     * the place the row was deleted from: its table, and the mapping the
+     * object was tracked as there. The commit's apply records it as the
+     * object stops being tracked; a rollback that undoes the deletion
+     * withdraws it, and so does a later commit that inserts the object's
+     * row again.
      */
-    public recordDeletedByCommit(deletedObject: object): void
+    public recordDeletedByCommit(deletedObject: object, place: PersistencePlace): void
     {
-        this.objectsDeletedByCommit.add(deletedObject);
+        this.placesDeletedByCommit.set(deletedObject, { mapping: place.mapping, table: place.table });
     }
 
     public withdrawDeletedByCommit(persistedObject: object): void
     {
-        this.objectsDeletedByCommit.delete(persistedObject);
+        this.placesDeletedByCommit.delete(persistedObject);
     }
 
     /** Whether a commit of this scope deleted the object's row, which no commit has inserted again since. */
     public wasDeletedByCommit(persistedObject: object): boolean
     {
-        return this.objectsDeletedByCommit.has(persistedObject);
+        return this.placesDeletedByCommit.has(persistedObject);
+    }
+
+    /**
+     * The place a commit of this scope deleted the object's row from,
+     * while no commit has inserted it again since; `null` otherwise.
+     */
+    public placeDeletedByCommit(persistedObject: object): PersistencePlace | null
+    {
+        return this.placesDeletedByCommit.get(persistedObject) ?? null;
     }
 
     /**
@@ -1254,27 +1435,31 @@ export class UnitOfWorkState
 
     /**
      * Queues a callback for the next successful commit. Queued inside a
-     * transaction (`surroundingSession`), it belongs to the work that
-     * queued it: if a rollback undoes that work before a commit takes
-     * the callback, the callback is withdrawn, so a retried attempt that
-     * queues it again runs it once; and if the transaction's COMMIT is
-     * sent with no commit inside having taken it, it is dropped and
-     * reported there, never run by a later commit.
+     * transaction (`surroundingSession`, the innermost one the calling
+     * code runs in), it belongs to the work that queued it: if a
+     * rollback undoes that work before a commit takes the callback, the
+     * callback is withdrawn, so a retried attempt that queues it again
+     * runs it once; and if the transaction's COMMIT is sent with no
+     * commit inside having taken it, it is dropped and reported there,
+     * never run by a later commit. From work that transaction left
+     * running once it settled, the callback is refused, and nothing is
+     * queued.
      */
     public queueAfterCommit(callback: TransactionHook, surroundingSession: TransactionSession | null): void
     {
-        const queuedCallback: QueuedAfterCommitCallback = { callback: callback, transactionSession: surroundingSession };
+        const owningSession = UnitOfWorkState.requireUnsettledTransaction(surroundingSession);
+        const queuedCallback: QueuedAfterCommitCallback = { callback: callback, transactionSession: owningSession };
 
-        if (surroundingSession !== null)
+        if (owningSession !== null)
         {
             // Registered before the callback is queued: a scope that has
             // already rolled back refuses the registration, and then
             // nothing is queued.
-            RollbackJournal.forTransaction(surroundingSession, this).record(() =>
+            RollbackJournal.forTransaction(owningSession, this).record(() =>
             {
                 this.withdrawAfterCommit(queuedCallback);
             });
-            this.registerUncommittedWorkDrop(surroundingSession);
+            this.registerUncommittedWorkDrop(owningSession);
         }
 
         this.pendingAfterCommitCallbacks.push(queuedCallback);
@@ -1321,7 +1506,10 @@ export class UnitOfWorkState
      * that discarded puts back what it dropped, as a rollback of a
      * staging change does: each write, if the transaction open on its
      * object's connection rolls back, and the callbacks, if the innermost
-     * transaction does, as they belong to it.
+     * transaction does, as they belong to it. From work a transaction
+     * left running once it settled, a discard that finds a write on that
+     * transaction's connection, or a callback when it is the innermost,
+     * is refused, and drops nothing.
      */
     public discard(): void
     {
@@ -1336,7 +1524,9 @@ export class UnitOfWorkState
      * one for the callbacks. An undo puts back only what has not come
      * back since — an object staged again keeps its fresh entry — and
      * puts the callbacks ahead of any queued later, as they were queued
-     * first.
+     * first. Every transaction is found before any undo is registered,
+     * so a discard from work a settled transaction left running is
+     * refused with no undo registered and nothing dropped.
      */
     private recordDiscardUndo(droppedEntries: readonly StagedEntry[], droppedCallbacks: readonly QueuedAfterCommitCallback[]): void
     {
@@ -1352,6 +1542,10 @@ export class UnitOfWorkState
             }
         }
 
+        const callbackSession = droppedCallbacks.length > 0
+            ? UnitOfWorkState.requireUnsettledTransaction(TransactionScope.innermostSession())
+            : null;
+
         for (const [session, sessionEntries] of droppedEntriesBySession)
         {
             RollbackJournal.forTransaction(session, this).record(() =>
@@ -1362,8 +1556,6 @@ export class UnitOfWorkState
                 }
             });
         }
-
-        const callbackSession = droppedCallbacks.length > 0 ? TransactionScope.innermostActiveSession() : null;
 
         if (callbackSession !== null)
         {
@@ -1380,11 +1572,12 @@ export class UnitOfWorkState
      * Drops the identity map, for a long loop that loads and commits in
      * batches: the request stops holding the objects it loaded, so a row
      * read again builds a new object. An object the loop keeps keeps its
-     * record, so staging it again still writes an UPDATE of its changes.
-     * Refused while writes are staged: the staged set holds their objects
-     * until a commit, so clearing would let none of them go. The callbacks
-     * waiting for the next commit stay queued for it; `discard()` is what
-     * drops them.
+     * record, so staging it again still writes an UPDATE of its changes;
+     * a commit that would write its row through the new object too is
+     * refused. `clear()` itself is refused while writes are staged: the
+     * staged set holds their objects until a commit, so clearing would
+     * let none of them go. The callbacks waiting for the next commit stay
+     * queued for it; `discard()` is what drops them.
      */
     public clear(): void
     {
@@ -1429,10 +1622,14 @@ export class UnitOfWorkState
      *  - another request's object, or one whose request has ended, with
      *    its own `RequestOwnedObjectError`;
      *  - a plain object, which no repository handed out in a request
-     *    (`not-request-owned`);
+     *    (`not-request-owned`), and a value read off an object the ORM
+     *    handed out (`value-of-another-object`);
      *  - an object another unit of work of this request tracks;
-     *  - one this scope tracks or has staged somewhere other than the
-     *    binding names;
+     *  - one this scope places somewhere other than the binding names —
+     *    tracks there, has staged there, or a commit of it deleted the
+     *    row of there — and a row `make()` made for somewhere else:
+     *    `other-table` when it belongs to another table, naming both,
+     *    and `tracked-elsewhere` when to another mapping of this one;
      *  - an untracked object that already holds a key only the database
      *    could have given it, as `deleted-by-commit` when a commit of
      *    this scope deleted its row, since such a key cannot be inserted
@@ -1452,12 +1649,7 @@ export class UnitOfWorkState
             return { persistence: "tracked", entry: trackedEntry };
         }
 
-        const stagedBinding = this.stagedSet.bindingFor(stagedObject);
-
-        if (stagedBinding !== null)
-        {
-            UnitOfWorkState.requireSameDestination(stagedObject, stagedBinding, binding);
-        }
+        this.requireUntrackedPlacedAt(stagedObject, binding);
 
         if (binding.keyIsDatabaseGenerated && binding.readKey(stagedObject) !== null)
         {
@@ -1482,8 +1674,9 @@ export class UnitOfWorkState
      * of — new, before the commit that inserts it, or read outside any
      * scope (`not-tracked`), or deleted by one of its commits
      * (`deleted-by-commit`) — and, as at staging, for another request's
-     * object, one another unit of work of this request tracks, or one
-     * this scope holds somewhere other than the binding names.
+     * object, a value read off an object the ORM handed out, one another
+     * unit of work of this request tracks, or one this scope places, or
+     * `make()` made, somewhere other than the binding names.
      */
     public requireTrackedEntry(trackedObject: object, binding: PersistenceBinding): TrackedObjectEntry
     {
@@ -1493,6 +1686,9 @@ export class UnitOfWorkState
 
         if (trackedEntry === null)
         {
+            UnitOfWorkState.refuseValueOfAnotherObject(trackedObject, binding.table);
+            this.requireUntrackedPlacedAt(trackedObject, binding);
+
             throw new UntrackedRowError(
                 this.wasDeletedByCommit(trackedObject) ? "deleted-by-commit" : "not-tracked",
                 PersistedSubject.tableNameOf(binding.table),
@@ -1531,6 +1727,38 @@ export class UnitOfWorkState
     }
 
     /**
+     * Refuses, for a call that takes an object as a row of `table` —
+     * `persisted()`, which hands it back typed as one, and `load()`,
+     * which sets its relations — an object the unit of work places
+     * anywhere else: where `record` places it, under another table or as
+     * an aggregate repository's entity; or, untracked, where
+     * `askingState`, the calling code's scope, places it — the binding it
+     * is staged under, the place a commit of it deleted the object's row
+     * from — or where `make()` made it. Refused as at staging, with
+     * `other-table` or `tracked-elsewhere`, and a value read off an
+     * object the ORM handed out with `value-of-another-object`. An
+     * object placed nowhere passes, for the caller to judge; outside any
+     * scope (`askingState` `null`) only the record and `make()` place one.
+     */
+    public static requireRowOf(
+        persistedObject: object,
+        record: PersistenceRecord | null,
+        table: TableDefinition,
+        askingState: UnitOfWorkState | null
+    ): void
+    {
+        UnitOfWorkState.refuseValueOfAnotherObject(persistedObject, table);
+
+        const knownPlace = record?.binding
+            ?? (askingState === null ? UnitOfWorkState.placeOfNewRow(persistedObject) : askingState.placeOfUntracked(persistedObject));
+
+        if (knownPlace !== null)
+        {
+            UnitOfWorkState.requireSameDestination(persistedObject, knownPlace, { mapping: "row", table: table });
+        }
+    }
+
+    /**
      * Refuses an entry another scope owns, and one this scope holds under
      * another repository or table than `binding` names.
      */
@@ -1540,21 +1768,84 @@ export class UnitOfWorkState
         UnitOfWorkState.requireSameDestination(persistedObject, trackedEntry.record.binding, binding);
     }
 
+    /**
+     * Refuses an object this scope does not track but places elsewhere
+     * than `binding` names (`placeOfUntracked()`), as
+     * `requireSameDestination()` does; an object placed nowhere passes.
+     */
+    private requireUntrackedPlacedAt(persistedObject: object, binding: PersistencePlace): void
+    {
+        const knownPlace = this.placeOfUntracked(persistedObject);
+
+        if (knownPlace !== null)
+        {
+            UnitOfWorkState.requireSameDestination(persistedObject, knownPlace, binding);
+        }
+    }
+
+    /**
+     * Where this scope places an object it does not track: the binding
+     * it is staged under, the place a commit of this scope deleted its
+     * row from, or, for a row `make()` made, the table it was made for;
+     * `null` for an object placed nowhere yet. Staging checks each of
+     * them, so an object staged again agrees with the place it had.
+     */
+    private placeOfUntracked(persistedObject: object): PersistencePlace | null
+    {
+        return this.stagedSet.bindingFor(persistedObject)
+            ?? this.placesDeletedByCommit.get(persistedObject)
+            ?? UnitOfWorkState.placeOfNewRow(persistedObject);
+    }
+
+    /**
+     * The place of a row `make()` made — a row of the table it was made
+     * for — read from the record of whichever scope of the request owns
+     * it, so a row a command made in-process is placed for its caller
+     * too; `null` for any other object.
+     */
+    private static placeOfNewRow(candidate: object): PersistencePlace | null
+    {
+        const owner = UnitOfWorkState.OWNERS.get(candidate);
+        const newRowTable = owner === undefined ? null : owner.recordForProxy(candidate).newRowTable;
+
+        return newRowTable === null ? null : { mapping: "row", table: newRowTable };
+    }
+
+    /**
+     * Refuses an object the unit of work places at `knownPlace` — where
+     * this request loaded, staged or made it, or a commit of it deleted
+     * its row — when the call asks for another place: as `other-table`
+     * when the object belongs to another table, naming both, and as
+     * `tracked-elsewhere` when it belongs to the table asked for under
+     * another mapping, such as a row where an aggregate's root is asked
+     * for. Either names the object by its own mapping: a row as a row,
+     * and an entity by its class.
+     */
     private static requireSameDestination(
         stagedObject: object,
-        knownBinding: PersistenceBinding,
-        requestedBinding: PersistenceBinding
+        knownPlace: PersistencePlace,
+        requestedPlace: PersistencePlace
     ): void
     {
-        if (knownBinding.mapping === requestedBinding.mapping && knownBinding.table === requestedBinding.table)
+        if (knownPlace.mapping === requestedPlace.mapping && knownPlace.table === requestedPlace.table)
         {
             return;
         }
 
+        if (knownPlace.table !== requestedPlace.table)
+        {
+            throw new UntrackedRowError(
+                "other-table",
+                PersistedSubject.tableNameOf(requestedPlace.table),
+                PersistedSubject.entityNameOf(stagedObject, knownPlace.mapping),
+                { otherTableName: PersistedSubject.tableNameOf(knownPlace.table) }
+            );
+        }
+
         throw new UntrackedRowError(
             "tracked-elsewhere",
-            PersistedSubject.tableNameOf(requestedBinding.table),
-            PersistedSubject.entityNameOf(stagedObject, requestedBinding.mapping)
+            PersistedSubject.tableNameOf(requestedPlace.table),
+            PersistedSubject.entityNameOf(stagedObject, knownPlace.mapping)
         );
     }
 }

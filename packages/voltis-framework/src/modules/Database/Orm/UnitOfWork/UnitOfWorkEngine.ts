@@ -18,6 +18,7 @@ import { TrackedRead } from "@voltis/modules/Database/Orm/UnitOfWork/TrackedRead
 import { UnitOfWorkState } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkState";
 import type { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { WriteOrder } from "@voltis/modules/Database/Orm/UnitOfWork/WriteOrder";
+import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 import type { UnitOfWorkOperation } from "@voltis/modules/Database/Types/UnitOfWorkOperation";
@@ -57,10 +58,22 @@ type UnitOfWorkScope =
  * so what one request put in a singleton yields nothing to another.
  *
  * A transaction owns what the work inside it stages for its connection
- * and the callbacks the work queues: a `commit()` inside it writes that
- * work into it, a rollback drops what no commit took, and its COMMIT
- * drops and reports the rest, so a later commit never writes it outside
- * the transaction it belongs to.
+ * and the callbacks the work queues: a rollback drops what no commit
+ * took, and its COMMIT drops and reports the rest, so a later commit
+ * never writes it outside the transaction it belongs to. A `commit()`
+ * inside a read-write transaction writes that work into it. In a
+ * read-only one the server refuses writes to the application's
+ * tables, so a commit inside it with writes for its connection is
+ * refused before any SQL, while one with nothing to write is not.
+ * Work a transaction started and did not await, still running once
+ * the transaction has begun to settle, may not change the unit of work
+ * through it: a staging, `unstage()` or `discard()` of a write on its
+ * connection, an `afterCommit()` or a callback-dropping `discard()`
+ * while it is the innermost transaction the calling code runs in, and
+ * a `commit()` that would write through its connection, or that
+ * writes nothing but would hand on callbacks while it is the
+ * innermost, are refused with `TransactionSettledError`. `clear()`,
+ * which writes nothing and drops no staged write, is not.
  *
  * Outside any request scope (a module's `boot()`, the `serve` process,
  * a command declaring `runsInRequestScope = false`), there is no state
@@ -69,8 +82,8 @@ type UnitOfWorkScope =
  * have been staged. After the scope a call belongs to has ended, the
  * commit methods, the staging verbs, tracked reads (upserts included),
  * `versionOf()` and `expectVersion()` are refused (`scope-ended`),
- * while `claim()` hands an object back unchanged, so `make()` returns a
- * plain row, and an entity built then is plain.
+ * while `claim()` and `claimNewRow()` hand an object back unchanged, so
+ * `make()` returns a plain row, and an entity built then is plain.
  */
 export class UnitOfWorkEngine
 {
@@ -140,6 +153,21 @@ export class UnitOfWorkEngine
     }
 
     /**
+     * Hands a new row `make()` built for `table` to the calling code's
+     * request, as `claim()` hands a row, recording the table it belongs
+     * to: staging it through a repository of another table, or through an
+     * aggregate repository, and `persisted()` of it through a repository
+     * of another table, are refused. Outside any scope, or once the scope
+     * has ended, the row comes back unchanged, and plain.
+     */
+    public claimNewRow<RowType extends object>(row: RowType, table: TableDefinition): RowType
+    {
+        const scope = this.resolveScope();
+
+        return scope.status === "live" ? scope.state.ownNewRow(row, table) : row;
+    }
+
+    /**
      * Hands an entity `Entity`'s constructor is making to the calling
      * code's request, as `claim()` does, once its class's methods and
      * accessors check the entity they run on (`EntityMethodGuard`), so a
@@ -154,15 +182,18 @@ export class UnitOfWorkEngine
     }
 
     /**
-     * Refuses, for a read that changes the objects it is handed without
-     * staging them, another request's object, tracked or not, and one
-     * another unit of work owns: `load()` sets their relation
+     * Refuses, for a read that changes the rows of `table` it is handed
+     * without staging them, another request's object, tracked or not,
+     * one another unit of work owns, and one the unit of work places
+     * elsewhere than as a row of `table`: `load()` sets their relation
      * properties, which would attach one request's rows to another
-     * request's object. A plain object passes, since `load()` serves rows
-     * read with the query builder. Called before the read's first
-     * statement, so a refused read sends nothing.
+     * request's object, or read another table's row as one of `table`.
+     * A plain object passes, since `load()` serves rows read with the
+     * query builder; a value read off an object the ORM handed out does
+     * not. Called before the read's first statement, so a refused read
+     * sends nothing.
      */
-    public requireOwnObjects(persistedObjects: readonly object[], read: TrackedRead): void
+    public requireOwnRowsOf(persistedObjects: readonly object[], table: TableDefinition, read: TrackedRead): void
     {
         const askingState = read.liveState();
 
@@ -176,6 +207,8 @@ export class UnitOfWorkEngine
             {
                 UnitOfWorkState.requireOwnedBy(persistedObject, record, askingState);
             }
+
+            UnitOfWorkState.requireRowOf(persistedObject, record, table, askingState);
         }
     }
 
@@ -187,6 +220,29 @@ export class UnitOfWorkEngine
     public requireUsableObject(persistedObject: object): void
     {
         UnitOfWorkState.requireUsableObject(persistedObject);
+    }
+
+    /**
+     * Refuses, for `persisted()`, an object the unit of work places other
+     * than as a row of `table`: one it holds a record of under another
+     * table, or as an aggregate repository's entity; one the calling
+     * code's scope has staged, or a commit of it deleted the row of,
+     * there; and a row `make()` made for another table —
+     * `UntrackedRowError`, `other-table` naming both tables, or
+     * `tracked-elsewhere` — and a value read off an object the ORM handed
+     * out (`value-of-another-object`). An object it places nowhere
+     * passes.
+     */
+    public requireRowOf(persistedObject: object, table: TableDefinition): void
+    {
+        const scope = this.resolveScope();
+
+        UnitOfWorkState.requireRowOf(
+            persistedObject, 
+            this.registry.recordFor(persistedObject), 
+            table, 
+            scope.status === "live" ? scope.state : null
+        );
     }
 
     /**
@@ -214,8 +270,10 @@ export class UnitOfWorkEngine
      * The entry the calling request's unit of work holds for a tracked
      * object, for a call that reads what it recorded, such as its
      * version: refused outside a live scope, and for an object the
-     * request holds no record of, holds under another repository, or
-     * another request owns.
+     * request holds no record of, places — holds, has staged, deleted
+     * the row of, or `make()` made — for another table or under another
+     * repository of this one, or another request owns, and for a value
+     * read off an object the ORM handed out.
      */
     public trackedEntryFor(trackedObject: object, binding: PersistenceBinding, operation: UnitOfWorkOperation): TrackedObjectEntry
     {
@@ -251,20 +309,28 @@ export class UnitOfWorkEngine
      * Queues a callback for after the next successful commit. Queued
      * inside a transaction, it is withdrawn if a rollback undoes the work
      * that queued it before a commit takes it, and dropped and reported
-     * at the transaction's COMMIT if no commit inside took it; from work
-     * a rolled-back savepoint scope left running, it is refused like that
-     * work's statements.
+     * at the transaction's COMMIT if no commit inside took it. From work
+     * a rolled-back savepoint scope left running it is refused like that
+     * work's statements, and from work a transaction left running once it
+     * began to settle with `TransactionSettledError` — in either case
+     * when that transaction is the innermost one the calling code runs
+     * in, since the callback would belong to it.
      */
     public afterCommit(callback: TransactionHook): void
     {
-        this.requireLiveState("afterCommit()").queueAfterCommit(callback, TransactionScope.innermostActiveSession());
+        this.requireLiveState("afterCommit()").queueAfterCommit(callback, TransactionScope.innermostSession());
     }
 
     /**
      * Writes what is staged: planned, every refusal made before any SQL,
      * then executed in its transaction shape and applied to memory once
      * the writes stand. The callbacks waiting for a commit run after it
-     * stands, or join the COMMIT of the transaction around it.
+     * stands, or join the COMMIT of the transaction around it. Refused,
+     * once planned, from work a transaction started and did not await,
+     * once that transaction has begun to settle, when the commit would
+     * write through its connection or, writing nothing, hand on
+     * callbacks while it is the innermost transaction the calling code
+     * runs in (`TransactionSettledError`).
      */
     public async commit(): Promise<void>
     {
@@ -289,19 +355,30 @@ export class UnitOfWorkEngine
             // time it stamps is this one reading of the framework clock.
             const plan = this.commitPlanner.plan(state.stagedSet.entries(), state, TableConnection.nameOf, Clock.now());
 
+            state.requireCommitOutsideSettledTransaction(plan);
+
             await this.commitExecutor.run(plan, state);
         });
     }
 
     /**
      * Runs `work` in a transaction on the given connection, or the
-     * default one, which the commits inside it flush into: their writes
-     * stand or fall with it at its COMMIT, when `work` returns. The
+     * default one. The commits inside a read-write one flush into it:
+     * their writes stand or fall with it at its COMMIT, when `work`
+     * returns. In one opened with `readOnly: true` the server refuses
+     * writes to the application's tables, so a commit inside it with
+     * writes for its connection is refused before any SQL. The
      * `connection` and `afterCommit` options are taken out before the
      * transaction opens, so a nested `transactional()` compares only real
      * transaction options with the one it joins. The `afterCommit` option
      * is queued when `work` returns, with its result, after every callback
-     * queued inside it, and runs once, after the outermost COMMIT.
+     * queued inside it, and runs once, after the outermost COMMIT. If the
+     * outermost transaction rolls back — an attempt before a retry
+     * included, never a nested call, whose failure rolls back only its
+     * savepoint — the objects first loaded through it leave the identity
+     * map, so the next attempt reads them afresh, while one not first
+     * loaded through it — held before, or loaded meanwhile by other work
+     * of the request outside it — keeps the edits `work` made to it.
      */
     public async transactional<ResultType>(
         work: () => Promise<ResultType>,

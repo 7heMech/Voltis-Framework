@@ -179,7 +179,7 @@ export class CommitApplier
 
         // An object whose row a commit deleted, inserted again under a key
         // the application assigns, stands for a stored row once more.
-        const wasDeletedByCommit = state.wasDeletedByCommit(insertedObject);
+        const placeDeletedFrom = state.placeDeletedByCommit(insertedObject);
 
         state.withdrawDeletedByCommit(insertedObject);
 
@@ -199,9 +199,9 @@ export class CommitApplier
             state.identityMap.forgetEntry(binding, key.normalised, insertedEntry);
             this.registry.forget(insertedObject);
 
-            if (wasDeletedByCommit)
+            if (placeDeletedFrom !== null)
             {
-                state.recordDeletedByCommit(insertedObject);
+                state.recordDeletedByCommit(insertedObject, placeDeletedFrom);
             }
 
             if (replacedEntry !== null)
@@ -294,26 +294,39 @@ export class CommitApplier
 
     /**
      * A deleted object stops being tracked, so it is new again, and its
-     * scope records the deletion: staged again on a table whose key the
-     * database generates, or given to a call that reads what was
-     * recorded for it, it is refused as `deleted-by-commit`. A retired
-     * one never comes here: its retirement is an UPDATE, which leaves it
-     * tracked, marked retired.
+     * scope records the deletion with the place its row was deleted
+     * from: staged again there on a table whose key the database
+     * generates, or given there to a call that reads what was recorded
+     * for it, it is refused as `deleted-by-commit`, and through a
+     * repository of any other place as an object placed there is. A
+     * retired one never comes here: its retirement is an UPDATE, which
+     * leaves it tracked, marked retired. A rollback that undoes the
+     * deletion tracks the object again, and puts it back in the identity
+     * map only when the deletion took it out of there: an object the map
+     * had let go of before — after `clear()`, a `chunk()` release, or the
+     * rollback of the transaction that first loaded it, with another
+     * object read for its row since — stays out, so a later read never
+     * hands back the object the request let go of.
      */
     private evictEntry(entry: TrackedObjectEntry, state: UnitOfWorkState, undoSteps: (() => void)[]): void
     {
         const binding = entry.record.binding;
         const normalisedKey = entry.record.key.normalised;
 
-        state.identityMap.forgetEntry(binding, normalisedKey, entry);
+        const wasHeldByTheIdentityMap = state.identityMap.forgetEntry(binding, normalisedKey, entry);
+
         this.registry.forget(entry.trackedObject);
-        state.recordDeletedByCommit(entry.trackedObject);
+        state.recordDeletedByCommit(entry.trackedObject, binding);
 
         undoSteps.push(() =>
         {
             state.withdrawDeletedByCommit(entry.trackedObject);
             this.registry.register(entry);
-            state.identityMap.track(binding, normalisedKey, entry);
+
+            if (wasHeldByTheIdentityMap)
+            {
+                state.identityMap.track(binding, normalisedKey, entry);
+            }
         });
     }
 

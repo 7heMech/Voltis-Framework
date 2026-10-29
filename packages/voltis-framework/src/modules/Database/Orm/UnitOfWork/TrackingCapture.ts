@@ -30,7 +30,9 @@ type CapturedEntry = {
  * a long walk's memory flat: it captures each batch's rows, and the
  * rows their relations and parts load, then releases them before
  * reading the next batch, so the identity map holds one batch at a
- * time rather than the whole table.
+ * time rather than the whole table. Work that throws has what it
+ * captured released before its error propagates, so a batch that
+ * fails to load is let go of as a finished one is.
  *
  * ```ts
  * // `read` is the walk's TrackedRead, begun before its first statement.
@@ -56,13 +58,27 @@ export class TrackingCapture
 
     private readonly capturedEntries: CapturedEntry[] = [];
 
-    /** Runs `work`, capturing every object tracked while it runs. */
+    /**
+     * Runs `work`, capturing every object tracked while it runs. When
+     * `work` throws, what it captured is released before its error
+     * propagates, since the caller never receives the capture.
+     */
     public static async around<ResultType>(work: () => Promise<ResultType>): Promise<{ readonly result: ResultType; readonly capture: TrackingCapture }>
     {
         const capture = new TrackingCapture();
-        const result = await TrackingCapture.readStorage().run(capture, work);
 
-        return { result: result, capture: capture };
+        try
+        {
+            const result = await TrackingCapture.readStorage().run(capture, work);
+
+            return { result: result, capture: capture };
+        }
+        catch (workFailure)
+        {
+            capture.release();
+
+            throw workFailure;
+        }
     }
 
     /**
@@ -83,7 +99,8 @@ export class TrackingCapture
      * Stops the identity map tracking every object captured, so a later
      * read of one of their rows builds a new object. Their records stay,
      * so one already staged still commits, and the staged set holds it
-     * until then.
+     * until then; a commit that would write its row through the new
+     * object too is refused.
      */
     public release(): void
     {

@@ -35,6 +35,12 @@ type PlanningWork = {
     /** Every part this plan writes, so a part held twice is refused. */
     readonly plannedParts: Set<object>;
 
+    /**
+     * The tracked objects this plan writes a stored row through, in the
+     * order planned, so a row written through two objects is refused.
+     */
+    readonly writtenRows: TrackedObjectEntry[];
+
     /** The one time this commit stamps, read from the framework clock. */
     readonly now: Instant;
 };
@@ -63,8 +69,9 @@ type OwnerKeySource =
  * with no IO, so every refusal fires before any SQL is sent. Each
  * object is classified again, since its key can change after it was
  * staged; a tracked object's write shape is compared with its snapshot,
- * and a changed key or generated column refused; the writes are ordered,
- * and the one connection they go through found.
+ * and a changed key or generated column refused; a stored row written
+ * through two of the commit's objects is refused; the writes are
+ * ordered, and the one connection they go through found.
  *
  * An aggregate's parts are planned with it, by membership: a part the
  * owner holds that the unit of work does not track is inserted, its via
@@ -133,12 +140,14 @@ export class CommitPlanner
         now: Instant
     ): CommitPlan
     {
-        const work: PlanningWork = { writes: [], ownedPartsRefreshes: [], plannedParts: new Set(), now: now };
+        const work: PlanningWork = { writes: [], ownedPartsRefreshes: [], plannedParts: new Set(), writtenRows: [], now: now };
 
         for (const entry of committedEntries)
         {
             this.planEntry(entry, owner, work);
         }
+
+        CommitPlanner.requireOneObjectPerRow(work.writtenRows);
 
         const [firstWrite, ...laterWrites] = work.writes;
 
@@ -236,7 +245,7 @@ export class CommitPlanner
         const heldKey = binding.readKey(persistedObject);
         const ownedChildren = PartMembership.childrenOf(binding, persistedObject);
 
-        work.writes.push({
+        CommitPlanner.addWrite(work, {
             operation: "insert",
             stagedObject: persistedObject,
             binding: binding,
@@ -270,6 +279,11 @@ export class CommitPlanner
      * when loaded but holds no longer is removed. A tracked part it did
      * not hold when loaded belongs to another owner, or to another of its
      * parts. `restores` clears the object's retirement as it is saved.
+     *
+     * Writing a part writes through the object that owns it, so an owner
+     * whose parts the plan writes counts as writing its own row even when
+     * that row has nothing to write: another object for the row, written
+     * in the same commit, could otherwise delete the parts written here.
      */
     private planTrackedObject(
         persistedObject: object,
@@ -287,10 +301,21 @@ export class CommitPlanner
             this.planOwnedParts(persistedObject, binding, trackedEntry, owner, work);
         }
 
-        work.writes.push(...this.planUpdate(persistedObject, binding, trackedEntry, work.now, {
+        const partsChanged = work.writes.length > writesBeforeParts;
+        const ownWrites = this.planUpdate(persistedObject, binding, trackedEntry, work.now, {
             restores: restores,
-            partsChanged: work.writes.length > writesBeforeParts,
-        }));
+            partsChanged: partsChanged,
+        });
+
+        if (partsChanged && ownWrites.length === 0)
+        {
+            work.writtenRows.push(trackedEntry);
+        }
+
+        for (const ownWrite of ownWrites)
+        {
+            CommitPlanner.addWrite(work, ownWrite);
+        }
     }
 
     /** The writes of the parts a tracked owner holds now, against those it owned. */
@@ -504,7 +529,7 @@ export class CommitPlanner
             managedValues[updatedAtPropertyName] = work.now;
         }
 
-        work.writes.push({
+        CommitPlanner.addWrite(work, {
             operation: "update",
             stagedObject: persistedObject,
             binding: binding,
@@ -546,7 +571,7 @@ export class CommitPlanner
             );
         }
 
-        work.writes.push({ operation: "delete", stagedObject: persistedObject, binding: binding, entry: trackedEntry });
+        CommitPlanner.addWrite(work, { operation: "delete", stagedObject: persistedObject, binding: binding, entry: trackedEntry });
     }
 
     /**
@@ -588,7 +613,7 @@ export class CommitPlanner
             );
         }
 
-        work.writes.push({
+        CommitPlanner.addWrite(work, {
             operation: "delete-parts",
             stagedObject: removedObject,
             binding: ownedPart.binding,
@@ -757,6 +782,90 @@ export class CommitPlanner
         }
 
         return definedValues;
+    }
+
+    /**
+     * Refuses a stored row that this plan writes through two objects,
+     * with `UntrackedRowError` (`row-written-twice`), naming the object
+     * planned second. A request can hold two objects for one row — the
+     * row read again after `chunk()` released it or `clear()` dropped
+     * the identity map, say, or read through two repositories that each
+     * keep their own objects, such as a table repository and an
+     * aggregate repository — and written in one commit, the two
+     * objects' writes can undo each other, or fail against the version
+     * one of them moved on.
+     *
+     * A row is its table and its recorded key, compared in the form the
+     * server stores it (`storedFormOfKey()`), as the commit matches the
+     * keys an INSERT returns. A row is written through an object when the
+     * plan holds its UPDATE — a save, a restore or a retirement — or its
+     * DELETE, or writes a part the object owns; and a removed owner's part
+     * DELETE writes the rows of the tracked parts its record holds. An
+     * INSERT names no stored row, and an object staged with nothing to
+     * write plans no write, so neither counts.
+     *
+     * A part DELETE takes every row whose via column holds a removed
+     * owner's key, but counts only the parts its owners' records hold.
+     * A row added since an owner was loaded is caught when another object
+     * of the owner writes it, since that object then writes the owner's
+     * row too; written through an object outside the aggregate — a table
+     * repository's row, say — it is not refused, and the DELETE takes the
+     * write with it.
+     */
+    private static requireOneObjectPerRow(writtenRows: readonly TrackedObjectEntry[]): void
+    {
+        const writtenKeysByTable = new Map<TableDefinition, Set<string>>();
+
+        for (const writtenEntry of writtenRows)
+        {
+            const binding = writtenEntry.record.binding;
+            const storedKey = binding.storedFormOfKey(writtenEntry.record.key);
+            let writtenKeys = writtenKeysByTable.get(binding.table);
+
+            if (writtenKeys === undefined)
+            {
+                writtenKeys = new Set();
+                writtenKeysByTable.set(binding.table, writtenKeys);
+            }
+
+            if (writtenKeys.has(storedKey))
+            {
+                throw new UntrackedRowError(
+                    "row-written-twice",
+                    PersistedSubject.tableNameOf(binding.table),
+                    PersistedSubject.entityNameOf(writtenEntry.trackedObject, binding.mapping)
+                );
+            }
+
+            writtenKeys.add(storedKey);
+        }
+    }
+
+    /** Adds a write to the plan, and the stored rows it writes to those the plan writes. */
+    private static addWrite(work: PlanningWork, write: PlannedWrite): void
+    {
+        work.writes.push(write);
+        work.writtenRows.push(...CommitPlanner.storedRowsWrittenBy(write));
+    }
+
+    /**
+     * The tracked objects whose stored rows a write changes: the object
+     * an UPDATE or a DELETE names, and the tracked parts a removed
+     * owner's part DELETE takes that its record holds. An INSERT changes
+     * no stored row.
+     */
+    private static storedRowsWrittenBy(write: PlannedWrite): readonly TrackedObjectEntry[]
+    {
+        switch (write.operation)
+        {
+            case "insert":
+                return [];
+            case "update":
+            case "delete":
+                return [write.entry];
+            case "delete-parts":
+                return write.removedEntries;
+        }
     }
 
     /**

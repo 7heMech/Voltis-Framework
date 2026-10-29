@@ -11,9 +11,13 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
  * took, so they never ran. Both are dropped when they are reported —
  * a later commit must not write them outside the transaction they
  * belong to — and both warn in every environment, since a forgotten
- * commit is lost work and a log line is how it is found. A transaction
- * that rolls back reports nothing: its work was abandoned on purpose.
- * Each warning names tables and counts, never a value.
+ * commit is lost work and a log line is how it is found. Writes staged
+ * inside a read-only transaction are dropped the same way, but no
+ * commit inside it could have taken them — a commit with writes is
+ * refused there — so their warning says to stage and commit them after
+ * it ends instead. A transaction that rolls back reports nothing: its
+ * work was abandoned on purpose. Each warning names tables and counts,
+ * never a value.
  */
 export class TransactionEndReporter
 {
@@ -21,6 +25,7 @@ export class TransactionEndReporter
 
     public static report(
         connectionName: string,
+        isReadOnlyTransaction: boolean,
         outcome: TransactionCommitOutcome,
         droppedEntries: readonly StagedEntry[],
         droppedCallbackCount: number
@@ -38,12 +43,17 @@ export class TransactionEndReporter
                 droppedWritesByTable[tableName] = (droppedWritesByTable[tableName] ?? 0) + 1;
             }
 
+            const remedy = isReadOnlyTransaction
+                ? `The transaction was read-only, and refuses a commit with writes: stage and commit ` +
+                  `${droppedEntries.length === 1 ? "the write" : "the writes"} after it ends, or in a read-write ` +
+                  `transaction.`
+                : "Call commit() inside transactional() before its work returns.";
+
             log().channel("Database").warn(
                 `The transaction on '${connectionName}' ${ending} with ` +
                 `${TransactionEndReporter.countOf(droppedEntries.length, "staged write")} that no commit() inside ` +
                 `it took, so ${droppedEntries.length === 1 ? "it was" : "they were"} never written and ` +
-                `${droppedEntries.length === 1 ? "is" : "are"} dropped. Call commit() inside transactional() ` +
-                `before its work returns.`,
+                `${droppedEntries.length === 1 ? "is" : "are"} dropped. ${remedy}`,
                 { connection: connectionName, droppedWriteCount: droppedEntries.length, droppedWritesByTable: droppedWritesByTable }
             );
         }

@@ -1,12 +1,16 @@
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
+import { CommitInReadOnlyTransactionError } from "@voltis/modules/Database/Errors/CommitInReadOnlyTransactionError";
 import { CommitIntegrityError } from "@voltis/modules/Database/Errors/CommitIntegrityError";
 import { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { ManualTransactionOpenError } from "@voltis/modules/Database/Errors/ManualTransactionOpenError";
 import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
+import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
+import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
@@ -25,6 +29,7 @@ import type { BooleanExpression, Expression } from "@voltis/modules/Database/Que
 import type { NumericExpression } from "@voltis/modules/Database/Query/Expressions/NumericExpression";
 import type { SingleColumnQuery } from "@voltis/modules/Database/Query/Expressions/Types/SingleColumnQuery";
 import { and } from "@voltis/modules/Database/Query/Helpers/and";
+import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
 import { AfterCommitHookRunner } from "@voltis/modules/Database/Transactions/AfterCommitHookRunner";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
@@ -105,10 +110,10 @@ type CommitStatement =
  *
  * The shapes:
  *
- * - Inside a transaction on the writes' connection, the writes go in a
- *   flush: a savepoint scope that makes work from outside it wait
- *   rather than refusing it. A failed flush leaves the staged set
- *   intact and rolls back to its savepoint, so the transaction stays
+ * - Inside a read-write transaction on the writes' connection, the
+ *   writes go in a flush: a savepoint scope that makes work from outside
+ *   it wait rather than refusing it. A failed flush leaves the staged
+ *   set intact and rolls back to its savepoint, so the transaction stays
  *   usable — unless the failure dooms it, as a lost connection, a
  *   deadlock or a serialisation failure does, and the transaction can
  *   only roll back. A flush never waits on work outside it — it runs
@@ -119,13 +124,22 @@ type CommitStatement =
  * - One statement runs alone: a single statement is atomic.
  * - Two or more run in a transaction of their own, which the
  *   configured `database.transactions.defaultRetries` re-runs from the
- *   same statements.
+ *   same statements. A multi-row INSERT is split into several once its
+ *   rows number more than 65,535 divided by the columns its table
+ *   declares, rounded down — 257 for 255 columns — whatever they bind,
+ *   and a DELETE over a composite key once its rows number more than
+ *   65,535 divided by the key's columns. Split, a statement that would
+ *   have run alone takes this shape, and inside a transaction the
+ *   statements go in its flush.
  *
- * Refused before any SQL: a commit inside a transaction whose writes
- * belong to a connection with no transaction open on it
- * (`CommitSpansConnectionsError`), and a commit beside a
+ * Refused before any SQL, checked in this order: a commit inside a
+ * transaction whose writes belong to a connection with no transaction
+ * open on it (`CommitSpansConnectionsError`), a commit beside a
  * `beginTransaction()` handle open on the writes' connection in this
- * request (`ManualTransactionOpenError`).
+ * request (`ManualTransactionOpenError`), and a commit inside a
+ * read-only transaction open on the writes' connection
+ * (`CommitInReadOnlyTransactionError`). A commit with nothing to write
+ * sends no SQL, and none of them applies to it.
  */
 export class CommitExecutor
 {
@@ -159,6 +173,11 @@ export class CommitExecutor
         }
 
         await this.requireNoOpenManualTransaction(plan.connectionName);
+
+        if (ambientSession !== null)
+        {
+            CommitExecutor.requireReadWriteTransaction(ambientSession);
+        }
 
         const statements = CommitExecutor.prepareStatements(plan, getGlobalDatabaseManager().connection(plan.connectionName));
 
@@ -246,8 +265,10 @@ export class CommitExecutor
                 this.abandonLostCommit(plan, [], state);
             }
 
-            // A lone statement whose answer did not match the plan has run,
-            // and its writes stand, so they must not be written again.
+            // A lone statement whose answer did not match the plan — an
+            // INSERT whose returned rows could not be decoded included —
+            // has run, and its writes stand, or may, so they must not be
+            // written again.
             if (statementFailure instanceof CommitIntegrityError && statementFailure.rolledBack === false)
             {
                 CommitExecutor.abandonMismatchedCommit(plan, state);
@@ -262,11 +283,12 @@ export class CommitExecutor
 
     /**
      * A commit whose lone statement ran but answered other than the plan
-     * expected: its writes stand, so the commit's staged writes leave the
-     * staged set and its callbacks are dropped, as a lost commit's are,
-     * and a retried `commit()` writes nothing twice. Nothing is applied
-     * to the objects, since the answer cannot be trusted to describe
-     * their rows. `CommitIntegrityError`, which says so, propagates.
+     * expected, or with rows that could not be decoded: its writes stand,
+     * or may, so the commit's staged writes leave the staged set and its
+     * callbacks are dropped, as a lost commit's are, and a retried
+     * `commit()` writes nothing twice. Nothing is applied to the objects,
+     * since the answer cannot be trusted to describe their rows.
+     * `CommitIntegrityError`, which says so, propagates.
      */
     private static abandonMismatchedCommit(plan: WritesCommitPlan, state: UnitOfWorkState): void
     {
@@ -361,7 +383,9 @@ export class CommitExecutor
      * plan, and returns each write they ran with what it got back. A
      * unique violation becomes what the written object's repository
      * translates it to. `insideTransaction` says whether a failure rolls
-     * the writes back, which `CommitIntegrityError` reports.
+     * the writes back, which `CommitIntegrityError` reports; when it does
+     * not, an INSERT whose returned rows cannot be decoded fails with
+     * `CommitIntegrityError` too.
      */
     private static async runStatements(
         statements: readonly CommitStatement[],
@@ -382,11 +406,15 @@ export class CommitExecutor
                     // only when it is a primary-key collision, which names
                     // the table and the class, never one row.
                     const [firstWrite] = statement.writes;
-                    const returnedRows = await CommitExecutor.translatingDuplicates(
-                        async () => await CommitExecutor.queryOf(statement.query, insertedKeys).get(),
+                    const returnedRows = await CommitExecutor.readingReturnedRows(
+                        async () => await CommitExecutor.translatingDuplicates(
+                            async () => await CommitExecutor.queryOf(statement.query, insertedKeys).get(),
+                            statement.binding,
+                            firstWrite.stagedObject,
+                            "insert"
+                        ),
                         statement.binding,
-                        firstWrite.stagedObject,
-                        "insert"
+                        insideTransaction
                     );
 
                     CommitExecutor.recordInsertedKeys(
@@ -398,11 +426,15 @@ export class CommitExecutor
                 }
                 case "insert-one-row":
                 {
-                    const returnedRows = await CommitExecutor.translatingDuplicates(
-                        async () => await CommitExecutor.queryOf(statement.query, insertedKeys).get(),
+                    const returnedRows = await CommitExecutor.readingReturnedRows(
+                        async () => await CommitExecutor.translatingDuplicates(
+                            async () => await CommitExecutor.queryOf(statement.query, insertedKeys).get(),
+                            statement.write.binding,
+                            statement.write.stagedObject,
+                            "insert"
+                        ),
                         statement.write.binding,
-                        statement.write.stagedObject,
-                        "insert"
+                        insideTransaction
                     );
 
                     CommitExecutor.recordInsertedKeys(
@@ -479,6 +511,61 @@ export class CommitExecutor
     }
 
     /**
+     * Runs an INSERT and hands back the rows it returned. An INSERT run
+     * on its own whose returned rows cannot be decoded has run, since the
+     * server answered before the rows were read, and its rows stand, or
+     * may: a cell the driver's type parser refuses hides any error the
+     * server sends after the rows, such as a deferred constraint failing
+     * at the statement's own COMMIT. Either way the INSERT must not be
+     * sent again, so the failure is an answer that does not match the
+     * plan — `CommitIntegrityError` with `rolledBack: false` and the
+     * decode failure as its cause — and the commit clears its staged
+     * writes. Inside a transaction, whose rollback undoes the INSERT, the
+     * decode failure propagates as itself.
+     */
+    private static async readingReturnedRows(
+        insert: () => Promise<readonly DatabaseRow[]>,
+        binding: PersistenceBinding,
+        insideTransaction: boolean
+    ): Promise<readonly DatabaseRow[]>
+    {
+        try
+        {
+            return await insert();
+        }
+        catch (insertFailure)
+        {
+            if (insideTransaction === false && CommitExecutor.isReturnedRowDecodeFailure(insertFailure))
+            {
+                throw new CommitIntegrityError(
+                    PersistedSubject.tableNameOf(binding.table),
+                    "the INSERT returned a row that could not be decoded as the table declares its columns (this error's cause says why)",
+                    false,
+                    { cause: insertFailure }
+                );
+            }
+
+            throw insertFailure;
+        }
+    }
+
+    /**
+     * Whether a statement's failure came from reading the rows it
+     * returned, not from running it: a cell the driver's pinned type
+     * parsers cannot represent, one the declared decode cannot carry, or
+     * an encrypted cell that does not decrypt. Each is raised only once
+     * the server has answered. A failure raised before the statement is
+     * sent — a `QueryBuildError` as it compiles — must never be one: that
+     * INSERT has not run, so its writes stay staged.
+     */
+    private static isReturnedRowDecodeFailure(statementFailure: unknown): boolean
+    {
+        return statementFailure instanceof UnrepresentableTemporalValueError
+            || statementFailure instanceof UnrepresentableNumericValueError
+            || statementFailure instanceof ColumnDecryptionError;
+    }
+
+    /**
      * Keeps the keys an INSERT returned, which later INSERTs of the same
      * attempt fill their parts' via cells from, beside the executed
      * writes.
@@ -504,13 +591,16 @@ export class CommitExecutor
 
     /**
      * The statements for a plan, in its order: a table's inserts that
-     * hold their keys as one multi-row INSERT, then the rest one per row
+     * hold their keys as multi-row INSERTs, then the rest one per row
      * in staging order — a row whose key the database fills can only be
      * matched to its object by going alone — one UPDATE per object, a
-     * table's deletes as one DELETE, and one DELETE per removed owner's
-     * part table. A table whose repository declares duplicate
-     * translations inserts one row per statement, so a violation names
-     * its object.
+     * table's deletes as one DELETE, or as several over a composite key,
+     * and one DELETE per removed owner's part table. A multi-row INSERT
+     * takes as many rows as 65,535 parameters hold at one per column its
+     * table declares, and a composite-key DELETE as many as they hold at
+     * one per key column (`splitWithinBindLimit()`). A table whose
+     * repository declares duplicate translations inserts one row per
+     * statement, so a violation names its object.
      */
     private static prepareStatements(plan: WritesCommitPlan, connection: DatabaseConnection): readonly CommitStatement[]
     {
@@ -535,7 +625,7 @@ export class CommitExecutor
 
             if (firstDelete !== undefined)
             {
-                statements.push(CommitExecutor.prepareDeletes([firstDelete, ...laterDeletes], connection));
+                statements.push(...CommitExecutor.prepareDeletes([firstDelete, ...laterDeletes], connection));
             }
 
             statements.push(...partDeletes.map((write) => CommitExecutor.preparePartsDelete(write, connection)));
@@ -546,7 +636,12 @@ export class CommitExecutor
 
     /**
      * One binding's INSERTs into a table. `writes` all share one binding,
-     * so they match returned rows and translate violations alike.
+     * so they match returned rows and translate violations alike. The
+     * rows that hold their keys share multi-row INSERTs, each taking as
+     * many rows as 65,535 parameters hold at one per column the table
+     * declares. No row binds more, since every cell is a value or, for a
+     * column the row leaves out, `default`; a statement whose rows leave
+     * columns out binds fewer.
      */
     private static prepareInserts(writes: BindingInserts, connection: DatabaseConnection): readonly CommitStatement[]
     {
@@ -560,12 +655,17 @@ export class CommitExecutor
 
         if (firstBatchedWrite !== undefined)
         {
-            statements.push({
-                kind: "insert-keyed-rows",
-                binding: firstBatchedWrite.binding,
-                writes: [firstBatchedWrite, ...laterBatchedWrites],
-                query: CommitExecutor.insertQuery([firstBatchedWrite, ...laterBatchedWrites], connection),
-            });
+            const parametersPerRow = firstBatchedWrite.binding.table.columns.length;
+
+            for (const statementWrites of CommitExecutor.splitWithinBindLimit([firstBatchedWrite, ...laterBatchedWrites], parametersPerRow))
+            {
+                statements.push({
+                    kind: "insert-keyed-rows",
+                    binding: firstBatchedWrite.binding,
+                    writes: statementWrites,
+                    query: CommitExecutor.insertQuery(statementWrites, connection),
+                });
+            }
         }
 
         for (const write of singleWrites)
@@ -736,23 +836,70 @@ export class CommitExecutor
         return { kind: "update", write: write, execute: async () => await query.execute() };
     }
 
+    /**
+     * A table's DELETEs, found by the keys recorded at load. A one-column
+     * key binds every key as one array, so its rows go in one DELETE
+     * however many there are; a composite key binds a parameter per key
+     * column for each row, so its rows are split into DELETEs that each
+     * take as many rows as their parameters allow.
+     */
     private static prepareDeletes(
         writes: readonly [PlannedDelete, ...PlannedDelete[]],
         connection: DatabaseConnection
-    ): CommitStatement
+    ): readonly CommitStatement[]
     {
         const [firstWrite] = writes;
-        const query = connection.delete(firstWrite.binding.tableReference)
-            .where(firstWrite.binding.whereAnyKey(writes.map((write) => write.entry.record.key)));
+        const keyColumnCount = firstWrite.binding.table.primaryKey.length;
+        const statementWrites = keyColumnCount === 1 ? [writes] : CommitExecutor.splitWithinBindLimit(writes, keyColumnCount);
 
-        return { kind: "delete-rows", binding: firstWrite.binding, writes: writes, execute: async () => await query.execute() };
+        return statementWrites.map((deletedWrites): CommitStatement =>
+        {
+            const query = connection.delete(firstWrite.binding.tableReference)
+                .where(firstWrite.binding.whereAnyKey(deletedWrites.map((write) => write.entry.record.key)));
+
+            return { kind: "delete-rows", binding: firstWrite.binding, writes: deletedWrites, execute: async () => await query.execute() };
+        });
+    }
+
+    /**
+     * Splits a table's writes, in their order, into the groups one
+     * statement each sends, so no statement binds more than the 65,535
+     * parameters Postgres's protocol can count: with each write binding
+     * at most `parametersPerWrite`, a group takes 65,535 divided by that,
+     * rounded down. The query builder refuses a statement past the
+     * limit, so the commit must never build one.
+     */
+    private static splitWithinBindLimit<WriteType>(
+        writes: readonly [WriteType, ...WriteType[]],
+        parametersPerWrite: number
+    ): readonly (readonly [WriteType, ...WriteType[]])[]
+    {
+        const writesPerStatement = Math.floor(PostgresDialect.MAXIMUM_BIND_PARAMETERS / parametersPerWrite);
+        const groups: [WriteType, ...WriteType[]][] = [];
+
+        for (const write of writes)
+        {
+            const latestGroup = groups.at(-1);
+
+            if (latestGroup !== undefined && latestGroup.length < writesPerStatement)
+            {
+                latestGroup.push(write);
+            }
+            else
+            {
+                groups.push([write]);
+            }
+        }
+
+        return groups;
     }
 
     /**
      * Splits the plan's writes into groups, each holding every write of
      * one operation on one table, so `prepareStatements()` can send a
-     * table's inserts as one multi-row INSERT and its deletes as one
-     * DELETE, rather than one statement per row:
+     * table's inserts in multi-row INSERTs and its deletes in one
+     * DELETE, or several where the parameter limit calls for them,
+     * rather than one statement per row:
      *
      * ```
      * insert authors, insert authors, insert books, update authors, delete books
@@ -941,6 +1088,24 @@ export class CommitExecutor
                 transactionConnectionName: surroundingSession.connectionName,
                 stagedConnectionName: connectionName,
             });
+        }
+    }
+
+    /**
+     * A commit cannot flush into a transaction opened with `readOnly:
+     * true`: the server refuses its writes to every table but a
+     * temporary one, and on a replica those too. A transaction on the
+     * read side is always one: only one opened with `readOnly: true` is
+     * routed there, and `db().read` refuses to open one without it. The
+     * mode is read from how the transaction was opened, so one that its
+     * own SQL makes read-only (`SET TRANSACTION READ ONLY` through
+     * `unsafeRaw()`) is flushed into, and the server refuses the writes.
+     */
+    private static requireReadWriteTransaction(session: TransactionSession): void
+    {
+        if (session.beginModes.readOnly)
+        {
+            throw new CommitInReadOnlyTransactionError(session.connectionName, session.side);
         }
     }
 
