@@ -76,7 +76,7 @@ const members = table("members", {
     ...softDeletes(),
 }, { softDeletes: true });
 const reviewers = alias(members, "reviewers");
-// Soft deletes over a column declared another way, named by the setting.
+// Soft deletes over a column declared another way, named by the option.
 const archives = table("archives", { id: idPrimaryKey(), archivedAt: timestamptz(3).nullable() }, { softDeletes: "archivedAt" });
 const authors = alias(users, "authors");
 // Hand-written annotations, which drop the no-soft-deletes mark `table()` gives.
@@ -367,7 +367,7 @@ function refusedDeclarations(): void
 {
     // @ts-expect-error — true means the deletedAt column, which this table does not declare
     table("plain", { id: idPrimaryKey(), name: text() }, { softDeletes: true });
-    // @ts-expect-error — the setting takes true or a column's name, never false
+    // @ts-expect-error — the option takes true or a column's name, never false
     table("plain", { id: idPrimaryKey(), ...softDeletes() }, { softDeletes: false });
 
     relations(posts, {

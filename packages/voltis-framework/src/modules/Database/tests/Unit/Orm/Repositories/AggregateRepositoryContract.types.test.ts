@@ -4,6 +4,7 @@ import { AggregateRepository, idPrimaryKey, integer, softDeletes, table, text, u
 import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
 import { Identity } from "@voltis/modules/Domain/Identity";
 import type { AggregateRepositoryContract } from "@voltis/modules/Database/Orm/Contracts/AggregateRepositoryContract";
+import type { TableReference } from "@voltis/modules/Database/Schema/TableReference";
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
 
@@ -249,6 +250,49 @@ class DocumentRepository extends AggregateRepository<typeof documents, Document>
     }
 }
 
+// A one-column key the primaryKey option names, through a hand-written
+// annotation that carries no marks, so the table type shows no key.
+const tickets = table("tickets", { number: integer(), title: text() }, { primaryKey: ["number"] });
+const annotatedTickets: TableReference<"tickets", (typeof tickets)["$definitions"]> = tickets;
+
+class Ticket extends AggregateRoot<number>
+{
+    private constructor(identity: Identity<number>, private readonly title: string)
+    {
+        super(identity);
+    }
+
+    public static reconstitute(id: number, title: string): Ticket
+    {
+        return new Ticket(Identity.of(id), title);
+    }
+
+    public getTitle(): string
+    {
+        return this.title;
+    }
+}
+
+/**
+ * Its finders take either form of key, a bare cell among them, so it
+ * still implements a contract keyed by its root's id. Regression: they
+ * took an object alone, so the class failed to implement the contract.
+ */
+class TicketRepository extends AggregateRepository<typeof annotatedTickets, Ticket> implements AggregateRepositoryContract<Ticket>
+{
+    protected readonly table = annotatedTickets;
+
+    protected toDomain(row: InferRow<typeof annotatedTickets>): Ticket
+    {
+        return Ticket.reconstitute(row.number, row.title);
+    }
+
+    protected toRow(ticket: Ticket): InferInsert<typeof annotatedTickets>
+    {
+        return { number: ticket.getId(), title: ticket.getTitle() };
+    }
+}
+
 declare const bookingContract: BookingRepositoryInterface;
 declare const booking: Booking;
 declare const invoiceRepository: InvoiceRepository;
@@ -281,7 +325,8 @@ function everyRepositoryImplementsTheContract(): void
         AggregateRepositoryContract<Seat, SeatKey>,
         DocumentRepositoryInterface,
         BookingRepositoryInterface,
-    ] = [new BookingRepository(), invoiceRepository, new SeatRepository(), new DocumentRepository(), new InMemoryBookingRepository()];
+        AggregateRepositoryContract<Ticket>,
+    ] = [new BookingRepository(), invoiceRepository, new SeatRepository(), new DocumentRepository(), new InMemoryBookingRepository(), new TicketRepository()];
 
     void asContracts;
 }

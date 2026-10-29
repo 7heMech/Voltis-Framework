@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
+import { CommitInReadOnlyTransactionError } from "@voltis/modules/Database/Errors/CommitInReadOnlyTransactionError";
 import { CommitIntegrityError } from "@voltis/modules/Database/Errors/CommitIntegrityError";
 import { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
@@ -20,6 +21,7 @@ import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/Repos
 import { RowNotPersistedError } from "@voltis/modules/Database/Errors/RowNotPersistedError";
 import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
 import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
+import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { UncopyableEntityError } from "@voltis/modules/Database/Errors/UncopyableEntityError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
@@ -75,11 +77,13 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
  * in what the application passes, drives one error or one log path on
  * its real path, logging at the most verbose level, and scans what came
  * out: the error's name, message and fields, never its `cause`, and
- * every log record. The raw driver error a unique violation keeps as
- * its `cause`, whose DETAIL echoes the row, is the module's one
- * exception on this side, and is pinned as such; the server's primary
- * message, which a failed statement's error embeds, is pinned against
- * the server itself.
+ * every log record. Two causes are the module's exceptions on this
+ * side, each pinned as such: the raw driver error a unique violation
+ * keeps, whose DETAIL echoes the row, and the decode failure a lone
+ * INSERT's `CommitIntegrityError` keeps, which quotes a numeric or
+ * temporal cell it could not read — for a column the application set,
+ * the value the commit bound. The server's primary message, which a
+ * failed statement's error embeds, is pinned against the server itself.
  *
  * The scenarios are a table, so the guards at the end check them as
  * declared, with no reliance on the order the cases ran in: every ORM
@@ -599,6 +603,22 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
             FailureCapture.thrown(() => world.notes.stage({ slug: world.planted.key, title: world.planted.cell }))
         ),
     },
+    "UntrackedRowError, value-of-another-object, from staging a loaded row's planted document through another table's repository": {
+        fires: {
+            kind: "error",
+            errorClass: UntrackedRowError,
+            fields: { reason: "value-of-another-object", tableName: "entries" },
+            phrase: "a value read off an object it handed out",
+        },
+        sendsPlantedValues: true,
+        run: async (world) => await runInTestRequestScope(async () =>
+        {
+            const note = await world.notes.findOrFail(world.planted.key);
+
+            // Deliberately adversarial: a document's type shares no column with an entry.
+            return FailureCapture.thrown(() => world.entries.stage(note.document as never));
+        }),
+    },
     "UntrackedRowError, carries-generated-key, from a new row given a key the database generates": {
         fires: { kind: "error", errorClass: UntrackedRowError, fields: { reason: "carries-generated-key", tableName: "entries" } },
         sendsPlantedValues: false,
@@ -606,6 +626,21 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
             // Deliberately adversarial: the types leave out a key the database generates.
             FailureCapture.thrown(() => world.entries.stage(world.entries.make({ id: 7, label: world.planted.label } as never)))
         ),
+    },
+    "UntrackedRowError, other-table, from persisted() of a loaded row holding planted values through another table's repository": {
+        fires: {
+            kind: "error",
+            errorClass: UntrackedRowError,
+            fields: { reason: "other-table", tableName: "entries", otherTableName: "notes" },
+            phrase: "through a repository of table 'entries'",
+        },
+        sendsPlantedValues: true,
+        run: async (world) => await runInTestRequestScope(async () =>
+        {
+            const note = await world.notes.findOrFail(world.planted.key);
+
+            return FailureCapture.thrown(() => world.entries.persisted(note as never));
+        }),
     },
     "UntrackedRowError, tracked-elsewhere, from staging an aggregate through a second mapping of its table": {
         fires: { kind: "error", errorClass: UntrackedRowError, fields: { reason: "tracked-elsewhere", tableName: "orders" } },
@@ -671,6 +706,25 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
             entry.label = world.planted.editedCell;
 
             return FailureCapture.thrown(() => world.entries.stage(entry));
+        }),
+    },
+    "UntrackedRowError, row-written-twice, from a note read again after clear() and written through both objects": {
+        fires: { kind: "error", errorClass: UntrackedRowError, fields: { reason: "row-written-twice", tableName: "notes" } },
+        sendsPlantedValues: true,
+        run: async (world) => await runInTestRequestScope(async () =>
+        {
+            const keptNote = await world.notes.findOrFail(world.planted.key);
+
+            world.database.engine.clear();
+
+            const freshNote = await world.notes.findOrFail(world.planted.key);
+
+            keptNote.title = world.planted.editedCell;
+            freshNote.title = world.planted.editedCell;
+            world.notes.stage(keptNote);
+            world.notes.stage(freshNote);
+
+            return await FailureCapture.rejection(async () => await world.database.engine.commit());
         }),
     },
     "StagedWritesPendingError, from clear() with writes staged": {
@@ -781,6 +835,22 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
             }, { connection: "archive" })
         ),
     },
+    "CommitInReadOnlyTransactionError, from writes inside a read-only transaction open on their connection": {
+        fires: { kind: "error", errorClass: CommitInReadOnlyTransactionError, fields: { connectionName: "primary", side: "write" } },
+        sendsPlantedValues: false,
+        run: async (world) => await runInTestRequestScope(async () =>
+            await world.database.engine.transactional(async () =>
+            {
+                world.notes.stage(world.notes.make(plantedNote(world, world.planted.missingKey)));
+
+                const refusal = await FailureCapture.rejection(async () => await world.database.engine.commit());
+
+                world.database.engine.discard();
+
+                return refusal;
+            }, { readOnly: true })
+        ),
+    },
     "ManualTransactionOpenError, from a commit beside a beginTransaction() handle": {
         fires: { kind: "error", errorClass: ManualTransactionOpenError, fields: { connectionName: "primary" } },
         sendsPlantedValues: false,
@@ -814,6 +884,32 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
 
                 return await FailureCapture.rejection(async () => await world.database.engine.commit());
             });
+        },
+    },
+    "CommitIntegrityError, from a lone INSERT whose returned key cannot be decoded": {
+        fires: { kind: "error", errorClass: CommitIntegrityError, fields: { rolledBack: false }, phrase: "the INSERT returned a row that could not be decoded" },
+        sendsPlantedValues: true,
+        run: async (world) =>
+        {
+            // The key comes back holding a planted value the asNumber() key
+            // column cannot decode, so the decode failure quotes it.
+            world.database.reshapeAnswerToNextStatementContaining('insert into "entries"', (answer) => ({
+                ...answer,
+                rows: answer.rows.map((row) => ({ ...row, c0: world.planted.strangerKey })),
+            }));
+
+            const rejection = await runInTestRequestScope(async () =>
+            {
+                world.entries.stage(world.entries.make({ label: world.planted.label }));
+
+                return await FailureCapture.rejection(async () => await world.database.engine.commit());
+            });
+
+            // The planted key reached the error's cause, so the scan of the
+            // error itself reads a path the key travelled.
+            expect(String((rejection as Error).cause)).toContain(world.planted.strangerKey);
+
+            return rejection;
         },
     },
     "StaleEntityError, update-affected-no-row, from a save whose UPDATE found no row": {
@@ -852,6 +948,41 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
             const note = await world.notes.findOrFail(world.planted.key);
 
             return FailureCapture.thrown(() => world.notes.expectVersion(note, world.planted.version));
+        }),
+    },
+    "TransactionSettledError, unit-of-work change, from work a committed transaction left running staging a row holding planted values": {
+        fires: {
+            kind: "error",
+            errorClass: TransactionSettledError,
+            fields: { work: "unit-of-work change", settledOutcome: "committed", connectionName: "primary" },
+            phrase: "by work the transaction on connection 'primary' started and did not await",
+        },
+        sendsPlantedValues: true,
+        run: async (world) => await runInTestRequestScope(async () =>
+        {
+            let releaseLeftOverWork: () => void = () => undefined;
+            const leftOverWorkMayRun = new Promise<void>((resolve) =>
+            {
+                releaseLeftOverWork = resolve;
+            });
+            let leftOverWork: Promise<unknown> = Promise.resolve(null);
+
+            await world.database.engine.transactional(async () =>
+            {
+                const note = await world.notes.findOrFail(world.planted.key);
+
+                note.title = world.planted.editedCell;
+                // Started and not awaited, so it stages only once the transaction has committed.
+                leftOverWork = (async () =>
+                {
+                    await leftOverWorkMayRun;
+                    world.notes.stage(note);
+                })().then(() => null, (leftOverFailure: unknown) => leftOverFailure);
+            });
+
+            releaseLeftOverWork();
+
+            return await leftOverWork;
         }),
     },
     "QueryBuildError, from a new row holding an undefined cell": {
@@ -1133,6 +1264,7 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
  */
 const ORM_ERROR_CLASSES: readonly ErrorClass[] = [
     AfterCommitHookError,
+    CommitInReadOnlyTransactionError,
     CommitIntegrityError,
     CommitSpansConnectionsError,
     ConnectionLostError,
@@ -1149,6 +1281,7 @@ const ORM_ERROR_CLASSES: readonly ErrorClass[] = [
     RowNotPersistedError,
     StagedWritesPendingError,
     StaleEntityError,
+    TransactionSettledError,
     UncopyableEntityError,
     UniqueViolationError,
     UnitOfWorkUnavailableError,
@@ -1195,7 +1328,6 @@ const ERROR_CLASSES_OUTSIDE_THE_SWEEP: readonly string[] = [
     "StreamIdleTimeoutError",
     "TransactionAbortedError",
     "TransactionOptionsInvalidError",
-    "TransactionSettledError",
     "TransactionStreamOpenError",
     "UnknownConnectionError",
     "UnrepresentableNumericValueError",
@@ -1238,12 +1370,15 @@ const EVERY_REASON: {
 } = {
     untrackedRow: {
         "not-request-owned": true,
+        "value-of-another-object": true,
         "carries-generated-key": true,
+        "other-table": true,
         "tracked-elsewhere": true,
         "part-owned-elsewhere": true,
         "primary-key-collision": true,
         "not-tracked": true,
         "deleted-by-commit": true,
+        "row-written-twice": true,
     },
     staleEntity: { "update-affected-no-row": true, "expected-version-mismatch": true },
     commitSpansConnections: { "staged-writes": true, "ambient-transaction": true },

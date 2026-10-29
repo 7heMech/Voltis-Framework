@@ -128,6 +128,7 @@ describe("manual transactions — caller-owned settlement", () => {
 
             expect(rollbackAfterCommit).toBeInstanceOf(TransactionSettledError);
             expect((rollbackAfterCommit as TransactionSettledError).settledOutcome).toBe("committed");
+            expect((rollbackAfterCommit as TransactionSettledError).work).toBe("handle use");
 
             const rolledBackTransaction = await harness.connection.beginTransaction();
             await rolledBackTransaction.rollback();
@@ -144,6 +145,7 @@ describe("manual transactions — caller-owned settlement", () => {
 
             expect(commitAfterRollback).toBeInstanceOf(TransactionSettledError);
             expect((commitAfterRollback as TransactionSettledError).settledOutcome).toBe("rolled back");
+            expect((commitAfterRollback as TransactionSettledError).work).toBe("handle use");
 
             await log().flush();
             expect(capturedLogs.records().filter((record) => record.levelName === "WARN")).toHaveLength(0);

@@ -146,6 +146,12 @@ class Cart extends AggregateRoot<number>
 
 type CartParts = { readonly items: CartItem[] };
 
+/** The carts table read as plain rows: a second mapping over the aggregate's table. */
+class CartRowRepository extends TableRepository<typeof carts>
+{
+    protected readonly table = carts;
+}
+
 class CartRepository extends AggregateRepository<typeof carts, Cart, CartParts>
 {
     protected readonly table = carts;
@@ -568,7 +574,7 @@ describe("what versionOf() and expectVersion() refuse, before any SQL", () => {
         });
     });
 
-    test("an object this request holds through another repository, with UntrackedRowError: tracked-elsewhere", async () => {
+    test("an object this request holds as a row of another table, with UntrackedRowError: other-table, naming both tables", async () => {
         bindStoredRows();
         const articleRepository = new ArticleRepository();
         const authorRepository = new AuthorRepository();
@@ -576,8 +582,82 @@ describe("what versionOf() and expectVersion() refuse, before any SQL", () => {
         await runInTestRequestScope(async () =>
         {
             const article = await articleRepository.findOrFail(1);
+            const versionRefusal = await failureOf(() => authorRepository.versionOf(article as never)) as UntrackedRowError | null;
+            const expectRefusal = await failureOf(() => authorRepository.expectVersion(article as never, 1)) as UntrackedRowError | null;
 
-            expect((await failureOf(() => authorRepository.versionOf(article as never)) as UntrackedRowError | null)?.reason).toBe("tracked-elsewhere");
+            expect([versionRefusal?.reason, versionRefusal?.tableName, versionRefusal?.otherTableName]).toEqual(["other-table", "authors", "articles"]);
+            expect([expectRefusal?.reason, expectRefusal?.tableName, expectRefusal?.otherTableName]).toEqual(["other-table", "authors", "articles"]);
+        });
+    });
+
+    test("a row made for another table, before its commit, with UntrackedRowError: other-table, rather than as one the request holds no record of", async () => {
+        bindStoredRows();
+        const articleRepository = new ArticleRepository();
+        const authorRepository = new AuthorRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const madeArticle = articleRepository.make({ title: "Not committed" });
+            const versionRefusal = await failureOf(() => authorRepository.versionOf(madeArticle as never)) as UntrackedRowError | null;
+            const expectRefusal = await failureOf(() => authorRepository.expectVersion(madeArticle as never, 1)) as UntrackedRowError | null;
+
+            expect([versionRefusal?.reason, versionRefusal?.otherTableName]).toEqual(["other-table", "articles"]);
+            expect([expectRefusal?.reason, expectRefusal?.otherTableName]).toEqual(["other-table", "articles"]);
+        });
+    });
+
+    test("through an aggregate repository, a row made for another table, with UntrackedRowError: other-table, and one made for its own table, with tracked-elsewhere, each named as a row", async () => {
+        bindStoredRows();
+        const articleRepository = new ArticleRepository();
+        const cartRowRepository = new CartRowRepository();
+        const cartRepository = new CartRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const madeArticle = articleRepository.make({ title: "Not a cart" });
+            const madeCartRow = cartRowRepository.make({ owner: "bob" });
+            const refusals = [
+                await failureOf(() => cartRepository.versionOf(madeArticle as never)),
+                await failureOf(() => cartRepository.expectVersion(madeArticle as never, 1)),
+                await failureOf(() => cartRepository.versionOf(madeCartRow as never)),
+                await failureOf(() => cartRepository.expectVersion(madeCartRow as never, 1)),
+            ] as readonly (UntrackedRowError | null)[];
+
+            expect(refusals.map((refusal) => [refusal?.reason, refusal?.tableName, refusal?.otherTableName, refusal?.entityName])).toEqual([
+                ["other-table", "carts", "articles", null],
+                ["other-table", "carts", "articles", null],
+                ["tracked-elsewhere", "carts", null, null],
+                ["tracked-elsewhere", "carts", null, null],
+            ]);
+        });
+    });
+
+    test("an entity staged for another table before its commit, and a row whose row a commit of this request deleted from another table, with UntrackedRowError: other-table", async () => {
+        const database = bindStoredRows();
+        const articleRepository = new ArticleRepository();
+        const authorRepository = new AuthorRepository();
+        const cartRepository = new CartRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const cart = Cart.create("bob");
+
+            cartRepository.stage(cart);
+
+            const stagedRefusal = await failureOf(() => articleRepository.versionOf(cart as never)) as UntrackedRowError | null;
+
+            cartRepository.unstage(cart);
+
+            const article = await articleRepository.findOrFail(1);
+
+            articleRepository.hardDelete(article);
+            await database.engine.commit();
+
+            const deletedRefusal = await failureOf(() => authorRepository.expectVersion(article as never, 4)) as UntrackedRowError | null;
+
+            expect([stagedRefusal?.reason, stagedRefusal?.tableName, stagedRefusal?.otherTableName, stagedRefusal?.entityName])
+                .toEqual(["other-table", "articles", "carts", "Cart"]);
+            expect([deletedRefusal?.reason, deletedRefusal?.tableName, deletedRefusal?.otherTableName]).toEqual(["other-table", "authors", "articles"]);
         });
     });
 

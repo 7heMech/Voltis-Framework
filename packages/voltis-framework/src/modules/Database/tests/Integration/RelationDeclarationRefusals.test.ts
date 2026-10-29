@@ -290,12 +290,13 @@ describe("a belongsToMany() pivot the schema does not support", () => {
 });
 
 describe("a related table without a primary key", () => {
-    test("is refused, since the rows a relation loads are tracked by their key", async () => {
+    test("is refused, since the rows a relation loads are tracked by their key, naming both ways to declare one", async () => {
         const database = bindPosts();
 
         const message = await refusalOfLoading(database, () => relations(posts, { notes: hasMany(keyless) }), "notes");
 
         expect(message).toContain("its related table 'keyless' declares no primary key");
+        expect(message).toContain("Declare one with .primaryKey() on a column, or the table's primaryKey option for a composite key.");
     });
 });
 

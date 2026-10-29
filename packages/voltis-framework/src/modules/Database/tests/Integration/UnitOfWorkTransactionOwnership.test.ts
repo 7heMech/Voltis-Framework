@@ -4,6 +4,7 @@ import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionL
 import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
 import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
+import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
@@ -34,6 +35,11 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
  * work itself. A staging belongs to the transaction open on its
  * object's connection, the only one a commit could write it into; a
  * callback names no connection, so it belongs to the innermost one.
+ * Work a transaction started and did not await, still running once the
+ * transaction has settled, changes the unit of work no more: a staging,
+ * `unstage()`, `discard()` or `afterCommit()` that would belong to the
+ * transaction is refused, as one from a rolled-back savepoint scope's
+ * work is, so a later commit never writes it outside the transaction.
  */
 
 const notes = table("notes", { id: idPrimaryKey(), body: text() });
@@ -48,6 +54,13 @@ class NoteRepository extends TableRepository<typeof notes>
 class SoftNoteRepository extends TableRepository<typeof softNotes>
 {
     protected readonly table = softNotes;
+}
+
+const archivedNotes = table("archived_notes", { id: idPrimaryKey(), body: text() }, { connection: "archive" });
+
+class ArchivedNoteRepository extends TableRepository<typeof archivedNotes>
+{
+    protected readonly table = archivedNotes;
 }
 
 /** What a staging verb's case works with. */
@@ -209,6 +222,135 @@ async function stragglerOutcomeAfterItsScopeRolledBack(database: FakeOrmDatabase
 function serialisationFailure(): SerializationFailureError
 {
     return new SerializationFailureError("could not serialize access", { sqlState: "40001", sql: "select …", parameterCount: 1 });
+}
+
+/** How a transaction ended. */
+type SettledOutcome = "committed" | "rolled back";
+
+/** How a transaction that left work running was opened, and how it ended. */
+type SettledTransaction = readonly ["transactional()" | "db().transaction()", SettledOutcome];
+
+const SETTLED_OUTCOMES: readonly SettledOutcome[] = ["committed", "rolled back"];
+
+/** Both ways of opening a transaction, each ending both ways. */
+const SETTLED_TRANSACTIONS: readonly SettledTransaction[] = [
+    ["transactional()", "committed"],
+    ["transactional()", "rolled back"],
+    ["db().transaction()", "committed"],
+    ["db().transaction()", "rolled back"],
+];
+
+/** Every staging verb, once after a COMMIT and once after a ROLLBACK. */
+const STAGING_VERBS_BY_OUTCOME = Object.entries(STAGING_VERBS).flatMap(([verb, stagingVerb]) =>
+    SETTLED_OUTCOMES.map((settledOutcome) => [verb, settledOutcome, stagingVerb] as const)
+);
+
+/** What `work` threw, or `null` if it threw nothing. */
+function outcomeOf(work: () => void): unknown
+{
+    try
+    {
+        work();
+
+        return null;
+    }
+    catch (failure)
+    {
+        return failure;
+    }
+}
+
+/**
+ * A run of work a transaction starts and does not await, held until the
+ * test releases it: started inside the transaction, so it runs in the
+ * transaction's scope however late it runs.
+ */
+class HeldStraggler
+{
+    private releaseHold: () => void = () => undefined;
+    private readonly hold: Promise<void> = new Promise<void>((resolve) =>
+    {
+        this.releaseHold = resolve;
+    });
+    private run: Promise<unknown> = Promise.resolve(null);
+
+    /** Starts `stragglerWork`, to run once released; call it inside the transaction. */
+    public start(stragglerWork: () => void | Promise<void>): void
+    {
+        this.run = (async () =>
+        {
+            await this.hold;
+            await stragglerWork();
+        })().then(() => null, (stragglerFailure: unknown) => stragglerFailure);
+    }
+
+    public release(): void
+    {
+        this.releaseHold();
+    }
+
+    /** What the work threw once released and run, or `null`. */
+    public async outcome(): Promise<unknown>
+    {
+        return await this.run;
+    }
+}
+
+/**
+ * What `stragglerWork` threw, run by work a transaction started and did
+ * not await, released only once that transaction has settled —
+ * committed, or rolled back by its work's failure — so the work runs in
+ * the scope of a transaction that has ended; `null` if it threw
+ * nothing. Runs in the calling request scope, which a case commits in
+ * afterwards.
+ */
+async function stragglerOutcomeAfterItsTransactionSettled(
+    database: FakeOrmDatabase,
+    [opener, settledOutcome]: SettledTransaction,
+    stragglerWork: () => void | Promise<void>
+): Promise<unknown>
+{
+    const straggler = new HeldStraggler();
+    const workFailure = new Error("the transaction's work fails");
+    const work = async (): Promise<void> =>
+    {
+        straggler.start(stragglerWork);
+
+        if (settledOutcome === "rolled back")
+        {
+            throw workFailure;
+        }
+    };
+    const transactionFailure = await failureOf(opener === "transactional()" ? database.engine.transactional(work) : db().transaction(work));
+
+    if (transactionFailure !== (settledOutcome === "rolled back" ? workFailure : null))
+    {
+        throw new Error(`expected the transaction to have ${settledOutcome}`);
+    }
+
+    straggler.release();
+
+    return await straggler.outcome();
+}
+
+/**
+ * Asserts that `refusal` refused a change to the unit of work made by
+ * work a transaction on `connectionName` left running, once it had
+ * settled as `settledOutcome`: a `TransactionSettledError` naming the
+ * change, never a handle.
+ */
+function expectRefusedAsLeftOverWork(refusal: unknown, settledOutcome: SettledOutcome, connectionName: string = "primary"): void
+{
+    expect(refusal).toBeInstanceOf(TransactionSettledError);
+
+    const settledError = refusal as TransactionSettledError;
+
+    expect([settledError.work, settledError.settledOutcome, settledError.connectionName]).toEqual(["unit-of-work change", settledOutcome, connectionName]);
+    expect(settledError.message).toStartWith(
+        "An object was staged, removed, restored or unstaged, the staged writes committed or discarded, or an " +
+        `after-commit callback queued, by work the transaction on connection '${connectionName}' started and did not ` +
+        `await, after that transaction had settled — it ${settledOutcome}.`
+    );
 }
 
 afterEach(async () =>
@@ -1013,5 +1155,768 @@ describe("retries and the drop of uncommitted work", () => {
         });
 
         expect(registrationCount).toBe(1);
+    });
+});
+
+describe("what work a settled transaction started and did not await may change", () => {
+    test.each(SETTLED_TRANSACTIONS)("a write it stages once a transaction opened with %s has %s is refused before it is staged, while a write staged before the transaction waits for the next commit, which writes it alone", async (opener, settledOutcome) => {
+        const { database, transport } = bindNotes();
+        const repository = new NoteRepository();
+
+        await runInEndingTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ body: "staged before the transaction" }));
+
+            const refusal = await stragglerOutcomeAfterItsTransactionSettled(database, [opener, settledOutcome], () =>
+            {
+                repository.stage(repository.make({ body: "staged by left-over work" }));
+            });
+
+            expectRefusedAsLeftOverWork(refusal, settledOutcome);
+
+            // The gap this closes: the request commits again later.
+            await database.engine.commit();
+        });
+
+        expect(database.insertedRowsSoFar().map((insertedRow) => insertedRow.cells.get("body"))).toEqual(["staged before the transaction"]);
+        expect(await transactionEndWarnings(transport)).toEqual([]);
+        expect(await requestEndWarnings(transport)).toEqual([]);
+    });
+
+    test.each(SETTLED_TRANSACTIONS)("an after-commit callback it queues once a transaction opened with %s has %s is refused and never runs, while one queued before the transaction runs at the next commit", async (opener, settledOutcome) => {
+        const { database } = bindNotes();
+        const ranCallbacks: string[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            database.engine.afterCommit(() =>
+            {
+                ranCallbacks.push("queued before the transaction");
+            });
+
+            const refusal = await stragglerOutcomeAfterItsTransactionSettled(database, [opener, settledOutcome], () =>
+            {
+                database.engine.afterCommit(() =>
+                {
+                    ranCallbacks.push("queued by left-over work");
+                });
+            });
+
+            expectRefusedAsLeftOverWork(refusal, settledOutcome);
+
+            await database.engine.commit();
+        });
+
+        expect(ranCallbacks).toEqual(["queued before the transaction"]);
+    });
+
+    test.each(STAGING_VERBS_BY_OUTCOME)("%s from such work, once its transaction has %s, is refused before anything is staged, so the next commit writes nothing of it", async (_verb, settledOutcome, { ready }) => {
+        const { database } = bindNotes();
+        const world: StagingWorld = { database, notes: new NoteRepository(), softNotes: new SoftNoteRepository() };
+
+        await runInTestRequestScope(async () =>
+        {
+            const stageChange = await ready(world);
+            const writesBefore = database.writeStatements().length;
+            const refusal = await stragglerOutcomeAfterItsTransactionSettled(database, ["transactional()", settledOutcome], stageChange);
+
+            expectRefusedAsLeftOverWork(refusal, settledOutcome);
+
+            await database.engine.commit();
+
+            expect(database.writeStatements().length).toBe(writesBefore);
+        });
+    });
+
+    test.each([...SETTLED_OUTCOMES])("unstage() from such work, once its transaction has %s, is refused, so an object staged before the transaction stays staged and the next commit writes it", async (settledOutcome) => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const note = await repository.findOrFail(1);
+
+            note.body = "staged before the transaction";
+            repository.stage(note);
+
+            const refusal = await stragglerOutcomeAfterItsTransactionSettled(database, ["transactional()", settledOutcome], () =>
+            {
+                repository.unstage(note);
+            });
+
+            expectRefusedAsLeftOverWork(refusal, settledOutcome);
+
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toHaveLength(1);
+        expect(database.writeStatements()[0]).toContain('update "notes"');
+    });
+
+    test.each([...SETTLED_OUTCOMES])("discard() from such work, once its transaction has %s, is refused for a write staged before the transaction on its connection, which the next commit writes", async (settledOutcome) => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ body: "staged before the transaction" }));
+
+            const refusal = await stragglerOutcomeAfterItsTransactionSettled(database, ["transactional()", settledOutcome], () =>
+            {
+                database.engine.discard();
+            });
+
+            expectRefusedAsLeftOverWork(refusal, settledOutcome);
+
+            await database.engine.commit();
+        });
+
+        expect(database.insertedRowsSoFar().map((insertedRow) => insertedRow.cells.get("body"))).toEqual(["staged before the transaction"]);
+    });
+
+    test.each([...SETTLED_OUTCOMES])("discard() from such work, once its transaction has %s, is refused for a callback queued before the transaction too, with nothing staged, and the next commit runs it", async (settledOutcome) => {
+        const { database } = bindNotes();
+        const ranCallbacks: string[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            database.engine.afterCommit(() =>
+            {
+                ranCallbacks.push("queued before the transaction");
+            });
+
+            const refusal = await stragglerOutcomeAfterItsTransactionSettled(database, ["transactional()", settledOutcome], () =>
+            {
+                database.engine.discard();
+            });
+
+            expectRefusedAsLeftOverWork(refusal, settledOutcome);
+
+            await database.engine.commit();
+        });
+
+        expect(ranCallbacks).toEqual(["queued before the transaction"]);
+    });
+
+    test("discard() from such work that finds both a write and a callback is refused and drops neither: the next commit writes the one and runs the other", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+        const ranCallbacks: string[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ body: "staged before the transaction" }));
+            database.engine.afterCommit(() =>
+            {
+                ranCallbacks.push("queued before the transaction");
+            });
+
+            const refusal = await stragglerOutcomeAfterItsTransactionSettled(database, ["transactional()", "committed"], () =>
+            {
+                database.engine.discard();
+            });
+
+            expectRefusedAsLeftOverWork(refusal, "committed");
+
+            await database.engine.commit();
+        });
+
+        expect(database.insertedRowsSoFar().map((insertedRow) => insertedRow.cells.get("body"))).toEqual(["staged before the transaction"]);
+        expect(ranCallbacks).toEqual(["queued before the transaction"]);
+    });
+
+    test("work released while the transaction's COMMIT is answered is refused too", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+        const straggler = new HeldStraggler();
+
+        database.whileAnsweringNextStatementContaining("commit", () =>
+        {
+            straggler.release();
+        });
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                straggler.start(() =>
+                {
+                    repository.stage(repository.make({ body: "staged while the COMMIT is answered" }));
+                });
+            });
+
+            expectRefusedAsLeftOverWork(await straggler.outcome(), "committed");
+
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toEqual([]);
+    });
+
+    test("the refusal holds from the moment the transaction begins to settle: work released while a statement queued ahead of its COMMIT is answered, before the COMMIT is sent, is refused", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+        const straggler = new HeldStraggler();
+        const whenReleased: { commitSent: boolean | null } = { commitSent: null };
+        let queuedRead: Promise<unknown> = Promise.resolve(null);
+
+        database.whileAnsweringNextStatementContaining('where "notes"."id" = $1', () =>
+        {
+            whenReleased.commitSent = database.statements().some((statement) => statement.text.startsWith("commit"));
+            straggler.release();
+        });
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                // Started and not awaited, so the transaction begins to
+                // settle with the read still queued ahead of its COMMIT.
+                queuedRead = repository.find(1);
+                straggler.start(() =>
+                {
+                    repository.stage(repository.make({ body: "staged before the COMMIT is sent" }));
+                });
+            });
+
+            await queuedRead;
+            expectRefusedAsLeftOverWork(await straggler.outcome(), "committed");
+
+            await database.engine.commit();
+        });
+
+        expect(whenReleased.commitSent).toBe(false);
+        expect(database.writeStatements()).toEqual([]);
+    });
+
+    test("work a rolled-back nested scope left running, released once the whole transaction has settled, is refused as the settled transaction's: the transaction's end outranks the scope's", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+        const straggler = new HeldStraggler();
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                await failureOf(database.engine.transactional(async () =>
+                {
+                    straggler.start(() =>
+                    {
+                        repository.stage(repository.make({ body: "a nested scope's straggler" }));
+                    });
+
+                    throw new Error("the nested scope fails");
+                }));
+            });
+
+            straggler.release();
+            expectRefusedAsLeftOverWork(await straggler.outcome(), "committed");
+
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toEqual([]);
+    });
+
+    test("a refused discard() leaves no undo behind, even for a write it found belonging to a transaction still open: once a commit there takes the write and that transaction rolls back, the write stays taken", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+        const straggler = new HeldStraggler();
+        let stragglerOutcome: unknown = null;
+
+        await runInTestRequestScope(async () =>
+        {
+            const note = await repository.findOrFail(1);
+
+            note.body = "staged before the transactions";
+            repository.stage(note);
+            database.engine.afterCommit(() => undefined);
+
+            await failureOf(database.engine.transactional(async () =>
+            {
+                await database.engine.transactional(async () =>
+                {
+                    // The write belongs to the open primary transaction; the
+                    // callback to the innermost one, this archive transaction.
+                    straggler.start(() =>
+                    {
+                        database.engine.discard();
+                    });
+                }, { connection: "archive" });
+
+                straggler.release();
+                stragglerOutcome = await straggler.outcome();
+
+                await database.engine.commit();
+
+                throw new Error("the primary work fails after its commit");
+            }));
+
+            const writesAfterTheRollback = database.writeStatements().length;
+
+            await database.engine.commit();
+
+            expect(database.writeStatements().length).toBe(writesAfterTheRollback);
+        });
+
+        expectRefusedAsLeftOverWork(stragglerOutcome, "committed", "archive");
+        expect(database.writeStatements()).toHaveLength(1);
+    });
+
+    test("work a failed attempt of a retried transactional() left running is refused once that attempt has rolled back, so the attempt that commits writes only its own staging", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+        const straggler = new HeldStraggler();
+        let attemptCount = 0;
+        let stragglerOutcome: unknown = null;
+
+        database.failNextStatementContaining('from "notes"', serialisationFailure());
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                attemptCount += 1;
+
+                if (attemptCount === 1)
+                {
+                    straggler.start(() =>
+                    {
+                        repository.stage(repository.make({ body: "staged by the failed attempt's left-over work" }));
+                    });
+
+                    // Fails with a serialisation failure, so the attempt rolls back and is retried.
+                    await repository.find(2);
+
+                    return;
+                }
+
+                straggler.release();
+                stragglerOutcome = await straggler.outcome();
+
+                repository.stage(repository.make({ body: "staged by the attempt that commits" }));
+                await database.engine.commit();
+            }, { retries: 1 });
+        });
+
+        expect(attemptCount).toBe(2);
+        expectRefusedAsLeftOverWork(stragglerOutcome, "rolled back");
+        expect(database.insertedRowsSoFar().map((insertedRow) => insertedRow.cells.get("body"))).toEqual(["staged by the attempt that commits"]);
+    });
+
+    test("inside a transaction still open on primary, work a settled archive transaction left running may still stage a primary write, which belongs to the open transaction, while its archive write and its callback are refused", async () => {
+        const { database } = bindNotes();
+        const notesRepository = new NoteRepository();
+        const archivedNotesRepository = new ArchivedNoteRepository();
+        const straggler = new HeldStraggler();
+        const outcomes: unknown[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                await database.engine.transactional(async () =>
+                {
+                    straggler.start(() =>
+                    {
+                        outcomes.push(
+                            outcomeOf(() => notesRepository.stage(notesRepository.make({ body: "for primary" }))),
+                            outcomeOf(() => archivedNotesRepository.stage(archivedNotesRepository.make({ body: "for archive" }))),
+                            outcomeOf(() => database.engine.afterCommit(() => undefined))
+                        );
+                    });
+                }, { connection: "archive" });
+
+                straggler.release();
+                await straggler.outcome();
+
+                // The primary write is the open transaction's, so its commit writes it there.
+                await database.engine.commit();
+            });
+        });
+
+        expect(outcomes[0]).toBe(null);
+        expectRefusedAsLeftOverWork(outcomes[1], "committed", "archive");
+        expectRefusedAsLeftOverWork(outcomes[2], "committed", "archive");
+        expect(database.writeStatements()).toHaveLength(1);
+        expect(database.writeStatements()[0]).toContain('insert into "notes"');
+    });
+
+    test("such work may open a transaction of its own: what it stages and queues there belongs to that transaction, whose commit writes and runs it", async () => {
+        const { database, transport } = bindNotes();
+        const repository = new NoteRepository();
+        const ranCallbacks: string[] = [];
+        const stragglerOutcome = await runInTestRequestScope(async () =>
+        {
+            const outcome = await stragglerOutcomeAfterItsTransactionSettled(database, ["transactional()", "committed"], async () =>
+            {
+                await database.engine.transactional(async () =>
+                {
+                    repository.stage(repository.make({ body: "staged in a transaction of its own" }));
+                    database.engine.afterCommit(() =>
+                    {
+                        ranCallbacks.push("queued in a transaction of its own");
+                    });
+                    await database.engine.commit();
+                });
+            });
+
+            await database.engine.commit();
+
+            return outcome;
+        });
+
+        expect(stragglerOutcome).toBe(null);
+        expect(database.insertedRowsSoFar().map((insertedRow) => insertedRow.cells.get("body"))).toEqual(["staged in a transaction of its own"]);
+        expect(ranCallbacks).toEqual(["queued in a transaction of its own"]);
+        expect(await transactionEndWarnings(transport)).toEqual([]);
+    });
+
+    test("a transaction such work opens again on a connection it had left is the innermost transaction, so a callback queued inside belongs to it, not to a settled transaction entered after the first", async () => {
+        const { database } = bindNotes();
+        const straggler = new HeldStraggler();
+        const ranCallbacks: string[] = [];
+        let stragglerOutcome: unknown = null;
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                await database.engine.transactional(async () =>
+                {
+                    straggler.start(async () =>
+                    {
+                        await database.engine.transactional(async () =>
+                        {
+                            database.engine.afterCommit(() =>
+                            {
+                                ranCallbacks.push("queued in primary, entered again");
+                            });
+                            await database.engine.commit();
+                        });
+                    });
+                }, { connection: "archive" });
+            });
+
+            // Both transactions have settled: the straggler enters primary again.
+            straggler.release();
+            stragglerOutcome = await straggler.outcome();
+        });
+
+        expect(stragglerOutcome).toBe(null);
+        expect(ranCallbacks).toEqual(["queued in primary, entered again"]);
+    });
+
+    test("inside a transaction such work opens on another connection, a write for the settled transaction's connection is still refused: it would belong to that transaction", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+        const straggler = new HeldStraggler();
+        let stagingRefusal: unknown = null;
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                straggler.start(async () =>
+                {
+                    await database.engine.transactional(async () =>
+                    {
+                        stagingRefusal = outcomeOf(() => repository.stage(repository.make({ body: "a primary write staged inside archive" })));
+                    }, { connection: "archive" });
+                });
+            });
+
+            straggler.release();
+            await straggler.outcome();
+
+            await database.engine.commit();
+        });
+
+        expectRefusedAsLeftOverWork(stagingRefusal, "committed");
+        expect(database.writeStatements()).toEqual([]);
+    });
+
+    test("inside a transaction such work opens on another connection, a callback it queues belongs to that transaction, the innermost, whose commit runs it", async () => {
+        const { database } = bindNotes();
+        const archivedNotesRepository = new ArchivedNoteRepository();
+        const straggler = new HeldStraggler();
+        const ranCallbacks: string[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                straggler.start(async () =>
+                {
+                    await database.engine.transactional(async () =>
+                    {
+                        database.engine.afterCommit(() =>
+                        {
+                            ranCallbacks.push("queued inside archive by the primary transaction's left-over work");
+                        });
+                        archivedNotesRepository.stage(archivedNotesRepository.make({ body: "archived" }));
+                        await database.engine.commit();
+                    }, { connection: "archive" });
+                });
+            });
+
+            straggler.release();
+
+            expect(await straggler.outcome()).toBe(null);
+        });
+
+        expect(ranCallbacks).toEqual(["queued inside archive by the primary transaction's left-over work"]);
+        expect(database.insertedRowsSoFar().map((insertedRow) => insertedRow.cells.get("body"))).toEqual(["archived"]);
+    });
+});
+
+describe("a commit from work a settled transaction started and did not await", () => {
+    test.each(SETTLED_TRANSACTIONS)("once a transaction opened with %s has %s, is refused before any SQL, so a write staged before the transaction waits for the next commit, which writes it alone", async (opener, settledOutcome) => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+        const writesSeen: number[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ body: "staged before the transaction" }));
+
+            const refusal = await stragglerOutcomeAfterItsTransactionSettled(database, [opener, settledOutcome], async () =>
+            {
+                await database.engine.commit();
+            });
+
+            expectRefusedAsLeftOverWork(refusal, settledOutcome);
+            writesSeen.push(database.writeStatements().length);
+
+            await database.engine.commit();
+        });
+
+        expect(writesSeen).toEqual([0]);
+        expect(database.insertedRowsSoFar().map((insertedRow) => insertedRow.cells.get("body"))).toEqual(["staged before the transaction"]);
+    });
+
+    test("Regression: released while the transaction rolls back, it is refused, so neither the write nor the callback the transaction's work staged and queued is written or run outside it", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+        const straggler = new HeldStraggler();
+        const ranCallbacks: string[] = [];
+
+        database.whileAnsweringNextStatementContaining("rollback", () =>
+        {
+            straggler.release();
+        });
+
+        await runInTestRequestScope(async () =>
+        {
+            await failureOf(database.engine.transactional(async () =>
+            {
+                repository.stage(repository.make({ body: "staged inside the rolled-back transaction" }));
+                database.engine.afterCommit(() =>
+                {
+                    ranCallbacks.push("queued inside the rolled-back transaction");
+                });
+                straggler.start(async () =>
+                {
+                    await database.engine.commit();
+                });
+
+                throw new Error("the transaction's work fails");
+            }));
+
+            expectRefusedAsLeftOverWork(await straggler.outcome(), "rolled back");
+
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toEqual([]);
+        expect(ranCallbacks).toEqual([]);
+    });
+
+    test("Regression: work that staged while the transaction was open, and commits once released during the ROLLBACK, is refused, so its write never stands", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+        const straggler = new HeldStraggler();
+
+        database.whileAnsweringNextStatementContaining("rollback", () =>
+        {
+            straggler.release();
+        });
+
+        await runInTestRequestScope(async () =>
+        {
+            await failureOf(database.engine.transactional(async () =>
+            {
+                // Staged at once, before the work fails; committed only once released.
+                repository.stage(repository.make({ body: "staged by left-over work while the transaction was open" }));
+                straggler.start(async () =>
+                {
+                    await database.engine.commit();
+                });
+
+                throw new Error("the transaction's work fails");
+            }));
+
+            expectRefusedAsLeftOverWork(await straggler.outcome(), "rolled back");
+
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toEqual([]);
+    });
+
+    test("Regression: released while a COMMIT that the server refuses is answered, it is refused, so the write the transaction's work staged never stands", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+        const straggler = new HeldStraggler();
+        let transactionFailure: unknown = null;
+
+        database.whileAnsweringNextStatementContaining("commit", () =>
+        {
+            straggler.release();
+        });
+        database.failNextStatementContaining("commit", serialisationFailure());
+
+        await runInTestRequestScope(async () =>
+        {
+            transactionFailure = await failureOf(database.engine.transactional(async () =>
+            {
+                repository.stage(repository.make({ body: "staged inside, its COMMIT refused" }));
+                straggler.start(async () =>
+                {
+                    await database.engine.commit();
+                });
+            }));
+
+            // Settlement began as a COMMIT, so the refusal names that
+            // outcome, though the server's refusal ends it rolled back.
+            expectRefusedAsLeftOverWork(await straggler.outcome(), "committed");
+
+            await database.engine.commit();
+        });
+
+        expect(transactionFailure).toBeInstanceOf(SerializationFailureError);
+        expect(database.writeStatements()).toEqual([]);
+    });
+
+    test("Regression: with nothing to write, it is refused while it would hand on a callback queued inside a transaction whose COMMIT the server refuses, so the callback never runs", async () => {
+        const { database } = bindNotes();
+        const straggler = new HeldStraggler();
+        const events: string[] = [];
+
+        database.whileAnsweringNextStatementContaining("commit", () =>
+        {
+            straggler.release();
+        });
+        database.failNextStatementContaining("commit", serialisationFailure());
+
+        await runInTestRequestScope(async () =>
+        {
+            const transactionFailure = await failureOf(database.engine.transactional(async () =>
+            {
+                database.engine.afterCommit(() =>
+                {
+                    events.push("the callback queued inside ran");
+                });
+                straggler.start(async () =>
+                {
+                    await database.engine.commit();
+                });
+            }));
+
+            events.push(`the transaction ended with ${transactionFailure instanceof SerializationFailureError ? "a serialisation failure" : "no failure"}`);
+            // Settlement began as a COMMIT, so the refusal names that outcome.
+            expectRefusedAsLeftOverWork(await straggler.outcome(), "committed");
+
+            await database.engine.commit();
+        });
+
+        expect(events).toEqual(["the transaction ended with a serialisation failure"]);
+    });
+
+    test("Regression: from a failed attempt of a retried transactional(), it is refused while the next attempt runs, so that attempt's staging is never written outside it", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+        const straggler = new HeldStraggler();
+        let attemptCount = 0;
+        let stragglerOutcome: unknown = null;
+
+        database.failNextStatementContaining('from "notes"', serialisationFailure());
+
+        await runInTestRequestScope(async () =>
+        {
+            const transactionFailure = await failureOf(database.engine.transactional(async () =>
+            {
+                attemptCount += 1;
+
+                if (attemptCount === 1)
+                {
+                    straggler.start(async () =>
+                    {
+                        await database.engine.commit();
+                    });
+
+                    // Fails with a serialisation failure, so the attempt rolls back and is retried.
+                    await repository.find(2);
+
+                    return;
+                }
+
+                repository.stage(repository.make({ body: "staged by the attempt after the retry" }));
+                straggler.release();
+                stragglerOutcome = await straggler.outcome();
+
+                throw new Error("the retried attempt fails too");
+            }, { retries: 1 }));
+
+            expect((transactionFailure as Error | null)?.message).toBe("the retried attempt fails too");
+        });
+
+        expect(attemptCount).toBe(2);
+        expectRefusedAsLeftOverWork(stragglerOutcome, "rolled back");
+        expect(database.writeStatements()).toEqual([]);
+    });
+
+    test("inside a transaction it opens on another connection, one writing for the settled transaction's connection is refused as its left-over work, judged by that connection's transaction rather than the innermost", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+        const straggler = new HeldStraggler();
+        let commitRefusal: unknown = null;
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ body: "staged before the transactions" }));
+
+            await database.engine.transactional(async () =>
+            {
+                straggler.start(async () =>
+                {
+                    await database.engine.transactional(async () =>
+                    {
+                        commitRefusal = await failureOf(database.engine.commit());
+                    }, { connection: "archive" });
+                });
+            });
+
+            straggler.release();
+            await straggler.outcome();
+
+            await database.engine.commit();
+        });
+
+        expectRefusedAsLeftOverWork(commitRefusal, "committed");
+        expect(database.insertedRowsSoFar().map((insertedRow) => insertedRow.cells.get("body"))).toEqual(["staged before the transactions"]);
+    });
+
+    test("one that takes nothing — nothing staged, no callback waiting — changes nothing outside the scope, and is let through", async () => {
+        const { database } = bindNotes();
+        const stragglerOutcome = await runInTestRequestScope(async () =>
+            await stragglerOutcomeAfterItsTransactionSettled(database, ["transactional()", "committed"], async () =>
+            {
+                await database.engine.commit();
+            })
+        );
+
+        expect(stragglerOutcome).toBe(null);
+        expect(database.writeStatements()).toEqual([]);
     });
 });

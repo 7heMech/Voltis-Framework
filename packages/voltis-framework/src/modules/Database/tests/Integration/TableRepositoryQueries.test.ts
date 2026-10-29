@@ -309,6 +309,18 @@ describe("a repository query's filters, each pinned by the statement it sends", 
         expect(onlyArticleRead(database).parameters).toEqual(["draft"]);
     });
 
+    test("whenAbsent() runs its callback for an absent value, and the callback's query is the one sent", async () => {
+        const database = bindDatabase();
+        const repository = new ArticleRepository();
+        const status: string | null = null;
+
+        await runInTestRequestScope(async () =>
+            await repository.query().whenAbsent(status, (query) => query.where(articles.status.eq("published"))).get()
+        );
+
+        expect(onlyArticleRead(database).parameters).toEqual(["published"]);
+    });
+
     test("orderBy() appends to the ordering, and reorder() replaces all of it", async () => {
         const database = bindDatabase();
         const repository = new ArticleRepository();

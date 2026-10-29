@@ -1,27 +1,37 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
+import { CommitInReadOnlyTransactionError } from "@voltis/modules/Database/Errors/CommitInReadOnlyTransactionError";
 import { CommitIntegrityError } from "@voltis/modules/Database/Errors/CommitIntegrityError";
 import { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";
+import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { ManualTransactionOpenError } from "@voltis/modules/Database/Errors/ManualTransactionOpenError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
+import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
+import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
+import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { duplicateOf } from "@voltis/modules/Database/Orm/Helpers/duplicateOf";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
+import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
 import { uuidPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/uuidPrimaryKey";
+import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { FakeOrmAnswer, FakeOrmDatabaseOptions } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
@@ -30,18 +40,27 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
 /**
  * How a commit's plan is carried out, seen from outside: one statement
  * runs alone, two or more in a transaction of their own that the
- * configured retries re-run, and inside a transaction on the writes'
- * connection the writes go in a flush, a savepoint that rolls back
- * alone when it fails; a transaction on another connection or an open
- * `beginTransaction()` handle is refused, and every statement is built
- * before the first is sent. An INSERT's RETURNING is matched to its
+ * configured retries re-run, and inside a read-write transaction on the
+ * writes' connection the writes go in a flush, a savepoint that rolls
+ * back alone when it fails; a transaction on another connection, an
+ * open `beginTransaction()` handle and a read-only transaction on the
+ * writes' connection are refused, in that order, a write staged inside
+ * the read-only one being dropped at its COMMIT with a warning that
+ * says where to commit it instead; and every statement is built before
+ * the first is sent. An INSERT's RETURNING is matched to its
  * objects by key, and an answer that does not match the plan fails with
  * `CommitIntegrityError`, saying whether the writes were rolled back; a
  * new object meeting a stored primary key is `UntrackedRowError`, and a
  * key the repository translates is the repository's own error; an
  * UPDATE that affects no row is `StaleEntityError`, while a DELETE of a
- * row already gone does nothing. Once the writes stand, the objects
- * take what was written, and a rollback takes it back.
+ * row already gone does nothing. A lone INSERT whose returned row cannot
+ * be decoded has stood, so it fails like an answer that does not match;
+ * in a transaction, whose rollback undoes it, the decode failure stays
+ * itself. A multi-row INSERT, and a DELETE over a composite key, are
+ * split so no statement binds more than the 65,535 parameters one can
+ * carry, and the statements run like any commit of several. Once the
+ * writes stand, the objects take what was written, and a rollback takes
+ * it back.
  */
 
 const notes = table("notes", { id: idPrimaryKey(), body: text() });
@@ -51,6 +70,56 @@ const counters = table("counters", { id: integer().identity({ generation: "by de
 const accounts = table("accounts", { id: idPrimaryKey(), email: text().unique(), handle: text().unique() });
 const members = table("members", { id: uuidPrimaryKey(), email: text().unique() });
 const archivedNotes = table("archived_notes", { id: idPrimaryKey(), body: text() }, { connection: "archive" });
+const scores = table("scores", { code: text().primaryKey(), points: bigint().asNumber() });
+const passes = table("passes", { id: idPrimaryKey(), holder: text(), validUntil: timestamptz().nullable() });
+const secrets = table("secrets", { id: idPrimaryKey(), secret: text().encrypted() });
+
+type WideCellName = `cell${number}`;
+type KeyPartName = `part${number}`;
+
+/**
+ * A table of 255 columns, its key and 254 text cells, so 257 new rows
+ * bind exactly the 65,535 parameters one statement can carry, and a
+ * 258th row passes that limit.
+ */
+const WIDE_CELL_NAMES: readonly WideCellName[] = Array.from({ length: 254 }, (_, index): WideCellName => `cell${index + 1}`);
+// Assigned rather than spread: a spread drops the cells' template-literal
+// index signature from the declaration's type, and with it every cell.
+const wideRows = table("wide_rows", Object.assign(
+    { id: integer().primaryKey() },
+    Object.fromEntries(WIDE_CELL_NAMES.map((cellName) => [cellName, text()])) as Record<WideCellName, ReturnType<typeof text>>
+));
+
+/** A text column with a default, which a row may leave out. */
+function defaultedTextColumn()
+{
+    return text().default("unset");
+}
+
+/**
+ * The same 255 columns, every cell with a default, so a row may leave
+ * any cell out and bind nothing for it.
+ */
+const defaultedWideRows = table("defaulted_wide_rows", Object.assign(
+    { id: integer().primaryKey() },
+    Object.fromEntries(WIDE_CELL_NAMES.map((cellName) => [cellName, defaultedTextColumn()])) as Record<WideCellName, ReturnType<typeof defaultedTextColumn>>
+));
+
+/**
+ * A table keyed by 16 columns, so a DELETE, which binds a value per key
+ * column for each row, takes 4,095 rows — 65,535 divided by 16, rounded
+ * down, 65,520 parameters — and a 4,096th row would pass the limit.
+ */
+const KEY_PART_NAMES: readonly KeyPartName[] = Array.from({ length: 16 }, (_, index): KeyPartName => `part${index + 1}`);
+const ledgerEntries = table(
+    "ledger_entries",
+    Object.assign(
+        {},
+        Object.fromEntries(KEY_PART_NAMES.map((partName) => [partName, integer()])) as Record<KeyPartName, ReturnType<typeof integer>>,
+        { label: text() }
+    ),
+    { primaryKey: KEY_PART_NAMES }
+);
 
 /** The application's own error for an email another account holds. */
 class EmailTakenError extends Error
@@ -102,6 +171,36 @@ class PlainMemberRepository extends TableRepository<typeof members>
 class ArchivedNoteRepository extends TableRepository<typeof archivedNotes>
 {
     protected readonly table = archivedNotes;
+}
+
+class ScoreRepository extends TableRepository<typeof scores>
+{
+    protected readonly table = scores;
+}
+
+class PassRepository extends TableRepository<typeof passes>
+{
+    protected readonly table = passes;
+}
+
+class SecretRepository extends TableRepository<typeof secrets>
+{
+    protected readonly table = secrets;
+}
+
+class WideRowRepository extends TableRepository<typeof wideRows>
+{
+    protected readonly table = wideRows;
+}
+
+class LedgerEntryRepository extends TableRepository<typeof ledgerEntries>
+{
+    protected readonly table = ledgerEntries;
+}
+
+class DefaultedWideRowRepository extends TableRepository<typeof defaultedWideRows>
+{
+    protected readonly table = defaultedWideRows;
 }
 
 const boundDatabases: FakeOrmDatabase[] = [];
@@ -161,6 +260,17 @@ function checkViolation(): QueryExecutionError
     return new QueryExecutionError("new row violates check constraint", { sqlState: "23514", sql: "insert into …", parameterCount: 1 });
 }
 
+/** The server cancelling the statement at its timeout. */
+function statementTimeout(): StatementTimeoutError
+{
+    return new StatementTimeoutError("canceling statement due to statement timeout", { sqlState: "57014", sql: "insert into …", parameterCount: 1 });
+}
+
+function deadlock(): DeadlockDetectedError
+{
+    return new DeadlockDetectedError("deadlock detected", { sqlState: "40P01", sql: "insert into …", parameterCount: 1 });
+}
+
 /** An answer with its rows reshaped, the rest kept. */
 function withRows(answer: FakeOrmAnswer, rows: FakeOrmAnswer["rows"]): FakeOrmAnswer
 {
@@ -172,6 +282,182 @@ const NOTE_INSERT = 'insert into "notes" ("body") values ($1) returning "notes".
 /** Two uuids as the server stores and returns them: lowercase, in their hyphenated groups. */
 const STORED_UUID = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
 const SECOND_STORED_UUID = "b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12";
+
+/** Runs `work` inside one or more transactions, handing back what it returned. */
+type TransactionArrangement = <ResultType>(database: FakeOrmDatabase, work: () => Promise<ResultType>) => Promise<ResultType>;
+
+/** One way a read-only transaction opens on `primary`, and the sides it runs on. */
+type ReadOnlyTransactionOpening = {
+    readonly withReadReplica: boolean;
+
+    /** The side it is opened on, which a refusal names. */
+    readonly side: ConnectionSide;
+
+    /**
+     * The side of the pool its statements run on: the one pool, on a
+     * connection with no read side.
+     */
+    readonly statementSide: ConnectionSide;
+    readonly open: TransactionArrangement;
+};
+
+/**
+ * Every way a read-only transaction opens on `primary`: by its option
+ * alone, routed to the read side, and pinned to either side.
+ */
+const READ_ONLY_TRANSACTION_OPENINGS: Readonly<Record<string, ReadOnlyTransactionOpening>> = {
+    "transactional() with readOnly: true, on a connection with no read side": {
+        withReadReplica: false,
+        side: ConnectionSide.Write,
+        statementSide: ConnectionSide.Write,
+        open: async (database, work) => await database.engine.transactional(work, { readOnly: true }),
+    },
+    "transactional() with readOnly: true, which routes to the read side": {
+        withReadReplica: true,
+        side: ConnectionSide.Read,
+        statementSide: ConnectionSide.Read,
+        open: async (database, work) => await database.engine.transactional(work, { readOnly: true }),
+    },
+    "db().transaction() with readOnly: true, which routes to the read side": {
+        withReadReplica: true,
+        side: ConnectionSide.Read,
+        statementSide: ConnectionSide.Read,
+        open: async (_database, work) => await db().transaction(work, { readOnly: true }),
+    },
+    "db().read.transaction(), on the read side": {
+        withReadReplica: true,
+        side: ConnectionSide.Read,
+        statementSide: ConnectionSide.Read,
+        open: async (_database, work) => await db().read.transaction(work, { readOnly: true }),
+    },
+    "db().read.transaction() on a connection with no read side, which pins it to the read side of the one pool": {
+        withReadReplica: false,
+        side: ConnectionSide.Read,
+        statementSide: ConnectionSide.Write,
+        open: async (_database, work) => await db().read.transaction(work, { readOnly: true }),
+    },
+    "db().write.transaction() with readOnly: true, pinned to the write side beside a read side": {
+        withReadReplica: true,
+        side: ConnectionSide.Write,
+        statementSide: ConnectionSide.Write,
+        open: async (_database, work) => await db().write.transaction(work, { readOnly: true }),
+    },
+};
+
+/**
+ * A read-write transaction on `primary`, the writes' connection, with a
+ * read-only one on `archive` around it or inside it.
+ */
+const READ_WRITE_TRANSACTION_ON_THE_WRITES_CONNECTION: Readonly<Record<string, TransactionArrangement>> = {
+    "a read-write transaction on primary nested inside a read-only one on archive": async (database, work) =>
+        await database.engine.transactional(async () => await database.engine.transactional(work), { connection: "archive", readOnly: true }),
+    "a read-only transaction on archive nested inside a read-write one on primary": async (database, work) =>
+        await database.engine.transactional(async () => await database.engine.transactional(work, { connection: "archive", readOnly: true })),
+};
+
+/**
+ * A read-only transaction on `primary`, the writes' connection, with a
+ * read-write one on `archive` around it or inside it.
+ */
+const READ_ONLY_TRANSACTION_ON_THE_WRITES_CONNECTION: Readonly<Record<string, TransactionArrangement>> = {
+    "a read-write transaction on archive nested inside a read-only one on primary": async (database, work) =>
+        await database.engine.transactional(async () => await database.engine.transactional(work, { connection: "archive" }), { readOnly: true }),
+    "a read-only transaction on primary nested inside a read-write one on archive": async (database, work) =>
+        await database.engine.transactional(async () => await database.engine.transactional(work, { readOnly: true }), { connection: "archive" }),
+};
+
+/**
+ * Stages a new note, for `primary`, and hands back how its commit was
+ * refused, dropping the staged write so the transaction around it ends
+ * with nothing left over.
+ */
+async function refusedCommitOfANewNote(database: FakeOrmDatabase): Promise<CommitInReadOnlyTransactionError>
+{
+    const repository = new NoteRepository();
+
+    repository.stage(repository.make({ body: "first" }));
+
+    const refusal = await FailureCapture.rejection(async () => await database.engine.commit(), CommitInReadOnlyTransactionError);
+
+    database.engine.discard();
+
+    return refusal;
+}
+
+/** The statements a case sent on one connection, by their text. */
+function statementTextsOn(database: FakeOrmDatabase, connectionName: string): readonly string[]
+{
+    return database.statementsOn(connectionName).map((statement) => statement.text);
+}
+
+/**
+ * An int8 cell as the server sends one, as text: 2^53 + 1, past the
+ * largest integer an `asNumber()` column carries exactly.
+ */
+const UNSAFE_INT8_TEXT = "9007199254740993";
+
+/**
+ * What a lone INSERT's `CommitIntegrityError` says when a row it
+ * returned could not be decoded: the phrase only that path writes,
+ * then what a statement run on its own does with its writes.
+ */
+const UNDECODABLE_LONE_INSERT_MESSAGE =
+    "the database's answer did not match the plan: the INSERT returned a row that could not be decoded as the table " +
+    "declares its columns (this error's cause says why). That statement has taken effect and cannot be rolled back: " +
+    "nothing was applied to the objects in memory, and the commit's staged writes were cleared and its afterCommit " +
+    "callbacks dropped, so a retried commit() writes nothing twice.";
+
+/** An answer whose row at `rowIndex` holds `cell` under `alias`, the rest kept. */
+function withCellReplaced(answer: FakeOrmAnswer, rowIndex: number, alias: string, cell: string): FakeOrmAnswer
+{
+    return withRows(answer, answer.rows.map((row, index) => (index === rowIndex ? { ...row, [alias]: cell } : row)));
+}
+
+/**
+ * Each statement a case sent after its reads, as its command word and
+ * the number of parameters it bound: `["insert", 65535]`.
+ */
+function parametersPerStatementOf(database: FakeOrmDatabase): readonly (readonly [string, number])[]
+{
+    return database.statements()
+        .filter((statement) => statement.text.startsWith("select ") === false)
+        .map((statement): readonly [string, number] => [statement.text.split(" ")[0] ?? "", statement.parameters.length]);
+}
+
+/** Stages `count` new wide rows, keyed 1 to `count`, every column given a value, and hands them back in staging order. */
+function stageWideRows(repository: WideRowRepository, count: number): readonly object[]
+{
+    return Array.from({ length: count }, (_, index) =>
+    {
+        const cells = Object.fromEntries(WIDE_CELL_NAMES.map((cellName) => [cellName, `${cellName} of row ${index + 1}`]));
+        const wideRow = repository.make({ id: index + 1, ...(cells as Record<WideCellName, string>) });
+
+        repository.stage(wideRow);
+
+        return wideRow;
+    });
+}
+
+/** `count` stored ledger entries, each keyed by its number in its first key column and zero in the others. */
+function storedLedgerEntries(count: number): readonly Record<string, number | string>[]
+{
+    return Array.from({ length: count }, (_, index) => ({
+        ...Object.fromEntries(KEY_PART_NAMES.map((partName, partIndex) => [partName, partIndex === 0 ? index + 1 : 0])),
+        label: `entry ${index + 1}`,
+    }));
+}
+
+/**
+ * The number of each ledger entry the DELETEs named, in the order they
+ * named them: a DELETE over the composite key binds each row's key
+ * columns in turn, so every 16th parameter is a row's first key column.
+ */
+function deletedLedgerEntryNumbersOf(database: FakeOrmDatabase): readonly unknown[]
+{
+    return database.statements()
+        .filter((statement) => statement.text.startsWith('delete from "ledger_entries"'))
+        .flatMap((statement) => statement.parameters.filter((_, index) => index % KEY_PART_NAMES.length === 0));
+}
 
 afterEach(async () =>
 {
@@ -354,6 +640,315 @@ describe("refused before any SQL", () => {
         });
 
         expect(writesAndTransactionsOf(database)).toEqual([]);
+    });
+});
+
+describe("a commit inside a read-only transaction", () => {
+    // The server refuses a read-only transaction's writes to the
+    // application's tables, so a commit that flushed into one would send
+    // writes only to have them refused — on a replica, when the
+    // transaction runs there.
+    test.each(Object.entries(READ_ONLY_TRANSACTION_OPENINGS))(
+        "%s: a commit with writes inside it is refused with CommitInReadOnlyTransactionError before any SQL, naming the connection and the side",
+        async (_openingName, opening) => {
+            const database = bindDatabase({ withReadReplica: opening.withReadReplica });
+
+            const refusal = await runInTestRequestScope(async () =>
+                await opening.open(database, async () => await refusedCommitOfANewNote(database))
+            );
+
+            expect([refusal.connectionName, refusal.side]).toEqual(["primary", opening.side]);
+            expect(refusal.message).toContain(
+                `commit() ran inside a read-only transaction on the ${opening.side} side of connection 'primary', ` +
+                `where the server refuses writes to the application's tables`
+            );
+
+            // The transaction's own BEGIN and COMMIT and nothing else: no
+            // savepoint for a flush, no INSERT, on either side.
+            expect(database.statements().map((statement) => [statement.side, statement.text])).toEqual([
+                [opening.statementSide, "begin read only"],
+                [opening.statementSide, "commit"],
+            ]);
+        }
+    );
+
+    test.each<[string, (repository: NoteRepository) => Promise<void>]>([
+        [
+            "an edited row's UPDATE",
+            async (repository) =>
+            {
+                const note = await repository.findOrFail(1);
+
+                note.body = "edited inside";
+                repository.stage(note);
+            },
+        ],
+        [
+            "a removed row's DELETE",
+            async (repository) =>
+            {
+                repository.remove(await repository.findOrFail(1));
+            },
+        ],
+        [
+            "two writes, a new row's INSERT beside an edited row's UPDATE",
+            async (repository) =>
+            {
+                const note = await repository.findOrFail(1);
+
+                note.body = "edited inside";
+                repository.stage(note);
+                repository.stage(repository.make({ body: "made inside" }));
+            },
+        ],
+    ])("%s, inside a read-only transaction, is refused with CommitInReadOnlyTransactionError before any SQL, as an INSERT is", async (_writes, stageWrites) => {
+        const database = bindDatabase();
+        const repository = new NoteRepository();
+
+        const refusal = await runInTestRequestScope(async () =>
+            await database.engine.transactional(async () =>
+            {
+                await stageWrites(repository);
+
+                const commitRefusal = await FailureCapture.rejection(async () => await database.engine.commit(), CommitInReadOnlyTransactionError);
+
+                database.engine.discard();
+
+                return commitRefusal;
+            }, { readOnly: true })
+        );
+
+        expect([refusal.connectionName, refusal.side]).toEqual(["primary", ConnectionSide.Write]);
+        expect(writesAndTransactionsOf(database)).toEqual(["begin read only", "commit"]);
+    });
+
+    test("a savepoint scope opened through the transaction handle runs in the read-only transaction, so a commit inside it is refused too, and the scope releases with nothing written", async () => {
+        const database = bindDatabase();
+
+        const refusal = await runInTestRequestScope(async () =>
+            await db().transaction(async (transaction) =>
+                await transaction.savepoint(async () => await refusedCommitOfANewNote(database)),
+            { readOnly: true })
+        );
+
+        expect([refusal.connectionName, refusal.side]).toEqual(["primary", ConnectionSide.Write]);
+        expect(writesAndTransactionsOf(database)).toEqual([
+            "begin read only",
+            'savepoint "voltis_savepoint_1"',
+            'release savepoint "voltis_savepoint_1"',
+            "commit",
+        ]);
+    });
+
+    test("beside a beginTransaction() handle open on the writes' connection, the handle is what refuses the commit: ManualTransactionOpenError comes first, as it does beside any transaction", async () => {
+        const database = bindDatabase();
+        const repository = new NoteRepository();
+
+        const refusal = await runInTestRequestScope(async () =>
+        {
+            const handle = await db().beginTransaction();
+
+            try
+            {
+                return await db().transaction(async () =>
+                {
+                    repository.stage(repository.make({ body: "inside" }));
+
+                    const commitRefusal = await FailureCapture.rejection(async () => await database.engine.commit(), ManualTransactionOpenError);
+
+                    database.engine.discard();
+
+                    return commitRefusal;
+                }, { readOnly: true });
+            }
+            finally
+            {
+                await handle.rollback();
+            }
+        });
+
+        expect(refusal.connectionName).toBe("primary");
+        expect(writesAndTransactionsOf(database)).toEqual(["begin", "rollback", "begin read only", "commit"]);
+    });
+
+    test.each<[string, number, string]>([
+        [
+            "one write, in the singular",
+            1,
+            "The transaction on 'primary' committed with 1 staged write that no commit() inside it took, so it was never " +
+            "written and is dropped. The transaction was read-only, and refuses a commit with writes: stage and commit the " +
+            "write after it ends, or in a read-write transaction.",
+        ],
+        [
+            "two writes, in the plural",
+            2,
+            "The transaction on 'primary' committed with 2 staged writes that no commit() inside it took, so they were never " +
+            "written and are dropped. The transaction was read-only, and refuses a commit with writes: stage and commit the " +
+            "writes after it ends, or in a read-write transaction.",
+        ],
+    ])("writes staged inside a read-only transaction and never written there are dropped at its COMMIT with a warning that says to stage and commit them after the transaction, not to commit inside it: %s", async (_count, stagedWriteCount, expectedWarning) => {
+        const transport = captureLogs();
+        const database = bindDatabase();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                for (let writeNumber = 1; writeNumber <= stagedWriteCount; writeNumber += 1)
+                {
+                    repository.stage(repository.make({ body: `staged inside, number ${writeNumber}` }));
+                }
+
+                await FailureCapture.rejection(async () => await database.engine.commit(), CommitInReadOnlyTransactionError);
+            }, { readOnly: true });
+
+            // The dropped writes are gone: a commit after the transaction has nothing of them to write.
+            await database.engine.commit();
+        });
+
+        await log().flush();
+
+        const transactionEndWarnings = transport.records()
+            .filter((record) => record.level === LogLevel.WARN && record.message.startsWith("The transaction on"))
+            .map((record) => [record.message, record.context]);
+
+        expect(transactionEndWarnings).toEqual([[
+            expectedWarning,
+            { connection: "primary", droppedWriteCount: stagedWriteCount, droppedWritesByTable: { notes: stagedWriteCount } },
+        ]]);
+        expect(writesAndTransactionsOf(database)).toEqual(["begin read only", "commit"]);
+    });
+
+    test("the refusal leaves the writes staged and the callbacks queued before the transaction as they were, so a commit after it writes them and runs them", async () => {
+        const database = bindDatabase();
+        const repository = new NoteRepository();
+        const callbackRuns: string[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ body: "first" }));
+            database.engine.afterCommit(() =>
+            {
+                callbackRuns.push("ran");
+            });
+
+            await database.engine.transactional(async () =>
+            {
+                await FailureCapture.rejection(async () => await database.engine.commit(), CommitInReadOnlyTransactionError);
+            }, { readOnly: true });
+
+            expect(callbackRuns).toEqual([]);
+
+            await database.engine.commit();
+        });
+
+        expect(writesAndTransactionsOf(database)).toEqual(["begin read only", "commit", NOTE_INSERT]);
+        expect(callbackRuns).toEqual(["ran"]);
+    });
+
+    test("a commit with nothing to write is not refused: it sends nothing, and the callbacks it takes run after the read-only transaction's COMMIT", async () => {
+        const database = bindDatabase();
+        const repository = new NoteRepository();
+        const statementsSeenByCallback: (readonly string[])[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                // A loaded row staged with nothing changed has no write to make.
+                repository.stage(await repository.findOrFail(1));
+                database.engine.afterCommit(() =>
+                {
+                    statementsSeenByCallback.push(writesAndTransactionsOf(database));
+                });
+
+                await database.engine.commit();
+
+                expect(statementsSeenByCallback).toEqual([]);
+            }, { readOnly: true });
+        });
+
+        expect(statementsSeenByCallback).toEqual([["begin read only", "commit"]]);
+    });
+
+    test("a transactional() nested inside a read-only one joins it as a savepoint scope, so a commit inside the nested one is refused too, and the scope releases with nothing written", async () => {
+        const database = bindDatabase();
+
+        const refusal = await runInTestRequestScope(async () =>
+            await database.engine.transactional(async () =>
+                await database.engine.transactional(async () => await refusedCommitOfANewNote(database)),
+            { readOnly: true })
+        );
+
+        expect([refusal.connectionName, refusal.side]).toEqual(["primary", ConnectionSide.Write]);
+        expect(writesAndTransactionsOf(database)).toEqual([
+            "begin read only",
+            'savepoint "voltis_savepoint_1"',
+            'release savepoint "voltis_savepoint_1"',
+            "commit",
+        ]);
+    });
+
+    test.each(Object.entries(READ_WRITE_TRANSACTION_ON_THE_WRITES_CONNECTION))(
+        "%s: the read-write transaction on the writes' connection takes the commit, which flushes into it",
+        async (_arrangementName, arrangement) => {
+            const database = bindDatabase();
+            const repository = new NoteRepository();
+
+            await runInTestRequestScope(async () =>
+                await arrangement(database, async () =>
+                {
+                    repository.stage(repository.make({ body: "first" }));
+                    await database.engine.commit();
+                })
+            );
+
+            expect(statementTextsOn(database, "primary")).toEqual([
+                "begin",
+                'savepoint "voltis_savepoint_1"',
+                NOTE_INSERT,
+                'release savepoint "voltis_savepoint_1"',
+                "commit",
+            ]);
+            expect(statementTextsOn(database, "archive")).toEqual(["begin read only", "commit"]);
+        }
+    );
+
+    test.each(Object.entries(READ_ONLY_TRANSACTION_ON_THE_WRITES_CONNECTION))(
+        "%s: the read-only transaction on the writes' connection refuses the commit, wherever it sits, with nothing sent for it",
+        async (_arrangementName, arrangement) => {
+            const database = bindDatabase();
+
+            const refusal = await runInTestRequestScope(async () =>
+                await arrangement(database, async () => await refusedCommitOfANewNote(database))
+            );
+
+            expect([refusal.connectionName, refusal.side]).toEqual(["primary", ConnectionSide.Write]);
+            expect(statementTextsOn(database, "primary")).toEqual(["begin read only", "commit"]);
+            expect(statementTextsOn(database, "archive")).toEqual(["begin", "commit"]);
+        }
+    );
+
+    test("writes for a connection with no transaction open on it, inside a read-only transaction on another, are refused as spanning connections, as inside any transaction there", async () => {
+        const database = bindDatabase();
+        const repository = new NoteRepository();
+
+        const refusal = await runInTestRequestScope(async () =>
+            await database.engine.transactional(async () =>
+            {
+                repository.stage(repository.make({ body: "for primary" }));
+
+                const commitRefusal = await FailureCapture.rejection(async () => await database.engine.commit(), CommitSpansConnectionsError);
+
+                database.engine.discard();
+
+                return commitRefusal;
+            }, { connection: "archive", readOnly: true })
+        );
+
+        expect([refusal.reason, refusal.connectionNames]).toEqual(["ambient-transaction", ["archive", "primary"]]);
+        expect(statementTextsOn(database, "primary")).toEqual([]);
     });
 });
 
@@ -573,6 +1168,265 @@ describe("an INSERT's RETURNING is matched to its objects by key", () => {
         });
 
         expect(refusal.message).toContain("the INSERT returned primary keys other than the ones it sent");
+    });
+});
+
+describe("an INSERT whose returned row cannot be decoded", () => {
+    test("run alone, a one-row INSERT whose returned key is past what asNumber() carries has stood: CommitIntegrityError, not rolled back, carries the decode failure as its cause, and its write leaves the staged set and its callbacks are dropped, so a retried commit() inserts nothing again", async () => {
+        const database = bindDatabase();
+        const repository = new NoteRepository();
+        const ranCallbacks: string[] = [];
+
+        const { refusal, madeNote } = await runInTestRequestScope(async () =>
+        {
+            const newNote = repository.make({ body: "first" });
+
+            repository.stage(newNote);
+            database.engine.afterCommit(() =>
+            {
+                ranCallbacks.push("after the commit whose row could not be decoded");
+            });
+            // The server stored the row and sent its generated key back as
+            // int8 text, past what the asNumber() key column can carry.
+            database.reshapeAnswerToNextStatementContaining('insert into "notes"', (answer) => withCellReplaced(answer, 0, "c0", UNSAFE_INT8_TEXT));
+
+            const integrityRefusal = await FailureCapture.rejection(async () => await database.engine.commit(), CommitIntegrityError);
+
+            // Nothing was applied: the object is new, and holds no key.
+            expect(Object.hasOwn(newNote, "id")).toBe(false);
+
+            await database.engine.commit();
+
+            return { refusal: integrityRefusal, madeNote: newNote };
+        });
+
+        expect([refusal.tableName, refusal.rolledBack]).toEqual(["notes", false]);
+        expect(refusal.message).toContain(`commit() ran one statement on its own for table 'notes', and ${UNDECODABLE_LONE_INSERT_MESSAGE}`);
+        // The cause quotes the cell, as its own class does; the error's own
+        // message names no value.
+        expect(refusal.message).not.toContain(UNSAFE_INT8_TEXT);
+        expect(refusal.cause).toBeInstanceOf(UnrepresentableNumericValueError);
+        expect((refusal.cause as UnrepresentableNumericValueError).declaredDecode).toBe("number");
+        expect(database.engine.isTracked(madeNote)).toBe(false);
+        expect(database.writeStatements()).toEqual([NOTE_INSERT]);
+        expect(ranCallbacks).toEqual([]);
+    });
+
+    test.each<[string, () => QueryExecutionError, abstract new (...constructorArguments: never[]) => QueryExecutionError, QueryExecutionError["code"]]>([
+        ["a check the row breaks", checkViolation, QueryExecutionError, "database-query-failed"],
+        ["a statement timeout", statementTimeout, StatementTimeoutError, "database-statement-timeout"],
+        ["a deadlock", deadlock, DeadlockDetectedError, "database-deadlock-detected"],
+        ["a serialisation failure", serialisationFailure, SerializationFailureError, "database-serialization-failure"],
+    ])("run alone, an INSERT the server refuses with %s has not stood, so it is no decode failure: the refusal propagates as itself, the write stays staged and its callbacks wait, and a retried commit() writes the row and runs them", async (_refusalName, makeRefusal, refusalClass, refusalCode) => {
+        const database = bindDatabase();
+        const repository = new NoteRepository();
+        const ranCallbacks: string[] = [];
+
+        const refusal = await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ body: "first" }));
+            database.engine.afterCommit(() =>
+            {
+                ranCallbacks.push("after the commit that stood");
+            });
+            database.failNextStatementContaining('insert into "notes"', makeRefusal());
+
+            const serverRefusal = await FailureCapture.rejection(async () => await database.engine.commit(), refusalClass);
+
+            expect(ranCallbacks).toEqual([]);
+
+            await database.engine.commit();
+
+            return serverRefusal;
+        });
+
+        expect(refusal.code).toBe(refusalCode);
+        expect(database.writeStatements()).toEqual([NOTE_INSERT, NOTE_INSERT]);
+        expect(ranCallbacks).toEqual(["after the commit that stood"]);
+    });
+
+    test("run alone, a multi-row INSERT of keyed rows, one of which comes back holding a cell its decode cannot carry, fails the same way: every write it held leaves the staged set", async () => {
+        const database = bindDatabase();
+        const repository = new ScoreRepository();
+
+        const { refusal, madeScores } = await runInTestRequestScope(async () =>
+        {
+            const newScores = [repository.make({ code: "S-1", points: 1 }), repository.make({ code: "S-2", points: 2 })];
+
+            for (const newScore of newScores)
+            {
+                repository.stage(newScore);
+            }
+
+            database.reshapeAnswerToNextStatementContaining('insert into "scores"', (answer) => withCellReplaced(answer, 1, "c1", UNSAFE_INT8_TEXT));
+
+            const integrityRefusal = await FailureCapture.rejection(async () => await database.engine.commit(), CommitIntegrityError);
+
+            await database.engine.commit();
+
+            return { refusal: integrityRefusal, madeScores: newScores };
+        });
+
+        expect([refusal.tableName, refusal.rolledBack]).toEqual(["scores", false]);
+        expect(refusal.message).toContain(UNDECODABLE_LONE_INSERT_MESSAGE);
+        expect(refusal.cause).toBeInstanceOf(UnrepresentableNumericValueError);
+        expect(madeScores.map((madeScore) => database.engine.isTracked(madeScore))).toEqual([false, false]);
+        expect(database.writeStatements()).toEqual([
+            'insert into "scores" ("code", "points") values ($1, $2), ($3, $4) returning "scores"."code" as "c0", "scores"."points" as "c1"',
+        ]);
+    });
+
+    test("run alone, an INSERT whose returned temporal cell the driver cannot represent fails the same way, the driver's refusal its cause", async () => {
+        const database = bindDatabase();
+        const repository = new PassRepository();
+        // The driver's pinned type parser refuses the 'infinity' the column
+        // holds once the server has run the INSERT, and the adapter rejects
+        // the statement with that refusal as it is.
+        const driverRefusal = new UnrepresentableTemporalValueError("timestamptz", "infinity");
+
+        database.failNextStatementContaining('insert into "passes"', driverRefusal);
+
+        const refusal = await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ holder: "Ann" }));
+
+            const integrityRefusal = await FailureCapture.rejection(async () => await database.engine.commit(), CommitIntegrityError);
+
+            await database.engine.commit();
+
+            return integrityRefusal;
+        });
+
+        expect([refusal.tableName, refusal.rolledBack]).toEqual(["passes", false]);
+        expect(refusal.message).toContain(UNDECODABLE_LONE_INSERT_MESSAGE);
+        expect(refusal.cause).toBe(driverRefusal);
+        expect(database.writeStatements().filter((statementText) => statementText.startsWith('insert into "passes"'))).toHaveLength(1);
+    });
+
+    test("run alone, an INSERT whose returned encrypted cell does not decrypt fails the same way, the decryption failure its cause", async () => {
+        const database = bindDatabase({ encryptionManager: makeEncryptionManager() });
+        const repository = new SecretRepository();
+
+        const refusal = await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ secret: "the plaintext" }));
+            // The row came back holding text no key decrypts in place of the
+            // token the INSERT sent: a trigger rewrote the cell.
+            database.reshapeAnswerToNextStatementContaining('insert into "secrets"', (answer) => withCellReplaced(answer, 0, "c1", "not a token"));
+
+            const integrityRefusal = await FailureCapture.rejection(async () => await database.engine.commit(), CommitIntegrityError);
+
+            await database.engine.commit();
+
+            return integrityRefusal;
+        });
+
+        expect([refusal.tableName, refusal.rolledBack]).toEqual(["secrets", false]);
+        expect(refusal.message).toContain(UNDECODABLE_LONE_INSERT_MESSAGE);
+        expect(refusal.cause).toBeInstanceOf(ColumnDecryptionError);
+        expect((refusal.cause as ColumnDecryptionError).column).toBe("secret");
+        expect(database.writeStatements().filter((statementText) => statementText.startsWith('insert into "secrets"'))).toHaveLength(1);
+    });
+
+    test.each<[string, string, number | null]>([
+        ["2^53 - 1, the largest integer asNumber() carries, decodes: the INSERT is applied", "9007199254740991", 9007199254740991],
+        ["-(2^53 - 1), the smallest, decodes too", "-9007199254740991", -9007199254740991],
+        ["2^53, one past the largest, does not: the INSERT has stood, its write is cleared", "9007199254740992", null],
+        ["-2^53, one past the smallest, does not either", "-9007199254740992", null],
+    ])("a lone INSERT whose key comes back as %s", async (_description, returnedKeyText, appliedKey) => {
+        const database = bindDatabase();
+        const repository = new NoteRepository();
+
+        const outcome = await runInTestRequestScope(async () =>
+        {
+            const newNote = repository.make({ body: "first" });
+
+            repository.stage(newNote);
+            database.reshapeAnswerToNextStatementContaining('insert into "notes"', (answer) => withCellReplaced(answer, 0, "c0", returnedKeyText));
+
+            const commitFailure = await database.engine.commit().then(() => null, (failure: unknown) => failure);
+
+            await database.engine.commit();
+
+            return { commitFailure: commitFailure, heldKey: (newNote as { id?: number }).id ?? null, isTracked: database.engine.isTracked(newNote) };
+        });
+
+        if (appliedKey === null)
+        {
+            expect(outcome.commitFailure).toBeInstanceOf(CommitIntegrityError);
+            expect((outcome.commitFailure as CommitIntegrityError).rolledBack).toBe(false);
+            expect((outcome.commitFailure as CommitIntegrityError).cause).toBeInstanceOf(UnrepresentableNumericValueError);
+        }
+        else
+        {
+            expect(outcome.commitFailure).toBeNull();
+        }
+
+        expect([outcome.heldKey, outcome.isTracked]).toEqual([appliedKey, appliedKey !== null]);
+        expect(database.writeStatements()).toEqual([NOTE_INSERT]);
+    });
+
+    test("in the commit's own transaction, the same decode failure rolls the transaction back and propagates as itself: the writes stay staged, the callbacks wait, and a retried commit() writes them", async () => {
+        const database = bindDatabase();
+        const notesRepository = new NoteRepository();
+        const codesRepository = new CodeRepository();
+        const ranCallbacks: string[] = [];
+
+        const decodeFailure = await runInTestRequestScope(async () =>
+        {
+            notesRepository.stage(notesRepository.make({ body: "first" }));
+            codesRepository.stage(codesRepository.make({ code: "C-2", label: "second" }));
+            database.engine.afterCommit(() =>
+            {
+                ranCallbacks.push("after the commit that stood");
+            });
+            database.reshapeAnswerToNextStatementContaining('insert into "notes"', (answer) => withCellReplaced(answer, 0, "c0", UNSAFE_INT8_TEXT));
+
+            const rolledBackFailure = await FailureCapture.rejection(async () => await database.engine.commit(), UnrepresentableNumericValueError);
+
+            expect(ranCallbacks).toEqual([]);
+
+            await database.engine.commit();
+
+            return rolledBackFailure;
+        });
+
+        expect(decodeFailure.declaredDecode).toBe("number");
+        expect(writesAndTransactionsOf(database).filter((statementText) => ["begin", "rollback", "commit"].includes(statementText))).toEqual(["begin", "rollback", "begin", "commit"]);
+        expect(database.writeStatements().filter((statementText) => statementText.startsWith('insert into "notes"'))).toHaveLength(2);
+        expect(ranCallbacks).toEqual(["after the commit that stood"]);
+    });
+
+    test("in a flush, the same decode failure rolls back to the flush's savepoint and propagates as itself: the transaction stays usable, and a later commit in it writes the row", async () => {
+        const database = bindDatabase();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                repository.stage(repository.make({ body: "first" }));
+                database.reshapeAnswerToNextStatementContaining('insert into "notes"', (answer) => withCellReplaced(answer, 0, "c0", UNSAFE_INT8_TEXT));
+
+                const rolledBackFailure = await FailureCapture.rejection(async () => await database.engine.commit(), UnrepresentableNumericValueError);
+
+                expect(rolledBackFailure.declaredDecode).toBe("number");
+
+                await database.engine.commit();
+            });
+        });
+
+        expect(writesAndTransactionsOf(database)).toEqual([
+            "begin",
+            'savepoint "voltis_savepoint_1"',
+            NOTE_INSERT,
+            'rollback to savepoint "voltis_savepoint_1"',
+            'release savepoint "voltis_savepoint_1"',
+            'savepoint "voltis_savepoint_2"',
+            NOTE_INSERT,
+            'release savepoint "voltis_savepoint_2"',
+            "commit",
+        ]);
     });
 });
 
@@ -910,4 +1764,267 @@ describe("the archive connection", () => {
 
         expect(database.writeStatements()).toEqual(['insert into "archived_notes" ("body") values ($1) returning "archived_notes"."id" as "c0", "archived_notes"."body" as "c1"']);
     });
+});
+
+describe("a commit's statements stay within the 65,535 parameters one statement can bind", () => {
+    test("257 new rows of a 255-column table bind exactly 65,535 parameters: one multi-row INSERT, sent alone", async () => {
+        const database = bindDatabase();
+        const repository = new WideRowRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            stageWideRows(repository, 257);
+            await database.engine.commit();
+        });
+
+        expect(parametersPerStatementOf(database)).toEqual([["insert", 65_535]]);
+    });
+
+    test("Regression: a 258th row passes the limit, so the lone multi-row INSERT is split in two, of 257 rows and one, run in the commit's own transaction, and every row is tracked from its own statement's answer", async () => {
+        const database = bindDatabase();
+        const repository = new WideRowRepository();
+
+        const trackedAfterCommit = await runInTestRequestScope(async () =>
+        {
+            const madeRows = stageWideRows(repository, 258);
+
+            await database.engine.commit();
+
+            return madeRows.map((madeRow) => database.engine.isTracked(madeRow));
+        });
+
+        expect(parametersPerStatementOf(database)).toEqual([["begin", 0], ["insert", 65_535], ["insert", 255], ["commit", 0]]);
+        expect(database.insertedRowsSoFar().map((insertedRow) => insertedRow.key)).toEqual(Array.from({ length: 258 }, (_, index) => index + 1));
+        expect(trackedAfterCommit.every((isTracked) => isTracked)).toBe(true);
+    });
+
+    test("rows past twice the limit go as three INSERTs, the first two full, every row in staging order", async () => {
+        const database = bindDatabase();
+        const repository = new WideRowRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            stageWideRows(repository, 515);
+            await database.engine.commit();
+        });
+
+        expect(parametersPerStatementOf(database)).toEqual([["begin", 0], ["insert", 65_535], ["insert", 65_535], ["insert", 255], ["commit", 0]]);
+        expect(database.insertedRowsSoFar().map((insertedRow) => insertedRow.key)).toEqual(Array.from({ length: 515 }, (_, index) => index + 1));
+    });
+
+    test("each row is counted at a parameter per column its table declares, not by the cells it sets: rows setting more columns than the first still fit their INSERTs", async () => {
+        // The first row sets only its key, binding one parameter; the 299
+        // after it set every column, binding 255 each. Counted by what
+        // the first row sets, all 300 would go in one INSERT of 76,246.
+        const database = bindDatabase();
+        const repository = new DefaultedWideRowRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ id: 1 }));
+
+            for (let rowNumber = 2; rowNumber <= 300; rowNumber += 1)
+            {
+                const cells = Object.fromEntries(WIDE_CELL_NAMES.map((cellName) => [cellName, `${cellName} of row ${rowNumber}`]));
+
+                repository.stage(repository.make({ id: rowNumber, ...(cells as Record<WideCellName, string>) }));
+            }
+
+            await database.engine.commit();
+        });
+
+        // 257 rows go in the first INSERT: the key-only row and 256 full
+        // ones, 1 + 256 × 255 parameters; the other 43 in the second.
+        expect(parametersPerStatementOf(database)).toEqual([["begin", 0], ["insert", 65_281], ["insert", 10_965], ["commit", 0]]);
+        expect(database.insertedRowsSoFar().map((insertedRow) => insertedRow.key)).toEqual(Array.from({ length: 300 }, (_, index) => index + 1));
+    });
+
+    test("the split INSERTs stand or fall together: a failure in the second rolls the first back with it, nothing is applied, the writes stay staged, and the commit tried again writes every row", async () => {
+        const database = bindDatabase();
+        const repository = new WideRowRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const madeRows = stageWideRows(repository, 258);
+
+            // Only the second statement, which holds one row, ends its
+            // values list at its 255th parameter.
+            database.failNextStatementContaining("$255) returning", checkViolation());
+
+            const failure = await FailureCapture.rejection(async () => await database.engine.commit(), QueryExecutionError);
+
+            expect(failure.sqlState).toBe("23514");
+            expect(madeRows.some((madeRow) => database.engine.isTracked(madeRow))).toBe(false);
+
+            await database.engine.commit();
+
+            expect(madeRows.every((madeRow) => database.engine.isTracked(madeRow))).toBe(true);
+        });
+
+        expect(parametersPerStatementOf(database)).toEqual([
+            ["begin", 0],
+            ["insert", 65_535],
+            ["insert", 255],
+            ["rollback", 0],
+            ["begin", 0],
+            ["insert", 65_535],
+            ["insert", 255],
+            ["commit", 0],
+        ]);
+    });
+
+    test("inside a transaction on the writes' connection, the split INSERTs run in the commit's flush, under its one savepoint", async () => {
+        const database = bindDatabase();
+        const repository = new WideRowRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            await database.engine.transactional(async () =>
+            {
+                stageWideRows(repository, 258);
+                await database.engine.commit();
+            });
+        });
+
+        expect(parametersPerStatementOf(database)).toEqual([
+            ["begin", 0],
+            ["savepoint", 0],
+            ["insert", 65_535],
+            ["insert", 255],
+            ["release", 0],
+            ["commit", 0],
+        ]);
+    });
+
+    test("4,095 removals over a 16-column key, the most one statement takes at a parameter per key column for each row: one DELETE of 65,520 parameters, sent alone", async () => {
+        const database = bindDatabase().hold("ledger_entries", storedLedgerEntries(4_095));
+        const repository = new LedgerEntryRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            for (const ledgerEntry of await repository.all())
+            {
+                repository.remove(ledgerEntry);
+            }
+
+            await database.engine.commit();
+        });
+
+        expect(parametersPerStatementOf(database)).toEqual([["delete", 65_520]]);
+    });
+
+    test("Regression: a 4,096th removal would pass the limit, so the composite-key DELETE is split in two, of 4,095 rows and one, run in the commit's own transaction", async () => {
+        const database = bindDatabase().hold("ledger_entries", storedLedgerEntries(4_096));
+        const repository = new LedgerEntryRepository();
+
+        const trackedAfterCommit = await runInTestRequestScope(async () =>
+        {
+            const loadedEntries = await repository.all();
+
+            for (const ledgerEntry of loadedEntries)
+            {
+                repository.remove(ledgerEntry);
+            }
+
+            await database.engine.commit();
+
+            return loadedEntries.filter((ledgerEntry) => database.engine.isTracked(ledgerEntry)).length;
+        });
+
+        expect(parametersPerStatementOf(database)).toEqual([["begin", 0], ["delete", 65_520], ["delete", 16], ["commit", 0]]);
+        // Between them the two DELETEs name every removed row once, in
+        // staging order: the second names the 4,096th row, not one the
+        // first named already.
+        expect(deletedLedgerEntryNumbersOf(database)).toEqual(Array.from({ length: 4_096 }, (_, index) => index + 1));
+        expect(trackedAfterCommit).toBe(0);
+    });
+
+    test("each split DELETE's answer is checked against the rows it named: the first affecting 4,096 rows, one more than it named, fails the commit with CommitIntegrityError, rolled back, with nothing untracked and every removal still staged", async () => {
+        const database = bindDatabase().hold("ledger_entries", storedLedgerEntries(4_096));
+        const repository = new LedgerEntryRepository();
+
+        const { refusal, trackedAfterRefusal, trackedAfterRetry } = await runInTestRequestScope(async () =>
+        {
+            const loadedEntries = await repository.all();
+
+            for (const ledgerEntry of loadedEntries)
+            {
+                repository.remove(ledgerEntry);
+            }
+
+            // Only the first DELETE, which names 4,095 rows, binds a 65,520th
+            // parameter.
+            database.reshapeAnswerToNextStatementContaining("$65520)", (answer) => ({ ...answer, affectedCount: 4_096 }));
+
+            const integrityRefusal = await FailureCapture.rejection(async () => await database.engine.commit(), CommitIntegrityError);
+            const trackedOnRefusal = loadedEntries.filter((ledgerEntry) => database.engine.isTracked(ledgerEntry)).length;
+
+            await database.engine.commit();
+
+            return {
+                refusal: integrityRefusal,
+                trackedAfterRefusal: trackedOnRefusal,
+                trackedAfterRetry: loadedEntries.filter((ledgerEntry) => database.engine.isTracked(ledgerEntry)).length,
+            };
+        });
+
+        expect([refusal.tableName, refusal.rolledBack]).toEqual(["ledger_entries", true]);
+        expect(refusal.message).toContain("expected the DELETE to affect at most 4095 row(s), it affected 4096");
+        expect(trackedAfterRefusal).toBe(4_096);
+        expect(trackedAfterRetry).toBe(0);
+        expect(parametersPerStatementOf(database)).toEqual([
+            ["begin", 0],
+            ["delete", 65_520],
+            ["rollback", 0],
+            ["begin", 0],
+            ["delete", 65_520],
+            ["delete", 16],
+            ["commit", 0],
+        ]);
+    });
+
+    test("a one-column key binds every key its DELETE names as one array, so a table's removals stay one statement of one parameter", async () => {
+        const database = bindDatabase().hold("notes", [{ id: 2, body: "second" }, { id: 3, body: "third" }]);
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            for (const note of await repository.all())
+            {
+                repository.remove(note);
+            }
+
+            await database.engine.commit();
+        });
+
+        expect(parametersPerStatementOf(database)).toEqual([["delete", 1]]);
+        expect(database.statements().at(-1)?.parameters).toEqual([[1, 2, 3]]);
+    });
+
+    test("past 65,535 removals too: a one-column key's DELETE is never split, its keys being one parameter", async () => {
+        // Loading 65,536 notes passes the tracking warning's threshold,
+        // so the case captures the one warning it logs.
+        const transport = captureLogs();
+        const database = bindDatabase().hold("notes", Array.from({ length: 65_535 }, (_, index) => ({ id: index + 2, body: `note ${index + 2}` })));
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            for (const note of await repository.all())
+            {
+                repository.remove(note);
+            }
+
+            await database.engine.commit();
+        });
+
+        expect(parametersPerStatementOf(database)).toEqual([["delete", 1]]);
+        expect((database.statements().at(-1)?.parameters[0] as readonly number[]).length).toBe(65_536);
+
+        await log().flush();
+
+        expect(transport.records().filter((record) => record.level === LogLevel.WARN).map((record) => record.context)).toEqual([
+            { trackedObjectCount: 10_001, threshold: 10_000 },
+        ]);
+    }, 20_000);
 });

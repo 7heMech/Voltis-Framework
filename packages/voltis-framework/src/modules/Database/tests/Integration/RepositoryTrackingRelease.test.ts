@@ -1,20 +1,36 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { RelationIntegrityError } from "@voltis/modules/Database/Errors/RelationIntegrityError";
+import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
 import { belongsTo } from "@voltis/modules/Database/Orm/Helpers/belongsTo";
+import { ownsMany } from "@voltis/modules/Database/Orm/Helpers/ownsMany";
+import { parts } from "@voltis/modules/Database/Orm/Helpers/parts";
 import { relations } from "@voltis/modules/Database/Orm/Helpers/relations";
+import { AggregateRepository } from "@voltis/modules/Database/Orm/Repositories/AggregateRepository";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
 import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
+import { Entity } from "@voltis/modules/Domain/Entity";
+import { Identity } from "@voltis/modules/Domain/Identity";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { GarbageCollectionProbe } from "@voltis/modules/Testing/Internal/Assertions/GarbageCollectionProbe";
 import { runInEndingTestRequestScope, runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import type { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/RepositoryQuery";
+import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 import type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
+import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
+import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
+import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { FakeOrmDatabaseOptions } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -25,17 +41,22 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
  * their relations loaded — before it reads the next, while an object
  * the request held before the walk, or one it staged, is kept, and an
  * object the app keeps from a released batch keeps its record, while a
- * released row the app does not keep can be collected; once a request
- * has ended, nothing the unit of work keeps holds what it tracked, since
- * the engine every request shares keeps each record weakly; and the
- * tracking warning fires once per scope, in every environment, when the
- * identity map passes its threshold.
+ * released row the app does not keep can be collected; a batch whose
+ * loading throws is dropped the same way before its error ends the
+ * walk, in both forms, while a batch the app's own code throws on
+ * stays; once a request has ended, nothing the unit of work keeps holds
+ * what it tracked, since the engine every request shares keeps each
+ * record weakly; and the tracking warning fires once per scope, in
+ * every environment, when the identity map passes its threshold.
  */
 
 const slowTest = test.skipIf(slowTestsEnabled() === false);
 
 const users = table("users", { id: idPrimaryKey(), name: text() });
 const posts = table("posts", { id: idPrimaryKey(), title: text(), authorId: foreignId((): ReferencedColumn => users.id) });
+const accounts = table("accounts", { id: idPrimaryKey(), email: text() });
+const wallets = table("wallets", { id: idPrimaryKey(), owner: text() });
+const walletCards = table("wallet_cards", { id: idPrimaryKey(), walletId: foreignId((): ReferencedColumn => wallets.id), label: text() });
 
 class UserRepository extends TableRepository<typeof users>
 {
@@ -51,24 +72,263 @@ class PostRepository extends TableRepository<typeof posts>
     });
 }
 
+/**
+ * What an entity's `reconstitute()` throws for a stored row its rule
+ * refuses, as a rule tightened after a row was stored refuses that row
+ * when it is read.
+ */
+class StoredRowRefusedError extends Error
+{
+    public constructor(message: string)
+    {
+        super(message);
+        this.name = "StoredRowRefusedError";
+    }
+}
+
+class Account extends AggregateRoot<number>
+{
+    private readonly email: string;
+
+    private constructor(identity: Identity<number>, email: string)
+    {
+        super(identity);
+        this.email = email;
+    }
+
+    /** Refuses a stored email holding no `@`. */
+    public static reconstitute(id: number, email: string): Account
+    {
+        if (email.includes("@") === false)
+        {
+            throw new StoredRowRefusedError("A stored account email holds no '@'.");
+        }
+
+        return new Account(Identity.of(id), email);
+    }
+
+    public getEmail(): string
+    {
+        return this.email;
+    }
+}
+
+class AccountRepository extends AggregateRepository<typeof accounts, Account>
+{
+    protected readonly table = accounts;
+
+    protected toDomain(row: InferRow<typeof accounts>): Account
+    {
+        return Account.reconstitute(row.id, row.email);
+    }
+
+    protected toRow(account: Account): InferInsert<typeof accounts>
+    {
+        return { email: account.getEmail() };
+    }
+}
+
+class WalletCard extends Entity<number>
+{
+    private readonly label: string;
+
+    private constructor(identity: Identity<number>, label: string)
+    {
+        super(identity);
+        this.label = label;
+    }
+
+    public static reconstitute(id: number, label: string): WalletCard
+    {
+        return new WalletCard(Identity.of(id), label);
+    }
+
+    public getLabel(): string
+    {
+        return this.label;
+    }
+}
+
+class Wallet extends AggregateRoot<number>
+{
+    private readonly owner: string;
+    private readonly cards: WalletCard[];
+
+    private constructor(identity: Identity<number>, owner: string, cards: WalletCard[])
+    {
+        super(identity);
+        this.owner = owner;
+        this.cards = cards;
+    }
+
+    /**
+     * Refuses a stored wallet with no owner — once its cards are built,
+     * since a root is built from its parts.
+     */
+    public static reconstitute(id: number, owner: string, cards: WalletCard[]): Wallet
+    {
+        if (owner === "")
+        {
+            throw new StoredRowRefusedError("A stored wallet has no owner.");
+        }
+
+        return new Wallet(Identity.of(id), owner, cards);
+    }
+
+    public getOwner(): string
+    {
+        return this.owner;
+    }
+
+    public getCards(): readonly WalletCard[]
+    {
+        return this.cards;
+    }
+}
+
+type WalletParts = { readonly cards: WalletCard[] };
+
+/** An aggregate repository whose root owns one kind of part, built and tracked before the root itself. */
+class WalletRepository extends AggregateRepository<typeof wallets, Wallet, WalletParts>
+{
+    protected readonly table = wallets;
+
+    protected override readonly parts = parts(wallets, {
+        cards: ownsMany(walletCards, {
+            via: walletCards.walletId,
+            children: (wallet: Wallet) => wallet.getCards(),
+            toDomain: (row) => WalletCard.reconstitute(row.id, row.label),
+            toRow: (card) => ({ label: card.getLabel() }),
+        }),
+    });
+
+    protected toDomain(row: InferRow<typeof wallets>, walletParts: WalletParts): Wallet
+    {
+        return Wallet.reconstitute(row.id, row.owner, walletParts.cards);
+    }
+
+    protected toRow(wallet: Wallet): InferInsert<typeof wallets>
+    {
+        return { owner: wallet.getOwner() };
+    }
+}
+
+/** The part of a repository query a walk uses. */
+type ChunkedQuery = Pick<RepositoryQuery<AnyTable, object, boolean>, "chunk">;
+
+/** What a walk does with each batch it is handed: the callback form's callback, or the for await form's loop body. */
+type BatchHandler = (batch: readonly object[]) => void;
+
+/** A walk over a query in one of chunk()'s forms, settling as the walk ends. */
+type ChunkForm = readonly [string, (query: ChunkedQuery, handleBatch: BatchHandler) => Promise<void>];
+
+/**
+ * A repository query's two `chunk()` forms, each walking its query in
+ * batches of two and handing every batch to `handleBatch`, so a case
+ * runs once per form.
+ */
+const chunkForms: readonly ChunkForm[] = [
+    ["the callback form", async (query, handleBatch) => await query.chunk(2, handleBatch)],
+    [
+        "the for await form",
+        async (query, handleBatch) =>
+        {
+            for await (const batch of query.chunk(2))
+            {
+                handleBatch(batch);
+            }
+        },
+    ],
+];
+
 const boundDatabases: FakeOrmDatabase[] = [];
 const loggerRestorers: (() => void)[] = [];
 
-/** Four users and four posts, held in key order: posts 1 and 3 by ann, 2 and 4 by bob. */
-function bindStoredRows(options: FakeOrmDatabaseOptions = {}): FakeOrmDatabase
+const storedUsers: readonly DatabaseRow[] = [{ id: 1, name: "ann" }, { id: 2, name: "bob" }, { id: 3, name: "cat" }, { id: 4, name: "dan" }];
+
+/** `rows`, held in a fresh fake bound for one case. */
+function bindHeldRows(rows: Readonly<Record<string, readonly DatabaseRow[]>>, options: FakeOrmDatabaseOptions = {}): FakeOrmDatabase
 {
-    const database = FakeOrmDatabase.bind(options)
-        .hold("users", [{ id: 1, name: "ann" }, { id: 2, name: "bob" }, { id: 3, name: "cat" }, { id: 4, name: "dan" }])
-        .hold("posts", [
-            { id: 1, title: "one", author_id: 1 },
-            { id: 2, title: "two", author_id: 2 },
-            { id: 3, title: "three", author_id: 1 },
-            { id: 4, title: "four", author_id: 2 },
-        ]);
+    const database = FakeOrmDatabase.bind(options);
+
+    for (const [tableName, tableRows] of Object.entries(rows))
+    {
+        database.hold(tableName, tableRows);
+    }
 
     boundDatabases.push(database);
 
     return database;
+}
+
+/** Four users and four posts, held in key order: posts 1 and 3 by ann, 2 and 4 by bob. */
+function bindStoredRows(options: FakeOrmDatabaseOptions = {}): FakeOrmDatabase
+{
+    return bindHeldRows({
+        users: storedUsers,
+        posts: [
+            { id: 1, title: "one", author_id: 1 },
+            { id: 2, title: "two", author_id: 2 },
+            { id: 3, title: "three", author_id: 1 },
+            { id: 4, title: "four", author_id: 2 },
+        ],
+    }, options);
+}
+
+/**
+ * The same four users, and four posts whose last names an author no row
+ * holds — posts 1 and 3 by ann, 2 by bob, 4 by user 99 — so a walk in
+ * batches of two loads the first batch's authors and is refused at the
+ * second's, once it has tracked posts 3 and 4 and ann.
+ */
+function bindPostsWithADanglingAuthor(options: FakeOrmDatabaseOptions = {}): FakeOrmDatabase
+{
+    return bindHeldRows({
+        users: storedUsers,
+        posts: [
+            { id: 1, title: "one", author_id: 1 },
+            { id: 2, title: "two", author_id: 2 },
+            { id: 3, title: "three", author_id: 1 },
+            { id: 4, title: "four", author_id: 99 },
+        ],
+    }, options);
+}
+
+/**
+ * Four accounts in key order, the last holding an email
+ * `Account.reconstitute()` refuses, so a walk in batches of two builds
+ * the first batch and is refused at the second's, once it has built and
+ * tracked account 3.
+ */
+function bindAccountsWithARefusedEmail(): FakeOrmDatabase
+{
+    return bindHeldRows({
+        accounts: [
+            { id: 1, email: "first@example.test" },
+            { id: 2, email: "second@example.test" },
+            { id: 3, email: "third@example.test" },
+            { id: 4, email: "fourth.example.test" },
+        ],
+    });
+}
+
+/**
+ * Four wallets with a card each, held in key order, the third with no
+ * owner, so a walk in batches of two builds the first batch and is
+ * refused at the second's first wallet — once that wallet's card is
+ * built and tracked, and before the wallet itself is.
+ */
+function bindWalletsWithAnOwnerlessWallet(options: FakeOrmDatabaseOptions = {}): FakeOrmDatabase
+{
+    return bindHeldRows({
+        wallets: [{ id: 1, owner: "Ada" }, { id: 2, owner: "Grace" }, { id: 3, owner: "" }, { id: 4, owner: "Edsger" }],
+        wallet_cards: [
+            { id: 11, wallet_id: 1, label: "Visa" },
+            { id: 21, wallet_id: 2, label: "Amex" },
+            { id: 31, wallet_id: 3, label: "Maestro" },
+            { id: 41, wallet_id: 4, label: "Discover" },
+        ],
+    }, options);
 }
 
 function captureLogs(): CapturingTransport
@@ -89,6 +349,27 @@ async function statementsDuring(database: FakeOrmDatabase, work: () => Promise<u
     await work();
 
     return database.statements().length - statementsBefore;
+}
+
+/**
+ * The names of the rows the request still holds, of those `finds` asks
+ * for, each once and in order: a held row is answered from the identity
+ * map with no statement sent, where a row the request let go of is read
+ * afresh.
+ */
+async function rowsStillHeld(database: FakeOrmDatabase, finds: Readonly<Record<string, () => Promise<unknown>>>): Promise<readonly string[]>
+{
+    const heldRowNames: string[] = [];
+
+    for (const [rowName, find] of Object.entries(finds))
+    {
+        if (await statementsDuring(database, find) === 0)
+        {
+            heldRowNames.push(rowName);
+        }
+    }
+
+    return heldRowNames;
 }
 
 /**
@@ -324,6 +605,181 @@ describe("a chunk() walk", () => {
 
             expect(await statementsDuring(database, async () => { found = await repository.find(1); })).toBe(1);
             expect(found).not.toBe(firstUsers[0]);
+        });
+    });
+});
+
+describe("a chunk() batch whose loading throws", () => {
+    test.each(chunkForms)("%s lets go of a batch whose relation load is refused before the refusal ends the walk: its rows, and the related rows it loaded, are read afresh", async (_form, walk) => {
+        const database = bindPostsWithADanglingAuthor();
+        const postRepository = new PostRepository();
+        const userRepository = new UserRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const failure = await FailureCapture.rejection(
+                async () => await walk(postRepository.query().with(postRepository.relations.author), () => undefined),
+                RelationIntegrityError
+            );
+
+            expect([failure.relationName, failure.tableName, failure.relatedTableName]).toEqual(["author", "posts", "users"]);
+            expect(failure.message).toContain("whose foreign key points at no row of 'users'");
+            expect(await rowsStillHeld(database, {
+                "post 3": async () => await postRepository.find(3),
+                "post 4": async () => await postRepository.find(4),
+                "ann, post 3's author": async () => await userRepository.find(1),
+            })).toEqual([]);
+        });
+    });
+
+    test.each(chunkForms)("%s lets go of a batch whose relation's query fails: the rows it tracked before the query are read afresh", async (_form, walk) => {
+        const connectionLoss = new ConnectionLostError("the fake database", "lost while reading the authors");
+        const database = bindStoredRows().failNextStatementContaining('from "users"', connectionLoss);
+        const postRepository = new PostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const failure = await FailureCapture.rejection(
+                async () => await walk(postRepository.query().with(postRepository.relations.author), () => undefined),
+                ConnectionLostError
+            );
+
+            expect(failure.message).toContain("lost while reading the authors");
+            expect(await rowsStillHeld(database, {
+                "post 1": async () => await postRepository.find(1),
+                "post 2": async () => await postRepository.find(2),
+            })).toEqual([]);
+        });
+    });
+
+    test.each(chunkForms)("%s lets go of a batch whose toDomain() refuses a stored row: a root built before the refusal is read afresh", async (_form, walk) => {
+        const database = bindAccountsWithARefusedEmail();
+        const accountRepository = new AccountRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const failure = await FailureCapture.rejection(async () => await walk(accountRepository.query(), () => undefined), StoredRowRefusedError);
+
+            expect(failure.message).toBe("A stored account email holds no '@'.");
+            expect(await rowsStillHeld(database, { "account 3": async () => await accountRepository.find(3) })).toEqual([]);
+        });
+    });
+
+    test.each(chunkForms)("%s lets go of the parts a batch built for a root its toDomain() then refused, though they belong to no object the walk handed out", async (_form, walk) => {
+        const transport = captureLogs();
+        bindWalletsWithAnOwnerlessWallet({ orm: { trackedObjectWarningThreshold: 4 } });
+        const walletRepository = new WalletRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const failure = await FailureCapture.rejection(async () => await walk(walletRepository.query(), () => undefined), StoredRowRefusedError);
+
+            expect(failure.message).toBe("A stored wallet has no owner.");
+
+            // The failed batch tracked card 31 alone: its wallet was refused
+            // once the card was built. Let go of, the card leaves wallets 1
+            // and 2, each with its card, at the threshold, and wallet 4's
+            // card passes it.
+            await walletRepository.findOrFail(1);
+            await walletRepository.findOrFail(2);
+            expect(await trackingWarnings(transport)).toEqual([]);
+
+            await walletRepository.findOrFail(4);
+        });
+
+        expect(await trackingWarnings(transport)).toEqual([{ trackedObjectCount: 5, threshold: 4 }]);
+    });
+
+    test.each(chunkForms)("%s keeps tracking what the request held before the walk, though the batch whose loading threw reached it, and lets go of the rest of that batch", async (_form, walk) => {
+        const database = bindPostsWithADanglingAuthor();
+        const postRepository = new PostRepository();
+        const userRepository = new UserRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const heldPost = await postRepository.findOrFail(3);
+            const heldAuthor = await userRepository.findOrFail(1);
+
+            await FailureCapture.rejection(
+                async () => await walk(postRepository.query().with(postRepository.relations.author), () => undefined),
+                RelationIntegrityError
+            );
+
+            expect(await rowsStillHeld(database, {
+                "post 3": async () => expect(await postRepository.find(3)).toBe(heldPost),
+                "ann, post 3's author": async () => expect(await userRepository.find(1)).toBe(heldAuthor),
+                "post 4": async () => await postRepository.find(4),
+            })).toEqual(["post 3", "ann, post 3's author"]);
+        });
+    });
+
+    test.each(chunkForms)("%s leaves a batch whose loading threw out of the tracking warning's count for the rest of the request", async (_form, walk) => {
+        const transport = captureLogs();
+        bindPostsWithADanglingAuthor({ orm: { trackedObjectWarningThreshold: 4 } });
+        const postRepository = new PostRepository();
+        const userRepository = new UserRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            await FailureCapture.rejection(
+                async () => await walk(postRepository.query().with(postRepository.relations.author), () => undefined),
+                RelationIntegrityError
+            );
+
+            // The failed batch tracked posts 3 and 4 and ann. Once it is let
+            // go of, the request's own reads count from nothing: its four
+            // users stay at the threshold, and a fifth object passes it.
+            await userRepository.all();
+            expect(await trackingWarnings(transport)).toEqual([]);
+
+            await postRepository.find(1);
+        });
+
+        expect(await trackingWarnings(transport)).toEqual([{ trackedObjectCount: 5, threshold: 4 }]);
+    });
+
+    test.each(chunkForms)("%s rejects with the scope's own refusal when the scope ends while a batch's relation loads: letting go of the batch it tracked into the ended scope does not replace it", async (_form, walk) => {
+        const database = bindStoredRows();
+        const postRepository = new PostRepository();
+        const store = new RequestScopedInstanceStore();
+
+        // The first batch's posts are tracked, then the scope ends while
+        // their authors are read, so tracking the authors is refused.
+        database.whileAnsweringNextStatementContaining('from "users"', () =>
+        {
+            store.dispose({ outcome: "completed" });
+        });
+
+        const refusal = await runInTestRequestScope(
+            async () => await FailureCapture.rejection(
+                async () => await walk(postRepository.query().with(postRepository.relations.author), () => undefined),
+                UnitOfWorkUnavailableError
+            ),
+            { store: store }
+        );
+
+        expect([refusal.reason, refusal.operation]).toEqual(["scope-ended", "chunk()"]);
+    });
+
+    test.each(chunkForms)("%s keeps the batch the app's own code throws on: what the walk lets go of when it fails is a batch it could not load", async (_form, walk) => {
+        const database = bindStoredRows();
+        const userRepository = new UserRepository();
+        const handlingFailure = new Error("the batch's handling failed");
+        let firstUser: object | undefined;
+
+        await runInTestRequestScope(async () =>
+        {
+            const failure = await FailureCapture.rejection(async () => await walk(userRepository.query(), (batch) =>
+            {
+                firstUser = batch[0];
+
+                throw handlingFailure;
+            }));
+
+            expect(failure).toBe(handlingFailure);
+            expect(await rowsStillHeld(database, {
+                "ann, the batch's first user": async () => expect<object | null | undefined>(await userRepository.find(1)).toBe(firstUser),
+            })).toEqual(["ann, the batch's first user"]);
         });
     });
 });

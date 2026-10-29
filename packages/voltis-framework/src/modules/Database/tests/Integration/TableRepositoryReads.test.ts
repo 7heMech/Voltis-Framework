@@ -483,12 +483,14 @@ describe("a table's row and an aggregate over the same row are separate mappings
         expect(selectsFrom(database, "accounts")).toHaveLength(2);
     });
 
-    test.each<[string, (accountRows: AccountRowRepository, accountAggregates: AccountRepository, row: object, root: Account) => void]>([
-        ["the root staged through the table repository", (accountRows, _accountAggregates, _row, root) => accountRows.stage(root as never)],
-        ["the root removed through the table repository", (accountRows, _accountAggregates, _row, root) => accountRows.remove(root as never)],
-        ["the row staged through the aggregate repository", (_accountRows, accountAggregates, row) => accountAggregates.stage(row as Account)],
-        ["the row removed through the aggregate repository", (_accountRows, accountAggregates, row) => accountAggregates.remove(row as Account)],
-    ])("%s is refused with UntrackedRowError, since the request holds it through the other", async (_description, writeThroughTheOther) => {
+    // Each refusal names the object by its own mapping: the root as its
+    // class, the row as a row.
+    test.each<[string, (accountRows: AccountRowRepository, accountAggregates: AccountRepository, row: object, root: Account) => void, string | null]>([
+        ["the root staged through the table repository", (accountRows, _accountAggregates, _row, root) => accountRows.stage(root as never), "Account"],
+        ["the root removed through the table repository", (accountRows, _accountAggregates, _row, root) => accountRows.remove(root as never), "Account"],
+        ["the row staged through the aggregate repository", (_accountRows, accountAggregates, row) => accountAggregates.stage(row as Account), null],
+        ["the row removed through the aggregate repository", (_accountRows, accountAggregates, row) => accountAggregates.remove(row as Account), null],
+    ])("%s is refused with UntrackedRowError, since the request holds it through the other, named by its own mapping", async (_description, writeThroughTheOther, entityName) => {
         bindDatabase();
         const accountRows = new AccountRowRepository();
         const accountAggregates = new AccountRepository();
@@ -501,8 +503,32 @@ describe("a table's row and an aggregate over the same row are separate mappings
             return FailureCapture.thrown(() => writeThroughTheOther(accountRows, accountAggregates, row, root), UntrackedRowError);
         });
 
-        expect(refusal.reason).toBe("tracked-elsewhere");
-        expect(refusal.message).toContain("this request already holds the object through another repository or table");
+        expect([refusal.reason, refusal.tableName, refusal.entityName]).toEqual(["tracked-elsewhere", "accounts", entityName]);
+        expect(refusal.message).toContain(
+            `The unit of work cannot take ${entityName === null ? "a row of table 'accounts'" : "an entity of class 'Account' (table 'accounts')"} ` +
+            "through this repository: this request already holds the object through another repository of the same table"
+        );
+    });
+
+    test.each(["stage", "remove", "hardDelete"] as const)("Regression: a row the table repository's make() made, given to the aggregate repository's %s(), is refused as tracked-elsewhere at the call, before its mapping reads it, and nothing is staged", async (verb) => {
+        const database = bindDatabase();
+        const accountRows = new AccountRowRepository();
+        const accountAggregates = new AccountRepository();
+
+        const outcome = await runInTestRequestScope(async () =>
+        {
+            const madeRow = accountRows.make({ email: "made@example.test" });
+            const refusal = FailureCapture.thrown(() => accountAggregates[verb](madeRow as unknown as Account), UntrackedRowError);
+
+            await database.engine.commit();
+
+            return { refusal: refusal, statements: database.statements().length };
+        });
+
+        expect([outcome.refusal.reason, outcome.refusal.tableName, outcome.refusal.otherTableName, outcome.refusal.entityName])
+            .toEqual(["tracked-elsewhere", "accounts", null, null]);
+        expect(outcome.refusal.message).toContain("The unit of work cannot take a row of table 'accounts' through this repository");
+        expect(outcome.statements).toBe(0);
     });
 });
 
@@ -518,7 +544,7 @@ describe("refusals before a read hands out rows", () => {
 
         expect(refusal.message).toContain("The repository 'AuditLineRepository' cannot work as declared");
         expect(refusal.message).toContain("the table 'audit_lines' declares no primary key");
-        expect(refusal.message).toContain("Declare one with .primaryKey() on a column, or the table's primaryKey setting for a composite key.");
+        expect(refusal.message).toContain("Declare one with .primaryKey() on a column, or the table's primaryKey option for a composite key.");
         expect(database.statements()).toEqual([]);
     });
 
