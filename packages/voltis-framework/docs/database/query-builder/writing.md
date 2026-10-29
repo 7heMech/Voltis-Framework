@@ -44,6 +44,13 @@ How the rows become one statement:
   ```
 
 - **An insert with nothing to insert is refused.** `values([])` fails with `values() needs at least one row`, and a row naming no column (`values({})`) with `values() needs at least one column — an empty row has nothing to insert`. Running an insert that has neither `values()` nor a `columns(...).from(select)` source is refused at `execute()` and at `returning()` with `an insert needs values(...) or columns(...).from(select) before it can run`; inspecting one (`toSql()`) fails as it compiles, with `an insert needs at least one column`.
+- **One statement binds at most 65,535 parameters.** Each plain value a row sets binds one — a column the row leaves out is `default`, and an expression such as `now()` binds only what it holds — and the count is the whole statement's: an upsert arm's values and a WITH clause's statement count with the rows. A statement past the limit is refused with `QueryBuildError` as it compiles, before any SQL, so inspection refuses it as a terminal does ([Inspecting and explaining](./debugging.md#tosql)):
+
+  ```
+  The query cannot be built: the statement binds 70000 parameters, more than the 65535 one PostgreSQL statement can carry; split it into several statements of at most 65535 parameters each
+  ```
+
+  Insert such rows in several statements. A unit-of-work `commit()` splits its own INSERTs instead ([The unit of work — Write order](../orm/unit-of-work.md#write-order)).
 
 ### `columns(...).from(select)`
 

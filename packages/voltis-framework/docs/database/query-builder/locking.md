@@ -274,7 +274,7 @@ The server's own primary message is embedded verbatim and differs by cause — t
   The query cannot be built: a locking select cannot be streamed — the lock would be held for as long as the consumer iterates, and a locking statement is refused outside a transaction anyway; read the rows with get() inside the transaction
   ```
 
-- **A read-only transaction cannot lock.** Inside `transaction(…, { readOnly: true })` the **server** refuses a locking select as it refuses any write — a `QueryExecutionError` carrying SQLSTATE `25006` — because a row lock is a write to the server ([Transactions — Read-only transactions](../transactions.md#read-only-transactions-and-the-read-side)).
+- **A read-only transaction cannot lock.** Inside `transaction(…, { readOnly: true })` the **server** refuses a locking select as it refuses a write — a `QueryExecutionError` carrying SQLSTATE `25006` — because a row lock is a write to the server ([Transactions — Read-only transactions](../transactions.md#read-only-transactions-and-the-read-side)).
 - **A set operation cannot lock.** `lockFor*` is a select's clause; on `a.union(b)` and the other compounds it is refused at the call — lock a side before combining ([Composing queries — Set operations](./composing-queries.md#set-operations)).
 - **A raw `for update` is never sniffed.** Only a lock the builder declared is carried on the compiled statement. A `for update` written into SQL text — `db().select('select … for update')`, a tagged template's own text — runs exactly as written and gets no transaction check: outside a transaction the server releases it at statement end, and nothing protects the rows.
 

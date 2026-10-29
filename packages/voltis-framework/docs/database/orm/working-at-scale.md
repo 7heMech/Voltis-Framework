@@ -14,7 +14,7 @@ Inside a request scope, the unit of work holds:
 - **every object inserted by a commit,** from then on;
 - **every staged object,** in its staged writes, until a commit writes it, or `discard()` or `unstage()` drops it.
 
-The identity map lets go of an object before the scope ends when a `chunk()` walk releases its batch, when `clear()` drops the map, or when a commit deletes the object's row. A rollback that undoes the commit or upsert that started tracking an object lets go of it too, and so does a commit that inserts a row under a key the request already held another object for ([The unit of work — Applying the writes](./unit-of-work.md#applying-the-writes)). A builder read is never tracked, and neither are a repository query's `count()` and `exists()`, which hand out no objects. A repository read outside any request scope is untracked: nothing holds what it hands out.
+The identity map lets go of an object before the scope ends when a `chunk()` walk releases its batch, when `clear()` drops the map, or when a commit deletes the object's row. A rollback that undoes the commit or upsert that started tracking an object lets go of it too, and so does a commit that inserts a row under a key the request already held another object for ([The unit of work — Applying the writes](./unit-of-work.md#applying-the-writes)). So does the rollback of a transaction the object was first loaded through — the transaction's own rollback, not a savepoint scope's ([The unit of work — A transaction owns its work](./unit-of-work.md#a-transaction-owns-its-work)). A builder read is never tracked, and neither are a repository query's `count()` and `exists()`, which hand out no objects. A repository read outside any request scope is untracked: nothing holds what it hands out.
 
 ---
 
@@ -147,7 +147,7 @@ await this.posts.with(this.posts.relations.author).query().chunk(500, (batch) =>
 });
 ```
 
-An author who wrote posts in several batches is read again for each of them, as a new object each time, unless the request held that author before the walk. An [aggregate repository](./aggregate-repositories.md)'s walk loads each batch's parts and releases them the same way.
+An author who wrote posts in several batches is read again for each of them, as a new object each time, unless the request held that author before the walk, and a commit that would write the author's row through two of them is refused ([What a walk releases](#what-a-walk-releases)). An [aggregate repository](./aggregate-repositories.md)'s walk loads each batch's parts and releases them the same way.
 
 ---
 
@@ -158,20 +158,27 @@ Before the walk reads its next batch, the identity map lets go of the objects th
 What stays:
 
 - **An object the request held before the walk stays tracked,** though a batch reaches it again.
-- **A released object keeps its record.** One staged in its batch still commits, and one your code keeps, changes and stages after the walk commits as an UPDATE of its changes.
+- **A released object keeps its record.** One staged in its batch still commits, and one your code keeps, changes and stages after the walk commits as an UPDATE of its changes — though never in a commit that also writes its row through an object a later read handed back (below).
 - **Rows your callback, or your loop body, reads itself stay tracked.** The walk releases only what its own batches loaded; a `findOrFail()` inside the callback tracks its row until the request ends, like any other read.
 
 When each form lets go:
 
 - **The callback form releases a batch once its callback returns,** a `false` included. A callback that throws ends the walk and leaves its batch tracked.
 - **The async-iterable form releases a batch when the loop asks for the next one.** A walk stopped early — a `break`, a `return`, a throw from the loop body — leaves its last batch tracked.
+- **In both forms, a batch whose loading throws is let go of** before the error ends the walk: one whose relation load is refused or whose relation's query fails, or, on an aggregate repository, whose `toDomain()` or a part's mapping throws. Its rows, the rows its relations loaded and the parts built for it all go, and the walk rejects with that error, unchanged; an object the request held before the walk stays tracked.
 
 When each form begins its read:
 
 - **The callback form begins at the call,** before the first batch's SQL.
 - **The async-iterable form begins at its first pull,** in the code that pulls it. Pulled by work its request left running after it ended, it is refused with [`UnitOfWorkUnavailableError`](../errors.md#unitofworkunavailableerror) (`scope-ended`), as any read is.
 
-Once released, an object is out of the unit of work's sight. **The request-end report no longer sees it,** so a released object changed and never staged is not reported. And **a released row read again is a second object** for the same row: the one your code kept stays as it was. Keeping one object per row across releases is *Not yet implemented*.
+Once released, an object is out of the unit of work's sight. **The request-end report no longer sees it,** so a released object changed and never staged is not reported. And **a released row read again is a second object** for the same row: the one your code kept stays as it was. Each can be changed and staged, but a commit that would write the row through both is refused before any SQL with [`UntrackedRowError`](../errors.md#untrackedrowerror) (`row-written-twice`), nothing written and both still staged:
+
+```
+The unit of work cannot write a row of table 'posts': this commit already writes its row through another object, and a commit writes a row through one object only, since two objects' writes to one row can undo each other, or fail against the version one of them moved on. The request holds two objects for the row, as when it is read again after a chunk() walk released it or after clear(), or read through two repositories that each keep their own, such as a table repository and an aggregate repository. Nothing was written, and what was staged stays staged: change the row through one object, and unstage the other, or the aggregate that holds it.
+```
+
+Staged in two commits, each object sends its own UPDATE ([What to watch](#what-to-watch)). Keeping one object per row across releases is *Not yet implemented*.
 
 ---
 
@@ -233,8 +240,9 @@ There is no lazy loading: reading a property never sends SQL, so every statement
 | Read | What it sends |
 |---|---|
 | `find(key)`, `findOrFail(key)` of a row the request holds, as the view reads it — live, or retired through `withTrashed()` | No SELECT for the row; the relations it loads are still queried |
+| `find(key)`, `findOrFail(key)` of a key the finders do not look up — on an integer, uuid or text key, one the server cannot read as its column's type, or a cell that is not a string, a number, a bigint or a boolean | No SELECT: `find()` answers `null` and `findOrFail()` throws its not-found error ([Table repositories — How keys are matched](./table-repositories.md#how-keys-are-matched)) |
 | `find(key)`, `findOrFail(key)` | One SELECT |
-| `findMany(keys)` | One SELECT for all the keys, those of rows the request holds included; none for `findMany([])` |
+| `findMany(keys)` | One SELECT for every key it looks up, those of rows the request holds included; none for `findMany([])`, or when it looks up none of its keys. Over a composite key the SELECT binds a parameter per key column for each key, so more keys than 65,535 divided by the key's columns — 32,767 for two columns — are refused before any SQL with [`QueryBuildError`](../errors.md#querybuilderror): find them in several calls |
 | `all()`, a query's `get()`, `first()`, `firstOrFail()` | One SELECT, even when the request holds the rows, which come back as the held objects |
 | a query's `count()`, `exists()` | One SELECT, tracking nothing |
 | a query's `paginate()`, `paginateByOffset()` | One SELECT for the page, plus the query's `count()` for `paginateByOffset()` with `withTotal: true`, and the page's relation or part queries; the rows come back tracked ([Pagination](../query-builder/pagination.md)) |
@@ -252,9 +260,11 @@ Each read hands out whole rows — every column of the table — and inside a re
 A commit sends one statement per write, apart from the INSERTs and DELETEs it can combine:
 
 - **An UPDATE per changed object,** of the columns whose value differs, beside what the table's options manage. A staged object with nothing changed sends nothing.
-- **A multi-row INSERT** shared by a table's new rows that already hold their key — a key the application assigns, or the UUIDv7 `make()` fills for a `uuidPrimaryKey()` table — unless the repository declares `duplicateOf()` translations, which insert one row per statement so a violation names its row.
+- **Multi-row INSERTs** shared by a table's new rows that already hold their key — a key the application assigns, or the UUIDv7 `make()` fills for a one-column uuid key with a default, `uuidPrimaryKey()`'s among them — each taking at most as many rows as 65,535 divided by the columns the table declares, rounded down, since one statement binds at most 65,535 parameters. A repository that declares `duplicateOf()` translations inserts one row per statement instead, so a violation names its row.
 - **An INSERT per row** for a row whose key the database fills, such as `idPrimaryKey()`'s.
-- **One DELETE per table** for the objects the commit deletes.
+- **One DELETE per table** for the objects the commit deletes, its keys bound as one array — or, over a composite key, which binds a parameter per key column for each row, DELETEs each taking at most as many rows as 65,535 divided by the key's columns.
+
+A commit with more rows than one statement can carry is split for you: its INSERTs or DELETEs go as several statements, in the commit's own transaction or, inside a transaction of yours, in its flush, so they stand or fall together.
 
 So a mass change written through the unit of work costs a statement per row, and holds every row it changes. A change that applies one rule to many rows is one statement through the query builder:
 
@@ -311,9 +321,9 @@ Planned for repositories, and not in this release:
 - **A walk that commits once, at the end, holds every row it staged.** The staged writes keep each staged object until a commit writes it, released or not, and the tracking warning does not count them. Commit inside the walk, once per batch, as `TrimPostTitlesCommand` does.
 - **A walk inside one transaction holds every row it commits.** Each commit inside a transaction keeps what it wrote until the transaction ends, so a rollback can put it back, and the tracking warning does not count it. Run a walk meant to stay flat outside a transaction, committing once per batch.
 - **Your callback's own reads are not released.** A read inside the callback or the loop body tracks its rows until the request ends. Load what each batch needs through the walk's own view — `with()` on a table repository — so it is released with the batch.
-- **A released row read again is a second object.** Two objects of one row can each be changed and staged, and one commit then sends an UPDATE for each. On a table with the `versionColumn` option, as `posts` has, both carry the version they were loaded with, so the second UPDATE finds the version already moved on and the commit fails with [`StaleEntityError`](../errors.md#staleentityerror), neither change written. On another table each UPDATE is written, and the later one's values win where the two overlap. Change a row through one object: commit each batch's changes before the walk moves on, and do not keep objects from a released batch to edit beside a fresh read.
-- **A walk that ends early keeps a batch.** A throwing callback, or a `for await` loop left by `break`, `return` or a throw, leaves its last batch tracked until the request ends.
-- **Related rows shared across batches are read again.** An author whose posts span ten batches is loaded ten times, as ten objects, unless the request held the author before the walk.
+- **A released row read again is a second object.** Two objects of one row can each be changed and staged, but a commit that would write the row through both — two UPDATEs, a retirement or a DELETE beside an UPDATE, or a write of a part through each — is refused before any SQL with [`UntrackedRowError`](../errors.md#untrackedrowerror) (`row-written-twice`), on every table, nothing written and both still staged: unstage one to commit the other. Written in two commits, each object sends its own UPDATE: the later commit's changed columns win where the two overlap, and on a table with the `versionColumn` option, as `posts` has, an UPDATE from an object read before the other's commit moved the version on fails with [`StaleEntityError`](../errors.md#staleentityerror). Change a row through one object: commit each batch's changes before the walk moves on, and do not keep objects from a released batch to edit beside a fresh read.
+- **A walk your code ends early keeps a batch.** A throwing callback, or a `for await` loop left by a `break`, a `return` or a throw from its body, leaves its last batch tracked until the request ends. A walk ended by a batch that fails to load keeps no batch.
+- **Related rows shared across batches are read again.** An author whose posts span ten batches is loaded ten times, as ten objects, unless the request held the author before the walk, and two of those objects written in one commit are refused before any SQL (`row-written-twice`).
 - **A held row still costs a query to most reads.** Only `find()` and `findOrFail()` answer from the identity map, for a row held as their view reads it; `findMany()`, `all()` and a query's finishers send their SELECT every time.
 - **A `hasMany()` loads every related row.** There is no per-parent limit (*Not yet implemented*); narrow the relation, or read through a read model ([Relations](./relations.md)).
 

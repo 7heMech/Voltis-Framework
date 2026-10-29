@@ -202,6 +202,8 @@ on conflict ("email") do update set "name" = excluded."name"
 returning "users"."id" as "c0", "users"."email" as "c1"
 ```
 
+The rows and the arm are one statement, so their parameters count together against the 65,535 one statement can bind, and a statement past that is refused as it compiles ([Writing — insert](./writing.md#insert)).
+
 Under a `do nothing` arm the skipped row is absent from the result: `first()` is `null`, `get()` omits it, and `value()` over a skipped single row throws [`EmptyResultError`](../errors.md#emptyresulterror), exactly as a select's `value()` does over no rows.
 
 ---
@@ -247,6 +249,8 @@ when not matched then insert ("email", "name", "plan") values ("incoming"."email
 when not matched by source then delete
 returning "users"."email" as "c0", merge_action() as "c1"
 ```
+
+Every cell of a typed values list is a bound parameter, so a long list counts against the 65,535 one statement can bind, together with the arms' values; a merge past that is refused as it compiles ([Writing — insert](./writing.md#insert)).
 
 The rules of the arms:
 

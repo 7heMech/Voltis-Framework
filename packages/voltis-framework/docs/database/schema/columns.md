@@ -167,13 +167,13 @@ export const accounts = table('accounts', {
 - **`asNumber()`** is the **guarded** decode. A cell passes when its text is a run of ASCII digits, with an optional leading minus sign, that parses to a safe integer — between `Number.MIN_SAFE_INTEGER` and `Number.MAX_SAFE_INTEGER`. Anything else fails the read loud: a value past the safe range, a fraction, exponential notation, surrounding whitespace. A SQL `NULL` is a value under every decode and passes through as `null`.
 - **`asBigInt()`** is the **exact** decode: integral text of any magnitude becomes a `bigint`; a fraction or non-integral text is refused the same way.
 
-The refusal is `UnrepresentableNumericValueError`, naming the declared decode and echoing the offending result text (capped at 64 characters — it is a value the server formatted, never a bound parameter):
+The refusal is `UnrepresentableNumericValueError`, naming the declared decode and echoing the offending result text, capped at 64 characters — the cell as the server formatted it, which, in a row a write returns, can be the very value the write bound:
 
 ```
 A numeric result value cannot be represented as the declared 'number' decode: received '9007199254740993'. Read the cell undecoded to receive its exact text form, or constrain the data or the expression to the representable domain.
 ```
 
-Bending the value to the nearest representable one is exactly the corruption the guarded decode exists to prevent, so the read fails instead: the query rejects and the connection survives. Inside a `stream()` the same refusal ends the stream — [Streaming › Failures](../query-builder/streaming.md#failures) describes what a failed stream releases.
+Bending the value to the nearest representable one is exactly the corruption the guarded decode exists to prevent, so the read fails instead: the query rejects and the connection survives. Inside a `stream()` the same refusal ends the stream — [Streaming › Failures](../query-builder/streaming.md#failures) describes what a failed stream releases. In the row a unit-of-work commit's INSERT returns, the refusal fails the commit. An INSERT the commit ran on its own has stood by then, so the commit fails with [`CommitIntegrityError`](../errors.md#commitintegrityerror) (`rolledBack: false`), carrying this error as its `cause`, the row stored and the commit's staged writes cleared; an INSERT inside a transaction rolls back, its writes still staged, and this error propagates as itself ([The unit of work — Lost connections and answers that do not match](../orm/unit-of-work.md#lost-connections-and-answers-that-do-not-match)). A key that may pass `Number.MAX_SAFE_INTEGER` is read with `asBigInt()`, or undecoded.
 
 `numeric(precision)` takes a precision from 1 to 1000 and `numeric(precision, scale)` a scale from -1000 to 1000, each a whole number; anything else is refused at declaration:
 

@@ -90,8 +90,8 @@ Each rule exposes its own placeholders via a `placeholders()` method. Common one
 
 | Token            | Where it appears                                                |
 |------------------|-----------------------------------------------------------------|
-| `:min`           | Length / value minimums.                                        |
-| `:max`           | Length / value maximums.                                        |
+| `:min`           | Length / value minimums, and the low end of `integer()`'s safe range, `-9007199254740991`, filled whichever of its checks fails. |
+| `:max`           | Length / value maximums, and the high end of `integer()`'s safe range, `9007199254740991`, filled whichever of its checks fails. |
 | `:size`          | Exact size/length checks.                                       |
 | `:reference`     | Comparison rules — renders as a ref's path, a `Date`'s ISO string, a `RegExp`'s source-and-flags, the `JSON.stringify` form of a plain object or array (truncated at ~80 chars with `…`), or `String(value)` for primitives. Cyclic / `BigInt`-containing values fall back to `[object]`. |
 | `:divisor`       | `multipleOf` rule.                                              |

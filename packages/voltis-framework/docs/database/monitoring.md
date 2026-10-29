@@ -129,7 +129,7 @@ An afterCommit hook (position 1) on 'primary' failed — the commit stood; remai
 An afterCommit callback (position 1) failed after a commit() that had nothing to write; remaining callbacks continue (afterCommitHookFailure: "log").
 ```
 
-**Failures undoing in-memory state, at error** — when a transaction or a savepoint scope rolls back, the unit of work undoes what it changed in memory inside it — what its commits applied, what its work staged — and when a transaction's COMMIT is sent it settles what was staged there. A step of either that throws is logged at error — "A rollback listener on 'primary' failed while undoing in-memory state …" or "A commit listener on 'primary' failed while settling in-memory state …" — with `connection`, `rolledBackScope` (`"the transaction"`, or `"savepoint '<name>'"` for a savepoint scope) and `error` for a rollback step, and `connection`, `outcome` (`"committed"`, or `"commit-lost"` when the connection was lost after the COMMIT was sent) and `error` for a commit step; the remaining steps still run, and the message warns that the objects that step covered may no longer match the database.
+**Failures undoing in-memory state, at error** — when a transaction or a savepoint scope rolls back, the unit of work undoes what it changed in memory inside it — what its commits applied, what its work staged — and, at the transaction's own rollback, lets go of the objects first loaded inside it; and when a transaction's COMMIT is sent it settles what was staged there. A step of either that throws is logged at error — "A rollback listener on 'primary' failed while undoing in-memory state …" or "A commit listener on 'primary' failed while settling in-memory state …" — with `connection`, `rolledBackScope` (`"the transaction"`, or `"savepoint '<name>'"` for a savepoint scope) and `error` for a rollback step, and `connection`, `outcome` (`"committed"`, or `"commit-lost"` when the connection was lost after the COMMIT was sent) and `error` for a commit step; the remaining steps still run, and the message warns that the objects that step covered may no longer match the database.
 
 ---
 
@@ -160,6 +160,12 @@ The unit of work in this request scope tracks 10001 objects, more than its warni
 ```
 The transaction on 'primary' committed with 1 staged write that no commit() inside it took, so it was never written and is dropped. Call commit() inside transactional() before its work returns.
 The transaction on 'primary' committed with 1 after-commit callback queued inside it that no commit() inside it took, so it never ran and is dropped. Call commit() after queuing a callback, or pass it as transactional()'s afterCommit option.
+```
+
+Inside a transaction opened with `readOnly: true`, no `commit()` could have taken the writes — a commit with writes is refused there ([Transactions — Read-only transactions](./transactions.md#read-only-transactions-and-the-read-side)) — so the dropped writes' line names another remedy:
+
+```
+The transaction on 'primary' committed with 1 staged write that no commit() inside it took, so it was never written and is dropped. The transaction was read-only, and refuses a commit with writes: stage and commit the write after it ends, or in a read-write transaction.
 ```
 
 **A commit that lost its connection** — when a `commit()` running in a transaction of its own loses its connection once every statement has run, and its COMMIT may have been sent, whether its writes stand is unknown. The unit of work then clears the commit's staged writes, tracks the objects whose INSERTs answered as stored, and drops the commit's callbacks, and warns, with `connection`, `stagedWriteCount`, `trackedInsertCount` and `droppedCallbackCount`:

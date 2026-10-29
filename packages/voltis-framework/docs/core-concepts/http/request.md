@@ -404,6 +404,7 @@ Without this guard, a permissive `v.number()` with no `.min()` would silently ac
 // " 5 "   -> 5      (surrounding whitespace is tolerated; only trimmed-empty is rejected)
 // "5abc"  -> stays "5abc" -> ValidationException (strict Number(), not parseInt — no truncation)
 // "1e3"   -> 1000   (Number() semantics)
+// "9007199254740993" -> 9007199254740992 (Number() rounds past 2^53; .integer() refuses it)
 // "abc"   -> stays "abc"  -> ValidationException
 ```
 

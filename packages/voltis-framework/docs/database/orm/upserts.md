@@ -185,7 +185,7 @@ const same = await this.posts.firstOrCreate(
 
 A row the request did not hold is tracked from then on.
 
-Inside a transaction on the table's connection, the change is undone with the transaction: a rollback that undoes the upsert puts the held object back as it was, its unsaved edit included, or stops tracking a row the request did not hold before the upsert, whether the upsert inserted it or found it.
+Inside a transaction on the table's connection, the change is undone with the transaction: a rollback that undoes the upsert puts the held object back as it was, its unsaved edit included, or stops tracking a row the request did not hold before the upsert, whether the upsert inserted it or found it. When the whole transaction rolls back, a held object the transaction first loaded then leaves the identity map too, as every object it first loaded does, so a later read of the row builds a new object ([The unit of work — A transaction owns its work](./unit-of-work.md#a-transaction-owns-its-work)).
 
 ### Times and versions
 
@@ -267,7 +267,7 @@ The conflict target is the match's key only, so the INSERT can still break anoth
 ## Related
 
 - [Table repositories](./table-repositories.md) — the finders, `make()` and the staging verbs, and `duplicateOf()`, which also translates an upsert's violations.
-- [Upserts and merge](../query-builder/upserts-and-merge.md) — the builder's INSERT … ON CONFLICT and MERGE, for an upsert of your own shape or many rows in one statement.
+- [Upserts and merge](../query-builder/upserts-and-merge.md) — the builder's INSERT … ON CONFLICT and MERGE, for an upsert of your own shape or many rows in one statement, up to the 65,535 parameters one statement can bind.
 - [The unit of work](./unit-of-work.md) — the staged writes an upsert stands apart from, and the identity map it refreshes.
 - [Soft deletes](./soft-deletes.md) — retired rows, `restore()` and the trashed views.
 - [Transactions](../transactions.md) — the transaction an upsert joins, and savepoints for one that may fail.

@@ -256,7 +256,7 @@ A relation the declarations cannot support — no foreign key to follow, several
 
 **Retired rows.** When the related table has the [`softDeletes` option](./declaring-tables.md#declaring-a-table), every kind of relation leaves its retired rows out, in loads and filters alike, unless the handle asks for them with `withTrashed()`. A `belongsTo()` whose key holds a retired row loads `null`, which is why a `belongsTo()` to such a table is typed `| null`; a pivot's retired rows link nothing.
 
-**Rows the key points at.** A `belongsTo()` whose key points at no row at all — not even a retired one — is refused with [`RelationIntegrityError`](../errors.md#relationintegrityerror) unless the relation is narrowed. Since nothing on the framework's side enforces a reference, the database's own constraint is what keeps such a key from being stored.
+**Rows the key points at.** A `belongsTo()` whose key points at no row at all — not even a retired one — is refused with [`RelationIntegrityError`](../errors.md#relationintegrityerror) unless the relation is narrowed. The key is read as the load reads it: off the rows the load starts from — a read's own rows, or those handed to `load()` — as they hold it, an unsaved edit included, and off every related row the load reads, those a nested relation starts from included, as the database stores it. Since nothing on the framework's side enforces a reference, the database's own constraint is what keeps a dangling key from being stored; an unsaved edit to a starting row's key that names no row is refused the same way, and its fix is the edit.
 
 Loading, narrowing, named loads, filters and what each load costs are on [Relations](../orm/relations.md).
 

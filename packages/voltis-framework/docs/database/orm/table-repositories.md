@@ -93,15 +93,21 @@ const every = await this.posts.all();                // → every live post, in 
 |---|---|
 | `find(key)` | The row with that key, or `null` when no row the repository reads has it |
 | `findOrFail(key, options?)` | The row with that key, or the not-found error ([Not found](#not-found)) |
-| `findMany(keys)` | The rows with any of these keys, in primary-key order, one per row: a key given twice collapses, and a key no row has is skipped. `findMany([])` sends nothing and returns `[]` |
+| `findMany(keys)` | The rows with any of these keys, in primary-key order, one per row: a key given twice collapses, and a key no row has, or one the finders do not look up ([How keys are matched](#how-keys-are-matched)), is skipped. `findMany([])` sends nothing and returns `[]` |
 | `all()` | Every row the repository reads, in primary-key order |
 
 On a table with the `softDeletes` option, as `posts` has, each of them leaves retired rows out; `withTrashed()` and `onlyTrashed()` give a view that reads them ([Soft deletes](./soft-deletes.md)).
 
-`findMany()` sends one SELECT for all the keys it can send, ordered by the key: one array bind for a one-column key, and an OR of the key matches for a composite one.
+`findMany()` sends one SELECT for all the keys it looks up, ordered by the key: one array bind for a one-column key, and an OR of the key matches for a composite one.
 
 ```sql
 select "posts"."id" as "c0", … "posts"."deleted_at" as "c8" from "posts" where "posts"."id" = any($1) and "posts"."deleted_at" is null order by "posts"."id" asc
+```
+
+A composite key's OR binds a parameter for each key column of each key, and one statement carries at most 65,535 parameters, so a `findMany()` over a composite key that looks up more keys than 65,535 ÷ the key's columns — 32,767 is the most for two — is refused with [`QueryBuildError`](../errors.md#querybuilderror) before any SQL. Find such keys in several calls:
+
+```
+The query cannot be built: the statement binds 65536 parameters, more than the 65535 one PostgreSQL statement can carry; split it into several statements of at most 65535 parameters each
 ```
 
 Every row comes back typed `MutableRow<typeof posts>`: the table's row with every column writable, so the object you read is the object you change and stage. The query builder's own rows stay readonly. A row a repository hands out is its request's own, usable only in that request ([Where state lives](./where-state-lives.md)).
@@ -119,14 +125,16 @@ const again = await this.posts.findOrFail(42);       // no SQL: the request hold
 // again === first, and again.title is 'Draft title'
 ```
 
+The identity map holds the object until the request scope ends, unless something lets it go sooner, such as [`clear()`](./unit-of-work.md#discard-and-clear), a `chunk()` walk's release of its batch, or the rollback of the transaction that first loaded it — a savepoint scope's rollback lets none go ([Working at scale — What a request holds](./working-at-scale.md#what-a-request-holds)). A read of the row after that builds a new object.
+
 What each read sends while the request holds a row:
 
 - **`find()` and `findOrFail()` answer from the identity map, with no SQL for the row** — on a table with the `softDeletes` option, when the held row is one the view reads: a view that leaves retired rows out sends its SELECT for a held retired row, and so does `onlyTrashed()` for a held live one. The row may have been read by any table repository over the table, or loaded by a relation. Relations the read asks for are still queried, and loaded onto the held object.
-- **`all()` and the query finishers still send their SELECT, and so does `findMany()` when it has a key the server can read,** and hand back the object the request already holds for each row it holds.
-- **No finder or query refreshes a held object.** Its columns keep the values it was loaded with, and any changes the request made; a read that loads relations replaces only the relation properties it loads. To read a row afresh, drop what the request holds with [`clear()`](./unit-of-work.md#discard-and-clear), read the row again, and use the object that read hands back: `clear()` is refused while writes are staged, and an object kept from before it still commits from the record it was loaded with. An upsert is the exception: it brings the held object up to date with the row it stored ([Upserts](./upserts.md)).
+- **`all()` and the query finishers still send their SELECT, and so does `findMany()` when it has a key the finders look up,** and hand back the object the request already holds for each row it holds.
+- **No finder or query refreshes a held object.** Its columns keep the values it was loaded with, and any changes the request made; a read that loads relations replaces only the relation properties it loads. To read a row afresh, drop what the request holds with [`clear()`](./unit-of-work.md#discard-and-clear), read the row again, and use the object that read hands back: `clear()` is refused while writes are staged, and an object kept from before it still commits from the record it was loaded with — though never in one commit with the object the new read hands back, since a commit that would write one row through two objects is refused before any SQL with [`UntrackedRowError`](../errors.md#untrackedrowerror) (`row-written-twice`). An upsert is the exception: it brings the held object up to date with the row it stored ([Upserts](./upserts.md)).
 - **Two reads of one row in flight at once** — under `Promise.all`, say — both miss the identity map and send two queries, and both hand back one object.
 
-A row a repository hands out and a root an [aggregate repository](./aggregate-repositories.md) maps from the same table are separate objects: each repository hands back its own for the row, and staging one through the other's repository is refused with [`UntrackedRowError`](../errors.md#untrackedrowerror) (`tracked-elsewhere`).
+A row a repository hands out and a root an [aggregate repository](./aggregate-repositories.md) maps from the same table are separate objects: each repository hands back its own for the row. Staging one through the other's repository is refused with [`UntrackedRowError`](../errors.md#untrackedrowerror) (`tracked-elsewhere`), and so is `persisted()` of the root through the table repository, since an entity is no row; a commit that would write the row through both objects is refused before any SQL, with `UntrackedRowError` (`row-written-twice`).
 
 ### Reads outside a request
 
@@ -146,7 +154,7 @@ A finder takes the key as its column is typed:
   const link = await this.postTags.find({ postId: 42, tagId: 7 });
   ```
 
-  A key declared through the table's `primaryKey` option is typed exactly as one flagged with `.primaryKey()` on its columns, and `RepositoryKey` reads the same key from an `alias()` of the table.
+  A key declared through the table's `primaryKey` option is typed exactly as one flagged with `.primaryKey()` on its columns, and `RepositoryKey` reads the same key from an `alias()` of the table. A hand-written `TableReference<…>` annotation drops that option's mark, so on such a type a finder takes a key in either form — a string, number or bigint cell of one of the table's columns, or an object of its cells — and checks the form against the key when it runs ([Declaring tables — The table's type marks](../schema/declaring-tables.md#the-tables-type-marks)).
 
 A key argument of the wrong shape is refused with [`QueryBuildError`](../errors.md#querybuilderror) before any SQL, naming the key columns and never a value. A one-column key given `null`, `undefined` or a plain object:
 
@@ -160,13 +168,15 @@ A composite key given anything but an object naming every key column, each holdi
 The query cannot be built: find() takes an object naming every key column of 'post_tags' and nothing else: 'postId', 'tagId'
 ```
 
+For a one-column key, an array, a `Date` or any other object that is not a plain object is no key of the wrong shape: it is taken as the key's cell, and judged as every cell is ([How keys are matched](#how-keys-are-matched)).
+
 ### How keys are matched
 
-- **The identity map keys a row by its key's string form.** At run time `find(1)` and `find("1")` find the same held row, and a plain `bigint()` key, read as a string, meets the same key given as a number or a bigint with no query.
-- **A key the server cannot read as its column's type is one no row holds.** Before any SQL, a finder judges each key cell given as a string, a number or a bigint by the server's own input rules for the column's type: on an integer key (`smallint`, `integer` or `bigint`, `serial()` and `bigserial()` included), a fraction, `NaN`, `"abc"` or a number outside the type's range; on a `uuid` key, a malformed uuid; on a `text`, `varchar` or `citext` key, text holding a NUL or a lone surrogate. A composite key with any such cell is one no row holds too, whatever its other cells. Such a key is not found, and is never sent, since the server would refuse the statement, and inside a transaction a refused statement fails the whole transaction: `find()` returns `null` and `findOrFail()` throws its not-found error, with no query, and `findMany()` leaves it out of its one query, sending none when no key it was given is readable. On a key column of any other type, a string, number or bigint key is sent as given, and the server decides.
-- **A key the server reads is sent as written, never rewritten.** On an integer key typed as a string — a plain `bigint()` — `"01"`, `"+1"` and `" 1"` all find row 1; each costs one query, since none is the string form the identity map holds, and hands back the object the request holds for row 1. A `text` or `varchar` key matches as the server compares it, exactly, so `"01"` and `"1"` are two keys, while a `citext` key matches without regard to case.
+- **The identity map keys a row by its key's string form.** At run time `find(1)` and `find("1")` find the same held row, and a plain `bigint()` key, read as a string, meets the same key given as a number or a bigint with no query. Only a key the finders look up gets that far: an array holding `"1"` never reaches the identity map, and does not find a held row 1.
+- **A key the finders do not look up is one no row holds.** Before any SQL, a finder judges each key cell against its column's type, on an integer key (`smallint`, `integer` or `bigint`, `serial()` and `bigserial()` included), a `uuid` key, or a `text`, `varchar` or `citext` key. It does not look up a cell the server's own input rules for the type would refuse — on an integer key, a fraction, `NaN`, `"abc"` or a number outside the type's range; on a `uuid` key, a malformed uuid; on a text key, text holding a NUL or a lone surrogate — since the server would refuse the statement, and inside a transaction a refused statement fails the whole transaction. Nor does it look up a cell that is not a string, a number, a bigint or a boolean, whatever its string form: an array, such as `context.request.query.get('id')` reads from `?id[]=1&id[]=2`, a `Date`, bytes, or any other object. A composite key with any such cell is one no row holds too, whatever its other cells. Such a key is not found, and is never sent: `find()` returns `null` and `findOrFail()` throws its not-found error, with no query, and `findMany()` leaves it out of its one query, sending none when no key it was given is left. On a key column of any other type, a string, number or bigint key is sent as given, and the server decides.
+- **A key a finder looks up is sent as written, never rewritten.** On an integer key typed as a string — a plain `bigint()` — `"01"`, `"+1"` and `" 1"` all find row 1; each costs one query, since none is the string form the identity map holds, and hands back the object the request holds for row 1. A `text` or `varchar` key matches as the server compares it, exactly, so `"01"` and `"1"` are two keys, while a `citext` key matches without regard to case.
 
-A route parameter arrives as a string, so read it to the key's type before it reaches a finder — `context.request.paramAs('id', v.number().integer().positive())`, as the controllers on this page do.
+A route parameter arrives as a string, so read it to the key's type before it reaches a finder — `context.request.paramAs('id', v.number().integer().positive())`, as the controllers on this page do. `integer()` takes only a safe integer, at most `Number.MAX_SAFE_INTEGER` either side of zero, so an id a number cannot hold exactly is refused there, with a 422, rather than rounded to a neighbour on its way to the finder.
 
 ---
 
@@ -182,7 +192,7 @@ A route parameter arrives as a string, so read it to the key's type before it re
 No row of table 'posts' matched — statement: select "posts"."id" as "c0", … "posts"."deleted_at" as "c8" from "posts" where "posts"."id" = $1 and "posts"."deleted_at" is null limit $2. Use find() for lookups that may legitimately match nothing, or pass notFound to findOrFail() to throw an error of your own.
 ```
 
-A repository's own error for its key lookups comes from overriding `notFoundError()`. It receives the key as the call gave it, typed with `RepositoryKey`, and the lookup's statement text, which the default names:
+A repository's own error for its key lookups comes from overriding `notFoundError()`. It receives the key as the call gave it, typed with `RepositoryKey`, and the lookup's statement text, which the default names. The type is the call's, not a check of the value: a key the finders do not look up reaches the override too, and code the compiler does not check can pass any value, an array or a `Date` among them, so an override does not rely on the key holding its declared type. On a table type that shows no key ([Keys](#keys)), `RepositoryKey` admits a cell or an object, so an override that reads a key cell narrows it first (`typeof key === 'object'`):
 
 ```typescript
 // Illustrative — PostRepository with its own not-found error; PostNotFoundException is an AppException of the Blog module, taking the post's id
@@ -332,7 +342,8 @@ What `make()` does with the values:
 
 - **It stores a copy of each value, at every depth.** A document, an array, bytes, a `Date`, a `Map` or a `Set` the caller keeps, or changes later, are not the row's. A value assigned to the row later, inside its request, is stored the same way. A row or an entity the ORM handed out keeps its identity instead — one of another request is refused with `RequestOwnedObjectError` — and an instance of any other class, such as a `voltis/datetime` value or a value object, is kept as it is, since the framework treats those as immutable.
 - **It types the row as the values given,** writable. Every column the database fills — `posts`' identity key, its version, its times — is absent from the type until the commit inserts the row, and a key the table does not write, such as a generated column or a property the table does not declare, is a compile error.
-- **It fills a UUIDv7 key** when the table's primary key is one `uuid` column with a default, as `uuidPrimaryKey()` declares it, and the values leave it out: the row has its key before it is committed. The key is a UUIDv7 whatever default the column declares. A key given is kept, and no key is made for an identity key, a `serial()` key, a uuid key with no default, or a composite key. Over `uuidPrimaryKey()` the row's type includes the filled key, as a `string`.
+- **It fills a UUIDv7 key** when the table's primary key is one `uuid` column with a default — flagged with `.primaryKey()`, as `uuidPrimaryKey()` declares it, or named by the table's `primaryKey` option — and the values leave it out: the row has its key before it is committed. The key is a UUIDv7 whatever default the column declares. A key given is kept, and no key is made for an identity key, a `serial()` key, a uuid key with no default, or a composite key, its uuid columns with defaults included, which the database fills on INSERT. The row's type includes the filled key, as a `string`, wherever the table's type shows its key: `typeof` the table always does, while a hand-written `TableReference<…>` annotation drops the `primaryKey` option's mark, so that type leaves out a key the option names, though the row holds it ([Declaring tables — The table's type marks](../schema/declaring-tables.md#the-tables-type-marks)).
+- **It belongs to the table it was made for.** Staging it through a repository of another table — a table repository or an aggregate repository — is refused at the call, before any SQL, with [`UntrackedRowError`](../errors.md#untrackedrowerror) (`other-table`), naming both tables, and so are `persisted()`, `versionOf()` and `expectVersion()` of it through one, before its commit and after. An aggregate repository of its own table refuses to stage it with `tracked-elsewhere`, since it is a row, not that repository's root. Any table repository over its own table may stage it, one over an `alias()` of the table included; a table of the same name in another schema is another table.
 
 After the commit that inserts it, the row holds every column as the server stored it: the key and the defaults the database filled, and the cells it sent, in the server's form — a `jsonb` cell is a freshly parsed copy, and an uppercase uuid key comes back lowercased. A column changed on the row while the commit ran keeps the change, for the next commit. After a commit's UPDATE, the row takes the values the commit wrote itself: the stamped update time, the soft-delete column, the next version.
 
@@ -340,15 +351,21 @@ Outside any request scope, `make()` hands back a plain row that belongs to no re
 
 ### `persisted()`
 
-`persisted(row)` hands back the same row typed as the full stored row, `MutableRow<typeof posts>`, once the unit of work holds a record of it: a row of its table that a repository loaded in this request, or a `make()` row after the commit that inserted it. That is how the `store` action above reads the new `id`. It sends nothing and reads no column of the row; it asks the unit of work's record of the object.
+`persisted(row)` hands back the same row typed as the full stored row, `MutableRow<typeof posts>`, once the unit of work holds a record of it as a row of the repository's table: one a repository of the table, or a relation load, read in this request, or a `make()` row after the commit that inserted it. That is how the `store` action above reads the new `id`. It sends nothing and reads no column of the row; it asks the unit of work's record of the object.
 
-It refuses a row it holds no record of with [`RowNotPersistedError`](../errors.md#rownotpersistederror), a `make()` row before its commit among them:
+An object the unit of work places elsewhere is refused first, with [`UntrackedRowError`](../errors.md#untrackedrowerror): an object of another table — loaded, staged or committed through a repository of it, deleted from it by a commit of this request, or made for it with `make()` — as `other-table`, naming both tables; an aggregate root of this table as `tracked-elsewhere`, since an entity is no row; and a value read off an object the ORM handed out, such as a jsonb document, as `value-of-another-object`. A `users` row given to `PostRepository`'s `persisted()`:
+
+```
+The unit of work cannot take a row of table 'users' through a repository of table 'posts': an object is written, handed back by persisted(), or given relations by load(), only through a repository of the table it belongs to — the one this request loaded it from, or staged or made it for.
+```
+
+Any other object it holds no record of is refused with [`RowNotPersistedError`](../errors.md#rownotpersistederror), such as a `make()` row of this table before its commit, or a row read with the query builder or outside any request scope:
 
 ```
 persisted() was called on a row of table 'posts' that the unit of work holds no record of, so its stored columns are not known: a row made with make() before the commit that inserts it, or one read with the query builder or outside any request scope. Call commit() first, then persisted(row).
 ```
 
-A row a commit of this request deleted is refused with `UntrackedRowError` (`deleted-by-commit`), and another request's row with [`RequestOwnedObjectError`](../errors.md#requestownedobjecterror), as every call that takes an object refuses it.
+A row a commit of this request deleted from this table is refused with `UntrackedRowError` (`deleted-by-commit`), and another request's row, before any of these, with [`RequestOwnedObjectError`](../errors.md#requestownedobjecterror), as every call that takes an object refuses it.
 
 ---
 
@@ -370,6 +387,8 @@ A row's cells read and change as plain values, with these rules for the ones tha
   this.users.stage(user);
   await this.commit();
   ```
+
+  A new row's documents and arrays are replaced, once the commit that inserts it stands, by the ones its INSERT returned — a document's dates as ISO text — so one read off the row before that commit is no longer the row's: read it off the row again ([The unit of work — Applying the writes](./unit-of-work.md#applying-the-writes)).
 
 - **A value assigned to a row is stored as a copy.** Changing the object you assigned afterwards does not change the row. A row or an entity assigned keeps its identity, and one of another request is refused at the assignment with `RequestOwnedObjectError`:
 
@@ -421,7 +440,7 @@ What a commit then does — its transaction shapes, its write order, its refusal
 
 ### What the staging verbs refuse
 
-The unit of work tracks only the objects its request owns, so `stage()`, `remove()`, `hardDelete()` and `restore()` take only a row a repository handed out in this request, or one `make()` made in it. Each refusal comes at the call, before any SQL, and nothing of the object enters the unit of work:
+The unit of work tracks only the objects its request owns, each where it belongs, so `stage()`, `remove()`, `hardDelete()` and `restore()` take only a row of the repository's table that a repository or a relation load handed out in this request, or one `make()` made for the table in it. Each refusal comes at the call, before any SQL, and nothing of the object enters the unit of work:
 
 - **A plain object is refused** with [`UntrackedRowError`](../errors.md#untrackedrowerror) (`not-request-owned`): an object literal, a copy, a row read with the query builder or outside any request scope. A new row comes from `make()`:
 
@@ -429,10 +448,13 @@ The unit of work tracks only the objects its request owns, so `stage()`, `remove
   The unit of work cannot track a row of table 'posts': it is a plain object, which no repository handed out in this request — a literal, a copy, a row read with the query builder or outside any request scope, an entity built outside any request, or a domain object that does not extend Entity — and the unit of work tracks only objects that belong to their request. Make a new row with make(), find a stored one through its repository, or build the entity, extending Entity, inside the request.
   ```
 
+- **A value read off an object the ORM handed out is refused** with `UntrackedRowError` (`value-of-another-object`) — a jsonb document or a list cell of a row, even one whose keys match the table's columns: it belongs to the object it was read off, and is written with it. To store its values as a new row, pass them to `make()`.
 - **Another request's object is refused** with its own [`RequestOwnedObjectError`](../errors.md#requestownedobjecterror), tracked or not, and so is one whose request has ended. An object another unit of work of the same request tracks — a command called in-process, or its caller — is refused with [`CrossRequestEntityError`](../errors.md#crossrequestentityerror).
 - **A new row carrying a key only the database could have given it is refused** with `UntrackedRowError` (`carries-generated-key`), on a table whose key the database always generates, as `idPrimaryKey()`'s identity is: such a row was not loaded by this request, so its key cannot be inserted.
-- **A row this request holds for another table, or as the root an aggregate repository maps from the same table, is refused** with `UntrackedRowError` (`tracked-elsewhere`). Any table repository over the row's own table may stage it.
-- **`unstage()` refuses less.** It refuses another request's object with `RequestOwnedObjectError` and one another unit of work of this request tracks with `CrossRequestEntityError`; any other object that is not staged, a plain one included, it leaves alone.
+- **An object of another table is refused** with `UntrackedRowError` (`other-table`), naming the table asked for (`tableName`) and the object's own (`otherTableName`), as [`persisted()`](#persisted) shows: one this request loaded, staged or committed through a repository of that table, one a commit of this request deleted from it, or a `make()` row made for it. Any table repository over a row's own table may stage it.
+- **An object held as another mapping of the same table is refused** with `UntrackedRowError` (`tracked-elsewhere`): a root an aggregate repository maps from the table, staged through a table repository, and the reverse — a row, a `make()` row among them, given to an aggregate repository of its table.
+- **`unstage()` refuses less.** It refuses another request's object with `RequestOwnedObjectError` and one another unit of work of this request tracks with `CrossRequestEntityError`; any other object that is not staged, a plain one included, it leaves alone. It checks no table: through any repository, it takes a staged object out of the next commit.
+- **Work a transaction started and did not await is refused** once that transaction has begun to settle, when it hands `stage()`, `remove()`, `hardDelete()` or `restore()` an object of the transaction's connection, or unstages a staged one: [`TransactionSettledError`](../errors.md#transactionsettlederror) (`work: "unit-of-work change"`), since a commit would then write the change outside the transaction. Await everything a transaction's work starts ([The unit of work — Work a settled transaction left running](./unit-of-work.md#work-a-settled-transaction-left-running)).
 - **Outside any request scope** the staging verbs are refused with [`UnitOfWorkUnavailableError`](../errors.md#unitofworkunavailableerror) (`no-scope`), and after their scope has ended with `scope-ended`.
 
 ---
@@ -466,7 +488,7 @@ How a translation is declared and matched:
   ```
 
 - **A violation is matched by the name the table declares for the key** ([Constraints and indexes — Names](../schema/constraints-and-indexes.md#names)). The database reports which constraint or index broke by its name, so a key named differently in the database is not translated, and the `UniqueViolationError` propagates unchanged.
-- **A table with translations inserts one row per statement,** so a violation names the object that caused it. Without translations, new rows that already hold their keys — a uuid key the application gives, say — may share one INSERT.
+- **A table with translations inserts one row per statement,** so a violation names the object that caused it. Without translations, new rows that already hold their keys — a uuid key the application gives, say — may share multi-row INSERTs, each taking as many rows as the 65,535 parameters one statement can carry hold at one per column the table declares ([The unit of work — Write order](./unit-of-work.md#write-order)).
 
 `duplicateOf()` serves both tiers. An aggregate repository annotates the translator with its root, and may translate the primary key — here, an order placed twice under one application-assigned id:
 
@@ -496,6 +518,31 @@ public latestWithAuthors()
     return this.with(this.relations.author).query().latest();
 }
 ```
+
+A condition several finders share is written once, as a scope: a method from a query to a query, applied with `pipe()`, or with `when()`, `unless()`, `whenPresent()` or `whenAbsent()` when it depends on a value. Type it with `RepositoryQuery`'s two-argument form, which leaves open whether the query loads relations, and make it generic over the rows, so it fits a plain query, a `with()` view's query and a query after `with()` alike:
+
+```typescript
+// Illustrative — more PostRepository members, whose relations field declares author and comments as on Relations
+import type { MutableRow, RepositoryQuery } from 'voltis/database';
+
+/** The posts one author wrote: a scope for any query over posts. */
+public static writtenBy<Row extends MutableRow<typeof posts>>(query: RepositoryQuery<typeof posts, Row>, authorId: number): RepositoryQuery<typeof posts, Row>
+{
+    return query.where(posts.authorId.eq(authorId));
+}
+
+public latestWithAuthorsBy(authorId: number | null)
+{
+    return this.with(this.relations.author).query().whenPresent(authorId, PostRepository.writtenBy).latest();
+}
+
+public async withCommentsBy(authorId: number)
+{
+    return await this.query().pipe((query) => PostRepository.writtenBy(query, authorId)).with(this.relations.comments).get();
+}
+```
+
+The query a scope hands back keeps the relation loading of the query it was applied to, so after one a table repository's query still takes `with()`, `whereHas()` and `whereDoesntHave()`, and an aggregate repository's still does not. A scope typed for the table's plain rows, `RepositoryQuery<typeof posts, MutableRow<typeof posts>>`, fits `query()` before any `with()` only: a `with()` view's query, and a query after `with()`, hand out rows that also carry their relations, and the compiler refuses the scope there.
 
 For a read that should not be tracked, or a write that runs at once rather than at the next commit, a repository reaches the query builder on its table's connection:
 
@@ -536,7 +583,12 @@ A repository's declarations are checked once, at its first use, before any SQL, 
 
 What the checks refuse:
 
-- **A table that declares no primary key.** A repository finds, tracks and writes rows by their key.
+- **A table that declares no primary key.** A repository finds, tracks and writes rows by their key. For a `PageViewRepository` over a `page_views` table that declares none:
+
+  ```
+  The repository 'PageViewRepository' cannot work as declared: the table 'page_views' declares no primary key, and a repository finds, tracks and writes rows by their key. Declare one with .primaryKey() on a column, or the table's primaryKey option for a composite key.
+  ```
+
 - **A `duplicateOf()` that covers no declared unique key exactly, names another table's column, or translates a key twice** ([Duplicate keys](#duplicate-keys--duplicateof)).
 
 One check runs on every read instead: a stored row with no value in a declared primary-key column is refused, by finders, queries, relation loads and upserts alike, inside a request scope or outside one, since the table in the database does not have the key its declaration names:
@@ -581,7 +633,7 @@ The example app's `DatabaseDemo` module (`apps/example-app/modules/DatabaseDemo/
 
 ## What to watch
 
-- **A builder write leaves the request's objects as they were.** A write through `this.writeConnection`, `this.connection` or any builder runs at once, outside the unit of work: the identity map keeps each held object with its loaded values, and a later read of the row hands that object back unrefreshed. On a table with the `versionColumn` option the builder's UPDATE moves the version on, unless it calls `withoutVersioning()`, so a later save of the held object is refused with [`StaleEntityError`](../errors.md#staleentityerror). Make a change through the repository and a commit, or, with nothing staged, call [`clear()`](./unit-of-work.md#discard-and-clear) and read the row again, saving only the object that read hands back: one kept from before `clear()` still commits from the record it was loaded with, its version included.
+- **A builder write leaves the request's objects as they were.** A write through `this.writeConnection`, `this.connection` or any builder runs at once, outside the unit of work: the identity map keeps each held object with its loaded values, and a later read of the row hands that object back unrefreshed. On a table with the `versionColumn` option the builder's UPDATE moves the version on, unless it calls `withoutVersioning()`, so a later save of the held object is refused with [`StaleEntityError`](../errors.md#staleentityerror). Make a change through the repository and a commit, or, with nothing staged, call [`clear()`](./unit-of-work.md#discard-and-clear) and read the row again, saving only the object that read hands back: one kept from before `clear()` still commits from the record it was loaded with, its version included, and a commit that would write the row through it and through the new object is refused before any SQL with `UntrackedRowError` (`row-written-twice`).
 - **A locked read does not refresh a held object.** When the request already holds the row, `lockForUpdate()` locks it and hands back the held object with the values it had. Take the lock in the first read of the row, or rely on the `versionColumn` option when the held values may be stale.
 - **A key spelled another way costs a query.** On an integer key typed as a string — a plain `bigint()` — `find("01")` misses the identity map that holds row 1 and sends a SELECT, though it hands back the held object. Read keys to their type at the boundary, as `paramAs()` does.
 - **Each read of a bytes cell is a new copy.** `attachment.payload === attachment.payload` is `false`, and a method that changes an array — `fill()` and `set()` among them — still compiles on the `Readonly<Uint8Array>`, but changes only that copy, so the commit sees no change. Assign a new array instead.

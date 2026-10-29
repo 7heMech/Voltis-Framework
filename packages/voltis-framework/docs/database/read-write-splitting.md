@@ -110,7 +110,7 @@ The ORM routes through the same rules, on the connection its table is declared o
 
 - **A table repository's reads are read-natured.** Unpinned, they go to the read side unless a transaction claims them or sticky sends them to the write side; `this.posts.read` and `this.posts.write` pin a repository the way `db().read` pins a connection.
 - **An aggregate repository reads from the write side by default**, since it loads aggregates to change them; `.read` pins it to the read side when lag is acceptable.
-- **A `commit()` is write-natured.** Outside a transaction, its statements run on the write side and flag sticky, like any builder write; inside one, they run in that transaction, as every statement does.
+- **A `commit()` is write-natured.** Outside a transaction, its statements run on the write side and flag sticky, like any builder write; inside a read-write one, they run in that transaction, as every statement does. Inside a read-only one — as every transaction on the read side is — a commit with writes is refused before any SQL with [`CommitInReadOnlyTransactionError`](./errors.md#commitinreadonlytransactionerror), so no commit's writes are sent to a replica ([Transactions — Read-only transactions](./transactions.md#read-only-transactions-and-the-read-side)).
 
 See [Table repositories](./orm/table-repositories.md) and [Aggregate repositories](./orm/aggregate-repositories.md).
 

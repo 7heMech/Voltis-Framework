@@ -106,12 +106,13 @@ A filled `size` or `page` outside its domain is the ordinary `ValidationExceptio
 
 | Request | `errors` |
 |---|---|
-| `?size=0`, `?size=101` (ceiling `100`), `?size=1e21` | `{ "size": ["Must be between 1 and 100."] }` |
+| `?size=0`, `?size=101` (ceiling `100`) | `{ "size": ["Must be between 1 and 100."] }` |
+| `?size=1e21` | `{ "size": ["Must be an integer between -9007199254740991 and 9007199254740991.", "Must be between 1 and 100."] }` |
 | `?size=1.5` | `{ "size": ["Must be an integer."] }` |
 | `?size=abc`, `?size=NaN` | `{ "size": ["The size field must be a number."] }` |
 | `?page=0`, `?page=-1` | `{ "page": ["Must be between 1 and 450359962737049."] }` — the ceiling at a size of `20` |
 
-Rules accumulate: `?size=Infinity` earns both `Must be an integer.` and the range message. A renamed parameter is humanised in its message — `?pageSize=abc` reads `The page size field must be a number.`
+Rules accumulate: `?size=Infinity` earns both `Must be an integer.` and the range message, and `?size=1e21`, an integer past the safe range, earns both the safe-range message and the range message, as `?page=1e21` does on `page` ([Rules — `NumberField`](../validation/rules.md#numberfield)). A renamed parameter is humanised in its message — `?pageSize=abc` reads `The page size field must be a number.`
 
 Both cursors at once is a `422` too, keyed on the `before` parameter:
 

@@ -69,7 +69,7 @@ What stays plain, usable anywhere:
 - **An object made outside any request**: a row or an entity read through a repository outside any request scope, which is untracked, an entity built in a domain unit test or in a module's `boot()`, and a row `make()` hands back once its request scope has ended.
 - **A row literal you write by hand,** and a row the query builder returns: the builder tracks nothing.
 
-A plain object cannot be staged: the unit of work tracks only its request's objects, so staging one is refused with [`UntrackedRowError`](../errors.md#untrackedrowerror) (`not-request-owned`). A new row comes from `make()`, a stored one from its repository, and an entity is built inside the request that writes it.
+A plain object cannot be staged: the unit of work tracks only its request's objects, so staging one is refused with [`UntrackedRowError`](../errors.md#untrackedrowerror) (`not-request-owned`). A new row comes from `make()`, a stored one from its repository, and an entity is built inside the request that writes it. Nor is a value read off an object the ORM handed out ever a row of its own, owned though it is ([below](#what-an-object-hands-out)).
 
 ### What a request is
 
@@ -86,11 +86,13 @@ What is read off an object the ORM handed out is owned by the same request, or i
 
 | Read off the object | Hands out |
 |---|---|
-| A plain object or an array — a `jsonb` document, a list cell, a relation's rows, an entity's array | The object's own, owned by the request at any depth: it edits in place in its request, and refuses every other, as its owner does. A spread of the row hands on the same owned value. |
+| A plain object or an array — a `jsonb` document, a list cell, a relation's rows, an entity's array | The object's own, owned by the request at any depth: it edits in place in its request, and refuses every other, as its owner does. A spread of the row hands on the same owned value. It is never a row of its own: staging it, `persisted()` of it and `load()` onto it are refused with `UntrackedRowError` (`value-of-another-object`). |
 | A `Map` or a `Set` an entity holds | The entity's own collection, owned by the request: every method is checked on every call, so a method or an iterator taken from it is refused elsewhere too. |
 | A `Date` | A real `Date`, the same one at every read in the request, whose setters write through to the object's own date there and are refused elsewhere. |
 | A bytes cell (`Uint8Array`) | A copy at every read, so bytes change by assignment ([Table repositories](./table-repositories.md)). |
 | A value object, a datetime primitive, any other class instance | Itself. |
+
+A new row's documents and arrays are replaced, once the commit that inserts it stands, by the ones its INSERT returned — a document's dates as ISO text — so a document or a date read off the row before then is no longer the row's ([The unit of work — Applying the writes](./unit-of-work.md#applying-the-writes)).
 
 An entity's own methods and accessors check the entity they run on, so a method borrowed from its class's prototype and called on another request's entity is refused as a read through the entity is. The details for the classes you write are on [The domain model](../../core-concepts/domain-model.md).
 
@@ -286,7 +288,7 @@ const title = await container.runInScope(async (store) =>
 });
 ```
 
-A database transaction is another matter. A transaction is carried by the async context, not by the scope, so work started inside `transactional()` or `db().transaction()` runs in that transaction, and its `commit()` writes into it when it is a read-write transaction and the writes are for its connection. A commit for another connection inside it is refused with [`CommitSpansConnectionsError`](../errors.md#commitspansconnectionserror) (`ambient-transaction`), before any SQL. The after-commit callbacks that commit takes then run at that transaction's COMMIT, after the work's scope has ended, so a callback reads values it copied while the work ran, never the work's objects.
+A database transaction is another matter. A transaction is carried by the async context, not by the scope, so work started inside `transactional()` or `db().transaction()` runs in that transaction, and its `commit()` writes into it when it is a read-write transaction and the writes are for its connection. A commit for another connection inside it is refused with [`CommitSpansConnectionsError`](../errors.md#commitspansconnectionserror) (`ambient-transaction`), and one with writes inside a read-only transaction on their connection with [`CommitInReadOnlyTransactionError`](../errors.md#commitinreadonlytransactionerror), both before any SQL. The after-commit callbacks a commit there takes then run at that transaction's COMMIT, after the work's scope has ended, so a callback reads values it copied while the work ran, never the work's objects. A `runInScope()` call the transaction's work did not await, still running once the transaction has begun to settle, can no longer change its unit of work through the transaction: a staging, an `afterCommit()` or a commit there is refused with `TransactionSettledError` ([The unit of work — Work a settled transaction left running](./unit-of-work.md#work-a-settled-transaction-left-running)).
 
 ### Opening a scope by hand
 
@@ -303,7 +305,7 @@ A command called in-process with `app().callCommand(...)` runs in a scope of its
 | Its instance store, so its request-scoped services are its own | Every object the ORM hands out, both ways: the command reads its caller's objects, and the caller reads the command's, after the command has returned too, until the request ends |
 | Its unit of work: it stages and commits only what it tracks | The sticky read-your-writes flags |
 | Its scope's end, with its own outcome and its own request-end report, when it returns | The refusal of a commit while a manual transaction is open on its connection, in the committing scope or a scope it was called from: a handle its caller holds open refuses the command's commit ([`ManualTransactionOpenError`](../errors.md#manualtransactionopenerror)) |
-| A manual transaction handle or pooled stream it leaves open, rolled back or closed when its own scope ends | An ambient transaction: called inside a read-write one, the command's commit writes into it when the writes are for its connection, as [above](#called-from-inside-a-request) |
+| A manual transaction handle or pooled stream it leaves open, rolled back or closed when its own scope ends | An ambient transaction: called inside a read-write one, the command's commit writes into it when the writes are for its connection, and inside a read-only one a commit with writes is refused before any SQL, as [above](#called-from-inside-a-request) |
 
 Staging stays per unit of work. The command may read its caller's objects, but staging one the caller's unit of work tracks — an object it loaded, or one a commit of its stored — or removing, restoring, unstaging, versioning or loading relations onto it, is refused with [`CrossRequestEntityError`](../errors.md#crossrequestentityerror), and so is the caller doing the same with the command's:
 
@@ -326,7 +328,7 @@ A command that declares `runsInRequestScope = false` runs with no scope at all, 
 
 ## Memory
 
-- **A request holds every object it loads until its scope ends.** The identity map keeps one object per row, so a request that reads many rows — a long command, an import — holds them all. `clear()` lets the identity map go between batches, and `chunk()` lets go of each batch before it reads the next ([Working at scale — What a walk releases](./working-at-scale.md#what-a-walk-releases)). Past `database.orm.trackedObjectWarningThreshold` tracked objects in one scope — 10,000 unless set, `null` to turn it off — that scope logs one warning.
+- **A request holds every object it loads until its scope ends.** The identity map keeps one object per row, so a request that reads many rows — a long command, an import — holds them all. `clear()` lets the identity map go between batches, `chunk()` lets go of each batch before it reads the next ([Working at scale — What a walk releases](./working-at-scale.md#what-a-walk-releases)), and a transaction's rollback lets go of the objects first loaded through it, so a retried attempt reads them afresh ([The unit of work — A transaction owns its work](./unit-of-work.md#a-transaction-owns-its-work)). Past `database.orm.trackedObjectWarningThreshold` tracked objects in one scope — 10,000 unless set, `null` to turn it off — that scope logs one warning.
 - **Nothing process-wide grows with requests.** The engine's record of an object is kept against the object in a weak map, so it goes when the object does, and the unit of work's own state is dropped when its scope ends.
 - **An object kept past its request still holds its values in memory,** though nothing can read them. A cache of such objects is dead weight as well as a refusal waiting to happen: hold copies or values.
 

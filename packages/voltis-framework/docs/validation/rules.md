@@ -260,13 +260,15 @@ Every comparison method accepts `number | FieldReference<number>`.
 
 | Method              | Default message                 |
 |---------------------|---------------------------------|
-| `.integer()`        | `Must be an integer.`           |
+| `.integer()`        | `Must be an integer.`, or `Must be an integer between :min and :max.` for an integer past the safe range |
 | `.finite()`         | `Must be a finite number.`      |
 | `.positive()`       | `Must be a positive number.`    |
 | `.negative()`       | `Must be a negative number.`    |
 | `.multipleOf(d)`    | `Must be a multiple of :divisor.` |
 
 `Infinity` and `-Infinity` pass the basic type check; reject them with `.finite()` if your domain forbids them. `.positive()` rejects zero; use `.greaterThanOrEqual(0)` for non-negative.
+
+`.integer()` takes a safe integer, from `-9007199254740991` to `9007199254740991` (`Number.MIN_SAFE_INTEGER` to `Number.MAX_SAFE_INTEGER`): `2 ** 53 - 1` passes and `2 ** 53` fails, on either sign. A fraction or an infinity fails with `Must be an integer.`, and an integer past that range — `2 ** 53`, `1e21`, or `9007199254740993`, which arrives as the number `9007199254740992` — with `Must be an integer between -9007199254740991 and 9007199254740991.` Past the range a number has already lost integer precision, so an id read from a request could name another row than the one the client sent. One custom message replaces both, whether a `messages()` entry for `<field>.integer` or `.integer().message(...)`, and its `:min` and `:max` are filled for either failure.
 
 #### `.multipleOf(d)` — IEEE 754 decimal support
 

@@ -165,7 +165,7 @@ post.author.name;  // typed: the author is loaded
 post.comments;     // a compile error: comments were not asked for
 ```
 
-Naming a nested handle loads the relations on the way to it: `with(relations.comments.author)` loads each post's comments, then each comment's author. A relation named more than once in one load, directly or on the way to one nested under it, loads once with everything named under it.
+Naming a nested handle loads the relations on the way to it: `with(relations.comments.author)` loads each post's comments, then each comment's author. A relation named more than once in one load, directly or on the way to one nested under it, loads once with everything named under it, so long as every mention is a handle of the same repository object's `relations`. A different relation under the same name in the same place, such as another repository object's, is refused ([One set of rows per relation per load](#one-set-of-rows-per-relation-per-load)).
 
 `with()` checks its handles, merges them with the repository's `defaultWith` and works out their foreign keys at the call, so a load that cannot run is refused before any SQL, whether or not the read finds rows.
 
@@ -183,7 +183,7 @@ withTags[0]?.tags; // the same row objects as latest, now typed with their tags
 
 `load()` loads only the relations it names, never the repository's `defaultWith`. A row handed to it twice is loaded once. It also loads onto a plain row, such as one read with the query builder: the row stays untracked, and the related rows it gets are tracked like any other.
 
-It refuses, before any SQL and attaching nothing, a row it may not change: another request's row, tracked or not, a row whose request has ended, and a row a request holds handed to code no request runs, each with that row's own [`RequestOwnedObjectError`](../errors.md#requestownedobjecterror); and a row another unit of work of the same request holds — a caller's row, inside a command called in-process — with [`CrossRequestEntityError`](../errors.md#crossrequestentityerror). [Where state lives](./where-state-lives.md) covers which objects belong to which request.
+It refuses, before any SQL and attaching nothing, a row it may not change: another request's row, tracked or not, a row whose request has ended, and a row a request holds handed to code no request runs, each with that row's own [`RequestOwnedObjectError`](../errors.md#requestownedobjecterror); a row another unit of work of the same request holds — a caller's row, inside a command called in-process — with [`CrossRequestEntityError`](../errors.md#crossrequestentityerror); and, with [`UntrackedRowError`](../errors.md#untrackedrowerror), an object this request places elsewhere — a row of another table, even one whose columns this table's rows share (`other-table`), or a root an aggregate repository maps from this table (`tracked-elsewhere`) — and a value read off an object the ORM handed out, such as a jsonb document (`value-of-another-object`). [Where state lives](./where-state-lives.md) covers which objects belong to which request.
 
 ### `query().with()`
 
@@ -204,6 +204,8 @@ return await this.query()
 ```
 The query cannot be built: with() takes relation handles from a repository's relations, such as relations.author, and was handed a value of type string
 ```
+
+A handle from another repository object loads that object's relation, under its name. In one place of a load — among the relations it names at its top, or among those under one relation — it may not share that name with a different relation, such as this repository's own or one its `defaultWith` loads there: that is refused with `QueryBuildError` before any SQL ([One set of rows per relation per load](#one-set-of-rows-per-relation-per-load)).
 
 ---
 
@@ -230,7 +232,7 @@ import type { PostRepository } from '@modules/Blog/Infrastructure/Persistence/Po
 export type PostForShow = Awaited<ReturnType<PostRepository['findForShow']>>;
 ```
 
-A resource typed to that shape turns a forgotten load into a compile error at the response, as the Blog's `PostResource` does with the post and its author ([Resources](../../core-concepts/http/resources.md)). The `HandleLoads` and `WithRelations` types from `voltis/database` spell the same shape without a method: `WithRelations<MutableRow<typeof posts>, HandleLoads<[PostRepository['relations']['author']]>>` is a post with its author loaded. `RelationHandleFrom<Alias>` is the type of any handle starting from the table aliased `Alias`, for a method of your own that takes handles.
+A resource typed to that shape turns a forgotten load into a compile error at the response, as the Blog's `PostResource` does with the post and its author ([Resources](../../core-concepts/http/resources.md)). The `HandleLoads` and `WithRelations` types from `voltis/database` spell the same shape without a method: `WithRelations<MutableRow<typeof posts>, HandleLoads<[PostRepository['relations']['author']]>>` is a post with its author loaded. `RelationHandleFrom<Alias>` is the type of any handle starting from the table aliased `Alias`, for a method of your own that takes handles. A handle a caller passes loads the relation of the repository object it came from, and each instance of a repository class declares its own relations, so in the place of a load where the receiving object's own handle, or one of its defaults, has the same name, it is refused ([One set of rows per relation per load](#one-set-of-rows-per-relation-per-load)).
 
 ---
 
@@ -254,7 +256,8 @@ What a load does with the rows it gets:
 - **A `hasMany()` and a `belongsToMany()` list their rows in the related table's primary-key order.** Another order is *Not yet implemented*.
 - **Keys are matched by their string form,** so a foreign key read as a string — a plain `bigint()` column — meets the related key read as a number, and the other way round.
 - **Every load runs its queries again and replaces the property,** on a row that already carries it too: a narrowed load replaces a full one, and a full load a narrowed one.
-- **A load finds the related rows in the database.** A new row staged and not yet committed is not among them, so code that writes and then shows what it wrote reloads after its `commit()`.
+- **A load finds the related rows in the database,** and places each by the keys the database stores for it. A new row staged and not yet committed is not among them, so code that writes and then shows what it wrote reloads after its `commit()`.
+- **The rows a load starts from are read as they hold them.** A read's own rows, and those handed to `load()`, ask for their related rows by the keys they hold, unsaved edits included: after an unsaved `comment.postId = 2`, a load of the comment's `post` loads post 2.
 - **A loaded relation is the row's own enumerable property.** It serialises with the row, an accessor the row inherits under the same name never runs, and the commit ignores it: only the table's columns are written.
 - **There is no lazy loading.** Reading a relation's property sends no SQL: a relation no load has filled is absent from the row, and one the read did not ask for is absent from its type.
 
@@ -263,7 +266,7 @@ What a load does with the rows it gets:
 Inside a request scope, related rows are tracked as rows of their own table, through the request's [unit of work](./unit-of-work.md):
 
 - **A row reached by two paths is one object.** A post's author and its comments' author, when they are the same user, are the same object.
-- **A row the request already holds is the one attached:** the same object the request already has, not a second copy.
+- **A row the request already holds is the one attached:** the same object the request already has, with its unsaved edits, not a second copy. It is placed by the keys the database stores for it, and the relations nested under it ask with those keys too, so an unsaved edit to a key the load matches it by — its foreign key, its primary key, or a unique column a foreign key references — moves it nowhere in the load. An edited foreign key or unique column takes effect once a commit writes it and a later load reads it; a changed primary key is never written ([`ImmutableColumnChangedError`](../errors.md#immutablecolumnchangederror)).
 - **A row read again keeps the relations earlier loads gave it.** A read hands back the object the request holds, so a `findOrFail()` with no `with()` still carries the comments an earlier `with()` loaded onto that post — at run time, though not in its type — and they serialise with it.
 - **A related row is changed and staged through its own table's repository.** A comment loaded through `relations.comments` is staged with a `CommentRepository`'s `stage()`, like a comment that repository read itself. One changed and never staged is reported at request end like any other object changed and never staged ([The unit of work](./unit-of-work.md)).
 - **A relation load never applies the related repository's own `defaultWith`.**
@@ -311,6 +314,14 @@ The query cannot be built: with() asks for the relation 'comments' with two diff
 
 Narrow once and reuse the handle, as `with(recentComments, recentComments.author)` does above.
 
+For the same reason, a load holds one relation under each name in each of its places: among the relations it names at its top, and among those under each relation. Two different relations under one name in one place are refused with `QueryBuildError` before any SQL — at `with()`, a query's `with()` and `load()` — naming the call and the relation's path. The handles of one repository object's relations merge, while the relations of two repository objects are two relations, even when declared alike: two repositories over `posts` that each declare `author: belongsTo(users, posts.authorId)`, or two instances of one repository class, since each declares its own. A `with()` given `this.posts.relations.author` and the `author` handle of another repository over `posts`:
+
+```
+The query cannot be built: with() asks for two different relations named 'author', from the relations of two repository objects, and the property they fill holds one set of rows. Pass the handles of one repository object's relations under that name (each instance of a repository class declares its own), or declare the other relation under a name of its own.
+```
+
+The relation is compared before its narrowing, so a narrowed or `withTrashed()` handle of another object's relation meets this refusal, not the narrowing one. The types do not catch it: both handles start from the repository's table.
+
 ---
 
 ## `defaultWith` — relations every read loads
@@ -322,13 +333,19 @@ A repository can list relations to load on every read, in a `public readonly def
 public readonly defaultWith = [this.relations.author];
 ```
 
-- **It loads on every read:** a finder, `all()`, a query, and a row the request already holds. A `with()` adds to it, and a default named again in `with()` loads once. The upserts, `firstOrCreate()` and `updateOrCreate()`, load no relation onto the row they hand back, on a `with()` view too: `load()` onto it the handles it needs.
+- **It loads on every read:** a finder, `all()`, a query, and a row the request already holds. A `with()` adds to it, and a default named again in `with()`, through the repository object's own handle, loads once. The upserts, `firstOrCreate()` and `updateOrCreate()`, load no relation onto the row they hand back, on a `with()` view too: `load()` onto it the handles it needs.
 - **It is typed only on rows read through a `with()` view.** `this.comments.findOrFail(id)` loads the author, but its type does not show it; `this.comments.with(this.comments.relations.post).findOrFail(id)` shows both, and a `with()` with no handles shows the defaults alone. The type is read from the repository's own class, so the defaults show wherever that class is the static type, its own methods included, and not where the repository is held as `TableRepository<typeof comments>` or another type without the field. Only a `public` field is typed: a `protected` `defaultWith` still loads, but is never typed.
 - **`load()` never loads it,** but checks against it: the rows it loads onto may already hold the default.
 - **A handle that asks for a default relation differently** — narrowed, or with `withTrashed()` — is refused by `with()` and by `load()` with `QueryBuildError`, before any SQL:
 
   ```
   The query cannot be built: with() asks for the relation 'author' narrowed differently from the repository's defaultWith, which every load includes, and its property holds one set of rows. Load it as defaultWith does, or take it out of defaultWith.
+  ```
+
+- **Another repository object's relation under a default's name is refused the same way,** by `with()`, a query's `with()` and `load()` — another instance of the same repository class included, since each declares its own relations:
+
+  ```
+  The query cannot be built: with() asks for a relation named 'author' that is not the one the repository's defaultWith loads under that name, which every load includes, and its property holds one set of rows. Pass a handle of this repository object's own relations for it (each instance of a repository class declares its own), or declare the other relation under a name of its own.
   ```
 
 - **Its entries are checked** at every read, `with()` and `load()`: a `defaultWith` that is not a list, or an entry that is not a handle of the repository's own `relations` — another repository's included — is refused with `RepositoryDefinitionError`, naming the entry's position, counted from 1.
@@ -497,6 +514,8 @@ const comment = await this.comments.with(this.comments.relations.post.comments).
 comment.post?.comments.includes(comment); // true: the same object
 ```
 
+That holds while the comment's `postId` is the key it is stored with. After an unsaved change to it, the post loads by the key the comment holds, and the post's comments by the keys the database stores, which leave the comment out.
+
 `response.json()` refuses an object graph with a cycle, with `ResponseCycleError` naming the path that closes it ([Response](../../core-concepts/http/response.md)). Shape such a row through a [resource](../../core-concepts/http/resources.md), which whitelists what each level returns and so carries no cycle. Outside any request scope each row is built afresh, so the same load holds no cycle.
 
 ---
@@ -509,7 +528,7 @@ comment.post?.comments.includes(comment); // true: the same object
   Loading the relation 'author' found a row of table 'posts' whose foreign key points at no row of 'users', live or retired. A key the row holds must match a row: put the missing row back or correct the key, or check the relation's declared key.
   ```
 
-  A foreign key constraint in the database keeps the dangling key from being stored in the first place.
+  A related row the load read is matched, at every level, by the keys the database stores for it, so an unsaved edit to a key of a related row the request holds never trips it. The rows the load starts from are read as they hold them, so an unsaved edit to one's foreign key that names no row trips it too. A foreign key constraint in the database keeps a dangling key from being stored in the first place; an unsaved edit is no stored key, and its fix is the edit.
 
 - **A pivot row whose related row did not load** — retired, outside the narrowing, or gone — links nothing.
 - **A `hasOne()` that finds several rows for one row is refused** with `RepositoryDefinitionError` when it loads. For a `UserRepository` declaring `profile: hasOne(profiles)` over a `profiles` table with a `userId` foreign key:
@@ -527,6 +546,7 @@ comment.post?.comments.includes(comment); // true: the same object
 - **A `hasMany()` loads every related row.** There is no per-parent limit, such as "the latest five comments of each post" (*Not yet implemented*). A relation that grows without bound costs one large query and one tracked object per row. Narrow it with `where()`, query the related repository for what the screen needs, or read through a read model whose query ranks the rows with a window function ([Working at scale](./working-at-scale.md)).
 - **Every related row is tracked.** Inside a request each one joins the identity map and counts towards the tracking warning, like a row the repository read itself ([Working at scale](./working-at-scale.md)).
 - **`defaultWith` is paid by every read.** A default that only some screens need belongs in a named load instead.
+- **Handles of two repository objects can collide.** A load holds one relation under each name in each place, so another repository object's handle — another instance of the same class included, since each declares its own `relations` — is refused in a place of the load where this object's own handle, or one of its defaults, has the same name. A repository the container builds with no registration of its own is built anew for each constructor that asks for it, so a controller's and a service's are two objects: load a handle through the repository object it came from.
 - **A load does not see new rows you have staged.** Commit, then reload, to show what you wrote.
 - **A narrowed load fills the full relation's property.** Until another load replaces it, code later in the request that reads `post.comments` sees the narrowed set; name the load for what it holds.
 - **A row read again carries what earlier loads gave it.** Inside a request, a read without `with()` hands back the held object with every relation an earlier load attached, which its type does not show and `response.json()` serialises. Shape responses through a resource.

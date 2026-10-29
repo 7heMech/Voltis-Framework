@@ -363,15 +363,15 @@ An event carries no event name, aggregate id or metadata of its own yet: those a
 
 ## Equality
 
-`ValueObject.equals()` compares two wrapped values by one set of rules, and the unit of work uses the same rules to tell whether a tracked value changed ([The unit of work](../database/orm/unit-of-work.md)). Nested value objects, the datetime primitives and entities compare by their own `equals()`:
+`ValueObject.equals()` compares two wrapped values by one set of rules. The unit of work tells whether a tracked value changed by the same rules, with one difference ([The unit of work](../database/orm/unit-of-work.md)): it compares a `Date` with the copy its snapshot holds by class and time, so a date edited in place counts as a change, and one replaced by a date of the same class and time does not — though a date a value object holds still compares as that value object's `equals()` compares it. Nested value objects, the datetime primitives and entities compare by their own `equals()`:
 
 | Values | Equal when |
 |---|---|
 | Numbers and other primitives | `===`, except that `NaN` equals `NaN`. So `0` equals `-0`, and a number never equals a string. |
 | `Uint8Array` and its subclasses, `Buffer` included | They hold the same bytes, whichever of the classes each is. Other typed arrays, an `ArrayBuffer` and a `DataView` equal only themselves. |
 | Arrays | The same length, element by element. A hole reads as `undefined`, so `[1, , 3]` equals `[1, undefined, 3]`. |
-| An object with an `equals()` method, its own or inherited | Both sides share a prototype, and the method returns `true`. Any other result, a truthy one included, is unequal. |
-| Plain objects (the shape JSON decodes to) | Key by key, each key holding an equal value. A missing key is not a key holding `undefined`, and symbol keys are not compared. |
+| Plain objects (the shape JSON decodes to) | The same own enumerable keys on both sides, each holding an equal value. A missing key is not a key holding `undefined`. A hidden (non-enumerable) key and a symbol key are compared on neither side, and an `equals` key is data like any other, never called. An object with a `null` prototype is a plain object too. |
+| Any other object with an `equals()` method, its own or inherited | Both sides carry the method and share a prototype, and the left side's returns `true`. Any other result, a truthy one included, is unequal, as is a pair where only one side carries the method. |
 | A `Date`, a `Map`, a `Set`, any other class instance | Only itself. Two value objects wrapping equal `Date`s are not equal: wrap a datetime primitive instead, which has `equals()`. |
 
 A cycle through arrays or plain objects ends: a pair already being compared further up counts as equal.
