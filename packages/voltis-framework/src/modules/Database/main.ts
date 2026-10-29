@@ -109,6 +109,7 @@ export { UncopyableEntityError } from "@voltis/modules/Database/Errors/Uncopyabl
 export { ImmutableColumnChangedError } from "@voltis/modules/Database/Errors/ImmutableColumnChangedError";
 export { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
 export { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";
+export { CommitInReadOnlyTransactionError } from "@voltis/modules/Database/Errors/CommitInReadOnlyTransactionError";
 export { ManualTransactionOpenError } from "@voltis/modules/Database/Errors/ManualTransactionOpenError";
 export { WriteOrderCycleError } from "@voltis/modules/Database/Errors/WriteOrderCycleError";
 export { CommitIntegrityError } from "@voltis/modules/Database/Errors/CommitIntegrityError";
