@@ -58,8 +58,9 @@ export type SettlementSource = "callback" | "manual";
  *   another connection leaves this session healthy, and healthy
  *   sessions always get a real ROLLBACK before release.
  * - Rollback listeners are settled first, as soon as the terminal
- *   statement settles: run, newest first, on every exit that ends
- *   rolled back — a retried attempt's included, so a retry never
+ *   statement settles: run on every exit that ends rolled back —
+ *   those a scope of the work registered newest first, then the
+ *   transaction's own — a retried attempt's included, so a retry never
  *   starts from in-memory state built on undone work — and dropped
  *   unrun when COMMIT succeeds. They are synchronous and in-memory,
  *   so running them before release holds the connection no longer
@@ -153,7 +154,7 @@ export class TransactionSettler
     {
         if (session.isSettled)
         {
-            throw new TransactionSettledError(this.connectionName, session.settledOutcome ?? "rolled back");
+            throw new TransactionSettledError(this.connectionName, session.settledOutcome ?? "rolled back", "handle use");
         }
 
         if (session.isAborted)
@@ -314,7 +315,7 @@ export class TransactionSettler
     {
         if (session.isSettled)
         {
-            throw new TransactionSettledError(this.connectionName, session.settledOutcome ?? "rolled back");
+            throw new TransactionSettledError(this.connectionName, session.settledOutcome ?? "rolled back", "handle use");
         }
 
         // Skip the terminal statement only when THIS session is doomed:

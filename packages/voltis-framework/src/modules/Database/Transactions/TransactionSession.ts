@@ -83,12 +83,13 @@ type OpenSavepointScopeOptions = {
  * that only work from the innermost one may run — work from outside the
  * unit of work's open flush waits for it instead of being refused; the
  * hook queues and the rollback-listener journal, each entry tagged
- * with the scope that registered it; and the per-statement
- * observability (slow-query
- * reporting with `inTransaction: true`, the warn-once pin-override
- * report). The `TransactionRunner` remains the only composer and
- * sender of BEGIN / COMMIT / ROLLBACK / SAVEPOINT text — this class
- * executes what it is handed.
+ * with the scope that registered it, beside the transaction's own
+ * rollback and commit listeners, which no scope tags; and the
+ * per-statement observability (slow-query reporting with
+ * `inTransaction: true`, the warn-once pin-override report). The
+ * `TransactionRunner` remains the only composer and sender of BEGIN /
+ * COMMIT / ROLLBACK / SAVEPOINT text — this class executes what it is
+ * handed.
  */
 export class TransactionSession
 {
@@ -137,9 +138,10 @@ export class TransactionSession
     private readonly afterRollbackHooks: ScopedRegistration<TransactionHook>[] = [];
     private readonly rollbackListeners: ScopedRegistration<TransactionRollbackListener>[] = [];
 
-    // Transaction-level, never tagged with a scope: a commit listener
-    // settles state built across the whole transaction, and only the
-    // transaction's own end runs or drops it.
+    // Transaction-level, never tagged with a scope: these listeners
+    // settle state built across the whole transaction, and only the
+    // transaction's own end runs or drops them.
+    private readonly transactionRollbackListeners: TransactionRollbackListener[] = [];
     private readonly commitListeners: TransactionCommitListener[] = [];
 
     public constructor(dependencies: TransactionSessionDependencies)
@@ -255,7 +257,7 @@ export class TransactionSession
 
         if (this.settlingOutcome !== null)
         {
-            throw new TransactionSettledError(this.connectionName, this.settlingOutcome);
+            throw new TransactionSettledError(this.connectionName, this.settlingOutcome, "handle use");
         }
 
         if (this.abortedCauseError !== null)
@@ -437,7 +439,7 @@ export class TransactionSession
     {
         if (this.settlingOutcome !== null)
         {
-            throw new TransactionSettledError(this.connectionName, this.settlingOutcome);
+            throw new TransactionSettledError(this.connectionName, this.settlingOutcome, "handle use");
         }
 
         if (this.hasConnectionClassAbortState)
@@ -629,7 +631,7 @@ export class TransactionSession
         // it loudly with the outcome the first call claimed.
         if (this.settlingOutcome !== null)
         {
-            throw new TransactionSettledError(this.connectionName, this.settlingOutcome);
+            throw new TransactionSettledError(this.connectionName, this.settlingOutcome, "handle use");
         }
 
         this.settlingOutcome = requestedOutcome;
@@ -981,19 +983,40 @@ export class TransactionSession
     }
 
     /**
-     * The transaction rolled back: run every listener, newest first,
-     * and empty the journal. The commit listeners are dropped unrun,
-     * since the COMMIT they wait for never comes. Returns how many
-     * rollback listeners ran.
+     * Register a listener that undoes in-memory state built across this
+     * transaction's work when the transaction itself rolls back — a
+     * rollback before a retry included. Transaction-level, as a commit
+     * listener is: a savepoint scope's rollback leaves it in place, and
+     * it runs after every listener `registerRollbackListener()` took,
+     * so it meets the state their undos left. A COMMIT drops it unrun,
+     * one whose answer was lost with the connection included. Refused
+     * once settlement has begun, when nothing would ever run it. The
+     * unit of work registers one per transaction it loads objects
+     * inside, to let go of the objects it first loaded there.
+     */
+    public registerTransactionRollbackListener(listener: TransactionRollbackListener): void
+    {
+        this.assertNotSettledForRegistration();
+        this.transactionRollbackListeners.push(listener);
+    }
+
+    /**
+     * The transaction rolled back: run every listener and empty the
+     * journal — the ones tagged with a scope of its work first, newest
+     * first, then the transaction's own, newest first. The commit
+     * listeners are dropped unrun, since the COMMIT they wait for never
+     * comes. Returns how many rollback listeners ran.
      */
     public runAllRollbackListeners(): number
     {
-        const allListeners = this.rollbackListeners.splice(0);
+        const scopedListeners = this.rollbackListeners.splice(0);
+        const transactionListeners = this.transactionRollbackListeners.splice(0);
 
         this.commitListeners.length = 0;
-        this.runRollbackListeners(allListeners.map((registration) => registration.registered), "the transaction");
+        this.runRollbackListeners(scopedListeners.map((registration) => registration.registered), "the transaction");
+        this.runRollbackListeners(transactionListeners, "the transaction");
 
-        return allListeners.length;
+        return scopedListeners.length + transactionListeners.length;
     }
 
     /**
@@ -1047,15 +1070,16 @@ export class TransactionSession
     }
 
     /**
-     * Empty the journal without running it, when the work it covers
-     * may stand: COMMIT succeeded, or COMMIT was sent and its answer
-     * lost with the connection, so the outcome is unknown — undoing
-     * in-memory state for work that may have committed would invite a
-     * duplicate write. Returns how many were dropped.
+     * Empty the journal without running it, the transaction's own
+     * rollback listeners with it, when the work it covers may stand:
+     * COMMIT succeeded, or COMMIT was sent and its answer lost with the
+     * connection, so the outcome is unknown — undoing in-memory state
+     * for work that may have committed would invite a duplicate write.
+     * Returns how many were dropped.
      */
     public dropRollbackListeners(): number
     {
-        return this.rollbackListeners.splice(0).length;
+        return this.rollbackListeners.splice(0).length + this.transactionRollbackListeners.splice(0).length;
     }
 
     /**
@@ -1126,7 +1150,7 @@ export class TransactionSession
         {
             if (this.settlingOutcome !== null)
             {
-                throw new TransactionSettledError(this.connectionName, this.settlingOutcome);
+                throw new TransactionSettledError(this.connectionName, this.settlingOutcome, "handle use");
             }
 
             return;
@@ -1383,7 +1407,7 @@ export class TransactionSession
     {
         if (this.settlingOutcome !== null)
         {
-            throw new TransactionSettledError(this.connectionName, this.settlingOutcome);
+            throw new TransactionSettledError(this.connectionName, this.settlingOutcome, "handle use");
         }
     }
 

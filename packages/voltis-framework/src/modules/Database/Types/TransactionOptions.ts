@@ -27,12 +27,15 @@ export type TransactionOptions = {
     readonly isolation?: IsolationLevel;
 
     /**
-     * `BEGIN READ ONLY` — the SERVER enforces it: any write inside
-     * fails with SQLSTATE 25006. On an unpinned connection a
-     * read-only transaction is read-natured and routes accordingly;
-     * a read-pinned `transaction()` (`db().read.transaction(...)`)
-     * REQUIRES `readOnly: true`, because a write-mode transaction on
-     * a replica is a lie.
+     * `BEGIN READ ONLY` — the SERVER enforces it: a statement inside
+     * that writes to any table but a temporary one fails with SQLSTATE
+     * 25006, and on a replica a temporary one fails too. The unit of
+     * work refuses a `commit()` whose writes would go into one before it
+     * sends any (`CommitInReadOnlyTransactionError`). On an unpinned
+     * connection a read-only transaction is read-natured and routes
+     * accordingly; a read-pinned `transaction()`
+     * (`db().read.transaction(...)`) REQUIRES `readOnly: true`, because
+     * a write-mode transaction on a replica is a lie.
      */
     readonly readOnly?: boolean;
 
