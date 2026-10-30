@@ -97,7 +97,7 @@ export class UnitOfWorkEngine
 
     /**
      * `container` resolves the calling request's database state, which
-     * says whether a `beginTransaction()` handle is open beside a commit.
+     * says whether a `beginTransaction()` handle is open beside a commit or upsert.
      */
     public constructor(settings: UnitOfWorkSettings, container: ServiceContainer)
     {
@@ -134,6 +134,12 @@ export class UnitOfWorkEngine
             case "frameless":
                 return new TrackedRead(operation, null);
         }
+    }
+
+    /** Refuses writes beside an open manual handle anywhere in the live request frames. */
+    public async requireNoOpenManualTransaction(connectionName: string): Promise<void>
+    {
+        await this.commitExecutor.requireNoOpenManualTransaction(connectionName);
     }
 
     /**

@@ -328,7 +328,7 @@ describe("the ORM through a booted application against voltis_test", () => {
                 { slug: "refused", body: "Beside a manual transaction" }
             ));
 
-            const refusal = "commit() was called while a beginTransaction() handle is open on connection 'primary'";
+            const refusal = "An ORM write was requested while a beginTransaction() handle is open on connection 'primary'";
 
             expect(captured.result).toEqual({ status: 200, body: { exitCode: 1 } });
             expect(captured.stderr).toContain(`ManualTransactionOpenError: ${refusal}`);

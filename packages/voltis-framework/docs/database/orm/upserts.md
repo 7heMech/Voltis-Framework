@@ -141,7 +141,8 @@ An upsert writes when it is awaited, not at the next commit:
 
 - **It is one atomic statement,** the INSERT … ON CONFLICT, followed by a read of its own when the statement left the matching row alone.
 - **It runs on the write side of its table's connection,** whatever the repository's pin: `this.tags.read.firstOrCreate(...)` writes on the write side too.
-- **It joins the transaction open on the table's connection,** if there is one — `this.transactional()` or a `db().transaction()` callback. A transaction open only on another connection does not take it, and the upsert runs and stands on its own. Nor does a `beginTransaction()` handle, which is not ambient ([Transactions — Manual transactions](../transactions.md#manual-transactions--the-escape-hatch)): an upsert beside an open handle runs on a pooled connection, not the handle's, and stands whatever the handle then does. A `commit()` beside an open handle is refused; an upsert is not.
+- **It joins the transaction open on the table's connection,** if there is one — `this.transactional()` or a `db().transaction()` callback. A transaction open only on another connection does not take it, and the upsert runs and stands on its own.
+- **An open manual handle on the table's connection refuses it before any SQL.** A `beginTransaction()` handle is not ambient, so an upsert cannot join it ([Transactions — Manual transactions](../transactions.md#manual-transactions--the-escape-hatch)). Like a `commit()` with writes, it throws [`ManualTransactionOpenError`](../errors.md#manualtransactionopenerror) while a handle is open in the current frame or any live parent frame, even if a callback transaction is also open on that connection. A handle on another connection, or in an unrelated request, does not refuse it. Settle the handle first, or use a callback transaction for the work it belongs to.
 - **It is not staged.** `commit()` does not write it, `discard()` does not undo it, and a commit that later fails leaves it written. Only a rollback of the transaction it joined undoes it.
 
 So work that must stand or fall with the upsert runs in one transaction with it. Here a tag is found or created, and the post linked to it through the `post_tags` pivot, both inside `this.transactional()`:
@@ -161,6 +162,8 @@ await this.transactional(async () =>
 ```
 
 Outside any request scope an upsert still writes, and its row comes back untracked: a plain row the unit of work does not hold, which cannot be staged. An upsert that starts after its request scope has ended is refused with [`UnitOfWorkUnavailableError`](../errors.md#unitofworkunavailableerror) (`scope-ended`) before it sends any SQL, after the match and value checks above, which come first. One whose scope ends while its statement runs is refused once its row is back, and by then the row is written.
+
+An upsert keeps the request scope and transaction it started in while it checks for open manual handles. If its scope ends or that transaction begins to settle during the check, it is refused before any SQL with `UnitOfWorkUnavailableError` (`scope-ended`) or [`TransactionSettledError`](../errors.md#transactionsettlederror) (`handle use`), respectively. Await every upsert before returning from its transaction's callback.
 
 ---
 
@@ -255,7 +258,6 @@ The conflict target is the match's key only, so the INSERT can still break anoth
 ## What to watch
 
 - **An upsert is written though the request then fails.** It runs at once, so a later throw, a failed commit or `discard()` leaves it in place. Put it inside `this.transactional()` with the work it belongs to, so a rollback undoes both.
-- **An upsert does not join a `beginTransaction()` handle.** Beside an open handle it writes on its own and stands if the handle rolls back. Run it inside `this.transactional()` or a `db().transaction()` callback instead.
 - **An upsert overwrites a held object's unsaved edits.** Upsert before editing a row, or commit the edits first.
 - **An upsert's update is never refused as stale.** On a table with the `versionColumn` option it moves the version without checking it, so it overwrites a change another request committed since your request loaded the row. When a stale write must be refused, load the row, edit it, stage it and commit ([Optimistic locking](./optimistic-locking.md)).
 - **A retired row can come back.** On a soft-delete table, check the soft-delete column of what an upsert hands back, or restore the row through `updateOrCreate()`'s values.

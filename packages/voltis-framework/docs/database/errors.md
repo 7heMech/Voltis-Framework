@@ -667,6 +667,8 @@ rolls back to the savepoint and the transaction carries on.
 | Fields | `connectionName: string`, `settledOutcome: "committed" \| "rolled back"`, `work: "handle use" \| "unit-of-work change" \| "tracked read"` — what reached the transaction after it settled. `settledOutcome` is the outcome settlement had when the refusal was made: a COMMIT the server then refuses turns a `committed` into a rollback, which a refusal made while the COMMIT was in flight does not say |
 | Fires when | Work reaches a transaction once it has begun to settle, and `work` names how. Through its handle (`handle use`): a lazy tagged query consumed after the callback returned, a statement on a spent handle, or a second `commit()` / `rollback()` on a manual handle. Or as a change to the unit of work (`unit-of-work change`), from work the transaction started and did not await: `stage()`, `remove()`, `hardDelete()` or `restore()` of an object on the transaction's connection, `unstage()` of such an object while it is staged, or a `discard()` that finds a write on that connection; an `afterCommit()`, or a `discard()` that finds a waiting callback, while the transaction is the innermost one the calling code runs in; or a `commit()` with writes for its connection, or with nothing to write but callbacks to hand on while it is the innermost. Each is refused before anything changes: nothing is staged, unstaged, dropped or queued, and the commit sends no SQL. A change for an object on another connection is not the transaction's, and is not refused. Or as the rows of a repository read or an upsert (`tracked read`) the transaction started and did not await, back after it began to settle: the statement ran inside the transaction, so the rows show what it changed, which a rollback undoes, and they are refused rather than tracked. A read that began after the transaction settled, and a read of a table on another connection, are not refused. |
 
+An upsert whose transaction begins to settle while its manual-handle check is pending is also refused as `handle use`, before any SQL. It cannot continue on a pooled connection outside the transaction it started in ([ORM — Upserts](./orm/upserts.md#where-the-write-runs)).
+
 ```
 The transaction on connection 'primary' has already settled — it committed.
 A transaction handle is single-use: its connection returned to the pool at
@@ -1118,13 +1120,13 @@ transaction, or in a read-write transaction (not one opened through db().read).
 |---|---|
 | `code` | `"database-manual-transaction-open"` |
 | Fields | `connectionName: string` |
-| Fires when | `commit()` has writes to make while a `beginTransaction()` handle is open, not yet committed or rolled back, on the connection those writes belong to, in the frame running the commit or in a frame it was opened inside (an in-process command counts its caller's handles). Refused before any SQL is sent. |
+| Fires when | `commit()` has writes to make, or a table repository's `firstOrCreate()` or `updateOrCreate()` is called, while a `beginTransaction()` handle is open, not yet committed or rolled back, on the connection those writes belong to, in the frame running the call or any live parent frame (an in-process command counts its caller's handles). Refused before any SQL is sent, even when a callback transaction is also open on that connection. A handle on another connection or in an unrelated request does not trigger the refusal. |
 
 ```
-commit() was called while a beginTransaction() handle is open on connection
-'primary' in this request: the unit of work cannot tell whether its writes
-belong inside that transaction. Settle the handle first, or write through
-transactional(), which the unit of work joins.
+An ORM write was requested while a beginTransaction() handle is open on
+connection 'primary' in this request: the unit of work cannot tell whether
+its writes belong inside that transaction. Settle the handle first, or
+write through transactional(), which the unit of work joins.
 ```
 
 **Resolution:** settle the handle first, or write through `transactional()`, which the unit of work joins.

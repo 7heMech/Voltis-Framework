@@ -157,6 +157,8 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
      * The row `match` finds, or one inserted from `match` and `values`
      * when none does — written at once, not at the next commit, and
      * joining the transaction open on the table's connection, if any.
+     * An open manual handle on that connection in the request's live
+     * frames is refused before any SQL with `ManualTransactionOpenError`.
      * `match` names exactly the columns of one unique key the table
      * declares, and the row it finds may be retired: the key covers
      * retired rows too. Nothing is written to a row that exists. A
@@ -190,6 +192,8 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
      * once, not at the next commit, and joining the transaction open on
      * the table's connection, if any. `match` names exactly the columns
      * of one unique key the table declares.
+     * An open manual handle on that connection in the request's live
+     * frames is refused before any SQL with `ManualTransactionOpenError`.
      *
      * The update happens only when one of the values differs from what
      * the row holds — always, when a value is an encrypted column's or

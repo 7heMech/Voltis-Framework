@@ -1110,13 +1110,13 @@ export class CommitExecutor
     }
 
     /**
-     * Refuses a commit beside a `beginTransaction()` handle still open on
+     * Refuses a commit or upsert beside a `beginTransaction()` handle still open on
      * its connection anywhere in the request: in this invocation's frame,
      * or in a frame it was opened in, such as the HTTP handler that
-     * called this command in-process. The commit's writes would not be
+     * called this command in-process. Those writes would not be
      * part of that transaction.
      */
-    private async requireNoOpenManualTransaction(connectionName: string): Promise<void>
+    public async requireNoOpenManualTransaction(connectionName: string): Promise<void>
     {
         for (const frame of RequestScope.liveFrameChain())
         {

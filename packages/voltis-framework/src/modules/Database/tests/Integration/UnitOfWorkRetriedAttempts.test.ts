@@ -1109,7 +1109,7 @@ describe("rows a transaction's work read and did not wait for, back after it beg
         });
     });
 
-    test("Regression: an upsert the work started and did not wait for, rolled back with the work, is refused, so the next read of its row asks the database", async () => {
+    test.each(["firstOrCreate", "updateOrCreate"] as const)("%s() the work did not await is refused before SQL when its transaction settles during the manual-handle check", async (operation) => {
         const database = bindDatabaseWithLatency();
         const repository = new CodeRepository();
 
@@ -1119,11 +1119,46 @@ describe("rows a transaction's work read and did not wait for, back after it beg
 
             await failureOf(database.engine.transactional(async () =>
             {
+                leftoverUpsert = failureOf(repository[operation]({ code: "b" }, { label: "upserted inside" }));
+
+                throw new Error("the work fails");
+            }));
+
+            const refusal = await leftoverUpsert;
+
+            expect(refusal).toBeInstanceOf(TransactionSettledError);
+            expect(refusal).toMatchObject({ connectionName: "primary", settledOutcome: "rolled back", work: "handle use" });
+            expect(database.writeStatements()).toEqual([]);
+
+            let codeAfterwards: MutableRow<typeof codes> | null = null;
+
+            expect(await selectsFromDuring(database, "codes", async () =>
+            {
+                codeAfterwards = await repository.findOrFail("b");
+            })).toBe(1);
+            expect((codeAfterwards as MutableRow<typeof codes> | null)?.label).toBe("stored b");
+        });
+    });
+
+    test("Regression: an upsert's rows arriving after its transaction began to roll back are refused, so the next read asks the database", async () => {
+        const database = bindDatabaseWithLatency();
+        const repository = new CodeRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            let leftoverUpsert: Promise<unknown> = Promise.resolve(null);
+            const upsertAnswered = Promise.withResolvers<void>();
+
+            await failureOf(database.engine.transactional(async () =>
+            {
                 database.reshapeAnswerToNextStatementContaining('insert into "codes"', (answer) => ({
                     ...answer,
                     rows: answer.rows.map((row) => ({ ...row, c1: "upserted inside" })),
                 }));
+                database.whileAnsweringNextStatementContaining('insert into "codes"', upsertAnswered.resolve);
                 leftoverUpsert = failureOf(repository.updateOrCreate({ code: "b" }, { label: "upserted inside" }));
+
+                await upsertAnswered.promise;
 
                 throw new Error("the work fails");
             }));

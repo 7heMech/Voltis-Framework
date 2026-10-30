@@ -68,6 +68,9 @@ import { Clock } from "@voltis/modules/DateTime/Clock";
  * match names too, an `undefined` value, and a versioned table's
  * version, which only its writes move: one set by hand could let a
  * stale save through.
+ * 
+ * An open manual handle on this connection in the request's live frames
+ * is refused before any SQL with `ManualTransactionOpenError`.
  */
 export class RowUpserter
 {
@@ -202,7 +205,16 @@ export class RowUpserter
     {
         // Begun before the upsert, so a call made after its scope ended
         // writes nothing.
-        const read = getGlobalUnitOfWorkEngine().beginRead(call);
+        const engine = getGlobalUnitOfWorkEngine();
+        const read = engine.beginRead(call);
+        const session = TransactionScope.activeSessionFor(this.connectionName);
+
+        await engine.requireNoOpenManualTransaction(this.connectionName);
+
+        // A transaction that settled during the guard must not let this
+        // upsert escape onto a pooled connection.
+        read.liveState();
+        session?.assertUsableForNewWork();
 
         const existingRowQuery = this.connection.from(this.table)
             .withTrashed()

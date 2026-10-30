@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import { ManualTransactionOpenError } from "@voltis/modules/Database/Errors/ManualTransactionOpenError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { UpsertRaceError } from "@voltis/modules/Database/Errors/UpsertRaceError";
+import { db } from "@voltis/modules/Database/Helpers/db";
 import { duplicateOf } from "@voltis/modules/Database/Orm/Helpers/duplicateOf";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
@@ -18,6 +21,7 @@ import { Clock } from "@voltis/modules/DateTime/Clock";
 import { FrozenClock } from "@voltis/modules/DateTime/FrozenClock";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
@@ -303,6 +307,163 @@ describe("firstOrCreate()", () => {
         const tag = await repository.firstOrCreate({ name: "sport" });
 
         expect(database.engine.isTracked(tag)).toBe(false);
+    });
+});
+
+describe.each(["firstOrCreate", "updateOrCreate"] as const)("%s() beside a manual transaction", (operation) => {
+    test.each(["commit", "rollback"] as const)("refuses before any SQL while the handle is open, then writes once it settles through %s()", async (settlement) => {
+        const database = bindStoredRows();
+        const repository = new TagRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const handle = await db().beginTransaction();
+
+            try
+            {
+                const statementsBefore = database.statements();
+                const refusal = await FailureCapture.rejection(
+                    async () => await repository[operation]({ name: "sport" }, { colour: "blue" }),
+                    ManualTransactionOpenError
+                );
+
+                expect(refusal.connectionName).toBe("primary");
+                expect(database.statements()).toEqual(statementsBefore);
+                expect(handle.isSettled).toBe(false);
+
+                await handle[settlement]();
+
+                const tag = await repository[operation]({ name: "sport" }, { colour: "blue" });
+
+                expect([tag.name, tag.colour]).toEqual(["sport", "blue"]);
+                expect(database.engine.isTracked(tag)).toBe(true);
+                expect(database.writeStatements()).toHaveLength(1);
+            }
+            finally
+            {
+                if (handle.isSettled === false)
+                {
+                    await handle.rollback();
+                }
+            }
+        });
+    });
+
+    test("a linked command frame counts its caller's handle even for an existing row through a read-pinned repository", async () => {
+        const database = bindStoredRows();
+        const repository = new TagRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const handle = await db().beginTransaction();
+
+            try
+            {
+                const statementsBefore = database.statements();
+
+                await runInTestRequestScope(async () =>
+                {
+                    const refusal = await FailureCapture.rejection(
+                        async () => await repository.read[operation]({ name: "news" }, { colour: "red" }),
+                        ManualTransactionOpenError
+                    );
+
+                    expect(refusal.connectionName).toBe("primary");
+                }, { parentFrame: RequestScope.currentFrame() });
+
+                expect(database.statements()).toEqual(statementsBefore);
+            }
+            finally
+            {
+                await handle.rollback();
+            }
+        });
+    });
+
+    test("joining a callback transaction does not bypass the open-handle refusal or abort that transaction", async () => {
+        const database = bindStoredRows();
+        const repository = new TagRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const handle = await db().beginTransaction();
+
+            try
+            {
+                await db().transaction(async (transaction) =>
+                {
+                    const statementsBefore = database.statements();
+
+                    await FailureCapture.rejection(
+                        async () => await repository[operation]({ name: "sport" }, { colour: "blue" }),
+                        ManualTransactionOpenError
+                    );
+
+                    expect(database.statements()).toEqual(statementsBefore);
+                    await transaction.statement("select 1");
+                });
+            }
+            finally
+            {
+                await handle.rollback();
+            }
+        });
+
+        expect(database.writeStatements()).toEqual([]);
+    });
+
+    test("an unlinked request does not count another request's handle", async () => {
+        const database = bindStoredRows();
+        const repository = new TagRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const handle = await db().beginTransaction();
+
+            try
+            {
+                await runInTestRequestScope(async () =>
+                {
+                    const tag = await repository[operation]({ name: "sport" }, { colour: "blue" });
+
+                    expect(tag.name).toBe("sport");
+                });
+
+                expect(handle.isSettled).toBe(false);
+                expect(database.writeStatements()).toHaveLength(1);
+            }
+            finally
+            {
+                await handle.rollback();
+            }
+        });
+    });
+
+    test("a handle open on another connection leaves the upsert's connection free to write", async () => {
+        const database = FakeOrmDatabase.bind({
+            extraConnections: { archive: { driver: "postgres", host: "archive.internal", database: "archive_db", username: "app_user" } },
+        });
+        const repository = new TagRepository();
+
+        boundDatabases.push(database);
+
+        await runInTestRequestScope(async () =>
+        {
+            const handle = await db("archive").beginTransaction();
+
+            try
+            {
+                const tag = await repository[operation]({ name: "sport" }, { colour: "blue" });
+
+                expect(tag.name).toBe("sport");
+                expect(database.statementsOn("primary")).toHaveLength(1);
+                expect(database.statementsOn("archive").map((statement) => statement.text)).toEqual(["begin"]);
+            }
+            finally
+            {
+                await handle.rollback();
+            }
+        });
     });
 });
 
