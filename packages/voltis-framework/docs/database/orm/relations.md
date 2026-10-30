@@ -165,7 +165,7 @@ post.author.name;  // typed: the author is loaded
 post.comments;     // a compile error: comments were not asked for
 ```
 
-Naming a nested handle loads the relations on the way to it: `with(relations.comments.author)` loads each post's comments, then each comment's author. A relation named more than once in one load, directly or on the way to one nested under it, loads once with everything named under it, so long as every mention is a handle of the same repository object's `relations`. A different relation under the same name in the same place, such as another repository object's, is refused ([One set of rows per relation per load](#one-set-of-rows-per-relation-per-load)).
+Naming a nested handle loads the relations on the way to it: `with(relations.comments.author)` loads each post's comments, then each comment's author. A relation named more than once in one load, directly or on the way to one nested under it, loads once with everything named under it, so long as every mention is the same relation, whichever repository declared the handle. A different relation under the same name on the same table's rows is refused ([One set of rows per relation per load](#one-set-of-rows-per-relation-per-load)).
 
 `with()` checks its handles, merges them with the repository's `defaultWith` and works out their foreign keys at the call, so a load that cannot run is refused before any SQL, whether or not the read finds rows.
 
@@ -205,7 +205,7 @@ return await this.query()
 The query cannot be built: with() takes relation handles from a repository's relations, such as relations.author, and was handed a value of type string
 ```
 
-A handle from another repository object loads that object's relation, under its name. In one place of a load — among the relations it names at its top, or among those under one relation — it may not share that name with a different relation, such as this repository's own or one its `defaultWith` loads there: that is refused with `QueryBuildError` before any SQL ([One set of rows per relation per load](#one-set-of-rows-per-relation-per-load)).
+A handle from another repository loads the relation it declares, under its name. It is one relation with this repository's own when the two are declared alike, and loads once; it may not share a name on the same table's rows with a different relation, such as this repository's own or one its `defaultWith` loads: that is refused with `QueryBuildError` before any SQL ([One set of rows per relation per load](#one-set-of-rows-per-relation-per-load)).
 
 ---
 
@@ -232,7 +232,7 @@ import type { PostRepository } from '@modules/Blog/Infrastructure/Persistence/Po
 export type PostForShow = Awaited<ReturnType<PostRepository['findForShow']>>;
 ```
 
-A resource typed to that shape turns a forgotten load into a compile error at the response, as the Blog's `PostResource` does with the post and its author ([Resources](../../core-concepts/http/resources.md)). The `HandleLoads` and `WithRelations` types from `voltis/database` spell the same shape without a method: `WithRelations<MutableRow<typeof posts>, HandleLoads<[PostRepository['relations']['author']]>>` is a post with its author loaded. `RelationHandleFrom<Alias>` is the type of any handle starting from the table aliased `Alias`, for a method of your own that takes handles. A handle a caller passes loads the relation of the repository object it came from, and each instance of a repository class declares its own relations, so in the place of a load where the receiving object's own handle, or one of its defaults, has the same name, it is refused ([One set of rows per relation per load](#one-set-of-rows-per-relation-per-load)).
+A resource typed to that shape turns a forgotten load into a compile error at the response, as the Blog's `PostResource` does with the post and its author ([Resources](../../core-concepts/http/resources.md)). The `HandleLoads` and `WithRelations` types from `voltis/database` spell the same shape without a method: `WithRelations<MutableRow<typeof posts>, HandleLoads<[PostRepository['relations']['author']]>>` is a post with its author loaded. `RelationHandleFrom<Alias>` is the type of any handle starting from the table aliased `Alias`, for a method of your own that takes handles. A handle a caller passes loads the relation it declares: the same relation as the receiving repository's handle of that name when the two are declared alike, as the relations of two instances of one repository class always are, and otherwise a different relation, which is refused where the receiving repository's own handle, or one of its defaults, gives the same name on the same table's rows ([One set of rows per relation per load](#one-set-of-rows-per-relation-per-load)).
 
 ---
 
@@ -314,13 +314,27 @@ The query cannot be built: with() asks for the relation 'comments' with two diff
 
 Narrow once and reuse the handle, as `with(recentComments, recentComments.author)` does above.
 
-For the same reason, a load holds one relation under each name in each of its places: among the relations it names at its top, and among those under each relation. Two different relations under one name in one place are refused with `QueryBuildError` before any SQL — at `with()`, a query's `with()` and `load()` — naming the call and the relation's path. The handles of one repository object's relations merge, while the relations of two repository objects are two relations, even when declared alike: two repositories over `posts` that each declare `author: belongsTo(users, posts.authorId)`, or two instances of one repository class, since each declares its own. A `with()` given `this.posts.relations.author` and the `author` handle of another repository over `posts`:
+For the same reason, a load holds one relation under each name on each table's rows, wherever in the load the name sits: among the relations it names at its top, under one relation, or under different ones. Inside a request, a user reached as a post's author and as its editor is one object, so the author's `posts` and the editor's `posts` would fill one property, and the one loaded last would win. Two different relations under one name on one table's rows are refused with `QueryBuildError` before any SQL — at `with()`, a query's `with()` and `load()` — naming the call and the relations' paths, whether or not the rows overlap, since the check is made at the call.
+
+Two relations are one when they are:
+
+- **the same kind:** `belongsTo()`, `hasOne()`, `hasMany()` or `belongsToMany()`;
+- **hanging from the same table, and relating the same table;**
+- **declared with the same foreign key or pivot.** The declarations are compared, not the keys the schema resolves them to: `hasMany(comments)` and `hasMany(comments, comments.postId)` are two relations.
+
+Which repository declared a relation does not matter, nor how often it was declared: the handles of two repositories that each declare `author: belongsTo(users, posts.authorId)`, of two instances of one repository class, and of one declaration placed by two `relations()` calls are one relation, and load once. What is nested under a relation is no part of it, and neither is a handle's narrowing, which is compared on its own, above. Two repositories over `posts` that declare `author` over different keys, `posts.authorId` and `posts.editorId`, declare two relations. A `with()` given `this.posts.relations.author` and the `author` handle of such a repository:
 
 ```
-The query cannot be built: with() asks for two different relations named 'author', from the relations of two repository objects, and the property they fill holds one set of rows. Pass the handles of one repository object's relations under that name (each instance of a repository class declares its own), or declare the other relation under a name of its own.
+The query cannot be built: with() asks for two different relations named 'author', and the property they fill holds one set of rows. Two relations are one only when they are the same kind, hang from the same table, relate the same table and are declared with the same foreign key or pivot. Declare one of them under a name of its own.
 ```
 
-The relation is compared before its narrowing, so a narrowed or `withTrashed()` handle of another object's relation meets this refusal, not the narrowing one. The types do not catch it: both handles start from the repository's table.
+The same name under two parents is checked as one. A repository whose `author` and `editor` are both users, each declaring a `posts` of its own, refuses `with(relations.author.posts, relations.editor.posts)`, naming both paths:
+
+```
+The query cannot be built: with() asks for two different relations named 'posts' on the rows of 'users' ('author.posts' and 'editor.posts'), and the property they fill holds one set of rows. Two relations are one only when they are the same kind, hang from the same table, relate the same table and are declared with the same foreign key or pivot. Declare one of them under a name of its own.
+```
+
+A relation declared alike under both parents, such as a `profile` under `author` and under `editor`, is one relation, and loads under each. The relation is compared before its narrowing, so a narrowed or `withTrashed()` handle of a different relation meets this refusal, not the narrowing one. The types do not catch it: both handles start from the repository's table.
 
 ---
 
@@ -333,7 +347,7 @@ A repository can list relations to load on every read, in a `public readonly def
 public readonly defaultWith = [this.relations.author];
 ```
 
-- **It loads on every read:** a finder, `all()`, a query, and a row the request already holds. A `with()` adds to it, and a default named again in `with()`, through the repository object's own handle, loads once. The upserts, `firstOrCreate()` and `updateOrCreate()`, load no relation onto the row they hand back, on a `with()` view too: `load()` onto it the handles it needs.
+- **It loads on every read:** a finder, `all()`, a query, and a row the request already holds. A `with()` adds to it, and a default named again in `with()`, through a handle of the same relation, loads once. The upserts, `firstOrCreate()` and `updateOrCreate()`, load no relation onto the row they hand back, on a `with()` view too: `load()` onto it the handles it needs.
 - **It is typed only on rows read through a `with()` view.** `this.comments.findOrFail(id)` loads the author, but its type does not show it; `this.comments.with(this.comments.relations.post).findOrFail(id)` shows both, and a `with()` with no handles shows the defaults alone. The type is read from the repository's own class, so the defaults show wherever that class is the static type, its own methods included, and not where the repository is held as `TableRepository<typeof comments>` or another type without the field. Only a `public` field is typed: a `protected` `defaultWith` still loads, but is never typed.
 - **`load()` never loads it,** but checks against it: the rows it loads onto may already hold the default.
 - **A handle that asks for a default relation differently** — narrowed, or with `withTrashed()` — is refused by `with()` and by `load()` with `QueryBuildError`, before any SQL:
@@ -342,11 +356,13 @@ public readonly defaultWith = [this.relations.author];
   The query cannot be built: with() asks for the relation 'author' narrowed differently from the repository's defaultWith, which every load includes, and its property holds one set of rows. Load it as defaultWith does, or take it out of defaultWith.
   ```
 
-- **Another repository object's relation under a default's name is refused the same way,** by `with()`, a query's `with()` and `load()` — another instance of the same repository class included, since each declares its own relations:
+- **A different relation under a name a default gives is refused the same way,** by `with()`, a query's `with()` and `load()`, wherever the name sits on the same table's rows. A handle of the same relation is never refused, whichever repository or instance declared it:
 
   ```
-  The query cannot be built: with() asks for a relation named 'author' that is not the one the repository's defaultWith loads under that name, which every load includes, and its property holds one set of rows. Pass a handle of this repository object's own relations for it (each instance of a repository class declares its own), or declare the other relation under a name of its own.
+  The query cannot be built: with() asks for two different relations named 'author', and the property they fill holds one set of rows. The repository's defaultWith names one of them, which every load includes. Two relations are one only when they are the same kind, hang from the same table, relate the same table and are declared with the same foreign key or pivot. Declare one of them under a name of its own.
   ```
+
+- **Two defaults that are different relations under one name** on the same table's rows, such as `this.relations.author.posts` beside `this.relations.editor.posts`, are refused at every read, `with()` and `load()` included, with `QueryBuildError`, saying `defaultWith` names both.
 
 - **Its entries are checked** at every read, `with()` and `load()`: a `defaultWith` that is not a list, or an entry that is not a handle of the repository's own `relations` — another repository's included — is refused with `RepositoryDefinitionError`, naming the entry's position, counted from 1.
 - **There is no per-query opt-out.** *Not yet implemented.*
@@ -546,7 +562,7 @@ That holds while the comment's `postId` is the key it is stored with. After an u
 - **A `hasMany()` loads every related row.** There is no per-parent limit, such as "the latest five comments of each post" (*Not yet implemented*). A relation that grows without bound costs one large query and one tracked object per row. Narrow it with `where()`, query the related repository for what the screen needs, or read through a read model whose query ranks the rows with a window function ([Working at scale](./working-at-scale.md)).
 - **Every related row is tracked.** Inside a request each one joins the identity map and counts towards the tracking warning, like a row the repository read itself ([Working at scale](./working-at-scale.md)).
 - **`defaultWith` is paid by every read.** A default that only some screens need belongs in a named load instead.
-- **Handles of two repository objects can collide.** A load holds one relation under each name in each place, so another repository object's handle — another instance of the same class included, since each declares its own `relations` — is refused in a place of the load where this object's own handle, or one of its defaults, has the same name. A repository the container builds with no registration of its own is built anew for each constructor that asks for it, so a controller's and a service's are two objects: load a handle through the repository object it came from.
+- **Two relations can claim one name.** A load holds one relation under each name on each table's rows, so a handle of a different relation under a name another handle of the load already gives on the same table's rows — a default's, another repository's, or one under another parent — is refused, whether or not the rows overlap. Relations declared alike are one: a handle of another repository, or of another instance of the same class, never collides with its twin. Give different relations names of their own.
 - **A load does not see new rows you have staged.** Commit, then reload, to show what you wrote.
 - **A narrowed load fills the full relation's property.** Until another load replaces it, code later in the request that reads `post.comments` sees the narrowed set; name the load for what it holds.
 - **A row read again carries what earlier loads gave it.** Inside a request, a read without `with()` hands back the held object with every relation an earlier load attached, which its type does not show and `response.json()` serialises. Shape responses through a resource.
