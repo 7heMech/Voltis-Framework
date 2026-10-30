@@ -397,7 +397,7 @@ export class RelationLoader
     {
         // Asked once the rows are back, so a load that outlives its
         // request is refused rather than tracked into an ended scope.
-        const state = this.context.read.liveState();
+        const state = this.context.read.liveStateFor(resolution.targetBinding.table);
         const keyedRows = rows.map((row) => ({ row: row, key: resolution.targetKeyMatcher.requireStoredRowKey(row) }));
 
         if (state === null)

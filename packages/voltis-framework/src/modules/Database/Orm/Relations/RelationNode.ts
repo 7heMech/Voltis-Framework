@@ -4,16 +4,20 @@ import { Relation } from "@voltis/modules/Database/Orm/Relations/Relation";
 import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
 import { RowPersistence } from "@voltis/modules/Database/Orm/Repositories/Internal/RowPersistence";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
+import type { DeclaredRelationKeys } from "@voltis/modules/Database/Orm/Types/DeclaredRelationKeys";
 import type { AnyRelation, RelationDeclarations } from "@voltis/modules/Database/Orm/Types/RelationDeclarations";
 import type { RelationResolution } from "@voltis/modules/Database/Orm/Types/RelationResolution";
 import type { ResolvedRelationKeys } from "@voltis/modules/Database/Orm/Types/ResolvedRelationKeys";
+import { ColumnOwnership } from "@voltis/modules/Database/Schema/ColumnOwnership";
+import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 
 /**
  * One declared relation in its place: its name, its path from the
  * repository's table (`comments.author` for one nested under
  * `comments`), the table it hangs from, and the relations nested
- * under it. A handle and a load name a relation by its node, so two
- * handles to one relation meet here.
+ * under it. Handles of one relation share its node; the nodes of two
+ * `relations()` calls are one relation when they declare it alike
+ * (`isSameRelationAs()`).
  */
 export class RelationNode
 {
@@ -140,6 +144,55 @@ export class RelationNode
         }
 
         return this.resolutionMemo;
+    }
+
+    /**
+     * Whether `other` is the same relation as this one, however each came
+     * to be declared: the same kind, hanging from the same table, to the
+     * same related table, declared with the same foreign-key column or
+     * pivot. Tables compare by definition, so an alias is its table; the
+     * column is the one each declaration names, so `hasMany(comments)`
+     * and `hasMany(comments, comments.postId)` are two relations even
+     * where the schema resolves both to one key. The relations nested
+     * under either are no part of it, nor is a handle's narrowing.
+     */
+    public isSameRelationAs(other: RelationNode): boolean
+    {
+        return this.ownerTable.$definition === other.ownerTable.$definition
+            && this.relation.target.$definition === other.relation.target.$definition
+            && RelationNode.haveSameDeclaredKeys(this.relation.declaredKeys, other.relation.declaredKeys);
+    }
+
+    private static haveSameDeclaredKeys(first: DeclaredRelationKeys, second: DeclaredRelationKeys): boolean
+    {
+        if (first.kind === "belongs-to-many")
+        {
+            return second.kind === "belongs-to-many" && first.pivot.$definition === second.pivot.$definition;
+        }
+
+        if (second.kind === "belongs-to-many")
+        {
+            return false;
+        }
+
+        return first.kind === second.kind && RelationNode.isSameColumn(first.via, second.via);
+    }
+
+    /**
+     * Whether two declared key columns are the same column — the same
+     * property of one table's definition — or both are left to the
+     * schema to find. A column no declared table owns is compared by its
+     * property alone; the schema refuses it when the relation loads.
+     */
+    private static isSameColumn(first: ReferencedColumn | null, second: ReferencedColumn | null): boolean
+    {
+        if (first === null || second === null)
+        {
+            return first === second;
+        }
+
+        return first.$column === second.$column
+            && ColumnOwnership.ownerOf(first)?.$definition === ColumnOwnership.ownerOf(second)?.$definition;
     }
 
     private static problemWith(name: string, path: string, declaration: unknown, ownerTable: AnyTable): string | null

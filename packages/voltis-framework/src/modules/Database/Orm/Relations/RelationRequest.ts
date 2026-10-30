@@ -7,6 +7,7 @@ import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 import type { RelationCall } from "@voltis/modules/Database/Orm/Types/RelationCall";
 import type { RelationNarrowing } from "@voltis/modules/Database/Orm/Types/RelationNarrowing";
 import type { RequestedRelation } from "@voltis/modules/Database/Orm/Types/RequestedRelation";
+import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
 
 /**
  * Where a mention of a relation came from: the call itself, or the
@@ -16,8 +17,8 @@ type MentionSource = "call" | "defaults";
 
 /**
  * One relation as the merge holds it, under its name in its place: the
- * relation its first mention named, which every later mention under
- * that name there must name too.
+ * relation its first mention named. Every later mention under that
+ * name there is the same relation, or the merge refused it.
  */
 type MergedRelation = {
     readonly node: RelationNode;
@@ -29,28 +30,45 @@ type MergedRelation = {
 };
 
 /**
+ * The relation a name stands for on one table's rows across a whole
+ * load, in whatever place the name is mentioned: the first mention to
+ * take it.
+ */
+type NameClaim = {
+    readonly node: RelationNode;
+    readonly source: MentionSource;
+};
+
+/**
+ * What one merge holds as it takes in a load's handles: the tree of
+ * relations the load runs, and the claim on each name, for each table
+ * the relations hang from.
+ */
+type RelationMerge = {
+    readonly roots: Map<string, MergedRelation>;
+    readonly claimsByTable: Map<TableDefinition, Map<string, NameClaim>>;
+};
+
+/**
  * Merges the relation handles one load is given into the relations it
- * loads, by the relation itself — its `RelationNode`, one for each
- * relation a `relations()` call declares, which every handle of the
- * relation names: a relation named more than once, or through
- * relations nested under it, loads once, with every relation named
- * under it.
+ * loads: a relation named more than once, or through relations nested
+ * under it, loads once, with every relation named under it.
  *
- * A loaded relation fills the property named after it on each row, so
- * in each place of a load — among the relations it names at its top,
- * and among those under each relation — it holds one relation under
- * each name, and one set of that relation's rows. Two different
- * relations under one name in one place — handles from two
- * `relations()` calls, such as the relations of two repository objects:
- * another repository's beside this repository's own or its
- * `defaultWith`'s — are refused; and every mention of one relation must
- * agree on its narrowing — none narrowed, or all through the one handle
- * `where()` returned — and on whether `withTrashed()` asked for its
- * retired rows. Each refusal is a `QueryBuildError`, naming the
- * relation's path, before any SQL. The repository's `defaultWith`
- * counts as part of every load: a read loads it, and `load()` must
- * agree with it too, since the rows it loads onto may already hold the
- * defaults.
+ * A loaded relation fills the property named after it, and a row two
+ * paths reach is one object inside a request, so a load holds one
+ * relation under each name on each table's rows, wherever in the load
+ * the name is mentioned. Mentions of a name on one table's rows must
+ * be the same relation (`RelationNode.isSameRelationAs()`), whichever
+ * `relations()` call declared it; a different relation under the name
+ * is refused, whether or not the rows overlap, since the check is made
+ * at the call. Every mention of one relation must also agree, in each
+ * place it is mentioned, on its narrowing — none narrowed, or all
+ * through the one handle `where()` returned — and on whether
+ * `withTrashed()` asked for its retired rows. Each refusal is a
+ * `QueryBuildError`, naming the relation's path, before any SQL. The
+ * repository's `defaultWith` counts as part of every load: a read
+ * loads it, and `load()` must agree with it too, since the rows it
+ * loads onto may already hold the defaults.
  *
  * Every relation a load runs has its foreign keys worked out as the
  * load is built, so a relation the schema does not support is refused
@@ -101,20 +119,20 @@ export class RelationRequest
         options: { readonly loadsDefaults: boolean; readonly operationName: RelationCall; readonly repositoryName: string }
     ): readonly RequestedRelation[]
     {
-        const roots = new Map<string, MergedRelation>();
+        const merge: RelationMerge = { roots: new Map(), claimsByTable: new Map() };
 
         if (options.loadsDefaults)
         {
-            RelationRequest.mergeAll(roots, defaults, "defaults", true, options.operationName);
-            RelationRequest.mergeAll(roots, handles, "call", true, options.operationName);
+            RelationRequest.mergeAll(merge, defaults, "defaults", true, options.operationName);
+            RelationRequest.mergeAll(merge, handles, "call", true, options.operationName);
         }
         else
         {
-            RelationRequest.mergeAll(roots, handles, "call", true, options.operationName);
-            RelationRequest.mergeAll(roots, defaults, "defaults", false, options.operationName);
+            RelationRequest.mergeAll(merge, handles, "call", true, options.operationName);
+            RelationRequest.mergeAll(merge, defaults, "defaults", false, options.operationName);
         }
 
-        return RelationRequest.loadedOf(roots, options.repositoryName);
+        return RelationRequest.loadedOf(merge.roots, options.repositoryName);
     }
 
     private static requireStartsFrom(
@@ -145,20 +163,20 @@ export class RelationRequest
      *
      * A handle is a path from the repository's table, one step per
      * relation: `comments.author` is the `comments` step, then `author`
-     * under it. A loaded relation fills the property named after it, so
-     * the tree holds one entry per name in each place: at its top, and
-     * under each entry. A step whose name is not in its place yet is
-     * added; one already there is reused when the step names the same
-     * relation — the same `RelationNode` — and both mentions ask for the
-     * same rows: narrowed the same way (neither narrowed, or both
-     * through the one handle `where()` returned) and both with, or both
-     * without, the retired rows `withTrashed()` asks for. The property
-     * holds one relation's rows, and one set of them, so a different
-     * relation under the name in that place — one from another
-     * repository object's relations — is refused with `QueryBuildError`,
-     * and so is a mention that asks for other rows of the same relation.
-     * The relation is compared first: only mentions of one relation can
-     * disagree on its rows.
+     * under it. Each step first takes its name on the table it hangs
+     * from, for the whole load: the first relation to take a name there
+     * holds it, and a step naming a different relation — in this place
+     * or another — is refused with `QueryBuildError`, since the
+     * property holds one relation's rows. The tree then holds one entry
+     * per name in each place: at its top, and under each entry. A step
+     * whose name is not in its place yet is added; one already there is
+     * reused once both mentions ask for the same rows: narrowed the same
+     * way (neither narrowed, or both through the one handle `where()`
+     * returned) and both with, or both without, the retired rows
+     * `withTrashed()` asks for. A mention that asks for other rows of
+     * the relation is refused with `QueryBuildError` too. The name is
+     * taken first: only mentions of one relation can disagree on its
+     * rows.
      *
      * `source` says where the handles came from — the call itself, or
      * the repository's `defaultWith` — for that refusal's message.
@@ -175,7 +193,7 @@ export class RelationRequest
      * ```
      */
     private static mergeAll(
-        roots: Map<string, MergedRelation>,
+        merge: RelationMerge,
         handles: readonly AnyRelationHandle[],
         source: MentionSource,
         isLoaded: boolean,
@@ -184,10 +202,12 @@ export class RelationRequest
     {
         for (const handle of handles)
         {
-            let level = roots;
+            let level = merge.roots;
 
             for (const step of [...handle.$parentSteps, handle.$step])
             {
+                RelationRequest.claimName(merge.claimsByTable, step.node, source, operationName);
+
                 let merged = level.get(step.node.name);
 
                 if (merged === undefined)
@@ -201,10 +221,6 @@ export class RelationRequest
                         isLoaded: false,
                     };
                     level.set(step.node.name, merged);
-                }
-                else if (merged.node !== step.node)
-                {
-                    throw RelationRequest.nameConflict(step.node, merged.firstSource, source, operationName);
                 }
                 else if (merged.narrowing !== step.narrowing)
                 {
@@ -243,40 +259,85 @@ export class RelationRequest
     }
 
     /**
-     * The refusal for two different relations under one name in one
-     * place of a load, which would fill the one property named after
-     * them. Two `relations()` calls declared them — two repository
-     * objects' relations, two instances of one repository class included
-     * when each declares its own, as a `relations` field initialiser
-     * does — since one call holds one relation under each name in each
-     * place. The defaults all come from the repository object's own
-     * relations, so a conflict with them always has the call on its
-     * other side: another repository object's relation under the name of
-     * one the defaults load.
+     * Takes `node`'s name on the table it hangs from, for the whole
+     * load: the first mention to take a name holds it, and a later
+     * mention must name the same relation, or the load is refused. The
+     * claim is the load's, not a place's, so the same name under two
+     * parents is checked as a name under one.
      */
-    private static nameConflict(
+    private static claimName(
+        claimsByTable: Map<TableDefinition, Map<string, NameClaim>>,
         node: RelationNode,
-        firstSource: MentionSource,
-        laterSource: MentionSource,
+        source: MentionSource,
         operationName: RelationCall
-    ): QueryBuildError
+    ): void
     {
-        if (firstSource === "defaults" || laterSource === "defaults")
+        const ownerDefinition = node.ownerTable.$definition;
+        let claimsOnTable = claimsByTable.get(ownerDefinition);
+
+        if (claimsOnTable === undefined)
         {
-            return new QueryBuildError(
-                `${operationName} asks for a relation named '${node.path}' that is not the one the repository's ` +
-                `defaultWith loads under that name, ${RelationRequest.defaultsReach(operationName)}, and its property ` +
-                `holds one set of rows. Pass a handle of this repository object's own relations for it (each instance ` +
-                `of a repository class declares its own), or declare the other relation under a name of its own.`
-            );
+            claimsOnTable = new Map();
+            claimsByTable.set(ownerDefinition, claimsOnTable);
         }
 
+        const claim = claimsOnTable.get(node.name);
+
+        if (claim === undefined)
+        {
+            claimsOnTable.set(node.name, { node: node, source: source });
+        }
+        else if (claim.node.isSameRelationAs(node) === false)
+        {
+            throw RelationRequest.nameConflict(claim, { node: node, source: source }, operationName);
+        }
+    }
+
+    /**
+     * The refusal for two different relations under one name on one
+     * table's rows, which would fill the one property named after them.
+     * `first` took the name; `later` names another relation under it,
+     * in the same place of the load or another, so the message names
+     * both paths when they differ.
+     */
+    private static nameConflict(first: NameClaim, later: NameClaim, operationName: RelationCall): QueryBuildError
+    {
+        const firstPath = first.node.path;
+        const laterPath = later.node.path;
+        const ownerName = PersistedSubject.tableNameOf(later.node.ownerTable.$definition);
+        const subject = firstPath === laterPath
+            ? `'${laterPath}'`
+            : `'${later.node.name}' on the rows of '${ownerName}' ('${firstPath}' and '${laterPath}')`;
+
         return new QueryBuildError(
-            `${operationName} asks for two different relations named '${node.path}', from the relations of two ` +
-            `repository objects, and the property they fill holds one set of rows. Pass the handles of one repository ` +
-            `object's relations under that name (each instance of a repository class declares its own), or declare ` +
-            `the other relation under a name of its own.`
+            `${operationName} asks for two different relations named ${subject}, and the property they fill holds one ` +
+            `set of rows.${RelationRequest.defaultsSentence(first.source, later.source, operationName)} Two relations ` +
+            `are one only when they are the same kind, hang from the same table, relate the same table and are ` +
+            `declared with the same foreign key or pivot. Declare one of them under a name of its own.`
         );
+    }
+
+    /**
+     * The sentence saying `defaultWith` is behind a conflict, with the
+     * leading space it joins on, or none when both mentions came from
+     * the call.
+     */
+    private static defaultsSentence(firstSource: MentionSource, laterSource: MentionSource, operationName: RelationCall): string
+    {
+        const isFirstFromDefaults = firstSource === "defaults";
+        const isLaterFromDefaults = laterSource === "defaults";
+
+        if (isFirstFromDefaults && isLaterFromDefaults)
+        {
+            return " The repository's defaultWith names both of them.";
+        }
+
+        if (isFirstFromDefaults || isLaterFromDefaults)
+        {
+            return ` The repository's defaultWith names one of them, ${RelationRequest.defaultsReach(operationName)}.`;
+        }
+
+        return "";
     }
 
     /**
