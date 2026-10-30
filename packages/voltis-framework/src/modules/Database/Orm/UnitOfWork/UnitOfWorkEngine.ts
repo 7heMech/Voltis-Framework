@@ -353,7 +353,7 @@ export class UnitOfWorkEngine
             // Planned when its turn comes, so it takes what is staged by
             // then; anything staged later waits for the next commit. Every
             // time it stamps is this one reading of the framework clock.
-            const plan = this.commitPlanner.plan(state.stagedSet.entries(), state, TableConnection.nameOf, Clock.now());
+            const plan = this.commitPlanner.plan(state.entriesAvailableToCommit(), state, TableConnection.nameOf, Clock.now());
 
             state.requireCommitOutsideSettledTransaction(plan);
 

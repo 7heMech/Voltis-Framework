@@ -1303,6 +1303,50 @@ export class UnitOfWorkState
     }
 
     /**
+     * The staged entries a commit from the calling code may take: those
+     * staged outside any transaction, and those staged inside a
+     * transaction the calling code runs in. An entry staged inside a
+     * transaction the calling code does not run in — work started beside
+     * it, such as a `Promise.all` sibling — belongs to that transaction:
+     * its own commit takes it, and its COMMIT drops what no commit took.
+     * Taken from outside, it would be written on another connection and
+     * stand after the transaction rolled back.
+     */
+    public entriesAvailableToCommit(): readonly StagedEntry[]
+    {
+        const stagedEntries = this.stagedSet.entries();
+
+        if (stagedEntries.every((stagedEntry) => stagedEntry.transactionSession === null))
+        {
+            return stagedEntries;
+        }
+
+        const runningSessions = new Set(TransactionScope.currentMap().values());
+
+        return stagedEntries.filter((stagedEntry) => stagedEntry.transactionSession === null || runningSessions.has(stagedEntry.transactionSession));
+    }
+
+    /**
+     * The waiting callbacks a commit from the calling code may take, by
+     * the rule {@link entriesAvailableToCommit} gives for entries: those
+     * queued outside any transaction, and those queued inside one the
+     * calling code runs in.
+     */
+    private callbacksAvailableToCommit(): readonly QueuedAfterCommitCallback[]
+    {
+        if (this.pendingAfterCommitCallbacks.every((queuedCallback) => queuedCallback.transactionSession === null))
+        {
+            return this.pendingAfterCommitCallbacks;
+        }
+
+        const runningSessions = new Set(TransactionScope.currentMap().values());
+
+        return this.pendingAfterCommitCallbacks.filter(
+            (queuedCallback) => queuedCallback.transactionSession === null || runningSessions.has(queuedCallback.transactionSession)
+        );
+    }
+
+    /**
      * Registers, once per transaction, the listener that runs when its
      * COMMIT is sent: what this scope staged or queued inside the
      * transaction and no commit inside it took is dropped — a later
@@ -1472,13 +1516,26 @@ export class UnitOfWorkState
     }
 
     /**
-     * Hands over the callbacks waiting for the next commit, in the order
-     * they were queued, and stops holding them: a commit that stands
-     * runs them, or queues them on the transaction around it.
+     * Hands over the callbacks waiting for the next commit that a commit
+     * from the calling code may take ({@link callbacksAvailableToCommit}),
+     * in the order they were queued, and stops holding them: a commit
+     * that stands runs them, or queues them on the transaction around
+     * it. A callback queued inside a transaction the calling code does
+     * not run in stays queued for that transaction.
      */
     public takeAfterCommitCallbacks(): readonly TransactionHook[]
     {
-        return this.pendingAfterCommitCallbacks.splice(0).map((queuedCallback) => queuedCallback.callback);
+        const availableCallbacks = this.callbacksAvailableToCommit();
+        const callbacksTaken = [...availableCallbacks];
+
+        if (callbacksTaken.length > 0)
+        {
+            const callbacksLeft = this.pendingAfterCommitCallbacks.filter((queuedCallback) => callbacksTaken.includes(queuedCallback) === false);
+
+            this.pendingAfterCommitCallbacks.splice(0, this.pendingAfterCommitCallbacks.length, ...callbacksLeft);
+        }
+
+        return callbacksTaken.map((queuedCallback) => queuedCallback.callback);
     }
 
     /**

@@ -25,7 +25,8 @@ type CopyDirection = "in" | "out";
  * the copy and a cycle ends. Keys are copied as JSON and structured
  * cloning copy them, the own enumerable string keys, and defined rather
  * than assigned, so a key named `__proto__` stays a key. A copy keeps its
- * source's prototype. A row or an entity the ORM hands out is kept
+ * source's prototype, except that a `DataView` subclass comes back a
+ * plain `DataView`. A row or an entity the ORM hands out is kept
  * on the way in, after a refusal of one the calling code may not use,
  * since it is an object with an identity, not a value; on the way out a
  * row is copied through, and an entity is refused, since a copy of its
@@ -53,8 +54,9 @@ export class OwnedValueCopier
 
     /**
      * `value` as an object a request owns stores it: its plain objects,
-     * arrays and bytes copied, so nothing the caller keeps is the owned
-     * object's value, and the rows and entities in it kept. One of
+     * arrays, `Map`s, `Set`s, bytes and `Date`s copied, so nothing the
+     * caller keeps is the owned object's value, and the rows and entities
+     * in it kept. One of
      * another request, or of one that has ended, is refused with its own
      * `RequestOwnedObjectError`.
      */
