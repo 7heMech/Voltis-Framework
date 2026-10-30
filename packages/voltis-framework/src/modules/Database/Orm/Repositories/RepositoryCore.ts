@@ -292,7 +292,10 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      * as at staging, with `RequestOwnedObjectError` for another request's
      * object, or one whose request has ended, and with
      * `CrossRequestEntityError` for one another unit of work of this
-     * request tracks.
+     * request tracks; and, for an object that is staged, with
+     * `TransactionSettledError` from work a transaction on its connection
+     * started and did not await, once that transaction has begun to
+     * settle.
      */
     public unstage(persistedObject: StageableType): void
     {
@@ -317,12 +320,14 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      * whose request has ended; with `UntrackedRowError` for an object the
      * request holds no record of — a new one before the commit that
      * inserts it, or one a commit deleted — for one of another table,
-     * loaded or committed through it, or made for it with `make()`
-     * (`other-table`), and for one it holds through another repository
-     * of this table that maps it differently; with
-     * `CrossRequestEntityError` for one another unit of work of this
-     * request tracks; and with `RepositoryDefinitionError` when the
-     * database holds no integer in the version column.
+     * loaded, staged, committed or deleted through a repository of it, or
+     * made for it with `make()` (`other-table`), for one it holds through
+     * another repository of this table that maps it differently, and for
+     * a value read off an object the ORM handed out
+     * (`value-of-another-object`); with `CrossRequestEntityError` for one
+     * another unit of work of this request tracks; and with
+     * `RepositoryDefinitionError` when the database holds no integer in
+     * the version column.
      *
      * ```ts
      * const order = await this.orders.findOrFail(id);

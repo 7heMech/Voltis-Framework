@@ -417,7 +417,7 @@ export class RowUpserter
      */
     private track(storedRow: DatabaseRow, read: TrackedRead): object
     {
-        const state = read.liveState();
+        const state = read.liveStateFor(this.binding.table);
         const key = this.keyMatcher.requireStoredRowKey(storedRow);
 
         if (state === null)

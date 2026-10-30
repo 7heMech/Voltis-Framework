@@ -77,10 +77,9 @@ export class RepositoryQuery<TableType extends AnyTable, EntityType extends obje
      * where no row has a key to match. The rows' type gains exactly the
      * relations named. Refused with `QueryBuildError` here, before any
      * SQL, here or against the repository's `defaultWith`: two different
-     * relations under one name in one place of the load — among the
-     * relations it names at its top, or under one relation — and one
-     * relation narrowed two different ways or asked for both with and
-     * without its retired rows.
+     * relations under one name on one table's rows, wherever in the load
+     * they sit, and one relation narrowed two different ways or asked
+     * for both with and without its retired rows.
      */
     public with<Handles extends readonly RelationHandleFrom<TableType["$alias"]>[]>(
         this: RepositoryQuery<TableType, EntityType, true>,

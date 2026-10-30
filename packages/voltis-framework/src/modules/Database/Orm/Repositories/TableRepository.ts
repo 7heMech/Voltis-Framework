@@ -89,9 +89,10 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
      * bytes the caller keeps are not the row's. Inside a request the row
      * is that request's own, usable only there, as a loaded row is, and
      * belongs to this repository's table: a repository of another table
-     * refuses to stage it or hand it back from `persisted()`, and an
-     * aggregate repository refuses to stage it, each with
-     * `UntrackedRowError`, before any SQL.
+     * refuses it as a row of that table — to stage it, hand it back from
+     * `persisted()`, `load()` it, or read its `versionOf()` or
+     * `expectVersion()` — and an aggregate repository refuses to stage
+     * it, each with `UntrackedRowError`, before any SQL.
      */
     public make<Values extends InferInsert<TableType>>(
         values: Values & { readonly [ColumnPropertyName in Exclude<keyof Values, keyof InferInsert<TableType>>]: never }
@@ -227,13 +228,14 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
      * `TableRepository<typeof comments>`.
      *
      * Refused here, before any SQL, with `QueryBuildError`, here or
-     * against `defaultWith`: two different relations under one name in
-     * one place of the load — among the relations it names at its top,
-     * or under one relation — such as another repository object's beside
-     * this one's own; and one relation narrowed two different ways or
-     * asked for both with and without its retired rows. Refused with
-     * `RepositoryDefinitionError`: a relation the schema does not
-     * support.
+     * against `defaultWith`: two different relations under one name on
+     * one table's rows, wherever in the load they sit — another
+     * repository's beside this one's own, or one name under two parents
+     * — while relations declared alike are one relation, whichever
+     * repository or instance declared them; and one relation narrowed
+     * two different ways or asked for both with and without its retired
+     * rows. Refused with `RepositoryDefinitionError`: a relation the
+     * schema does not support.
      *
      * ```ts
      * const post = await this.posts.with(comments.author, tags).findOrFail(id);
@@ -264,10 +266,10 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
      * pivot and then the rows the pivot links, and none where no row has
      * a key to match — replacing what each property held. Loads only
      * the relations named, and refuses what `with()` refuses, including a
-     * relation narrowed differently from `defaultWith`, and another
-     * repository object's relation under a name `defaultWith` loads in
-     * the same place. Before any SQL, another request's row, or one
-     * whose request has ended, is refused with its own
+     * relation narrowed differently from `defaultWith`, and a different
+     * relation under a name `defaultWith` gives on the same table's
+     * rows. Before any SQL, another request's row, or one whose request
+     * has ended, is refused with its own
      * `RequestOwnedObjectError`, and a row another unit of work of this
      * request tracks with `CrossRequestEntityError`: setting its
      * relations would attach rows to an object this unit of work does
@@ -328,7 +330,7 @@ export abstract class TableRepository<TableType extends AnyTable, RowType extend
 
     protected override async hydrateRows(rows: readonly DatabaseRow[], read: TrackedRead): Promise<readonly RowType[]>
     {
-        const state = read.liveState();
+        const state = read.liveStateFor(this.binding.table);
 
         // The builder builds each row afresh and keeps no reference to it,
         // so the repository adopts it as the row it hands out. The

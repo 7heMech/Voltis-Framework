@@ -129,7 +129,7 @@ export abstract class AggregateRepository<
         const loadedParts = await PartLoader.load(this.binding.ownedParts, rows, this.keyMatcher, this.connection);
         // Asked once every part row is back, so a read whose scope ended
         // while they were read tracks nothing.
-        const state = read.liveState();
+        const state = read.liveStateFor(this.binding.table);
 
         return rows.map((row) => this.hydrateRow(row, state, () =>
             this.toDomain(
