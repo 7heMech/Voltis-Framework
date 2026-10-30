@@ -8,5 +8,9 @@
  * - `unit-of-work change`: a staging, `unstage()`, `discard()`,
  *   `afterCommit()` or a `commit()` from work the transaction started
  *   and did not await, which would belong to the transaction.
+ * - `tracked read`: the rows of a repository read or an upsert the
+ *   transaction started and did not await, back after it began to
+ *   settle: they were read inside it, so they show what it changed,
+ *   which a rollback undoes.
  */
-export type TransactionSettledWork = "handle use" | "unit-of-work change";
+export type TransactionSettledWork = "handle use" | "unit-of-work change" | "tracked read";

@@ -488,7 +488,10 @@ export class ServiceContainer
      * state — its unit of work, its database request state — and never
      * ends with it. A database transaction it is called inside is
      * another matter: that is async context, not scope state, so work
-     * started inside `transactional()` runs in that transaction.
+     * started inside `transactional()` runs in that transaction. Left
+     * running once that transaction has begun to settle, it can no
+     * longer stage, queue a callback or commit through it, nor have the
+     * rows of a repository read tracked (`TransactionSettledError`).
      *
      * TODO: the Jobs module, when it lands, runs each job in a scope from
      * here, and adds what is job-specific around it: queues, retries and

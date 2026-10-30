@@ -13,7 +13,11 @@ import type { TransactionSettledWork } from "@voltis/modules/Database/Types/Tran
  * `afterCommit()` or a `commit()` — from work the transaction started
  * and did not await: the change would belong to the transaction, and a
  * commit, from that work or a later one, would write what is staged,
- * or run what is queued, outside it, after a rollback too.
+ * or run what is queued, outside it, after a rollback too. Or as the
+ * rows of a repository read or an upsert (`tracked read`) the
+ * transaction started and did not await: they were read inside it, so
+ * they show what it changed, which a rollback undoes, and tracked they
+ * would be handed out and written back.
  *
  * Thrown by the handle or the unit of work, never translated from the
  * server.
@@ -27,7 +31,10 @@ export class TransactionSettledError extends DatabaseError
 
     /**
      * How the transaction settled — what makes its handle spent, and
-     * its left-over work too late to change the unit of work.
+     * its left-over work too late to change the unit of work. It is the
+     * outcome settlement had when the refusal was made: a COMMIT the
+     * server then refuses turns `committed` into a rollback, which a
+     * refusal made while the COMMIT was in flight does not say.
      */
     public readonly settledOutcome: "committed" | "rolled back";
 
@@ -65,6 +72,12 @@ export class TransactionSettledError extends DatabaseError
                     `once the transaction has settled: a commit, from that work or a later one, would write what is ` +
                     `staged, and run what is queued, outside the transaction. Await everything the transaction's ` +
                     `work starts before the work returns.`;
+            case "tracked read":
+                return `The rows of a repository read or an upsert came back, after the transaction on ` +
+                    `connection '${connectionName}' had settled — it ${settledOutcome} — from a read it started ` +
+                    `and did not await. The read ran inside the transaction, so the rows show what the ` +
+                    `transaction had changed, which a rollback undoes; they are not tracked. Await everything the ` +
+                    `transaction's work starts before the work returns.`;
             default:
                 return TransactionSettledError.unknownWork(work);
         }

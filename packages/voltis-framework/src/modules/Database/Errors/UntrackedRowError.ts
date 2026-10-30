@@ -86,7 +86,7 @@ export class UntrackedRowError extends DatabaseError
                     `repository and change that object instead, or create a new one.`;
             case "other-table":
                 return `The unit of work cannot take ${PersistedSubject.describeOwned(otherTableName, entityName)} ` +
-                    `through a repository of table '${tableName}': an object is written, handed back by ` +
+                    `through ${otherTableName === tableName ? `a repository of another declaration of table '${tableName}'` : `a repository of table '${tableName}'`}: an object is written, handed back by ` +
                     `persisted(), or given relations by load(), only through a repository of the table it belongs ` +
                     `to — the one this request loaded it from, or staged or made it for.`;
             case "tracked-elsewhere":
