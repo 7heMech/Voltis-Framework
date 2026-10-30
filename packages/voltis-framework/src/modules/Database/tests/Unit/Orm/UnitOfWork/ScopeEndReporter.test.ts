@@ -414,7 +414,7 @@ describe("ScopeEndReporter: after-commit callbacks no commit took", () => {
         const { state, reporter } = scopeUnder();
 
         queueCallback(state, [], "the welcome email");
-        state.takeAfterCommitCallbacks();
+        state.takeAfterCommitCallbacks(state.captureAfterCommitCallbacks());
         reporter.report(state, { outcome: "completed" });
 
         expect(await warningsWritten(transport)).toEqual([]);

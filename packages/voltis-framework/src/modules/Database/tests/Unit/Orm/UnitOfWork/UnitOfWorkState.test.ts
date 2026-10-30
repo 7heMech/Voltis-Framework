@@ -231,6 +231,42 @@ describe("UnitOfWorkState.forStore(): one state per scope", () => {
     });
 });
 
+describe("UnitOfWorkState callback captures", () => {
+    test("a capture keeps its own entries when the same function is queued again later", inTestRequestScope(() => {
+        const state = stateOf(new PersistenceRegistry());
+        const notify = (): void => undefined;
+
+        state.queueAfterCommit(notify, null);
+
+        const capturedCallbacks = state.captureAfterCommitCallbacks();
+
+        state.queueAfterCommit(notify, null);
+
+        expect(capturedCallbacks).toHaveLength(1);
+        expect(state.waitingAfterCommitCallbackCount).toBe(2);
+        expect(state.takeAfterCommitCallbacks(capturedCallbacks)).toEqual([notify]);
+        expect(state.waitingAfterCommitCallbackCount).toBe(1);
+        expect(state.takeAfterCommitCallbacks(state.captureAfterCommitCallbacks())).toEqual([notify]);
+        expect(state.takeAfterCommitCallbacks(capturedCallbacks)).toEqual([]);
+    }));
+
+    test("discarding a captured entry never hands it back, even when its function is queued again", inTestRequestScope(() => {
+        const state = stateOf(new PersistenceRegistry());
+        const notify = (): void => undefined;
+
+        state.queueAfterCommit(notify, null);
+
+        const capturedCallbacks = state.captureAfterCommitCallbacks();
+
+        state.discard();
+        state.queueAfterCommit(notify, null);
+
+        expect(state.takeAfterCommitCallbacks(capturedCallbacks)).toEqual([]);
+        expect(state.waitingAfterCommitCallbackCount).toBe(1);
+        expect(state.takeAfterCommitCallbacks(state.captureAfterCommitCallbacks())).toEqual([notify]);
+    }));
+});
+
 describe("UnitOfWorkState.end()", () => {
     test("reports with the outcome first, then drops the tracked objects, the staged writes and the waiting callbacks, and is ended", inTestRequestScope(() => {
         const reporter = new RecordingScopeEndReporter();
@@ -244,7 +280,7 @@ describe("UnitOfWorkState.end()", () => {
         expect(reporter.takenReports).toEqual([{ outcome: { outcome: "completed" }, trackedObjectCount: 1, stagedWriteCount: 1 }]);
         expect(state.identityMap.size).toBe(0);
         expect(state.stagedSet.size).toBe(0);
-        expect(state.takeAfterCommitCallbacks()).toEqual([]);
+        expect(state.takeAfterCommitCallbacks(state.captureAfterCommitCallbacks())).toEqual([]);
         expect(state.isEnded).toBe(true);
     }));
 
@@ -823,7 +859,7 @@ describe("UnitOfWorkState.discard() and clear()", () => {
         state.discard();
 
         expect(state.stagedSet.size).toBe(0);
-        expect(state.takeAfterCommitCallbacks()).toEqual([]);
+        expect(state.takeAfterCommitCallbacks(state.captureAfterCommitCallbacks())).toEqual([]);
         expect(state.identityMap.findEntry(noteRows, "1")?.trackedObject).toBe(loadedNote);
         expect(loadedNote.body).toBe("edited");
         expect(state.classify(loadedNote, noteRows).persistence).toBe("tracked");

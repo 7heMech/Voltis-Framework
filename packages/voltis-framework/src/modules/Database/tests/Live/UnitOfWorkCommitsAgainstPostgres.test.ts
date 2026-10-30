@@ -377,6 +377,53 @@ describe("afterCommit() can write a follow-up row", () => {
     });
 });
 
+describe("callbacks queued while a commit is writing", () => {
+    liveTest.each(["one statement", "its own transaction"] as const)("a commit with %s never publishes the callback for a later INSERT that violates a unique constraint", async (shape) => {
+        const applicationName = "voltis-live-commit-captured-callbacks";
+        const unitOfWork = bindUnitOfWork(applicationName);
+        const repository = new MemberRepository();
+        const rival = await holdEmailInRival("voltis-live-commit-captured-rival", "contended@example.test");
+        const ranCallbacks: string[] = [];
+
+        await harness.adminExecute("insert into voltis_live_commit_members (email) values ('duplicate@example.test')");
+        await unitOfWork.inRequest(async () =>
+        {
+            repository.stage(repository.make({ email: "contended@example.test" }));
+
+            if (shape === "its own transaction")
+            {
+                repository.stage(repository.make({ email: "second@example.test" }));
+            }
+
+            unitOfWork.engine.afterCommit(() =>
+            {
+                ranCallbacks.push("original");
+            });
+
+            const firstCommit = unitOfWork.engine.commit();
+
+            await backendWaitingOnLock(applicationName);
+            repository.stage(repository.make({ email: "duplicate@example.test" }));
+            unitOfWork.engine.afterCommit(() =>
+            {
+                ranCallbacks.push("later");
+            });
+
+            const laterFailure = FailureCapture.rejection(async () => await unitOfWork.engine.commit(), EmailTakenError);
+
+            await rival.execute({ text: "rollback", parameters: [] });
+            await firstCommit;
+            await laterFailure;
+
+            expect(ranCallbacks).toEqual(["original"]);
+        }, { outcome: "failed", reason: "threw" });
+
+        expect(await storedEmails()).toEqual(shape === "one statement"
+            ? ["contended@example.test", "duplicate@example.test"]
+            : ["contended@example.test", "duplicate@example.test", "second@example.test"]);
+    }, 15_000);
+});
+
 describe("a connection lost before its COMMIT is sent", () => {
     liveTest("a backend terminated while the commit's last statement waits: nothing is stored or applied, ConnectionLostError surfaces, and the commit tried again writes both rows", async () => {
         const applicationName = "voltis-live-commit-lost";

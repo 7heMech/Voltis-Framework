@@ -15,6 +15,7 @@ import type { OwnedObjectLookup } from "@voltis/modules/Database/Orm/Types/Owned
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { PersistencePlace } from "@voltis/modules/Database/Orm/Types/PersistencePlace";
 import type { PersistenceRecord } from "@voltis/modules/Database/Orm/Types/PersistenceRecord";
+import type { QueuedAfterCommitCallback } from "@voltis/modules/Database/Orm/Types/QueuedAfterCommitCallback";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { RequestOwnership } from "@voltis/modules/Database/Orm/Types/RequestOwnership";
 import type { StagingClassification } from "@voltis/modules/Database/Orm/Types/StagingClassification";
@@ -42,16 +43,6 @@ import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
 import type { RequestOwnedObjectReason } from "@voltis/modules/Database/Types/RequestOwnedObjectReason";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 import { log } from "@voltis/modules/Logging/Helpers/log";
-
-/**
- * One callback queued with `afterCommit()`, as its own entry: one
- * function queued twice is two entries, and a rollback withdraws
- * exactly the entry its work queued.
- */
-type QueuedAfterCommitCallback = {
-    readonly callback: TransactionHook;
-    readonly transactionSession: TransactionSession | null;
-};
 
 /**
  * One object a scope owns: the object itself, which holds its values,
@@ -1481,8 +1472,8 @@ export class UnitOfWorkState
     }
 
     /**
-     * Queues a callback for the next successful commit. Queued inside a
-     * transaction (`surroundingSession`, the innermost one the calling
+     * Queues a callback for a successful commit planned after this call.
+     * Inside a transaction (`surroundingSession`, the innermost one the calling
      * code runs in), it belongs to the work that queued it: if a
      * rollback undoes that work before a commit takes the callback, the
      * callback is withdrawn, so a retried attempt that queues it again
@@ -1518,22 +1509,27 @@ export class UnitOfWorkState
         return this.pendingAfterCommitCallbacks.length;
     }
 
-    /**
-     * Hands over the callbacks waiting for the next commit that a commit
-     * from the calling code may take ({@link callbacksAvailableToCommit}),
-     * in the order they were queued, and stops holding them: a commit
-     * that stands runs them, or queues them on the transaction around
-     * it. A callback queued inside a transaction the calling code does
-     * not run in stays queued for that transaction.
-     */
-    public takeAfterCommitCallbacks(): readonly TransactionHook[]
+    /** Captures eligible entries at planning time without taking them from the queue. */
+    public captureAfterCommitCallbacks(): readonly QueuedAfterCommitCallback[]
     {
-        const availableCallbacks = this.callbacksAvailableToCommit();
-        const callbacksTaken = [...availableCallbacks];
+        return [...this.callbacksAvailableToCommit()];
+    }
+
+    /**
+     * Takes only the captured entries still queued, in their captured
+     * order. Later callbacks wait for another commit; one withdrawn by
+     * a rollback or discard stays withdrawn. Until taken, captured
+     * entries stay queued so a definite write failure leaves them there.
+     */
+    public takeAfterCommitCallbacks(capturedCallbacks: readonly QueuedAfterCommitCallback[]): readonly TransactionHook[]
+    {
+        const waitingCallbacks = new Set(this.pendingAfterCommitCallbacks);
+        const callbacksTaken = capturedCallbacks.filter((queuedCallback) => waitingCallbacks.has(queuedCallback));
 
         if (callbacksTaken.length > 0)
         {
-            const callbacksLeft = this.pendingAfterCommitCallbacks.filter((queuedCallback) => callbacksTaken.includes(queuedCallback) === false);
+            const takenEntries = new Set(callbacksTaken);
+            const callbacksLeft = this.pendingAfterCommitCallbacks.filter((queuedCallback) => takenEntries.has(queuedCallback) === false);
 
             this.pendingAfterCommitCallbacks.splice(0, this.pendingAfterCommitCallbacks.length, ...callbacksLeft);
         }

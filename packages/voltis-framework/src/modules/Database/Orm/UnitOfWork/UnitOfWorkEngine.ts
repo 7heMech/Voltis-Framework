@@ -312,8 +312,8 @@ export class UnitOfWorkEngine
     }
 
     /**
-     * Queues a callback for after the next successful commit. Queued
-     * inside a transaction, it is withdrawn if a rollback undoes the work
+     * Queues a callback for a successful commit planned after this call.
+     * Queued inside a transaction, it is withdrawn if a rollback undoes the work
      * that queued it before a commit takes it, and dropped and reported
      * at the transaction's COMMIT if no commit inside took it. From work
      * a rolled-back savepoint scope left running it is refused like that
@@ -359,14 +359,16 @@ export class UnitOfWorkEngine
 
         const completion = await state.commitInTurn(async () =>
         {
-            // Planned when its turn comes, so it takes what is staged by
-            // then; anything staged later waits for the next commit. Every
+            // Writes and eligible callbacks are captured in this synchronous
+            // turn; anything queued later waits for another commit. Every
             // time it stamps is this one reading of the framework clock.
             const plan = this.commitPlanner.plan(state.entriesAvailableToCommit(), state, TableConnection.nameOf, Clock.now());
 
             state.requireCommitOutsideSettledTransaction(plan);
 
-            return await this.commitExecutor.run(plan, state);
+            const callbacks = state.captureAfterCommitCallbacks();
+
+            return await this.commitExecutor.run(plan, state, callbacks);
         });
 
         await this.commitExecutor.runAfterCommit(completion);

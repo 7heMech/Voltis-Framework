@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
+import { CommitIntegrityError } from "@voltis/modules/Database/Errors/CommitIntegrityError";
+import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
@@ -333,6 +335,123 @@ describe("unit-of-work afterCommit() callbacks around a commit that writes", () 
         });
 
         expect(statementTextsOf(database)).toEqual([]);
+    });
+});
+
+describe("callbacks stay with the commit that captures them", () => {
+    test.each(["one statement", "its own transaction", "an ambient transaction"] as const)("a commit with %s leaves a later write's callback waiting when that write fails", async (shape) => {
+        const { database } = bindOrmDatabase();
+        const repository = new NoteRepository();
+        const firstStatementEntered = Promise.withResolvers<void>();
+        const ranCallbacks: string[] = [];
+        const laterFailure = new Error("the later INSERT fails");
+
+        await runInTestRequestScope(async () =>
+        {
+            const commitBoth = async (): Promise<void> =>
+            {
+                repository.stage(repository.make({ body: "first" }));
+
+                if (shape === "its own transaction")
+                {
+                    repository.stage(repository.make({ body: "second" }));
+                }
+
+                database.engine.afterCommit(() =>
+                {
+                    ranCallbacks.push("original");
+                });
+                database.whileAnsweringNextStatementContaining('insert into "notes"', () => firstStatementEntered.resolve());
+
+                const firstCommit = database.engine.commit();
+
+                await firstStatementEntered.promise;
+                repository.stage(repository.make({ body: "later" }));
+                database.engine.afterCommit(() =>
+                {
+                    ranCallbacks.push("later");
+                });
+                await firstCommit;
+
+                database.failNextStatementContaining('insert into "notes"', laterFailure);
+
+                expect(await FailureCapture.rejection(async () => await database.engine.commit())).toBe(laterFailure);
+            };
+
+            if (shape === "an ambient transaction")
+            {
+                await database.engine.transactional(commitBoth);
+            }
+            else
+            {
+                await commitBoth();
+            }
+        });
+
+        expect(ranCallbacks).toEqual(["original"]);
+        expect(database.insertedRowsSoFar().some((inserted) => inserted.cells.get("body") === "later")).toBe(false);
+    });
+
+    test.each(["definite rollback", "lost statement", "mismatched answer", "lost COMMIT"] as const)("a %s affects only captured callbacks, leaving later callbacks for their own writes", async (outcome) => {
+        const { database } = bindOrmDatabase();
+        const repository = new NoteRepository();
+        const firstStatementEntered = Promise.withResolvers<void>();
+        const ranCallbacks: string[] = [];
+        const statementFailure = outcome === "definite rollback"
+            ? new Error("the INSERT fails, so its transaction rolls back")
+            : new ConnectionLostError("the fake database", "the connection dropped");
+
+        await runInTestRequestScope(async () =>
+        {
+            repository.stage(repository.make({ body: "first" }));
+
+            if (outcome === "definite rollback" || outcome === "lost COMMIT")
+            {
+                repository.stage(repository.make({ body: "second" }));
+            }
+
+            database.engine.afterCommit(() =>
+            {
+                ranCallbacks.push("original");
+            });
+            database.whileAnsweringNextStatementContaining('insert into "notes"', () => firstStatementEntered.resolve());
+
+            if (outcome === "mismatched answer")
+            {
+                database.reshapeAnswerToNextStatementContaining('insert into "notes"', (answer) => ({ ...answer, rows: [] }));
+            }
+            else
+            {
+                database.failNextStatementContaining(outcome === "lost COMMIT" ? "commit" : 'insert into "notes"', statementFailure);
+            }
+
+            const failedCommit = FailureCapture.rejection(async () => await database.engine.commit());
+
+            await firstStatementEntered.promise;
+            repository.stage(repository.make({ body: "later" }));
+            database.engine.afterCommit(() =>
+            {
+                ranCallbacks.push("later");
+            });
+
+            const failure = await failedCommit;
+
+            if (outcome === "mismatched answer")
+            {
+                expect(failure).toBeInstanceOf(CommitIntegrityError);
+            }
+            else
+            {
+                expect(failure).toBe(statementFailure);
+            }
+
+            expect(ranCallbacks).toEqual([]);
+
+            await database.engine.commit();
+        });
+
+        expect(ranCallbacks).toEqual(outcome === "definite rollback" ? ["original", "later"] : ["later"]);
+        expect(database.insertedRowsSoFar().some((inserted) => inserted.cells.get("body") === "later")).toBe(true);
     });
 });
 

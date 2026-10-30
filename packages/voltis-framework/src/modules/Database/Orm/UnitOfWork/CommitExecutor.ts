@@ -20,6 +20,7 @@ import type { ExecutedWrite } from "@voltis/modules/Database/Orm/Types/ExecutedW
 import type { PartRowSelection } from "@voltis/modules/Database/Orm/Types/PartRowSelection";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { PlannedWrite } from "@voltis/modules/Database/Orm/Types/PlannedWrite";
+import type { QueuedAfterCommitCallback } from "@voltis/modules/Database/Orm/Types/QueuedAfterCommitCallback";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 import type { CommitApplier } from "@voltis/modules/Database/Orm/UnitOfWork/CommitApplier";
@@ -109,6 +110,8 @@ type CommitStatement =
  * answer against the plan, applies the writes to memory once they
  * stand, and queues the callbacks for the surrounding transaction or
  * returns them to run once the commit's serial write turn has ended.
+ * Each outcome takes only the callback entries captured with the plan
+ * that are still queued; callbacks added during SQL wait for another commit.
  *
  * The shapes:
  *
@@ -158,11 +161,15 @@ export class CommitExecutor
         this.container = container;
     }
 
-    public async run(plan: CommitPlan, state: UnitOfWorkState): Promise<CommitCallbacks>
+    public async run(
+        plan: CommitPlan,
+        state: UnitOfWorkState,
+        callbacks: readonly QueuedAfterCommitCallback[]
+    ): Promise<CommitCallbacks>
     {
         if (plan.outcome === "nothing-to-write")
         {
-            return this.finishWithNothingToWrite(plan, state);
+            return this.finishWithNothingToWrite(plan, state, callbacks);
         }
 
         const ambientSession = TransactionScope.activeSessionFor(plan.connectionName);
@@ -183,7 +190,7 @@ export class CommitExecutor
 
         if (ambientSession !== null)
         {
-            await this.flushInTransaction(plan, statements, state, ambientSession);
+            await this.flushInTransaction(plan, statements, state, ambientSession, callbacks);
 
             return { callbacks: [], connectionName: plan.connectionName };
         }
@@ -192,10 +199,10 @@ export class CommitExecutor
 
         if (onlyStatement !== undefined && laterStatements.length === 0)
         {
-            return await this.runAlone(plan, onlyStatement, state);
+            return await this.runAlone(plan, onlyStatement, state, callbacks);
         }
 
-        return await this.runInOwnTransaction(plan, statements, state);
+        return await this.runInOwnTransaction(plan, statements, state, callbacks);
     }
 
     /** Awaited by commit() after its write turn ends, so callbacks may commit again. */
@@ -209,11 +216,15 @@ export class CommitExecutor
      * set and hands back its callbacks — or, inside a transaction,
      * queues them for its COMMIT.
      */
-    private finishWithNothingToWrite(plan: NothingToWritePlan, state: UnitOfWorkState): CommitCallbacks
+    private finishWithNothingToWrite(
+        plan: NothingToWritePlan,
+        state: UnitOfWorkState,
+        capturedCallbacks: readonly QueuedAfterCommitCallback[]
+    ): CommitCallbacks
     {
         state.stagedSet.clearCommitted(plan.committedEntries);
 
-        const callbacks = state.takeAfterCommitCallbacks();
+        const callbacks = state.takeAfterCommitCallbacks(capturedCallbacks);
         const surroundingSession = TransactionScope.innermostActiveSession();
 
         if (surroundingSession !== null)
@@ -233,7 +244,8 @@ export class CommitExecutor
         plan: WritesCommitPlan,
         statements: readonly CommitStatement[],
         state: UnitOfWorkState,
-        session: TransactionSession
+        session: TransactionSession,
+        callbacks: readonly QueuedAfterCommitCallback[]
     ): Promise<void>
     {
         const executedWrites = await session.runner.runFlushScope(
@@ -246,13 +258,18 @@ export class CommitExecutor
         // commit(), which owns the journal's undo and the callbacks.
         this.applier.apply(plan, executedWrites, state, RollbackJournal.forTransaction(session, state));
 
-        for (const callback of state.takeAfterCommitCallbacks())
+        for (const callback of state.takeAfterCommitCallbacks(callbacks))
         {
             session.queueAfterCommitHook(callback);
         }
     }
 
-    private async runAlone(plan: WritesCommitPlan, statement: CommitStatement, state: UnitOfWorkState): Promise<CommitCallbacks>
+    private async runAlone(
+        plan: WritesCommitPlan,
+        statement: CommitStatement,
+        state: UnitOfWorkState,
+        callbacks: readonly QueuedAfterCommitCallback[]
+    ): Promise<CommitCallbacks>
     {
         let executedWrites: readonly ExecutedWrite[];
 
@@ -266,7 +283,7 @@ export class CommitExecutor
             // may or may not have run, and returned nothing to track.
             if (statementFailure instanceof ConnectionLostError)
             {
-                this.abandonLostCommit(plan, [], state);
+                this.abandonLostCommit(plan, [], state, callbacks);
             }
 
             // A lone statement whose answer did not match the plan — an
@@ -275,7 +292,7 @@ export class CommitExecutor
             // written again.
             if (statementFailure instanceof CommitIntegrityError && statementFailure.rolledBack === false)
             {
-                CommitExecutor.abandonMismatchedCommit(plan, state);
+                CommitExecutor.abandonMismatchedCommit(plan, state, callbacks);
             }
 
             throw statementFailure;
@@ -283,7 +300,7 @@ export class CommitExecutor
 
         this.applier.apply(plan, executedWrites, state, RollbackJournal.forStandingCommit(state));
 
-        return { callbacks: state.takeAfterCommitCallbacks(), connectionName: plan.connectionName };
+        return { callbacks: state.takeAfterCommitCallbacks(callbacks), connectionName: plan.connectionName };
     }
 
     /**
@@ -295,16 +312,21 @@ export class CommitExecutor
      * since the answer cannot be trusted to describe their rows.
      * `CommitIntegrityError`, which says so, propagates.
      */
-    private static abandonMismatchedCommit(plan: WritesCommitPlan, state: UnitOfWorkState): void
+    private static abandonMismatchedCommit(
+        plan: WritesCommitPlan,
+        state: UnitOfWorkState,
+        callbacks: readonly QueuedAfterCommitCallback[]
+    ): void
     {
         state.stagedSet.clearCommitted(plan.committedEntries);
-        state.takeAfterCommitCallbacks();
+        state.takeAfterCommitCallbacks(callbacks);
     }
 
     private async runInOwnTransaction(
         plan: WritesCommitPlan,
         statements: readonly CommitStatement[],
-        state: UnitOfWorkState
+        state: UnitOfWorkState,
+        callbacks: readonly QueuedAfterCommitCallback[]
     ): Promise<CommitCallbacks>
     {
         const connection = getGlobalDatabaseManager().connection(plan.connectionName);
@@ -345,7 +367,7 @@ export class CommitExecutor
                 && latestAttempt.session?.wasTerminalStatementSent !== false
             )
             {
-                this.abandonLostCommit(plan, attemptWrites, state);
+                this.abandonLostCommit(plan, attemptWrites, state, callbacks);
             }
 
             throw transactionFailure;
@@ -353,7 +375,7 @@ export class CommitExecutor
 
         this.applier.apply(plan, executedWrites, state, RollbackJournal.forStandingCommit(state));
 
-        return { callbacks: state.takeAfterCommitCallbacks(), connectionName: plan.connectionName };
+        return { callbacks: state.takeAfterCommitCallbacks(callbacks), connectionName: plan.connectionName };
     }
 
     /**
@@ -364,10 +386,15 @@ export class CommitExecutor
      * callbacks, which belong to a commit that may not have happened.
      * The error propagates.
      */
-    private abandonLostCommit(plan: WritesCommitPlan, executedWrites: readonly ExecutedWrite[], state: UnitOfWorkState): void
+    private abandonLostCommit(
+        plan: WritesCommitPlan,
+        executedWrites: readonly ExecutedWrite[],
+        state: UnitOfWorkState,
+        callbacks: readonly QueuedAfterCommitCallback[]
+    ): void
     {
         const trackedInsertCount = this.applier.applyLostCommit(plan, executedWrites, state);
-        const droppedCallbackCount = state.takeAfterCommitCallbacks().length;
+        const droppedCallbackCount = state.takeAfterCommitCallbacks(callbacks).length;
 
         log().channel("Database").warn(
             `commit() lost its connection on '${plan.connectionName}' after its writes were sent, so whether they ` +

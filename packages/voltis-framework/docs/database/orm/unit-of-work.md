@@ -389,14 +389,14 @@ await this.commit();   // writes the order and its lines, then runs the callback
 return orderId;
 ```
 
-- **The next commit that stands takes every waiting callback,** each queued call its own entry, so one function queued twice runs twice.
+- **Each commit captures its eligible callbacks when it plans its writes.** A callback queued while its SQL runs waits for another commit. Each queued call is its own entry, so one function queued twice runs twice, and a later call of the same function stays with the later commit.
 - **Outside any transaction, a commit runs them before `commit()` resolves,** one at a time in the order they were queued, each awaited. A commit with nothing to write runs them too.
 - **A callback may stage and await a follow-up commit.** Its original commit has finished writing and applying its objects, so the follow-up can take its turn. Other commits in the same unit of work can also write while a callback waits; the original `commit()` still waits for its own callbacks to finish.
 - **A failing callback outside any transaction** follows the `database.transactions.afterCommitHookFailure` setting. Under `"log"`, the default, it is logged at error and the rest run. Under `"throw"`, the queue stops at the failing one, the callbacks after it are dropped and never run, and `commit()` rejects with [`AfterCommitHookError`](../errors.md#aftercommithookerror) though its writes stand. A unit-of-work `commit()` has no per-call override.
 - **Inside a transaction, a commit hands its callbacks to the transaction's COMMIT.** They run after the outermost COMMIT under that transaction's `afterCommitHookFailure` mode, its per-call override included, and are discarded if it rolls back ([Transactions — Hooks](../transactions.md#hooks--aftercommit-and-afterrollback)).
 - **A callback queued inside a transaction is withdrawn when the work that queued it rolls back,** before a commit takes it — so a retried attempt that queues it again runs it once — and dropped and reported at the COMMIT when no commit inside took it.
 - **`transactional()`'s `afterCommit` option** is queued when `work` returns, receives what `work` returned, and runs once after the outermost COMMIT, after the callbacks the commits inside `work` handed over. A rolled-back or retried attempt discards it, and a failure follows the transaction's mode.
-- **A commit that does not stand leaves them waiting** for the next commit — except one whose outcome is unknown, or whose lone statement's answer did not match the plan or could not be decoded, which drops them ([Lost connections and answers that do not match](#lost-connections-and-answers-that-do-not-match)).
+- **A commit that does not stand leaves its captured callbacks waiting** for the next commit — except one whose outcome is unknown, or whose lone statement's answer did not match the plan or could not be decoded, which drops only its captured callbacks. Callbacks queued while it ran stay waiting for their own commit ([Lost connections and answers that do not match](#lost-connections-and-answers-that-do-not-match)).
 - **A callback no commit takes never runs.** Queued outside any transaction and still waiting when the scope completes, it is reported by the [request-end report](#the-request-end-report):
 
   ```
