@@ -21,7 +21,7 @@ export class TableCreateCommand extends Generator
     public static override readonly displayName: string = "TableCreateCommand";
 
     public static readonly signature = defineSignature("create:table")
-        .argument("name", { description: "The table name in any case (users, CalendarEvents, calendar-events)" })
+        .argument("name", { description: "The table name in any separator style (users, CalendarEvents, calendar-events)" })
         .option("module", { shortcut: "m", description: "Target module (prompted when omitted)" })
         .flag("shared", { description: "Target shared/Infrastructure/Persistence/Schema/ instead of a module" })
         .flag("uuid", { description: "Declare a uuid primary key (uuidPrimaryKey()) instead of idPrimaryKey()" })

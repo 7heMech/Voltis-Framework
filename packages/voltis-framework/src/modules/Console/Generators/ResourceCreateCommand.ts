@@ -16,16 +16,17 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
  * module's `Schema/`, or the shared tree's when only that declares it
  * (`NamedTableDeclaration`) — and compiles once that declaration
  * exists; while it does not, the next steps lead with the
- * `create:table` command that writes it. Without `--table`, the input
- * is a placeholder alias, named after the resource, for the type it
- * shapes.
+ * `create:table` command that writes it, and a declaration that is
+ * there only under another casing than `--table` names it refuses the
+ * run before anything is written. Without `--table`, the input is a
+ * placeholder alias, named after the resource, for the type it shapes.
  */
 export class ResourceCreateCommand extends Generator
 {
     public static override readonly displayName: string = "ResourceCreateCommand";
 
     public static readonly signature = defineSignature("create:resource")
-        .argument("name", { description: "The resource name in any case (CalendarEvent, CalendarEventResource, calendar-event)" })
+        .argument("name", { description: "The resource name in any separator style (CalendarEvent, CalendarEventResource, calendar-event)" })
         .option("module", { shortcut: "m", description: "Target module (prompted when omitted)" })
         .option("table", { shortcut: "t", description: "The table whose rows it shapes, as create:table was given it (tags, CalendarEvents)" })
         .flag("force", { description: "Overwrite the file if it already exists" });
@@ -76,6 +77,24 @@ export class ResourceCreateCommand extends Generator
         if (rawInputValues.table !== undefined)
         {
             NamedTableDeclaration.fromTableOption(rawInputValues.table);
+        }
+    }
+
+    /**
+     * Refuses the run when the declaration `--table` names is held in
+     * the target's tree under another casing: the generated file imports
+     * it, and a step would create it.
+     */
+    protected override assertUsableTarget(
+        _className: string,
+        targetModuleName: string | null,
+        rawInputValues: ParsedArgumentValues
+    ): void
+    {
+        if (rawInputValues.table !== undefined)
+        {
+            NamedTableDeclaration.fromTableOption(rawInputValues.table)
+                .assertNotCasedOtherwise(this.context.basePath, targetModuleName);
         }
     }
 

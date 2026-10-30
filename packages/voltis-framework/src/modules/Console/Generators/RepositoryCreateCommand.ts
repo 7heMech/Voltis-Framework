@@ -1,3 +1,5 @@
+import { basename as basenamePath } from "node:path";
+
 import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
 import { Generator } from "@voltis/modules/Console/Generators/Generator";
 import { NamedTableDeclaration } from "@voltis/modules/Console/Generators/NamedTableDeclaration";
@@ -34,15 +36,17 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
  * the name the command gives it
  * (`TargetPathResolver.existsCaseSensitively`), so a file whose name
  * differs from that only in case is not taken for it, even on a disk
- * that matches names case-insensitively; the directories above the
- * file are found as the filesystem finds them.
+ * that matches names case-insensitively: when only such a file is
+ * there, the run is refused before anything is written
+ * (`assertUsableTarget`). The directories above the file are found
+ * as the filesystem finds them.
  */
 export class RepositoryCreateCommand extends Generator
 {
     public static override readonly displayName: string = "RepositoryCreateCommand";
 
     public static readonly signature = defineSignature("create:repository")
-        .argument("name", { description: "The repository name in any case (Tag, TagRepository, calendar-event)" })
+        .argument("name", { description: "The repository name in any separator style (Tag, TagRepository, calendar-event)" })
         .option("module", { shortcut: "m", description: "Target module (prompted when omitted)" })
         .option("table", { shortcut: "t", description: "The table it persists, as create:table was given it (tags, CalendarEvents)" })
         .flag("shared", { description: "Target shared/Infrastructure/Persistence/ instead of a module" })
@@ -124,6 +128,35 @@ export class RepositoryCreateCommand extends Generator
         {
             NamedTableDeclaration.fromTableOption(rawInputValues.table);
         }
+    }
+
+    /**
+     * Refuses the run when the declaration `--table` names, or with
+     * `--aggregate` the root or the contract, is held in the target's
+     * tree under another casing than the repository's name gives it:
+     * the declaration and the root are imported by the generated file,
+     * and a step would create any of the three.
+     */
+    protected override assertUsableTarget(
+        className: string,
+        targetModuleName: string | null,
+        rawInputValues: ParsedArgumentValues
+    ): void
+    {
+        if (rawInputValues.table !== undefined)
+        {
+            NamedTableDeclaration.fromTableOption(rawInputValues.table)
+                .assertNotCasedOtherwise(this.context.basePath, targetModuleName);
+        }
+
+        // --aggregate is refused with --shared, so a root's module is known.
+        if (rawInputValues.aggregate !== true || targetModuleName === null)
+        {
+            return;
+        }
+
+        this.assertRootNotCasedOtherwise(className, targetModuleName);
+        this.assertContractNotCasedOtherwise(className, targetModuleName);
     }
 
     protected override stubTokens(
@@ -226,6 +259,58 @@ export class RepositoryCreateCommand extends Generator
                     "Name the repository after the root it maps (e.g. 'Order' becomes OrderRepository over Order).",
             });
         }
+    }
+
+    private assertRootNotCasedOtherwise(className: string, targetModuleName: string): void
+    {
+        const rootName = RepositoryCreateCommand.rootNameOf(className);
+        const existingPath = this.findCaseConflictInModule(targetModuleName, RepositoryCreateCommand.ROOT_DIRECTORY, `${rootName}.ts`);
+
+        if (existingPath !== null)
+        {
+            this.fail(
+                `A root already exists as '${existingPath}', but ${className} maps the root ${rootName}, in ${rootName}.ts, ` +
+                "a different file on a case-sensitive disk." +
+                RepositoryCreateCommand.repositoryNameAdvice(existingPath, "", "map the existing root")
+            );
+        }
+    }
+
+    private assertContractNotCasedOtherwise(className: string, targetModuleName: string): void
+    {
+        const contractName = `${className}${RepositoryCreateCommand.CONTRACT_SUFFIX}`;
+        const existingPath = this.findCaseConflictInModule(
+            targetModuleName,
+            RepositoryCreateCommand.CONTRACT_DIRECTORY,
+            `${contractName}.ts`
+        );
+
+        if (existingPath !== null)
+        {
+            this.fail(
+                `A contract already exists as '${existingPath}', but ${className} has the contract ${contractName}, ` +
+                `in ${contractName}.ts, a different file on a case-sensitive disk.` +
+                RepositoryCreateCommand.repositoryNameAdvice(
+                    existingPath,
+                    `${RepositoryCreateCommand.CLASS_NAME_SUFFIX}${RepositoryCreateCommand.CONTRACT_SUFFIX}`,
+                    "use the existing contract"
+                )
+            );
+        }
+    }
+
+    /**
+     * The file in one of a module's directories that holds `fileName`
+     * under another casing, as its path relative to the app root with
+     * control characters removed — a module directory's name is read
+     * from disk — or `null` when there is none.
+     */
+    private findCaseConflictInModule(targetModuleName: string, directory: readonly string[], fileName: string): string | null
+    {
+        const pathResolver = new TargetPathResolver(this.context.basePath);
+        const conflictingPath = pathResolver.findCaseConflict(pathResolver.modulePath(targetModuleName, directory, fileName));
+
+        return conflictingPath === null ? null : this.io.sanitise(pathResolver.relativeToBase(conflictingPath));
     }
 
     /**
@@ -346,5 +431,24 @@ export class RepositoryCreateCommand extends Generator
     private static rootNameOf(className: string): string
     {
         return className.slice(0, className.length - RepositoryCreateCommand.CLASS_NAME_SUFFIX.length);
+    }
+
+    /**
+     * The closing sentence of a refusal, ` Name the repository Order to
+     * <purpose>.`, for the existing file `existingPath`: a name, then
+     * `fixedEnd` and `.ts`. Empty when no repository name gives that
+     * file's name — one that starts with a lower-case letter, or ends
+     * in `fixedEnd` cased otherwise — since the name rule would derive
+     * another file from the name the sentence offered.
+     */
+    private static repositoryNameAdvice(existingPath: string, fixedEnd: string, purpose: string): string
+    {
+        const existingFileName = basenamePath(existingPath);
+        const fileEnd = `${fixedEnd}.ts`;
+        const existingName = existingFileName.endsWith(fileEnd)
+            ? existingFileName.slice(0, existingFileName.length - fileEnd.length)
+            : "";
+
+        return /^[A-Z][A-Za-z0-9]*$/.test(existingName) ? ` Name the repository ${existingName} to ${purpose}.` : "";
     }
 }

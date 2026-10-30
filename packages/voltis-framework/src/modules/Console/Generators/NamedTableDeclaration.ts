@@ -1,7 +1,11 @@
+import { basename as basenamePath } from "node:path";
+
+import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
 import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
 import { Generator } from "@voltis/modules/Console/Generators/Generator";
 import { TableDeclarationNaming } from "@voltis/modules/Console/Generators/TableDeclarationNaming";
 import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
+import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
 import type { ParsedArgumentValue } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
 import { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
 
@@ -17,7 +21,9 @@ import { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition
  * first letter, so `--table=POSTS` names `POSTSTable.ts`, and the file
  * is found by that exact name only: `PostsTable.ts` does not count as
  * it, though a disk that matches names case-insensitively finds it for
- * `POSTSTable.ts`.
+ * `POSTSTable.ts`. A run that finds only the second is refused
+ * (`assertNotCasedOtherwise`), since an import of the first breaks on a
+ * case-sensitive disk.
  */
 export class NamedTableDeclaration
 {
@@ -102,12 +108,43 @@ export class NamedTableDeclaration
     public existsIn(basePath: string, moduleName: string | null): boolean
     {
         const pathResolver = new TargetPathResolver(basePath);
-        const declarationFileName = `${this.fileName}.ts`;
-        const declarationPath = moduleName === null
-            ? pathResolver.sharedPath(TableDeclarationNaming.DECLARATION_DIRECTORY, declarationFileName)
-            : pathResolver.modulePath(moduleName, TableDeclarationNaming.DECLARATION_DIRECTORY, declarationFileName);
 
-        return pathResolver.existsCaseSensitively(declarationPath);
+        return pathResolver.existsCaseSensitively(this.pathIn(pathResolver, moduleName));
+    }
+
+    /**
+     * Refuses, by failing the command, a declaration that no tree it
+     * is imported from holds under its exact name while one holds it
+     * under another casing: `PostsTable.ts` beside `--table=POSTS`,
+     * which names `POSTSTable.ts`. The trees are those
+     * `declaringTreeFor()` reads: a module's own `Schema/`, then the
+     * shared tree's, or the shared tree's alone for a shared target.
+     * Nothing is refused when a tree holds the exact name, or none
+     * holds it under any casing.
+     */
+    public assertNotCasedOtherwise(basePath: string, targetModuleName: string | null): void
+    {
+        if (this.existsIn(basePath, this.declaringTreeFor(basePath, targetModuleName)))
+        {
+            return;
+        }
+
+        const pathResolver = new TargetPathResolver(basePath);
+        // The target's own tree, then the shared tree's: one tree for a shared target.
+        const searchedTrees = new Set([targetModuleName, null]);
+
+        for (const searchedTree of searchedTrees)
+        {
+            const conflictingPath = pathResolver.findCaseConflict(this.pathIn(pathResolver, searchedTree));
+
+            if (conflictingPath !== null)
+            {
+                // The path holds a module directory's name, read from disk.
+                const displayPath = ControlCharacterSanitiser.sanitise(pathResolver.relativeToBase(conflictingPath));
+
+                throw new CommandFailedError(this.caseConflictMessage(displayPath));
+            }
+        }
     }
 
     /** The alias path the declaration is imported by from a module's tree, or the shared tree's for `null`, unescaped. */
@@ -128,6 +165,37 @@ export class NamedTableDeclaration
         const target = moduleName === null ? "--shared" : `-m ${NamedTableDeclaration.shellWordOf(moduleName)}`;
 
         return `bun voltis create:table ${this.bareName} ${target}`;
+    }
+
+    /** The declaration's path in a module's `Schema/`, or the shared tree's for `null`. */
+    private pathIn(pathResolver: TargetPathResolver, moduleName: string | null): string
+    {
+        const declarationFileName = `${this.fileName}.ts`;
+
+        return moduleName === null
+            ? pathResolver.sharedPath(TableDeclarationNaming.DECLARATION_DIRECTORY, declarationFileName)
+            : pathResolver.modulePath(moduleName, TableDeclarationNaming.DECLARATION_DIRECTORY, declarationFileName);
+    }
+
+    /**
+     * The refusal for the declaration held at `existingPath`, relative
+     * to the app root and free of control characters: it names that
+     * file, the file `--table` names, and the `--table` value that names
+     * the existing one — left out for a file whose name `create:table`
+     * would not give, which no value names.
+     */
+    private caseConflictMessage(existingPath: string): string
+    {
+        const existingBareName = new RegExp(`^([A-Z][A-Za-z0-9]*)${TableDeclarationNaming.DECLARATION_FILE_SUFFIX}\\.ts$`)
+            .exec(basenamePath(existingPath))?.[1];
+        const valueToPass = existingBareName === undefined
+            ? ""
+            : ` Pass --table=${existingBareName} to import the existing declaration.`;
+
+        return (
+            `A declaration already exists as '${existingPath}', ` +
+            `but --table=${this.bareName} names ${this.fileName}.ts, a different file on a case-sensitive disk.${valueToPass}`
+        );
     }
 
     /**

@@ -3,9 +3,15 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 
+import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
 import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
 import { NamedTableDeclaration } from "@voltis/modules/Console/Generators/NamedTableDeclaration";
 import type { ParsedArgumentValue } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { TemporaryDiskCasing } from "@voltis/modules/Testing/Internal/Fixtures/TemporaryDiskCasing";
+
+// Two files whose names differ only in case can sit side by side on a case-sensitive disk only.
+const caseSensitiveDiskTest = test.skipIf(TemporaryDiskCasing.matchesNamesCaseInsensitively());
 
 let tempBasePath: string;
 
@@ -214,6 +220,157 @@ describe("NamedTableDeclaration", () => {
             expect(declaration.declaringTreeFor(tempBasePath, "Billing")).toBeNull();
             expect(declaration.existsIn(tempBasePath, null)).toBe(true);
             expect(declaration.importPathFrom(null)).toBe("@shared/Infrastructure/Persistence/Schema/POSTSTable");
+        });
+    });
+
+    describe("assertNotCasedOtherwise — a declaration held only under another casing", () => {
+        /** What `assertNotCasedOtherwise` refuses with, for a `--table` value and a target (`null` is the shared tree). */
+        function refusalFor(rawTableName: string, targetModuleName: string | null): CommandFailedError
+        {
+            return FailureCapture.thrown(
+                () => NamedTableDeclaration.fromTableOption(rawTableName).assertNotCasedOtherwise(tempBasePath, targetModuleName),
+                CommandFailedError
+            );
+        }
+
+        function expectNoRefusal(rawTableName: string, targetModuleName: string | null): void
+        {
+            expect(() => NamedTableDeclaration.fromTableOption(rawTableName).assertNotCasedOtherwise(tempBasePath, targetModuleName))
+                .not.toThrow();
+        }
+
+        test("a module's declaration on disk under another casing is refused, naming the file, the file --table names and the casing to pass", async () => {
+            await declareTable("PostsTable", "Billing");
+
+            const refusal = refusalFor("POSTS", "Billing");
+
+            expect(refusal.exitCode).toBe(1);
+            expect(refusal.message).toBe(
+                "A declaration already exists as 'modules/Billing/Infrastructure/Persistence/Schema/PostsTable.ts', " +
+                "but --table=POSTS names POSTSTable.ts, a different file on a case-sensitive disk. " +
+                "Pass --table=Posts to import the existing declaration."
+            );
+        });
+
+        test.each([
+            ["posts", "POSTSTable", "--table=Posts names PostsTable.ts", "Pass --table=POSTS to import"],
+            ["http-log", "HTTPLogTable", "--table=HttpLog names HttpLogTable.ts", "Pass --table=HTTPLog to import"],
+            ["CALENDAR_EVENTS", "CalendarEventsTable", "--table=CALENDAREVENTS names CALENDAREVENTSTable.ts", "Pass --table=CalendarEvents to import"],
+        ])(
+            "--table %j beside %s.ts is refused with the value the file is cased by: %s, then %s",
+            async (rawTableName, declaredFileName, namedPhrase, adviceStart) => {
+                await declareTable(declaredFileName, "Billing");
+
+                const message = refusalFor(rawTableName, "Billing").message;
+
+                expect(message).toContain(`but ${namedPhrase}, a different file on a case-sensitive disk. ${adviceStart}`);
+                expect(message).toStartWith(`A declaration already exists as 'modules/Billing/Infrastructure/Persistence/Schema/${declaredFileName}.ts', `);
+            }
+        );
+
+        test("the casing the refusal names is accepted: --table=Posts finds PostsTable.ts, so nothing is refused", async () => {
+            await declareTable("PostsTable", "Billing");
+
+            expectNoRefusal("Posts", "Billing");
+            expectNoRefusal("posts", "Billing");
+        });
+
+        test("a declaration only the shared tree holds under another casing is refused for a module, naming the shared file", async () => {
+            await declareTable("PostsTable", null);
+
+            expect(refusalFor("POSTS", "Billing").message).toStartWith(
+                "A declaration already exists as 'shared/Infrastructure/Persistence/Schema/PostsTable.ts', "
+            );
+        });
+
+        test("a shared target looks in the shared tree alone: its declaration under another casing refuses, a module's does not", async () => {
+            await declareTable("PostsTable", "Billing");
+
+            expectNoRefusal("POSTS", null);
+
+            await declareTable("PostsTable", null);
+
+            expect(refusalFor("POSTS", null).message).toStartWith(
+                "A declaration already exists as 'shared/Infrastructure/Persistence/Schema/PostsTable.ts', "
+            );
+        });
+
+        test("with the module's declaration and the shared tree's both under another casing, the module's is the one named", async () => {
+            await declareTable("PostsTable", "Billing");
+            await declareTable("PostsTable", null);
+
+            expect(refusalFor("POSTS", "Billing").message).toStartWith(
+                "A declaration already exists as 'modules/Billing/Infrastructure/Persistence/Schema/PostsTable.ts', "
+            );
+        });
+
+        test("a declaration under exactly the name in the shared tree is found, whatever the module holds under another casing", async () => {
+            await declareTable("PostsTable", "Billing");
+            await declareTable("POSTSTable", null);
+
+            expectNoRefusal("POSTS", "Billing");
+        });
+
+        test("a declaration under exactly the name in the module is found, whatever the shared tree holds under another casing", async () => {
+            await declareTable("POSTSTable", "Billing");
+            await declareTable("PostsTable", null);
+
+            expectNoRefusal("POSTS", "Billing");
+        });
+
+        test("another module's declaration under another casing is not looked at", async () => {
+            await declareTable("PostsTable", "Crm");
+
+            expectNoRefusal("POSTS", "Billing");
+        });
+
+        test("nothing is refused when no tree holds the declaration under any casing", async () => {
+            await declareTable("TagsTable", "Billing");
+
+            expectNoRefusal("POSTS", "Billing");
+            expectNoRefusal("POSTS", null);
+        });
+
+        test("a file that differs by more than case is no conflict: PostsTables.ts and Posts_Table.ts are other names", async () => {
+            await declareTable("PostsTables", "Billing");
+            await declareTable("Posts_Table", "Billing");
+
+            expectNoRefusal("POSTS", "Billing");
+        });
+
+        test.each([
+            ["postsTable", "Posts", "PostsTable"],
+            ["pOSTSTable", "Posts", "PostsTable"],
+            ["PostsTABLE", "Posts", "PostsTable"],
+        ])(
+            "a declaration on disk as %s.ts, which no --table value names, is refused without a value to pass — a value to pass would be refused again",
+            async (declaredFileName, namedBareName, namedFileName) => {
+                await declareTable(declaredFileName, "Billing");
+
+                expect(refusalFor("posts", "Billing").message).toBe(
+                    `A declaration already exists as 'modules/Billing/Infrastructure/Persistence/Schema/${declaredFileName}.ts', ` +
+                    `but --table=${namedBareName} names ${namedFileName}.ts, a different file on a case-sensitive disk.`
+                );
+            }
+        );
+
+        test("a module directory holding control characters is sanitised in the path the refusal names", async () => {
+            const hostileModuleName = "Bil\x1B[31mling";
+            await declareTable("PostsTable", hostileModuleName);
+
+            const message = refusalFor("POSTS", hostileModuleName).message;
+
+            expect(message).toStartWith("A declaration already exists as 'modules/Bil[31mling/Infrastructure/Persistence/Schema/PostsTable.ts', ");
+            expect(message).not.toContain("\x1B");
+        });
+
+        caseSensitiveDiskTest("the declaration under exactly the name is found when other files differ from it only in case: nothing is refused", async () => {
+            await declareTable("PostsTable", "Billing");
+            await declareTable("POSTSTable", "Billing");
+            await declareTable("postsTable", "Billing");
+
+            expectNoRefusal("POSTS", "Billing");
+            expectNoRefusal("posts", "Billing");
         });
     });
 

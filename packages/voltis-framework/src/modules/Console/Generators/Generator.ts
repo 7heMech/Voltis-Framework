@@ -23,8 +23,9 @@ import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/Parse
  *    bad value never waits behind the module prompt;
  * 3. resolve the target module — `--module=<Name>`, the only module
  *    when exactly one exists, or an interactive pick (`--shared`
- *    targets the shared tree for generators that support it), and
- *    place the file under the generator's target directory there;
+ *    targets the shared tree for generators that support it), refuse
+ *    a target the stub cannot be written for, and place the file
+ *    under the generator's target directory there;
  * 4. render the stub (string-constant templates, `{{ token }}`
  *    replacement, unknown tokens throw);
  * 5. run the write steps through `io.tasks()` — an existing target
@@ -90,6 +91,23 @@ export abstract class Generator extends Command
         // Generators whose options feed no stub token have nothing to refuse.
     }
 
+    /**
+     * Refuses a target the stub cannot be written for, by throwing —
+     * a file the stub imports or the next steps name, held in the
+     * target's tree under another casing than the run names it, say.
+     * Runs once the target module is known (`null` is the shared
+     * tree), before the stub is rendered or anything is written. The
+     * default accepts every target.
+     */
+    protected assertUsableTarget(
+        _className: string,
+        _targetModuleName: string | null,
+        _rawInputValues: ParsedArgumentValues
+    ): void
+    {
+        // Generators that read nothing from the target's tree have nothing to refuse.
+    }
+
     /** Whether `--shared` may target the shared tree's equivalent of `targetDirectory()` (off by default). */
     protected supportsSharedTarget(): boolean
     {
@@ -140,6 +158,8 @@ export abstract class Generator extends Command
         const targetModuleName = useSharedTarget
             ? null
             : await this.resolveTargetModule(rawValues.module, pathResolver);
+
+        this.assertUsableTarget(className, targetModuleName, rawValues);
 
         const targetAbsolutePath = targetModuleName === null
             ? pathResolver.sharedPath(this.targetDirectory(), `${className}.ts`)

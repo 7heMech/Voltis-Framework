@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import {
     basename as basenamePath,
@@ -32,8 +32,9 @@ export type TargetPathResolverOptions = {
  * `Infrastructure/Persistence/Schema`, …). Also owns module
  * discovery (a plain directory scan — no boot needed), the
  * case-sensitive check of whether a file exists under the name a
- * generator gives it, and the fail-loud "is this a Voltis app at
- * all?" check.
+ * generator gives it, the lookup of a file that holds that name under
+ * another casing, and the fail-loud "is this a Voltis app at all?"
+ * check.
  */
 export class TargetPathResolver
 {
@@ -100,6 +101,40 @@ export class TargetPathResolver
         }
 
         return readdirSync(dirnamePath(absolutePath)).includes(basenamePath(absolutePath));
+    }
+
+    /**
+     * The file whose name differs from the one `absolutePath` gives
+     * only in case, when no file bears exactly that name
+     * (`existsCaseSensitively`): `PostsTable.ts` for `POSTSTable.ts`.
+     * `null` when a file bears the name, when the directory is missing,
+     * and when no file in it differs from the name in case alone; the
+     * first the directory lists when several do. Names are compared
+     * lower-cased, with no Unicode normalisation, and the exact name,
+     * even as a dangling link, is never its own conflict. Throws the
+     * filesystem's own error when the directory exists but cannot be
+     * listed.
+     */
+    public findCaseConflict(absolutePath: string): string | null
+    {
+        if (this.existsCaseSensitively(absolutePath))
+        {
+            return null;
+        }
+
+        const directoryPath = dirnamePath(absolutePath);
+
+        if (existsSync(directoryPath) === false || statSync(directoryPath).isDirectory() === false)
+        {
+            return null;
+        }
+
+        const namedFileName = basenamePath(absolutePath);
+        const conflictingFileName = readdirSync(directoryPath).find(
+            (entryName) => entryName !== namedFileName && entryName.toLowerCase() === namedFileName.toLowerCase()
+        );
+
+        return conflictingFileName === undefined ? null : joinPath(directoryPath, conflictingFileName);
     }
 
     /**

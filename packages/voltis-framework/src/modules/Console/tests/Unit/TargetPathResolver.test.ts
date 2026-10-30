@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename as basenamePath, dirname as dirnamePath, join as joinPath } from "node:path";
@@ -7,32 +7,16 @@ import { basename as basenamePath, dirname as dirnamePath, join as joinPath } fr
 import { GeneratorPathEscapeError } from "@voltis/modules/Console/Errors/GeneratorPathEscapeError";
 import { NotAVoltisAppRootError } from "@voltis/modules/Console/Errors/NotAVoltisAppRootError";
 import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
+import { TemporaryDiskCasing } from "@voltis/modules/Testing/Internal/Fixtures/TemporaryDiskCasing";
 
-/**
- * Whether the disk the temp directories sit on matches file names
- * case-insensitively, as macOS's does by default: probed once, by
- * looking a file up under another casing. Only such a disk shows the
- * hazard a case-sensitive existence check guards against through the
- * filesystem's own lookup; the cases over a modelled lookup show it on
- * a disk of either kind.
- */
-function temporaryDiskMatchesNamesCaseInsensitively(): boolean
-{
-    const probeDirectory = mkdtempSync(joinPath(tmpdir(), "voltis-case-probe-"));
+// Only a disk that matches names case-insensitively, as macOS's does by
+// default, shows the hazard a case-sensitive existence check guards
+// against through the filesystem's own lookup; the cases over a modelled
+// lookup show it on a disk of either kind.
+const caseInsensitiveDiskTest = test.skipIf(TemporaryDiskCasing.matchesNamesCaseInsensitively() === false);
 
-    try
-    {
-        writeFileSync(joinPath(probeDirectory, "probe.ts"), "", "utf-8");
-
-        return existsSync(joinPath(probeDirectory, "PROBE.ts"));
-    }
-    finally
-    {
-        rmSync(probeDirectory, { recursive: true, force: true });
-    }
-}
-
-const caseInsensitiveDiskTest = test.skipIf(temporaryDiskMatchesNamesCaseInsensitively() === false);
+// Two files whose names differ only in case can sit side by side on a case-sensitive disk only.
+const caseSensitiveDiskTest = test.skipIf(TemporaryDiskCasing.matchesNamesCaseInsensitively());
 
 // Permission bits do not stop the superuser from listing a directory.
 const unprivilegedTest = test.skipIf(process.getuid?.() === 0);
@@ -370,6 +354,138 @@ describe("TargetPathResolver", () => {
                 expect(resolver.existsCaseSensitively(schemaPath(DECOMPOSED_FILE_NAME))).toBe(false);
                 expect(resolver.existsCaseSensitively(schemaPath(PRECOMPOSED_FILE_NAME))).toBe(true);
             });
+        });
+    });
+
+    describe("findCaseConflict — the file that holds a name under another casing", () => {
+        test.each(["POSTSTable.ts", "postsTable.ts", "Poststable.ts", "PostsTable.TS"])(
+            "PostsTable.ts is found for %j, which no file bears — by the listing, so on a disk of either kind",
+            async (askedFileName) => {
+                await writeFixtureFile(schemaPath("PostsTable.ts"), "export const posts = true;\n");
+
+                expect(new TargetPathResolver(tempBasePath).findCaseConflict(schemaPath(askedFileName))).toBe(schemaPath("PostsTable.ts"));
+            }
+        );
+
+        test("a file under exactly the name given is no conflict", async () => {
+            await writeFixtureFile(schemaPath("PostsTable.ts"), "export const posts = true;\n");
+
+            expect(new TargetPathResolver(tempBasePath).findCaseConflict(schemaPath("PostsTable.ts"))).toBeNull();
+        });
+
+        test("a directory with no file differing from the name in case alone has no conflict, whatever else it lists", async () => {
+            await writeFixtureFile(schemaPath("TagsTable.ts"), "export const tags = true;\n");
+            await writeFixtureFile(schemaPath("PostsTables.ts"), "export const posts = true;\n");
+            await writeFixtureFile(schemaPath("Posts_Table.ts"), "export const posts = true;\n");
+
+            expect(new TargetPathResolver(tempBasePath).findCaseConflict(schemaPath("PostsTable.ts"))).toBeNull();
+        });
+
+        test("a name differing from the file only in its Unicode normalisation is no conflict: only case is folded", async () => {
+            await writeFixtureFile(schemaPath(PRECOMPOSED_FILE_NAME), "export const cafe = true;\n");
+
+            expect(new TargetPathResolver(tempBasePath).findCaseConflict(schemaPath(DECOMPOSED_FILE_NAME))).toBeNull();
+        });
+
+        test("a dangling link under exactly the name is missing but is not the conflict with itself", async () => {
+            await mkdir(schemaPath(), { recursive: true });
+            await symlink(joinPath(tempBasePath, "nowhere", "PostsTable.ts"), schemaPath("PostsTable.ts"));
+
+            expect(new TargetPathResolver(tempBasePath).findCaseConflict(schemaPath("PostsTable.ts"))).toBeNull();
+        });
+
+        test("a name whose directory does not exist has no conflict, and nothing throws", () => {
+            expect(new TargetPathResolver(tempBasePath).findCaseConflict(schemaPath("PostsTable.ts"))).toBeNull();
+        });
+
+        test("a name whose directory is a file has no conflict, and nothing throws", async () => {
+            await writeFixtureFile(schemaPath(), "not a directory\n");
+
+            expect(new TargetPathResolver(tempBasePath).findCaseConflict(schemaPath("PostsTable.ts"))).toBeNull();
+        });
+
+        test("a name whose directory sits below a file has no conflict, and nothing throws", async () => {
+            await writeFixtureFile(joinPath(tempBasePath, "modules", "Billing"), "not a directory\n");
+
+            expect(new TargetPathResolver(tempBasePath).findCaseConflict(schemaPath("PostsTable.ts"))).toBeNull();
+        });
+
+        unprivilegedTest(
+            "a directory that can be searched but not listed throws the filesystem's own error — it never reads as free of conflicts",
+            async () => {
+                await writeFixtureFile(schemaPath("PostsTable.ts"), "export const posts = true;\n");
+                await chmod(schemaPath(), 0o100);
+                let listingError: unknown = null;
+
+                try
+                {
+                    new TargetPathResolver(tempBasePath).findCaseConflict(schemaPath("POSTSTable.ts"));
+                }
+                catch (error)
+                {
+                    listingError = error;
+                }
+                finally
+                {
+                    await chmod(schemaPath(), 0o700);
+                }
+
+                expect(listingError).toBeInstanceOf(Error);
+                expect((listingError as { code?: unknown }).code).toBe("EACCES");
+                expect((listingError as Error).message).toContain(`permission denied, scandir '${schemaPath()}'`);
+            }
+        );
+
+        describe("over a lookup modelled on macOS's, which ignores case and Unicode normalisation — so these hold on a disk of either kind", () => {
+            function resolverOverThatLookup(): TargetPathResolver
+            {
+                return new TargetPathResolver(tempBasePath, { pathExists: lookUpIgnoringCaseAndNormalisation });
+            }
+
+            test("the lookup finds PostsTable.ts for POSTSTable.ts, and the conflict is still reported: the listing's exact comparison decides", async () => {
+                await writeFixtureFile(schemaPath("PostsTable.ts"), "export const posts = true;\n");
+
+                expect(lookUpIgnoringCaseAndNormalisation(schemaPath("POSTSTable.ts"))).toBe(true);
+                expect(resolverOverThatLookup().findCaseConflict(schemaPath("POSTSTable.ts"))).toBe(schemaPath("PostsTable.ts"));
+            });
+
+            test("the file's exact name is no conflict", async () => {
+                await writeFixtureFile(schemaPath("PostsTable.ts"), "export const posts = true;\n");
+
+                expect(resolverOverThatLookup().findCaseConflict(schemaPath("PostsTable.ts"))).toBeNull();
+            });
+
+            test("a name differing from the file only in its Unicode normalisation is no conflict, though the lookup finds the file for it", async () => {
+                await writeFixtureFile(schemaPath(PRECOMPOSED_FILE_NAME), "export const cafe = true;\n");
+
+                expect(lookUpIgnoringCaseAndNormalisation(schemaPath(DECOMPOSED_FILE_NAME))).toBe(true);
+                expect(resolverOverThatLookup().findCaseConflict(schemaPath(DECOMPOSED_FILE_NAME))).toBeNull();
+            });
+        });
+
+        caseSensitiveDiskTest("two files differing only in case are told apart: each name is found under exactly itself, and neither is the other's conflict", async () => {
+            await writeFixtureFile(schemaPath("PostsTable.ts"), "export const posts = true;\n");
+            await writeFixtureFile(schemaPath("POSTSTable.ts"), "export const POSTS = true;\n");
+            const resolver = new TargetPathResolver(tempBasePath);
+
+            expect(resolver.findCaseConflict(schemaPath("PostsTable.ts"))).toBeNull();
+            expect(resolver.findCaseConflict(schemaPath("POSTSTable.ts"))).toBeNull();
+        });
+
+        caseSensitiveDiskTest("a name that neither of two files bears is in conflict with one of them", async () => {
+            await writeFixtureFile(schemaPath("PostsTable.ts"), "export const posts = true;\n");
+            await writeFixtureFile(schemaPath("POSTSTable.ts"), "export const POSTS = true;\n");
+
+            const conflict = new TargetPathResolver(tempBasePath).findCaseConflict(schemaPath("postsTable.ts"));
+
+            expect([schemaPath("PostsTable.ts"), schemaPath("POSTSTable.ts")]).toContain(conflict as string);
+        });
+
+        caseSensitiveDiskTest("a dangling link under exactly the name does not hide the file that differs from it only in case", async () => {
+            await writeFixtureFile(schemaPath("postsTable.ts"), "export const posts = true;\n");
+            await symlink(joinPath(tempBasePath, "nowhere", "PostsTable.ts"), schemaPath("PostsTable.ts"));
+
+            expect(new TargetPathResolver(tempBasePath).findCaseConflict(schemaPath("PostsTable.ts"))).toBe(schemaPath("postsTable.ts"));
         });
     });
 
