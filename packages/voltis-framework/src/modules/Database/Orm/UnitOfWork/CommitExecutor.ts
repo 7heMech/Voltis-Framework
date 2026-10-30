@@ -14,6 +14,7 @@ import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Erro
 import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import type { CommitCallbacks } from "@voltis/modules/Database/Orm/Types/CommitCallbacks";
 import type { CommitPlan } from "@voltis/modules/Database/Orm/Types/CommitPlan";
 import type { ExecutedWrite } from "@voltis/modules/Database/Orm/Types/ExecutedWrite";
 import type { PartRowSelection } from "@voltis/modules/Database/Orm/Types/PartRowSelection";
@@ -106,7 +107,8 @@ type CommitStatement =
  * first, so the query builder's own refusals fire before any SQL, sends
  * them in the transaction shape the situation calls for, checks every
  * answer against the plan, applies the writes to memory once they
- * stand, and runs or queues the callbacks waiting for the commit.
+ * stand, and queues the callbacks for the surrounding transaction or
+ * returns them to run once the commit's serial write turn has ended.
  *
  * The shapes:
  *
@@ -156,13 +158,11 @@ export class CommitExecutor
         this.container = container;
     }
 
-    public async run(plan: CommitPlan, state: UnitOfWorkState): Promise<void>
+    public async run(plan: CommitPlan, state: UnitOfWorkState): Promise<CommitCallbacks>
     {
         if (plan.outcome === "nothing-to-write")
         {
-            await this.finishWithNothingToWrite(plan, state);
-
-            return;
+            return this.finishWithNothingToWrite(plan, state);
         }
 
         const ambientSession = TransactionScope.activeSessionFor(plan.connectionName);
@@ -185,27 +185,31 @@ export class CommitExecutor
         {
             await this.flushInTransaction(plan, statements, state, ambientSession);
 
-            return;
+            return { callbacks: [], connectionName: plan.connectionName };
         }
 
         const [onlyStatement, ...laterStatements] = statements;
 
         if (onlyStatement !== undefined && laterStatements.length === 0)
         {
-            await this.runAlone(plan, onlyStatement, state);
-
-            return;
+            return await this.runAlone(plan, onlyStatement, state);
         }
 
-        await this.runInOwnTransaction(plan, statements, state);
+        return await this.runInOwnTransaction(plan, statements, state);
+    }
+
+    /** Awaited by commit() after its write turn ends, so callbacks may commit again. */
+    public async runAfterCommit(completion: CommitCallbacks): Promise<void>
+    {
+        await AfterCommitHookRunner.run(completion.callbacks, this.afterCommitHookFailureMode, completion.connectionName);
     }
 
     /**
      * A commit with nothing to write takes its entries out of the staged
-     * set and runs its callbacks now — or, inside a transaction, queues
-     * them for its COMMIT.
+     * set and hands back its callbacks — or, inside a transaction,
+     * queues them for its COMMIT.
      */
-    private async finishWithNothingToWrite(plan: NothingToWritePlan, state: UnitOfWorkState): Promise<void>
+    private finishWithNothingToWrite(plan: NothingToWritePlan, state: UnitOfWorkState): CommitCallbacks
     {
         state.stagedSet.clearCommitted(plan.committedEntries);
 
@@ -219,10 +223,10 @@ export class CommitExecutor
                 surroundingSession.queueAfterCommitHook(callback);
             }
 
-            return;
+            return { callbacks: [], connectionName: surroundingSession.connectionName };
         }
 
-        await AfterCommitHookRunner.run(callbacks, this.afterCommitHookFailureMode, null);
+        return { callbacks: callbacks, connectionName: null };
     }
 
     private async flushInTransaction(
@@ -248,7 +252,7 @@ export class CommitExecutor
         }
     }
 
-    private async runAlone(plan: WritesCommitPlan, statement: CommitStatement, state: UnitOfWorkState): Promise<void>
+    private async runAlone(plan: WritesCommitPlan, statement: CommitStatement, state: UnitOfWorkState): Promise<CommitCallbacks>
     {
         let executedWrites: readonly ExecutedWrite[];
 
@@ -278,7 +282,8 @@ export class CommitExecutor
         }
 
         this.applier.apply(plan, executedWrites, state, RollbackJournal.forStandingCommit(state));
-        await AfterCommitHookRunner.run(state.takeAfterCommitCallbacks(), this.afterCommitHookFailureMode, plan.connectionName);
+
+        return { callbacks: state.takeAfterCommitCallbacks(), connectionName: plan.connectionName };
     }
 
     /**
@@ -300,7 +305,7 @@ export class CommitExecutor
         plan: WritesCommitPlan,
         statements: readonly CommitStatement[],
         state: UnitOfWorkState
-    ): Promise<void>
+    ): Promise<CommitCallbacks>
     {
         const connection = getGlobalDatabaseManager().connection(plan.connectionName);
 
@@ -347,7 +352,8 @@ export class CommitExecutor
         }
 
         this.applier.apply(plan, executedWrites, state, RollbackJournal.forStandingCommit(state));
-        await AfterCommitHookRunner.run(state.takeAfterCommitCallbacks(), this.afterCommitHookFailureMode, plan.connectionName);
+
+        return { callbacks: state.takeAfterCommitCallbacks(), connectionName: plan.connectionName };
     }
 
     /**

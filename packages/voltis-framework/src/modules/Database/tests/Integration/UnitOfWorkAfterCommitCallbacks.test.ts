@@ -13,6 +13,7 @@ import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeData
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 import type { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
 import type { DatabaseTransactionsConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -332,6 +333,101 @@ describe("unit-of-work afterCommit() callbacks around a commit that writes", () 
         });
 
         expect(statementTextsOf(database)).toEqual([]);
+    });
+});
+
+describe("afterCommit() callbacks can await another commit", () => {
+    test.each([
+        ["nothing to write", []],
+        ["one statement", ["original"]],
+        ["its own transaction", ["first", "second"]],
+    ] as const)("a commit with %s releases its write turn before its callback commits a follow-up row", async (_, initialBodies) => {
+        const { database } = bindOrmDatabase({ afterCommitHookFailure: "throw" });
+        const repository = new NoteRepository();
+        const ranCallbacks: string[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            const initialNotes = initialBodies.map((body) =>
+            {
+                const note = repository.make({ body: body });
+
+                repository.stage(note);
+
+                return note;
+            });
+
+            database.engine.afterCommit(async () =>
+            {
+                expect(initialNotes.map((note) => repository.persisted(note).id)).toEqual(initialBodies.map((_, index) => 101 + index));
+
+                const followUp = repository.make({ body: "follow-up" });
+
+                repository.stage(followUp);
+                database.engine.afterCommit(() =>
+                {
+                    ranCallbacks.push("follow-up");
+                });
+                await database.engine.commit();
+
+                expect(repository.persisted(followUp).id).toBe(101 + initialBodies.length);
+                ranCallbacks.push("original");
+            });
+
+            expect(await PromiseSettlement.fulfilledWithin(database.engine.commit(), 250)).toBe(true);
+        });
+
+        expect(ranCallbacks).toEqual(["follow-up", "original"]);
+        expect(database.insertedRowsSoFar().map((inserted) => inserted.cells.get("body"))).toEqual([...initialBodies, "follow-up"]);
+    });
+
+    test("a waiting callback keeps its public commit pending while a later commit can write and apply its row", async () => {
+        const { database } = bindOrmDatabase({ afterCommitHookFailure: "throw" });
+        const repository = new NoteRepository();
+        const callbackEntered = Promise.withResolvers<void>();
+        const finishCallback = Promise.withResolvers<void>();
+        let hasFirstCommitResolved = false;
+
+        await runInTestRequestScope(async () =>
+        {
+            const first = repository.make({ body: "first" });
+
+            repository.stage(first);
+            database.engine.afterCommit(async () =>
+            {
+                callbackEntered.resolve();
+                await finishCallback.promise;
+            });
+
+            const firstCommit = database.engine.commit().then(() =>
+            {
+                hasFirstCommitResolved = true;
+            });
+
+            await callbackEntered.promise;
+
+            const second = repository.make({ body: "second" });
+
+            repository.stage(second);
+
+            const secondCommit = database.engine.commit();
+
+            try
+            {
+                expect(await PromiseSettlement.fulfilledWithin(secondCommit, 250)).toBe(true);
+                expect([repository.persisted(first).id, repository.persisted(second).id]).toEqual([101, 102]);
+                expect(hasFirstCommitResolved).toBe(false);
+            }
+            finally
+            {
+                finishCallback.resolve();
+                await Promise.all([firstCommit, secondCommit]);
+            }
+
+            expect(hasFirstCommitResolved).toBe(true);
+        });
+
+        expect(database.insertedRowsSoFar().map((inserted) => inserted.cells.get("body"))).toEqual(["first", "second"]);
     });
 });
 

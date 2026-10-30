@@ -203,9 +203,8 @@ export class UnitOfWorkState
     private ended: boolean = false;
     private hasLoggedTrackingWarning: boolean = false;
 
-    // The commit this scope started last, which the next one waits for;
-    // `null` until the first.
-    private latestCommit: Promise<void> | null = null;
+    // The latest planning/write/apply turn; callbacks run outside it.
+    private latestCommitTurn: Promise<void> | null = null;
 
     private constructor(
         store: RequestScopedInstanceStore,
@@ -1454,27 +1453,31 @@ export class UnitOfWorkState
     }
 
     /**
-     * Runs a commit once every commit this scope started before it has
-     * settled, however each ended, so a request's commits run one at a
-     * time, in the order they were called.
+     * Serialises planning, writes and memory application in call order.
+     * The caller runs callbacks after this turn ends, so one can await
+     * another commit without waiting on itself.
      */
-    public async commitInTurn(commitWork: () => Promise<void>): Promise<void>
+    public async commitInTurn<ReturnType>(commitWork: () => Promise<ReturnType>): Promise<ReturnType>
     {
-        const previousCommit = this.latestCommit;
-        const thisCommit = (async (): Promise<void> =>
+        const previousTurn = this.latestCommitTurn;
+        const currentTurn = Promise.withResolvers<void>();
+
+        this.latestCommitTurn = currentTurn.promise;
+
+        try
         {
-            if (previousCommit !== null)
+            if (previousTurn !== null)
             {
-                // Its outcome is its own caller's to handle; this commit
-                // only waits for it to finish.
-                await Promise.allSettled([previousCommit]);
+                await previousTurn;
             }
 
-            await commitWork();
-        })();
-
-        this.latestCommit = thisCommit;
-        await thisCommit;
+            return await commitWork();
+        }
+        finally
+        {
+            // A failed turn releases the next one; its caller owns the failure.
+            currentTurn.resolve();
+        }
     }
 
     /**

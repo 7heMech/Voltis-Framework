@@ -17,6 +17,7 @@ import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/L
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { backendStates, waitForValue } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import { LiveUnitOfWork } from "@voltis/modules/Testing/Internal/Database/LiveUnitOfWork";
+import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 import type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/GeneratedExpression";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
@@ -350,6 +351,29 @@ describe("a write the server refuses", () => {
         expect(refusals).toEqual(["primary-key-collision", "primary-key-collision"]);
         expect((await harness.adminExecute("select label from voltis_live_commit_codes union all select label from voltis_live_commit_tallies")).rows)
             .toEqual([{ label: "stored" }, { label: "stored" }]);
+    });
+});
+
+describe("afterCommit() can write a follow-up row", () => {
+    liveTest.each(["one statement", "its own transaction"] as const)("a commit with %s awaits its callback's commit after the original rows are stored", async (shape) => {
+        const unitOfWork = bindUnitOfWork("voltis-live-commit-follow-up");
+        const repository = new MemberRepository();
+        const initialEmails = shape === "one statement" ? ["original@example.test"] : ["first@example.test", "second@example.test"];
+
+        await unitOfWork.inRequest(async () =>
+        {
+            initialEmails.forEach((email) => repository.stage(repository.make({ email: email })));
+            unitOfWork.engine.afterCommit(async () =>
+            {
+                expect(await storedEmails()).toEqual(initialEmails);
+                repository.stage(repository.make({ email: "audit@example.test" }));
+                await unitOfWork.engine.commit();
+            });
+
+            expect(await PromiseSettlement.fulfilledWithin(unitOfWork.engine.commit(), 1_000)).toBe(true);
+        });
+
+        expect(await storedEmails()).toEqual(["audit@example.test", ...initialEmails]);
     });
 });
 

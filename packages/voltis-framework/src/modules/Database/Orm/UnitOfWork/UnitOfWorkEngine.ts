@@ -331,9 +331,12 @@ export class UnitOfWorkEngine
      * Writes what is staged: planned, every refusal made before any SQL,
      * then executed in its transaction shape and applied to memory once
      * the writes stand. The callbacks waiting for a commit run after it
-     * stands, or join the COMMIT of the transaction around it. Refused,
-     * once planned, from work a transaction started and did not await,
-     * once that transaction has begun to settle, when the commit would
+     * stands, or join the COMMIT of the transaction around it.
+     *
+     * Planning, writes and memory application take turns; callbacks run
+     * after that turn ends, still awaited here, so they may commit again.
+     * Refused, once planned, from work a transaction started and did not
+     * await, once that transaction has begun to settle, when the commit would
      * write through its connection or, writing nothing, hand on
      * callbacks while it is the innermost transaction the calling code
      * runs in (`TransactionSettledError`).
@@ -354,7 +357,7 @@ export class UnitOfWorkEngine
 
         const state = scope.state;
 
-        await state.commitInTurn(async () =>
+        const completion = await state.commitInTurn(async () =>
         {
             // Planned when its turn comes, so it takes what is staged by
             // then; anything staged later waits for the next commit. Every
@@ -363,8 +366,10 @@ export class UnitOfWorkEngine
 
             state.requireCommitOutsideSettledTransaction(plan);
 
-            await this.commitExecutor.run(plan, state);
+            return await this.commitExecutor.run(plan, state);
         });
+
+        await this.commitExecutor.runAfterCommit(completion);
     }
 
     /**
