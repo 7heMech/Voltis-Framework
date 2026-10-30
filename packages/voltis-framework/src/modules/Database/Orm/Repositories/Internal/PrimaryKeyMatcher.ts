@@ -261,8 +261,9 @@ export class PrimaryKeyMatcher
     }
 
     /**
-     * The condition that selects the rows with any of these keys: one array
-     * bind for a one-column key.
+     * The condition that selects the rows with any of these keys: one
+     * array bind for a scalar one-column key, or a comparison per key
+     * when the cell itself is an array.
      */
     public whereAnyKey(keys: readonly RecordedKey[]): BooleanExpression<string>
     {
@@ -294,6 +295,12 @@ export class PrimaryKeyMatcher
     private storedFormOfCell(keyPropertyName: string, cell: DatabaseValue): string
     {
         const sqlType = this.keyColumnTypes.find((keyColumn) => keyColumn.propertyName === keyPropertyName)?.sqlType ?? null;
+
+        if (Array.isArray(cell) && sqlType?.endsWith("[]"))
+        {
+            return PrimaryKeyMatcher.normaliseCell(PrimaryKeyMatcher.normaliseStoredArray(cell, sqlType.slice(0, -2)));
+        }
+
         const storedForm = sqlType === null ? null : ColumnValueDomain.storedFormOfKey(cell, sqlType);
 
         return storedForm ?? PrimaryKeyMatcher.normaliseCell(cell);
@@ -339,11 +346,58 @@ export class PrimaryKeyMatcher
     }
 
     /**
-     * A key cell's string form, which keys are matched by: a `Date` as
-     * its ISO text, bytes as hex, anything else as `String()` gives it,
-     * so the key `5` read as a number and `"5"` read as a string meet.
+     * A structural identity, with scalar string/number equivalence kept.
+     * Arrays retain boundaries, nesting, nulls and element types: joining
+     * their text would let distinct keys identify the same stored row.
      */
     public static normaliseCell(cell: DatabaseValue): string
+    {
+        return JSON.stringify(PrimaryKeyMatcher.encodeCell(cell));
+    }
+
+    private static encodeCell(cell: DatabaseValue, isNested: boolean = false): DatabaseValue
+    {
+        if (Array.isArray(cell))
+        {
+            return ["array", cell.map((element) => PrimaryKeyMatcher.encodeCell(element, true))];
+        }
+
+        if (cell === null)
+        {
+            return ["null"];
+        }
+
+        if (PrimaryKeyMatcher.isPlainObject(cell))
+        {
+            return ["object", Object.keys(cell).sort().map((propertyName) => [
+                propertyName,
+                PrimaryKeyMatcher.encodeCell(cell[propertyName] as DatabaseValue, true),
+            ])];
+        }
+
+        return [isNested ? typeof cell : "scalar", PrimaryKeyMatcher.cellText(cell)];
+    }
+
+    /** Apply scalar matching rules per element, keeping JSON values typed. */
+    private static normaliseStoredArray(cells: readonly DatabaseValue[], elementSqlType: string): readonly DatabaseValue[]
+    {
+        return cells.map((cell): DatabaseValue =>
+        {
+            if (Array.isArray(cell))
+            {
+                return PrimaryKeyMatcher.normaliseStoredArray(cell, elementSqlType);
+            }
+
+            if (cell === null || elementSqlType === "json" || elementSqlType === "jsonb")
+            {
+                return cell;
+            }
+
+            return ColumnValueDomain.storedFormOfKey(cell, elementSqlType) ?? PrimaryKeyMatcher.cellText(cell);
+        });
+    }
+
+    private static cellText(cell: DatabaseValue): string
     {
         if (cell instanceof Date)
         {

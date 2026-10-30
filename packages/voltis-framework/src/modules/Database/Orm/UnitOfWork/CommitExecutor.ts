@@ -32,6 +32,7 @@ import type { NumericExpression } from "@voltis/modules/Database/Query/Expressio
 import type { SingleColumnQuery } from "@voltis/modules/Database/Query/Expressions/Types/SingleColumnQuery";
 import { and } from "@voltis/modules/Database/Query/Helpers/and";
 import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
+import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { AfterCommitHookRunner } from "@voltis/modules/Database/Transactions/AfterCommitHookRunner";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
@@ -870,11 +871,10 @@ export class CommitExecutor
     }
 
     /**
-     * A table's DELETEs, found by the keys recorded at load. A one-column
-     * key binds every key as one array, so its rows go in one DELETE
-     * however many there are; a composite key binds a parameter per key
-     * column for each row, so its rows are split into DELETEs that each
-     * take as many rows as their parameters allow.
+     * A table's DELETEs, found by the keys recorded at load. A scalar
+     * one-column key binds every key as one array. An array-valued or
+     * composite key binds a parameter per key column for each row, so
+     * its rows are split into DELETEs within the parameter limit.
      */
     private static prepareDeletes(
         writes: readonly [PlannedDelete, ...PlannedDelete[]],
@@ -883,7 +883,12 @@ export class CommitExecutor
     {
         const [firstWrite] = writes;
         const keyColumnCount = firstWrite.binding.table.primaryKey.length;
-        const statementWrites = keyColumnCount === 1 ? [writes] : CommitExecutor.splitWithinBindLimit(writes, keyColumnCount);
+        const hasArrayKey = firstWrite.binding.table.columns.some(
+            (column) => firstWrite.binding.table.primaryKey.includes(column.propertyName) && column.definition.family === ColumnFamily.Array
+        );
+        const statementWrites = keyColumnCount === 1 && hasArrayKey === false
+            ? [writes]
+            : CommitExecutor.splitWithinBindLimit(writes, keyColumnCount);
 
         return statementWrites.map((deletedWrites): CommitStatement =>
         {

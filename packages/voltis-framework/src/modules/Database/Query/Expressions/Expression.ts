@@ -527,6 +527,27 @@ export class Expression<Type, Refs extends string, NeverNull extends boolean = f
                 throw new QueryBuildError(DatabaseValueDomain.refusal(values));
             }
 
+            // ANY/ALL compares scalar elements, even for a multidimensional
+            // array. Whole-array membership needs one comparison per cell.
+            if (this.family === ColumnFamily.Array)
+            {
+                if (values.length === 0)
+                {
+                    return new BooleanExpression({ kind: "bind", value: negated, castTo: null }, this.referencedAliases);
+                }
+
+                return new BooleanExpression({
+                    kind: "logical",
+                    operator: negated ? LogicalOperator.And : LogicalOperator.Or,
+                    operands: values.map((value) => ({
+                        kind: "binary",
+                        operator: negated ? BinaryOperator.NotEqual : BinaryOperator.Equal,
+                        left: this.node,
+                        right: this.comparandNode(value),
+                    })),
+                }, this.referencedAliases);
+            }
+
             return new BooleanExpression(
                 {
                     kind: "in_list",

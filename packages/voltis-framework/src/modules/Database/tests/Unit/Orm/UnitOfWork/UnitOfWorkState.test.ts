@@ -7,6 +7,7 @@ import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRe
 import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
+import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
 import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
 import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
@@ -843,7 +844,7 @@ describe("UnitOfWorkState.unstage()", () => {
         state.unstage({ body: "never staged" });
 
         expect(state.stagedSet.size).toBe(0);
-        expect(state.identityMap.findEntry(noteRows, "1")?.trackedObject).toBe(loadedNote);
+        expect(state.identityMap.findEntry(noteRows, PrimaryKeyMatcher.normaliseCell(1))?.trackedObject).toBe(loadedNote);
         expect(state.classify(loadedNote, noteRows).persistence).toBe("tracked");
     }));
 });
@@ -860,7 +861,7 @@ describe("UnitOfWorkState.discard() and clear()", () => {
 
         expect(state.stagedSet.size).toBe(0);
         expect(state.takeAfterCommitCallbacks(state.captureAfterCommitCallbacks())).toEqual([]);
-        expect(state.identityMap.findEntry(noteRows, "1")?.trackedObject).toBe(loadedNote);
+        expect(state.identityMap.findEntry(noteRows, PrimaryKeyMatcher.normaliseCell(1))?.trackedObject).toBe(loadedNote);
         expect(loadedNote.body).toBe("edited");
         expect(state.classify(loadedNote, noteRows).persistence).toBe("tracked");
     }));

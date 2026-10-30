@@ -56,8 +56,8 @@ Whatever its family, every column reference — and every expression derived fro
 |---|---|---|
 | `eq(value)` | `… = $n` | The comparand is a value of the column's type, or an expression of that type from any table. |
 | `ne(value)` | `… <> $n` | |
-| `in(list)` | `… = any($n)` | The whole list is **one** array bind. `in([])` matches nothing. |
-| `notIn(list)` | `… <> all($n)` | `notIn([])` matches every row. |
+| `in(list)` | `… = any($n)` for scalar expressions | The whole scalar list is **one** array bind. Array expressions compare each whole array separately, joined with OR. `in([])` matches nothing. |
+| `notIn(list)` | `… <> all($n)` for scalar expressions | Array expressions compare each whole array separately, joined with AND. `notIn([])` matches every row. |
 | `in(query.single())` / `notIn(query.single())` | `… in (select …)` / `… not in (select …)` | A single-column select as the list; its binds join the statement's. |
 | `isNull()` | `… is null` | On every column, nullable or not. |
 | `isNotNull()` | `… is not null` | |

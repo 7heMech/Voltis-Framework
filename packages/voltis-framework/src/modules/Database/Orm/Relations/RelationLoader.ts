@@ -439,7 +439,7 @@ export class RelationLoader
 
     /**
      * The distinct non-null cells `columnPropertyName` holds across
-     * `rows`, compared by their string form.
+     * `rows`, compared by scalar text or array structure.
      */
     private static distinctCells(rows: readonly object[], columnPropertyName: string): readonly DatabaseValue[]
     {
@@ -467,19 +467,13 @@ export class RelationLoader
      * links to.
      *
      * Each entry is stored under the value its stored row holds in
-     * `columnPropertyName`, turned into a string, so the key 5 read as a
-     * number and "5" read as a string find the same row. A row with no
-     * value there is left out, and when two rows hold the same value,
-     * the first is kept. An entry is a stored row, or something that
-     * carries one; `storedRowOf` says which row an entry holds, as the
-     * database returned it, so a held object's unsaved edit never
-     * decides where its entry is found.
-     *
-     * ```ts
-     * // rows: [{ id: 1, name: "ann" }, { id: 2, name: "bob" }]
-     * RelationLoader.indexByCell(rows, (row) => row, "id");
-     * // → Map { "1" => { id: 1, name: "ann" }, "2" => { id: 2, name: "bob" } }
-     * ```
+     * `columnPropertyName`, encoded by `normaliseCell()`, so scalar 5
+     * and "5" find the same row, while distinct array cells stay apart.
+     * A row with no value there is left out, and when two rows hold the
+     * same value, the first is kept. An entry is a stored row, or
+     * something that carries one; `storedRowOf` says which row an entry
+     * holds, as the database returned it, so a held object's unsaved
+     * edit never decides where its entry is found.
      */
     private static indexByCell<EntryType>(
         entries: readonly EntryType[],
@@ -505,9 +499,9 @@ export class RelationLoader
 
     /**
      * The object attached for each related row, grouped by the cell its
-     * stored row holds in `columnPropertyName` — by the cell's string
-     * form, in the order the rows were read. A row whose stored cell is
-     * null is in no group.
+     * stored row holds in `columnPropertyName` — by scalar text or array
+     * structure, in the order the rows were read. A row whose stored
+     * cell is null is in no group.
      */
     private static groupByStoredCell(
         relatedRows: readonly LoadedRelatedRow[],

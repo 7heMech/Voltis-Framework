@@ -318,7 +318,7 @@ const byLocalDay = await db().from(users)
 
 ## Arrays
 
-A column declared with `.array()` carries the containment and overlap tests, the element test, its length and the rewrites. Every whole-array argument binds as **one** Postgres array parameter — the statement text never changes with the list's length.
+A column declared with `.array()` carries the containment and overlap tests, the element test, its length and the rewrites. Each whole-array argument binds as **one** Postgres array parameter. `tags.in([['a', 'b'], ['c']])` tests equality with either whole array, using one parameter per candidate and OR between comparisons; `notIn()` uses AND between inequalities. These membership lists can contain arrays of different lengths and arrays holding null elements. A null candidate itself is refused, as for scalar membership.
 
 | Member | Compiles to | Example |
 |---|---|---|

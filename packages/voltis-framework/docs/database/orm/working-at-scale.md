@@ -262,7 +262,7 @@ A commit sends one statement per write, apart from the INSERTs and DELETEs it ca
 - **An UPDATE per changed object,** of the columns whose value differs, beside what the table's options manage. A staged object with nothing changed sends nothing.
 - **Multi-row INSERTs** shared by a table's new rows that already hold their key — a key the application assigns, or the UUIDv7 `make()` fills for a one-column uuid key with a default, `uuidPrimaryKey()`'s among them — each taking at most as many rows as 65,535 divided by the columns the table declares, rounded down, since one statement binds at most 65,535 parameters. A repository that declares `duplicateOf()` translations inserts one row per statement instead, so a violation names its row.
 - **An INSERT per row** for a row whose key the database fills, such as `idPrimaryKey()`'s.
-- **One DELETE per table** for the objects the commit deletes, its keys bound as one array — or, over a composite key, which binds a parameter per key column for each row, DELETEs each taking at most as many rows as 65,535 divided by the key's columns.
+- **One DELETE per table** for the objects the commit deletes when it has a scalar one-column key, its keys bound as one array. A composite or array-valued key binds a parameter per key column for each row, so its DELETEs each take at most as many rows as 65,535 divided by the key's columns.
 
 A commit with more rows than one statement can carry is split for you: its INSERTs or DELETEs go as several statements, in the commit's own transaction or, inside a transaction of yours, in its flush, so they stand or fall together.
 

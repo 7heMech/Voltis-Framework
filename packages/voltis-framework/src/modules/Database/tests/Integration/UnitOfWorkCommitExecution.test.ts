@@ -34,6 +34,7 @@ import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeO
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
 import type { FakeOrmAnswer, FakeOrmDatabaseOptions } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
@@ -64,6 +65,12 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
  */
 
 const notes = table("notes", { id: idPrimaryKey(), body: text() });
+const arrayRows = table("array_rows", { id: integer().array().primaryKey(), body: text() });
+
+class ArrayRowRepository extends TableRepository<typeof arrayRows>
+{
+    protected readonly table = arrayRows;
+}
 const codes = table("codes", { code: text().primaryKey(), label: text(), note: text().default("unset") });
 const tallies = table("tallies", { id: serial().primaryKey(), label: text() });
 const counters = table("counters", { id: integer().identity({ generation: "by default" }).primaryKey(), label: text() });
@@ -1767,6 +1774,33 @@ describe("the archive connection", () => {
 });
 
 describe("a commit's statements stay within the 65,535 parameters one statement can bind", () => {
+    test.skipIf(slowTestsEnabled() === false)("a one-column array key binds one whole array per row, so 65,536 removals split and stand together", async () => {
+        const transport = captureLogs();
+        const storedRows = Array.from({ length: 65_536 }, (_, index) => ({ id: [index], body: "array key" }));
+        const database = bindDatabase().hold("array_rows", storedRows);
+        const repository = new ArrayRowRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const rows = await repository.all();
+
+            for (const row of rows)
+            {
+                repository.remove(row);
+            }
+
+            await database.engine.commit();
+            expect(rows.every((row) => database.engine.isTracked(row) === false)).toBe(true);
+        });
+
+        expect(parametersPerStatementOf(database)).toEqual([["begin", 0], ["delete", 65_535], ["delete", 1], ["commit", 0]]);
+        const deletes = database.statements().filter((statement) => statement.text.startsWith('delete from "array_rows"'));
+
+        expect(deletes.flatMap((statement) => statement.parameters)).toEqual(storedRows.map((row) => row.id));
+        await log().flush();
+        expect(transport.records().filter((record) => record.level === LogLevel.WARN)).toHaveLength(1);
+    }, 20_000);
+
     test("257 new rows of a 255-column table bind exactly 65,535 parameters: one multi-row INSERT, sent alone", async () => {
         const database = bindDatabase();
         const repository = new WideRowRepository();
