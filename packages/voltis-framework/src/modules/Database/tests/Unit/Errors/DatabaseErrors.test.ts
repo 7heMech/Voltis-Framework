@@ -1016,6 +1016,26 @@ describe("Database module errors", () => {
         });
     });
 
+    describe("TransactionSettledError — rows read inside a transaction that settled before they came back name that read", () => {
+        test("the message names the connection and how the transaction settled, says why the rows are not tracked, and speaks of no handle", () => {
+            const error = new TransactionSettledError("primary", "rolled back", "tracked read");
+
+            expect([error.work, error.settledOutcome, error.connectionName, error.code]).toEqual([
+                "tracked read",
+                "rolled back",
+                "primary",
+                "database-transaction-settled",
+            ]);
+            expect(error.message).toBe(
+                "The rows of a repository read or an upsert came back, after the transaction on connection 'primary' " +
+                "had settled — it rolled back — from a read it started and did not await. The read ran inside the " +
+                "transaction, so the rows show what the transaction had changed, which a rollback undoes; they are " +
+                "not tracked. Await everything the transaction's work starts before the work returns."
+            );
+            expect(error.message).not.toContain("handle");
+        });
+    });
+
     describe("TransactionOptionsInvalidError — the throw site owns the message, the field carries attribution", () => {
         test("optionName travels structurally when one nameable option is at fault", () => {
             const error = new TransactionOptionsInvalidError(
@@ -1108,6 +1128,12 @@ describe("Database module errors", () => {
             const error = new UntrackedRowError("other-table", "customers", "Order", { otherTableName: "orders" });
 
             expect(error.message).toContain("cannot take an entity of class 'Order' (table 'orders') through a repository of table 'customers'");
+        });
+
+        test("when the object's table and the table asked for share a name, the message says the repository is of another declaration of it", () => {
+            const error = new UntrackedRowError("other-table", "essays", null, { otherTableName: "essays" });
+
+            expect(error.message).toContain("cannot take a row of table 'essays' through a repository of another declaration of table 'essays': ");
         });
 
         test("constructed without the object's table, it names the object without one and still names the table asked for", () => {

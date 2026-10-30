@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
+import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { belongsTo } from "@voltis/modules/Database/Orm/Helpers/belongsTo";
 import { ownsMany } from "@voltis/modules/Database/Orm/Helpers/ownsMany";
@@ -56,6 +58,7 @@ const notes = table("notes", { id: idPrimaryKey(), body: text() });
 const users = table("users", { id: idPrimaryKey(), name: text() });
 const posts = table("posts", { id: idPrimaryKey(), title: text(), authorId: foreignId((): ReferencedColumn => users.id) });
 const archivedNotes = table("archived_notes", { id: idPrimaryKey(), body: text() }, { connection: "archive" });
+const codes = table("codes", { code: text().primaryKey(), label: text() });
 const baskets = table("baskets", { id: idPrimaryKey(), label: text() });
 const basketItems = table("basket_items", {
     id: idPrimaryKey(),
@@ -89,6 +92,11 @@ class PostRepository extends TableRepository<typeof posts>
 class ArchivedNoteRepository extends TableRepository<typeof archivedNotes>
 {
     protected readonly table = archivedNotes;
+}
+
+class CodeRepository extends TableRepository<typeof codes>
+{
+    protected readonly table = codes;
 }
 
 class BasketItem extends Entity<number>
@@ -972,6 +980,260 @@ describe("what the unit of work keeps to let go of what a transaction first load
             expect(await selectsFromDuring(database, "notes", async () =>
             {
                 expect(await repository.findOrFail(3)).toBe(noteTheStragglerRead as Note);
+            })).toBe(0);
+        });
+    });
+});
+
+describe("rows a transaction's work read and did not wait for, back after it began to settle", () => {
+    // The read's statement ran inside the transaction, so its rows show what the
+    // transaction changed, which a rollback undoes. They must not enter the
+    // identity map, or the next read of the row would hand the rolled-back
+    // values out and a later commit would write them back.
+    function bindDatabaseWithLatency(): FakeOrmDatabase
+    {
+        const database = FakeOrmDatabase.bind({
+            executeLatencyMs: 5,
+            extraConnections: { archive: { driver: "postgres", host: "archive.internal", database: "archive_db", username: "app_user" } },
+        })
+            .hold("notes", [1, 2, 3, 4].map((id) => ({ id: id, body: `stored ${id}` })))
+            .hold("users", [{ id: 1, name: "ann" }])
+            .hold("posts", [{ id: 1, title: "one", author_id: 1 }])
+            .hold("archived_notes", [{ id: 1, body: "archived" }])
+            .hold("codes", [{ code: "a", label: "stored a" }, { code: "b", label: "stored b" }])
+            .hold("baskets", [{ id: 1, label: "weekly" }])
+            .hold("basket_items", [{ id: 11, basket_id: 1, quantity: 2 }]);
+
+        boundDatabases.push(database);
+
+        return database;
+    }
+
+    /** Makes the next SELECT of a note by key answer with `body`, as the server does inside the transaction that changed it. */
+    function answerNextNoteReadWith(database: FakeOrmDatabase, body: string): void
+    {
+        database.reshapeAnswerToNextStatementContaining('"notes"."id" = $1 limit $2', (answer) => ({
+            ...answer,
+            rows: answer.rows.map((row) => ({ ...row, c1: body })),
+        }));
+    }
+
+    function expectRefusedAsTrackedRead(failure: unknown, settledOutcome?: "committed" | "rolled back"): void
+    {
+        expect(failure).toBeInstanceOf(TransactionSettledError);
+
+        const settledFailure = failure as TransactionSettledError;
+
+        expect(settledFailure.work).toBe("tracked read");
+        expect(settledFailure.message).toContain("came back, after the transaction on connection 'primary' had settled");
+
+        if (settledOutcome !== undefined)
+        {
+            expect(settledFailure.settledOutcome).toBe(settledOutcome);
+        }
+    }
+
+    test("Regression: a sibling read the work did not wait for, still in flight when another lookup fails the work, is refused, so the next read of its row asks the database", async () => {
+        const database = bindDatabaseWithLatency();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            let siblingRefusal: Promise<unknown> = Promise.resolve(null);
+
+            const workFailure = await failureOf(database.engine.transactional(async () =>
+            {
+                await db().update(notes).set({ body: "uncommitted" }).where(notes.id.eq(2)).execute();
+                database.reshapeAnswerToNextStatementContaining('"notes"."id" = $1 limit $2', (answer) => answer);
+                answerNextNoteReadWith(database, "uncommitted");
+
+                const missingNote = repository.findOrFail(999);
+                const sibling = repository.findOrFail(2);
+
+                siblingRefusal = failureOf(sibling);
+
+                await Promise.all([missingNote, sibling]);
+            }));
+
+            expect(workFailure).toBeInstanceOf(EntityNotFoundError);
+            expectRefusedAsTrackedRead(await siblingRefusal, "rolled back");
+
+            let noteAfterwards: Note | null = null;
+
+            expect(await selectsFromDuring(database, "notes", async () =>
+            {
+                noteAfterwards = await repository.findOrFail(2);
+            })).toBe(1);
+            expect((noteAfterwards as Note | null)?.body).toBe("stored 2");
+        });
+    });
+
+    test("Regression: a read a failed attempt started and did not wait for is refused, so the retry reads its row afresh and writes its own change once", async () => {
+        const database = bindDatabase();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            let attempt = 0;
+            let leftoverRead: Promise<unknown> = Promise.resolve(null);
+            let noteTheRetryRead: Note | null = null;
+
+            database.failNextStatementContaining("commit", serialisationFailure());
+
+            await database.engine.transactional(async () =>
+            {
+                attempt += 1;
+
+                if (attempt === 1)
+                {
+                    await db().update(notes).set({ body: "uncommitted" }).where(notes.id.eq(2)).execute();
+                    answerNextNoteReadWith(database, "uncommitted");
+                    leftoverRead = failureOf(repository.findOrFail(2));
+
+                    return;
+                }
+
+                noteTheRetryRead = await repository.findOrFail(2);
+                noteTheRetryRead.body = `${noteTheRetryRead.body}, appended`;
+                repository.stage(noteTheRetryRead);
+                await database.engine.commit();
+            }, { retries: 1 });
+
+            expect(attempt).toBe(2);
+            expectRefusedAsTrackedRead(await leftoverRead);
+            expect(updatesOf(database).at(-1)).toEqual(["stored 2, appended", 2]);
+            expect(await selectsFromDuring(database, "notes", async () =>
+            {
+                expect(await repository.findOrFail(2)).toBe(noteTheRetryRead as Note);
+            })).toBe(0);
+        });
+    });
+
+    test("Regression: an upsert the work started and did not wait for, rolled back with the work, is refused, so the next read of its row asks the database", async () => {
+        const database = bindDatabaseWithLatency();
+        const repository = new CodeRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            let leftoverUpsert: Promise<unknown> = Promise.resolve(null);
+
+            await failureOf(database.engine.transactional(async () =>
+            {
+                database.reshapeAnswerToNextStatementContaining('insert into "codes"', (answer) => ({
+                    ...answer,
+                    rows: answer.rows.map((row) => ({ ...row, c1: "upserted inside" })),
+                }));
+                leftoverUpsert = failureOf(repository.updateOrCreate({ code: "b" }, { label: "upserted inside" }));
+
+                throw new Error("the work fails");
+            }));
+
+            expectRefusedAsTrackedRead(await leftoverUpsert, "rolled back");
+
+            let codeAfterwards: MutableRow<typeof codes> | null = null;
+
+            expect(await selectsFromDuring(database, "codes", async () =>
+            {
+                codeAfterwards = await repository.findOrFail("b");
+            })).toBe(1);
+            expect((codeAfterwards as MutableRow<typeof codes> | null)?.label).toBe("stored b");
+        });
+    });
+
+    test("an aggregate read the work did not wait for is refused, and tracks neither the root nor its parts", async () => {
+        const database = bindDatabaseWithLatency();
+        const repository = new BasketRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            let leftoverRead: Promise<unknown> = Promise.resolve(null);
+
+            await database.engine.transactional(async () =>
+            {
+                leftoverRead = failureOf(repository.findOrFail(1));
+            });
+
+            expectRefusedAsTrackedRead(await leftoverRead, "committed");
+            expect(await selectsFromDuring(database, "baskets", async () =>
+            {
+                expect((await repository.findOrFail(1)).getItems()).toHaveLength(1);
+            })).toBe(1);
+        });
+    });
+
+    test("the rows of a relation load that come back after the transaction settled are refused, and the rows the read tracked before are let go by the rollback", async () => {
+        const database = bindDatabaseWithLatency();
+        const postRepository = new PostRepository();
+        const userRepository = new UserRepository();
+        const noteRepository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            let leftoverRead: Promise<unknown> = Promise.resolve(null);
+
+            // The posts come back first and are tracked inside the transaction; the
+            // lookup of a missing note fails the work while the author load, issued
+            // after it, is still in flight.
+            await failureOf(database.engine.transactional(async () =>
+            {
+                const read = failureOf(postRepository.with(postRepository.relations.author).findMany([1]));
+
+                leftoverRead = read;
+                await Promise.all([read, noteRepository.findOrFail(999)]);
+            }));
+
+            expectRefusedAsTrackedRead(await leftoverRead, "rolled back");
+            expect(await selectsFromDuring(database, "users", async () =>
+            {
+                expect((await userRepository.findOrFail(1)).name).toBe("ann");
+            })).toBe(1);
+            expect(await selectsFromDuring(database, "posts", async () =>
+            {
+                await postRepository.findOrFail(1);
+            })).toBe(1);
+        });
+    });
+
+    test("a read left running when its transaction committed is refused too: it ran inside the transaction, and the work that started it did not wait for it", async () => {
+        const database = bindDatabaseWithLatency();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            let leftoverRead: Promise<unknown> = Promise.resolve(null);
+
+            await database.engine.transactional(async () =>
+            {
+                leftoverRead = failureOf(repository.findOrFail(3));
+            });
+
+            expectRefusedAsTrackedRead(await leftoverRead, "committed");
+            expect(await selectsFromDuring(database, "notes", async () =>
+            {
+                expect((await repository.findOrFail(3)).body).toBe("stored 3");
+            })).toBe(1);
+        });
+    });
+
+    test("a read of a table on another connection is not refused when a transaction on the default connection settles: it ran outside that transaction", async () => {
+        const database = bindDatabaseWithLatency();
+        const repository = new ArchivedNoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            let leftoverRead: Promise<ArchivedNote | null> = Promise.resolve(null);
+
+            await database.engine.transactional(async () =>
+            {
+                leftoverRead = repository.findOrFail(1);
+            });
+
+            const archivedNote = await leftoverRead;
+
+            expect(archivedNote?.body).toBe("archived");
+            expect(await selectsFromDuring(database, "archived_notes", async () =>
+            {
+                expect(await repository.findOrFail(1)).toBe(archivedNote as ArchivedNote);
             })).toBe(0);
         });
     });

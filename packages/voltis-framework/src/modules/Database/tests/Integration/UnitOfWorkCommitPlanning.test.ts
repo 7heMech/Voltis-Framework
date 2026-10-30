@@ -2390,13 +2390,22 @@ describe("an object whose row a commit of this request deleted", () => {
 
             database.engine.clear();
 
-            await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+            const failure = await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
             {
                 repository.remove(article);
                 await database.engine.commit();
 
                 throw new Error("The work after the deletion failed, so its transaction rolls back.");
             }), Error);
+
+            expect(failure.message).toBe("The work after the deletion failed, so its transaction rolls back.");
+            expect(writesAndTransactionsOf(database).map((statementText) => statementText.split(" where")[0])).toEqual([
+                "begin",
+                'savepoint "voltis_savepoint_1"',
+                'delete from "articles"',
+                'release savepoint "voltis_savepoint_1"',
+                "rollback",
+            ]);
 
             const selectsBefore = database.statements().filter((statement) => statement.text.startsWith("select ")).length;
             const articleReadAgain = await repository.findOrFail(1);
@@ -2471,13 +2480,22 @@ describe("an object whose row a commit of this request deleted", () => {
             repository.remove(ledger);
             await database.engine.commit();
 
-            await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
+            const failure = await FailureCapture.rejection(async () => await database.engine.transactional(async () =>
             {
                 repository.stage(ledger);
                 await database.engine.commit();
 
                 throw new Error("The work after the insert failed, so its transaction rolls back.");
-            }));
+            }), Error);
+
+            expect(failure.message).toBe("The work after the insert failed, so its transaction rolls back.");
+            expect(writesAndTransactionsOf(database).slice(-5).map((statementText) => statementText.split(" (")[0])).toEqual([
+                "begin",
+                'savepoint "voltis_savepoint_1"',
+                'insert into "ledgers"',
+                'release savepoint "voltis_savepoint_1"',
+                "rollback",
+            ]);
 
             return [
                 FailureCapture.thrown(() => repository.persisted(ledger), UntrackedRowError),

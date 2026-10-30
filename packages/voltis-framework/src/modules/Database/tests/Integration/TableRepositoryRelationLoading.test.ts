@@ -33,6 +33,7 @@ import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/RepositoryQuery";
 import type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
+import type { RelationHandleFrom } from "@voltis/modules/Database/Orm/Types/RelationHandleFrom";
 import type { InferInsert } from "@voltis/modules/Database/Schema/Types/InferInsert";
 import type { InferRow } from "@voltis/modules/Database/Schema/Types/InferRow";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
@@ -49,9 +50,9 @@ import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Loggin
  * retired row; a dangling key — one no row holds, live or retired — is
  * refused rather than handed back as `null`; a narrowing runs inside
  * the batched query, and a load never asks for two sets of one
- * relation, nor for two different relations under one name in one
- * place; `defaultWith` loads on every read; and a relation-loaded row
- * stages through its own table's repository.
+ * relation, nor for two different relations under one name on one
+ * table's rows; `defaultWith` loads on every read; and a
+ * relation-loaded row stages through its own table's repository.
  *
  * The fake answers a select by its first key comparison and evaluates
  * nothing else, so the soft-delete filter, ordering and narrowing are
@@ -92,6 +93,12 @@ const archivedPostTags = table("archived_post_tags", {
     postId: foreignId((): ReferencedColumn => posts.id),
     tagId: foreignId((): ReferencedColumn => tags.id),
 }, { connection: "archive" });
+// A tree: each category's parent is a category.
+const categories = table("categories", {
+    id: idPrimaryKey(),
+    name: text(),
+    parentId: foreignId((): ReferencedColumn => categories.id).nullable(),
+});
 // Invoices name their account by its unique code, not by its key.
 const accounts = table("accounts", { id: idPrimaryKey(), code: text().unique(), name: text() });
 const invoices = table("invoices", {
@@ -192,6 +199,136 @@ class CapitalisedPostRepository extends TableRepository<typeof posts>
 
     public readonly relations = relations(posts, {
         Author: belongsTo(users, posts.editorId),
+    });
+}
+
+/**
+ * Posts whose `defaultWith` loads the author with its profile declared
+ * under it. Every instance declares these relations again, so two
+ * instances hold two declarations of one relation.
+ */
+class ProfiledDefaultedPostRepository extends TableRepository<typeof posts>
+{
+    protected readonly table = posts;
+
+    public readonly relations = relations(posts, {
+        author: belongsTo(users, posts.authorId, {
+            profile: hasOne(profiles),
+        }),
+    });
+
+    public readonly defaultWith = [this.relations.author];
+}
+
+/**
+ * Posts whose `relations` is a getter, so every access declares the
+ * relations anew and no two handles share a declaration.
+ */
+class GetterRelationsPostRepository extends TableRepository<typeof posts>
+{
+    protected readonly table = posts;
+
+    public get relations()
+    {
+        return relations(posts, {
+            author: belongsTo(users, posts.authorId, {
+                profile: hasOne(profiles),
+            }),
+        });
+    }
+}
+
+/**
+ * Posts whose author and editor are both users, so a user reached both
+ * ways is one object. Under each, `posts` is a relation of its own — the
+ * posts the user wrote, and the posts the user edited — while `profile`
+ * is declared alike under both. Under the author, `edited` leads back to
+ * posts whose own `author` follows the editor's key, a relation of its
+ * own beside the post's `author`. The comments' authors hang from users
+ * too, with a `profile` that is another kind of relation.
+ */
+class AuthoredAndEditedPostRepository extends TableRepository<typeof posts>
+{
+    protected readonly table = posts;
+
+    public readonly relations = relations(posts, {
+        author: belongsTo(users, posts.authorId, {
+            posts: hasMany(posts, posts.authorId),
+            profile: hasOne(profiles),
+            edited: hasMany(posts, posts.editorId, {
+                author: belongsTo(users, posts.editorId),
+            }),
+        }),
+        editor: belongsTo(users, posts.editorId, {
+            posts: hasMany(posts, posts.editorId),
+            profile: hasOne(profiles),
+        }),
+        comments: hasMany(comments, {
+            author: belongsTo(users, comments.authorId, {
+                profile: hasMany(profiles),
+            }),
+        }),
+    });
+}
+
+/** The relations of AuthoredAndEditedPostRepository, with the author's posts loaded on every read. */
+class DefaultAuthoredPostsRepository extends TableRepository<typeof posts>
+{
+    protected readonly table = posts;
+
+    public readonly relations = relations(posts, {
+        author: belongsTo(users, posts.authorId, {
+            posts: hasMany(posts, posts.authorId),
+        }),
+        editor: belongsTo(users, posts.editorId, {
+            posts: hasMany(posts, posts.editorId),
+        }),
+    });
+
+    public readonly defaultWith = [this.relations.author.posts];
+}
+
+/**
+ * A repository whose `defaultWith` lists two different relations named
+ * `posts` on the rows of users: itself, the repository cannot read.
+ */
+class ConflictingDefaultsPostRepository extends TableRepository<typeof posts>
+{
+    protected readonly table = posts;
+
+    public readonly relations = relations(posts, {
+        author: belongsTo(users, posts.authorId, {
+            posts: hasMany(posts, posts.authorId),
+        }),
+        editor: belongsTo(users, posts.editorId, {
+            posts: hasMany(posts, posts.editorId),
+        }),
+    });
+
+    public readonly defaultWith = [this.relations.author.posts, this.relations.editor.posts];
+}
+
+/** Categories whose parent declares the same relation again as its own `parent`. */
+class TreeCategoryRepository extends TableRepository<typeof categories>
+{
+    protected readonly table = categories;
+
+    public readonly relations = relations(categories, {
+        parent: belongsTo(categories, categories.parentId, {
+            parent: belongsTo(categories, categories.parentId),
+        }),
+    });
+}
+
+/** Categories whose parent's `parent` is a relation of another kind. */
+class DivergentTreeCategoryRepository extends TableRepository<typeof categories>
+{
+    protected readonly table = categories;
+
+    public readonly relations = relations(categories, {
+        parent: belongsTo(categories, categories.parentId, {
+            parent: hasMany(categories, categories.parentId),
+        }),
     });
 }
 
@@ -1082,13 +1219,21 @@ describe("defaultWith", () => {
     });
 });
 
+/** How every refusal of two different relations ends. */
+const SAMENESS_RULE =
+    "Two relations are one only when they are the same kind, hang from the same table, relate the same table and are " +
+    "declared with the same foreign key or pivot. Declare one of them under a name of its own.";
+
 /**
- * A loaded relation fills the property named after it, so one load
- * holds one relation per name at each level: handles from two
- * repositories' relations under one name are two relations, and the
- * load refuses them rather than filling the property with one of them.
- * The types raise nothing here, since both handles start from the
- * repository's table.
+ * A loaded relation fills the property named after it, and a row two
+ * paths reach is one object inside a request, so one load holds one
+ * relation under each name on each table's rows, wherever in the load it
+ * sits. Relations are one when they are the same kind, hang from the same
+ * table, relate the same table and are declared with the same foreign key
+ * or pivot, however many `relations()` calls, repositories or instances
+ * declare them; the load refuses two different ones rather than filling
+ * the property with one of them. The types raise nothing here, since both
+ * handles start from the repository's table.
  */
 describe("two different relations under one name", () => {
     test("Regression: another repository's relation named like one of this repository's own is refused before any SQL, in either order, by with(), query().with(), a with() view and load()", async () => {
@@ -1112,10 +1257,7 @@ describe("two different relations under one name", () => {
             expect(failure).toBeInstanceOf(QueryBuildError);
             expect((failure as QueryBuildError).code).toBe("database-query-build-invalid");
             expect((failure as Error).message).toContain(
-                "with() asks for two different relations named 'author', from the relations of two repository objects, and " +
-                "the property they fill holds one set of rows. Pass the handles of one repository object's relations under " +
-                "that name (each instance of a repository class declares its own), or declare the other relation under a " +
-                "name of its own."
+                `with() asks for two different relations named 'author', and the property they fill holds one set of rows. ${SAMENESS_RULE}`
             );
         }
 
@@ -1133,7 +1275,9 @@ describe("two different relations under one name", () => {
             for (const failure of loadFailures)
             {
                 expect(failure).toBeInstanceOf(QueryBuildError);
-                expect((failure as Error).message).toContain("load() asks for two different relations named 'author', from the relations of two repository objects");
+                expect((failure as Error).message).toContain(
+                    "load() asks for two different relations named 'author', and the property they fill holds one set of rows."
+                );
             }
 
             expect(database.statements().length).toBe(statementsBefore);
@@ -1157,10 +1301,8 @@ describe("two different relations under one name", () => {
         {
             expect(failure).toBeInstanceOf(QueryBuildError);
             expect((failure as Error).message).toContain(
-                "with() asks for a relation named 'author' that is not the one the repository's defaultWith loads under " +
-                "that name, which every load includes, and its property holds one set of rows. Pass a handle of this " +
-                "repository object's own relations for it (each instance of a repository class declares its own), or " +
-                "declare the other relation under a name of its own."
+                "with() asks for two different relations named 'author', and the property they fill holds one set of rows. " +
+                `The repository's defaultWith names one of them, which every load includes. ${SAMENESS_RULE}`
             );
         }
 
@@ -1182,9 +1324,9 @@ describe("two different relations under one name", () => {
 
             expect(failure).toBeInstanceOf(QueryBuildError);
             expect((failure as Error).message).toContain(
-                "load() asks for a relation named 'author' that is not the one the repository's defaultWith loads under " +
-                "that name, which every read loads, so the rows load() is handed may hold it already, and its property " +
-                "holds one set of rows."
+                "load() asks for two different relations named 'author', and the property they fill holds one set of rows. " +
+                "The repository's defaultWith names one of them, which every read loads, so the rows load() is handed may " +
+                `hold it already. ${SAMENESS_RULE}`
             );
             expect(database.statements().length).toBe(statementsBefore);
             expect(Reflect.get(post, "author")).toEqual(expect.objectContaining({ name: "ann" }));
@@ -1202,51 +1344,11 @@ describe("two different relations under one name", () => {
         const nestedAgainstDefaults = await failureOfCall(() => defaultedRepository.with(editedRepository.relations.author.profile));
 
         expect(nestedInCall).toBeInstanceOf(QueryBuildError);
-        expect((nestedInCall as Error).message).toContain("with() asks for two different relations named 'author', from the relations of two repository objects");
+        expect((nestedInCall as Error).message).toContain("with() asks for two different relations named 'author', and the property they fill holds one set of rows.");
         expect(nestedOtherInCall).toBeInstanceOf(QueryBuildError);
-        expect((nestedOtherInCall as Error).message).toContain("with() asks for two different relations named 'author', from the relations of two repository objects");
+        expect((nestedOtherInCall as Error).message).toContain("with() asks for two different relations named 'author', and the property they fill holds one set of rows.");
         expect(nestedAgainstDefaults).toBeInstanceOf(QueryBuildError);
-        expect((nestedAgainstDefaults as Error).message).toContain("with() asks for a relation named 'author' that is not the one the repository's defaultWith loads under that name");
-        expect(database.statements()).toEqual([]);
-    });
-
-    test("two repositories' relations declared alike over one key are still two relations, so naming both under one name is refused", async () => {
-        const database = bindStoredPosts();
-        const repository = new PostRepository();
-        // Both are hasMany(comments) over comments.postId; PostRepository's
-        // also declares the comments' authors under it.
-        const otherComments = new DefaultedPostRepository().relations.comments;
-
-        const failure = await failureOfCall(() => repository.with(repository.relations.comments.author, otherComments));
-
-        expect(failure).toBeInstanceOf(QueryBuildError);
-        expect((failure as Error).message).toContain("with() asks for two different relations named 'comments', from the relations of two repository objects");
-        expect(database.statements()).toEqual([]);
-    });
-
-    test("two instances of one repository class each declare their relations, so their handles under one name are two relations and refused", async () => {
-        const database = bindStoredPosts();
-        const repository = new PostRepository();
-        const sameClass = new PostRepository();
-
-        const failure = await failureOfCall(() => repository.with(repository.relations.author, sameClass.relations.author));
-
-        expect(failure).toBeInstanceOf(QueryBuildError);
-        expect((failure as Error).message).toContain("with() asks for two different relations named 'author', from the relations of two repository objects");
-        expect(database.statements()).toEqual([]);
-    });
-
-    test("one declaration placed by two relations() calls is a relation in each place, so naming both places under one name is refused", async () => {
-        const database = bindStoredPosts();
-        const repository = new SharedDeclarationPostRepository();
-        const otherPlacement = new SharedDeclarationPostRepository().relations.author;
-
-        const failure = await failureOfCall(() => repository.with(repository.relations.author, otherPlacement));
-
-        // Both handles' relations come from the one belongsTo() value.
-        expect(repository.relations.author.$step.node.relation).toBe(otherPlacement.$step.node.relation);
-        expect(failure).toBeInstanceOf(QueryBuildError);
-        expect((failure as Error).message).toContain("with() asks for two different relations named 'author', from the relations of two repository objects");
+        expect((nestedAgainstDefaults as Error).message).toContain("The repository's defaultWith names one of them, which every load includes.");
         expect(database.statements()).toEqual([]);
     });
 
@@ -1272,7 +1374,8 @@ describe("two different relations under one name", () => {
         for (const failure of [trashedAgainstDefaults, narrowedAgainstDefaults])
         {
             expect(failure).toBeInstanceOf(QueryBuildError);
-            expect((failure as Error).message).toContain("with() asks for a relation named 'author' that is not the one the repository's defaultWith loads");
+            expect((failure as Error).message).toContain("with() asks for two different relations named 'author'");
+            expect((failure as Error).message).toContain("The repository's defaultWith names one of them");
             expect((failure as Error).message).not.toContain("narrowed differently");
             expect((failure as Error).message).not.toContain("retired rows");
         }
@@ -1287,7 +1390,7 @@ describe("two different relations under one name", () => {
         const conflict = await failureOfCall(() => repository.with(ownConstructor, otherConstructor));
 
         expect(conflict).toBeInstanceOf(QueryBuildError);
-        expect((conflict as Error).message).toContain("with() asks for two different relations named 'constructor', from the relations of two repository objects");
+        expect((conflict as Error).message).toContain("with() asks for two different relations named 'constructor', and the property they fill holds one set of rows.");
         // The same relation twice merges: the view builds, and load() of
         // no rows sends nothing.
         expect(await failureOfCall(() => repository.with(ownConstructor, ownToString, ownConstructor, ownToString))).toBeNull();
@@ -1304,6 +1407,134 @@ describe("two different relations under one name", () => {
         });
 
         expect(tables).toEqual(["posts", "users", "users"]);
+    });
+});
+
+describe("the same relation, declared more than once", () => {
+    test("Regression: another instance of the repository class declares the relation defaultWith loads again, so with() takes its handle as that relation and loads it once, with what is nested under the handle", async () => {
+        const database = bindStoredPosts();
+        const first = new ProfiledDefaultedPostRepository();
+        const second = new ProfiledDefaultedPostRepository();
+
+        const tables = await tablesSelectedBy(database, async () =>
+        {
+            const post = await first.with(second.relations.author.profile).findOrFail(1);
+
+            expect([post.author?.name, post.author?.profile?.bio]).toEqual(["ann", "ann's profile"]);
+        });
+
+        expect(tables).toEqual(["posts", "users", "profiles"]);
+        // The two instances do not share a declaration.
+        expect(first.relations.author.$step.node).not.toBe(second.relations.author.$step.node);
+    });
+
+    test("Regression: load() takes another instance's handle, or another repository's, for a relation defaultWith loads, and loads it onto the rows", async () => {
+        const database = bindStoredPosts();
+        const first = new ProfiledDefaultedPostRepository();
+        const second = new ProfiledDefaultedPostRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const post = await first.findOrFail(1);
+            const statementsBefore = database.statements().length;
+            const loaded = await first.load(post, second.relations.author.profile);
+            const statementsAfterInstance = database.statements().length;
+            const reloaded = await first.load(post, new PostRepository().relations.author);
+
+            expect(loaded.author?.profile?.bio).toBe("ann's profile");
+            expect(reloaded.author?.name).toBe("ann");
+            expect(selectedTables(database.statements().slice(statementsBefore, statementsAfterInstance))).toEqual(["users", "profiles"]);
+            expect(selectedTables(database.statements().slice(statementsAfterInstance))).toEqual(["users"]);
+        });
+    });
+
+    test("Regression: a relations getter declares its relations anew on every access, and the handles of separate accesses are one relation", async () => {
+        const database = bindStoredPosts();
+        const repository = new GetterRelationsPostRepository();
+
+        const tables = await tablesSelectedBy(database, async () =>
+        {
+            const post = await repository.with(repository.relations.author, repository.relations.author.profile).findOrFail(1);
+
+            expect([post.author?.name, post.author?.profile?.bio]).toEqual(["ann", "ann's profile"]);
+        });
+
+        expect(tables).toEqual(["posts", "users", "profiles"]);
+        expect(repository.relations.author.$step.node).not.toBe(repository.relations.author.$step.node);
+    });
+
+    test("two instances of one repository class declare one relation, so their handles under one name load it once", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+        const sameClass = new PostRepository();
+
+        const tables = await tablesSelectedBy(database, async () =>
+        {
+            const post = await repository.with(repository.relations.author, sameClass.relations.author).findOrFail(1);
+
+            expect(post.author?.name).toBe("ann");
+        });
+
+        expect(tables).toEqual(["posts", "users"]);
+        expect(repository.relations.author.$step.node).not.toBe(sameClass.relations.author.$step.node);
+    });
+
+    test("two repositories that declare a relation alike declare one relation, so naming both loads it once, with what is nested under either", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+        // Both are hasMany(comments) over comments.postId; PostRepository's
+        // also declares the comments' authors under it.
+        const otherComments = new DefaultedPostRepository().relations.comments;
+
+        const tables = await tablesSelectedBy(database, async () =>
+        {
+            const post = await repository.with(repository.relations.comments.author, otherComments).findOrFail(1);
+
+            expect(post.comments.map((comment) => comment.author?.name)).toEqual(["ann", "bob"]);
+        });
+
+        expect(tables).toEqual(["posts", "comments", "users"]);
+    });
+
+    test("one declaration placed by two relations() calls is one relation, so naming both placements loads it once", async () => {
+        const database = bindStoredPosts();
+        const repository = new SharedDeclarationPostRepository();
+        const otherPlacement = new SharedDeclarationPostRepository().relations.author;
+
+        const tables = await tablesSelectedBy(database, async () =>
+        {
+            const post = await repository.with(repository.relations.author, otherPlacement).findOrFail(1);
+
+            expect(post.author?.name).toBe("ann");
+        });
+
+        // Both handles' relations come from the one belongsTo() value.
+        expect(repository.relations.author.$step.node.relation).toBe(otherPlacement.$step.node.relation);
+        expect(repository.relations.author.$step.node).not.toBe(otherPlacement.$step.node);
+        expect(tables).toEqual(["posts", "users"]);
+    });
+
+    test("handles of one relation declared twice still have to ask for the same rows: a narrowed one and a plain one are refused for their narrowing, a retired-rows one and a plain one for their retired rows", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+        const otherInstance = new PostRepository();
+        const approved = repository.relations.comments.where(comments.approved.eq(true));
+
+        const narrowedAgainstPlain = await failureOfCall(() => repository.with(approved, otherInstance.relations.comments));
+        const plainAgainstNarrowed = await failureOfCall(() => repository.with(otherInstance.relations.comments, approved));
+        const trashedAgainstPlain = await failureOfCall(() => repository.with(repository.relations.comments.withTrashed(), otherInstance.relations.comments));
+
+        for (const failure of [narrowedAgainstPlain, plainAgainstNarrowed])
+        {
+            expect(failure).toBeInstanceOf(QueryBuildError);
+            expect((failure as Error).message).toContain("with() asks for the relation 'comments' with two different narrowings");
+            expect((failure as Error).message).not.toContain("two different relations");
+        }
+
+        expect(trashedAgainstPlain).toBeInstanceOf(QueryBuildError);
+        expect((trashedAgainstPlain as Error).message).toContain("with() asks for the relation 'comments' both with and without its retired rows");
+        expect((trashedAgainstPlain as Error).message).not.toContain("two different relations");
+        expect(database.statements()).toEqual([]);
     });
 
     test("the same relation named more than once still loads once, never refused: one handle twice, a handle and one nested under it, a default named again, another repository's handle and its nested one, two withTrashed() handles of one relation, and chained with() calls", async () => {
@@ -1364,6 +1595,310 @@ describe("two different relations under one name", () => {
 
             expect(loaded.author?.name).toBe("ann");
         })).toEqual(["posts", "users", "users"]);
+    });
+});
+
+describe("two different relations under one name in two places of a load", () => {
+    test("a user reached as author and as editor is one object, so the author's posts and the editor's posts, two relations named alike on the rows of users, are refused before any SQL, in either order, by with(), query().with(), a with() view and load()", async () => {
+        const database = bindStoredPosts();
+        const repository = new AuthoredAndEditedPostRepository();
+        const { author, editor } = repository.relations;
+
+        const authorFirst = [
+            await failureOfCall(() => repository.with(author.posts, editor.posts)),
+            await failureOfCall(() => repository.query().with(author.posts, editor.posts)),
+            await failureOfCall(() => repository.with(author.posts).with(editor.posts)),
+            await failureOfCall(() => repository.with(author.posts).query().with(editor.posts)),
+        ];
+        const editorFirst = [
+            await failureOfCall(() => repository.with(editor.posts, author.posts)),
+            await failureOfCall(() => repository.with(editor.posts).with(author.posts)),
+        ];
+
+        for (const failure of authorFirst)
+        {
+            expect(failure).toBeInstanceOf(QueryBuildError);
+            expect((failure as Error).message).toContain(
+                "with() asks for two different relations named 'posts' on the rows of 'users' ('author.posts' and " +
+                `'editor.posts'), and the property they fill holds one set of rows. ${SAMENESS_RULE}`
+            );
+        }
+
+        for (const failure of editorFirst)
+        {
+            expect(failure).toBeInstanceOf(QueryBuildError);
+            expect((failure as Error).message).toContain(
+                "with() asks for two different relations named 'posts' on the rows of 'users' ('editor.posts' and 'author.posts')"
+            );
+        }
+
+        expect(database.statements()).toEqual([]);
+
+        await runInTestRequestScope(async () =>
+        {
+            const post = await repository.findOrFail(1);
+            const statementsBefore = database.statements().length;
+            const failure = await failureOf(repository.load(post, author.posts, editor.posts));
+
+            expect(failure).toBeInstanceOf(QueryBuildError);
+            expect((failure as Error).message).toContain(
+                "load() asks for two different relations named 'posts' on the rows of 'users' ('author.posts' and 'editor.posts')"
+            );
+            expect(database.statements().length).toBe(statementsBefore);
+            expect(Object.hasOwn(post, "author")).toBe(false);
+        });
+    });
+
+    test("a nested relation that shares a name with a different relation on the same table is refused wherever it sits: the posts an author edited carry an author of their own beside the post's", async () => {
+        const database = bindStoredPosts();
+        const repository = new AuthoredAndEditedPostRepository();
+
+        const failure = await failureOfCall(() => repository.with(repository.relations.author.edited.author));
+
+        expect(failure).toBeInstanceOf(QueryBuildError);
+        expect((failure as Error).message).toContain(
+            "with() asks for two different relations named 'author' on the rows of 'posts' ('author' and " +
+            `'author.edited.author'), and the property they fill holds one set of rows. ${SAMENESS_RULE}`
+        );
+        expect(database.statements()).toEqual([]);
+    });
+
+    test("a call's relation that shares a name on the same table with a different defaultWith relation is refused, naming defaultWith, by with() and load()", async () => {
+        const database = bindStoredPosts();
+        const repository = new DefaultAuthoredPostsRepository();
+        const editorPosts = repository.relations.editor.posts;
+
+        const withFailure = await failureOfCall(() => repository.with(editorPosts));
+
+        expect(withFailure).toBeInstanceOf(QueryBuildError);
+        expect((withFailure as Error).message).toContain(
+            "with() asks for two different relations named 'posts' on the rows of 'users' ('author.posts' and " +
+            "'editor.posts'), and the property they fill holds one set of rows. The repository's defaultWith names one of " +
+            `them, which every load includes. ${SAMENESS_RULE}`
+        );
+        expect(database.statements()).toEqual([]);
+
+        await runInTestRequestScope(async () =>
+        {
+            const post = await repository.findOrFail(1);
+            const statementsBefore = database.statements().length;
+            const loadFailure = await failureOf(repository.load(post, editorPosts));
+
+            expect(loadFailure).toBeInstanceOf(QueryBuildError);
+            expect((loadFailure as Error).message).toContain(
+                "load() asks for two different relations named 'posts' on the rows of 'users' ('editor.posts' and " +
+                "'author.posts'), and the property they fill holds one set of rows. The repository's defaultWith names one " +
+                "of them, which every read loads, so the rows load() is handed may hold it already."
+            );
+            expect(database.statements().length).toBe(statementsBefore);
+        });
+    });
+
+    test("a defaultWith that lists two different relations named alike on one table is refused at every read, saying defaultWith names both", async () => {
+        const database = bindStoredPosts();
+        const repository = new ConflictingDefaultsPostRepository();
+
+        const failures = [
+            await failureOfCall(() => repository.find(1)),
+            await failureOfCall(() => repository.with()),
+        ];
+
+        for (const failure of failures)
+        {
+            expect(failure).toBeInstanceOf(QueryBuildError);
+            expect((failure as Error).message).toContain(
+                "with() asks for two different relations named 'posts' on the rows of 'users' ('author.posts' and " +
+                "'editor.posts'), and the property they fill holds one set of rows. The repository's defaultWith names " +
+                `both of them. ${SAMENESS_RULE}`
+            );
+        }
+
+        expect(database.statements()).toEqual([]);
+    });
+
+    test("relations declared alike under two parents are no conflict, and load once under each, nor is a relation of the same name on the rows of another table", async () => {
+        const database = bindStoredPosts();
+        const repository = new AuthoredAndEditedPostRepository();
+        const { author, editor } = repository.relations;
+        const postRepository = new PostRepository();
+
+        const tables = await tablesSelectedBy(database, async () =>
+        {
+            const post = await repository.with(author.profile, editor.profile).findOrFail(1);
+
+            // Post 1 is ann's, edited by bob, who has no profile.
+            expect([post.author?.profile?.bio, post.editor?.profile]).toEqual(["ann's profile", null]);
+        });
+
+        expect(tables).toEqual(["posts", "users", "profiles", "users", "profiles"]);
+        // The post's author and its comments' authors fill the properties of posts and of comments.
+        expect(await failureOfCall(() => postRepository.with(postRepository.relations.author, postRepository.relations.comments.author))).toBeNull();
+    });
+
+    test("a relation declared alike under itself is no conflict, and loads at each depth, while a different relation under its name is refused", async () => {
+        const database = bindStoredPosts().hold("categories", [
+            { id: 1, name: "root", parent_id: null },
+            { id: 2, name: "middle", parent_id: 1 },
+            { id: 3, name: "leaf", parent_id: 2 },
+        ]);
+        const repository = new TreeCategoryRepository();
+        const divergentRepository = new DivergentTreeCategoryRepository();
+
+        const tables = await tablesSelectedBy(database, async () =>
+        {
+            const leaf = await repository.with(repository.relations.parent.parent).findOrFail(3);
+
+            expect([leaf.parent?.name, leaf.parent?.parent?.name]).toEqual(["middle", "root"]);
+        });
+        const statementsBefore = database.statements().length;
+        const failure = await failureOfCall(() => divergentRepository.with(divergentRepository.relations.parent.parent));
+
+        expect(tables).toEqual(["categories", "categories", "categories"]);
+        expect(failure).toBeInstanceOf(QueryBuildError);
+        expect((failure as Error).message).toContain(
+            "with() asks for two different relations named 'parent' on the rows of 'categories' ('parent' and 'parent.parent')"
+        );
+        expect(database.statements().length).toBe(statementsBefore);
+    });
+
+    test("a conflict names the first mention to take the name, however many alike mentions follow it", async () => {
+        const database = bindStoredPosts();
+        const repository = new AuthoredAndEditedPostRepository();
+        const { author, editor, comments: commentsRelation } = repository.relations;
+
+        const failure = await failureOfCall(() => repository.with(author.profile, editor.profile, commentsRelation.author.profile));
+
+        expect(failure).toBeInstanceOf(QueryBuildError);
+        expect((failure as Error).message).toContain(
+            "with() asks for two different relations named 'profile' on the rows of 'users' ('author.profile' and " +
+            "'comments.author.profile')"
+        );
+        expect(database.statements()).toEqual([]);
+    });
+});
+
+describe("what makes two relations one", () => {
+    type PostsHandle = RelationHandleFrom<"posts">;
+    type HandlePair = readonly [description: string, first: () => PostsHandle, second: () => PostsHandle];
+
+    // Each relation is named `linked` on the rows of posts, declared by a
+    // relations() call of its own, as two repositories would declare it.
+    const differingRelations: readonly HandlePair[] = [
+        [
+            "a hasOne() and a hasMany() to the same table",
+            () => relations(posts, { linked: hasOne(comments) }).linked,
+            () => relations(posts, { linked: hasMany(comments) }).linked,
+        ],
+        [
+            "relations to two different tables",
+            () => relations(posts, { linked: hasMany(comments) }).linked,
+            () => relations(posts, { linked: hasMany(audits) }).linked,
+        ],
+        [
+            "belongsTo() relations over two different key columns",
+            () => relations(posts, { linked: belongsTo(users, posts.authorId) }).linked,
+            () => relations(posts, { linked: belongsTo(users, posts.editorId) }).linked,
+        ],
+        [
+            "a hasMany() that names its foreign key and one that leaves it to the schema",
+            () => relations(posts, { linked: hasMany(comments, comments.postId) }).linked,
+            () => relations(posts, { linked: hasMany(comments) }).linked,
+        ],
+        [
+            "belongsToMany() relations through two different pivots",
+            () => relations(posts, { linked: belongsToMany(tags, postTags) }).linked,
+            () => relations(posts, { linked: belongsToMany(tags, archivedPostTags) }).linked,
+        ],
+        [
+            "a belongsToMany() and a hasMany() to the same table",
+            () => relations(posts, { linked: belongsToMany(tags, postTags) }).linked,
+            () => relations(posts, { linked: hasMany(tags) }).linked,
+        ],
+    ];
+
+    const alikeRelations: readonly HandlePair[] = [
+        [
+            "belongsTo() relations over one key column",
+            () => relations(posts, { linked: belongsTo(users, posts.authorId) }).linked,
+            () => relations(posts, { linked: belongsTo(users, posts.authorId) }).linked,
+        ],
+        [
+            "hasMany() relations that both leave the foreign key to the schema",
+            () => relations(posts, { linked: hasMany(comments) }).linked,
+            () => relations(posts, { linked: hasMany(comments) }).linked,
+        ],
+        [
+            "hasMany() relations that both name one foreign key",
+            () => relations(posts, { linked: hasMany(comments, comments.postId) }).linked,
+            () => relations(posts, { linked: hasMany(comments, comments.postId) }).linked,
+        ],
+        [
+            "belongsToMany() relations through one pivot",
+            () => relations(posts, { linked: belongsToMany(tags, postTags) }).linked,
+            () => relations(posts, { linked: belongsToMany(tags, postTags) }).linked,
+        ],
+        [
+            "relations that differ only in what is nested under them",
+            () => relations(posts, { linked: belongsTo(users, posts.authorId, { profile: hasOne(profiles) }) }).linked,
+            () => relations(posts, { linked: belongsTo(users, posts.authorId) }).linked,
+        ],
+    ];
+
+    test.each(differingRelations)("%s are two relations, so naming both under one name is refused before any SQL, in either order", async (_description, makeFirst, makeSecond) => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+        const first = makeFirst();
+        const second = makeSecond();
+
+        const failures = [
+            await failureOfCall(() => repository.with(first, second)),
+            await failureOfCall(() => repository.with(second, first)),
+        ];
+
+        for (const failure of failures)
+        {
+            expect(failure).toBeInstanceOf(QueryBuildError);
+            expect((failure as Error).message).toContain(
+                "with() asks for two different relations named 'linked', and the property they fill holds one set of rows."
+            );
+        }
+
+        expect(database.statements()).toEqual([]);
+    });
+
+    test.each(alikeRelations)("%s are one relation, so naming both under one name is no conflict, in either order", async (_description, makeFirst, makeSecond) => {
+        bindStoredPosts();
+        const repository = new PostRepository();
+        const first = makeFirst();
+        const second = makeSecond();
+
+        expect(await failureOfCall(() => repository.with(first, second))).toBeNull();
+        expect(await failureOfCall(() => repository.with(second, first))).toBeNull();
+    });
+
+    test("a relation of the same name, kind, related table and key on the rows of another table is another relation, so with() takes both", async () => {
+        bindStoredPosts();
+        const repository = new PostRepository();
+        const { author, comments: commentsRelation } = repository.relations;
+        const hangingFromPosts = relations(posts, { linked: hasMany(comments) }).linked;
+        const hangingFromUsers = relations(users, { linked: hasMany(comments) }).linked;
+
+        expect(hangingFromPosts.$step.node.isSameRelationAs(hangingFromUsers.$step.node)).toBe(false);
+        // The post's author and its comments' author fill the properties of different rows.
+        expect(await failureOfCall(() => repository.with(author, commentsRelation.author))).toBeNull();
+    });
+
+    test("a key column of another table is never the same column, even under the same property name", async () => {
+        const database = bindStoredPosts();
+        const repository = new PostRepository();
+        // @ts-expect-error — the types refuse a belongsTo() over a column of another table, and loading it is refused too
+        const misplaced = relations(posts, { author: belongsTo(users, comments.authorId) }).author;
+
+        const failure = await failureOfCall(() => repository.with(repository.relations.author, misplaced));
+
+        expect(failure).toBeInstanceOf(QueryBuildError);
+        expect((failure as Error).message).toContain("with() asks for two different relations named 'author'");
+        expect(database.statements()).toEqual([]);
     });
 });
 

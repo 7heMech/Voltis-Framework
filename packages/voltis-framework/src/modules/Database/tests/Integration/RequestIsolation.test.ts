@@ -708,6 +708,33 @@ describe("nothing another request holds is part of an object it does not own", (
     });
 });
 
+describe("make() takes no value another request holds", () => {
+    test("make() refuses another request's document, and a document holding another request's row, and no INSERT is sent", async () => {
+        const database = bindDatabase();
+        const owned = await objectsOwnedByOneRequest(new RequestScopedInstanceStore(), false);
+
+        const reasons = await runInTestRequestScope(() => [
+            FailureCapture.thrown(
+                () => documentRepository.make({ title: "Made", authorId: 7, settings: owned["a jsonb document"] as never, tags: [], payload: new Uint8Array([1]) }),
+                RequestOwnedObjectError
+            ).reason,
+            FailureCapture.thrown(
+                () => documentRepository.make({
+                    title: "Made",
+                    authorId: 7,
+                    settings: { colour: "x", labels: [owned["a relation's row"]] } as never,
+                    tags: [],
+                    payload: new Uint8Array([1]),
+                }),
+                RequestOwnedObjectError
+            ).reason,
+        ]);
+
+        expect(reasons).toEqual(["other-request", "other-request"]);
+        expect(database.statements().filter((statement) => statement.text.startsWith('insert into "documents"'))).toEqual([]);
+    });
+});
+
 describe("an entity's Map and Set, and its Date", () => {
     /** Every operation a Map or a Set offers, each run on the collection an entity of another request holds. */
     const COLLECTION_OPERATIONS: Readonly<Record<string, (team: Team) => unknown>> = {

@@ -1372,14 +1372,15 @@ describe("what work a settled transaction started and did not await may change",
             {
                 // Started and not awaited, so the transaction begins to
                 // settle with the read still queued ahead of its COMMIT.
-                queuedRead = repository.find(1);
+                // Its rows come back after that, so the read is refused.
+                queuedRead = failureOf(repository.find(1));
                 straggler.start(() =>
                 {
                     repository.stage(repository.make({ body: "staged before the COMMIT is sent" }));
                 });
             });
 
-            await queuedRead;
+            expect((await queuedRead as TransactionSettledError).work).toBe("tracked read");
             expectRefusedAsLeftOverWork(await straggler.outcome(), "committed");
 
             await database.engine.commit();
@@ -1670,6 +1671,161 @@ describe("what work a settled transaction started and did not await may change",
     });
 });
 
+describe("a commit from code that does not run in a transaction leaves the work staged inside it to that transaction", () => {
+    // A sibling started beside transactional() — in a Promise.all, say — runs
+    // outside the transaction's async context. Its commit would otherwise plan
+    // the entries the transaction's work staged and write them on a pooled
+    // connection, where they stand whatever the transaction then does.
+    function latch(): { readonly open: () => void; readonly opened: Promise<void> }
+    {
+        let open: () => void = () => undefined;
+        const opened = new Promise<void>((resolve) =>
+        {
+            open = resolve;
+        });
+
+        return { open, opened };
+    }
+
+    test("Regression: a sibling's commit writes nothing the transaction's work staged, so a rolled-back write never stands", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const siblingMayCommit = latch();
+            const sibling = (async () =>
+            {
+                await siblingMayCommit.opened;
+                await database.engine.commit();
+            })();
+            const transactionOutcome = await failureOf(database.engine.transactional(async () =>
+            {
+                const note = await repository.findOrFail(1);
+
+                note.body = "edited inside the transaction";
+                repository.stage(note);
+                siblingMayCommit.open();
+                await sibling;
+
+                expect(database.writeStatements()).toHaveLength(0);
+
+                throw new Error("the work fails after the sibling's commit");
+            }));
+
+            expect(transactionOutcome).toBeInstanceOf(Error);
+            await database.engine.commit();
+        });
+
+        expect(database.writeStatements()).toHaveLength(0);
+    });
+
+    test("what was staged outside any transaction is still the sibling's to write, and the transaction's own commit writes what its work staged", async () => {
+        const { database } = bindNotes();
+        const repository = new NoteRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const stagedBefore = repository.make({ body: "staged before the transaction" });
+            const siblingMayCommit = latch();
+
+            repository.stage(stagedBefore);
+
+            const sibling = (async () =>
+            {
+                await siblingMayCommit.opened;
+                await database.engine.commit();
+            })();
+
+            await database.engine.transactional(async () =>
+            {
+                repository.stage(repository.make({ body: "staged inside the transaction" }));
+                siblingMayCommit.open();
+                await sibling;
+
+                expect(database.insertedRowsSoFar().map((insertedRow) => insertedRow.cells.get("body"))).toEqual(["staged before the transaction"]);
+
+                await database.engine.commit();
+            });
+        });
+
+        expect(database.insertedRowsSoFar().map((insertedRow) => insertedRow.cells.get("body"))).toEqual([
+            "staged before the transaction",
+            "staged inside the transaction",
+        ]);
+    });
+
+    test("Regression: a sibling's commit does not run a callback the transaction's work queued, so a callback of rolled-back work never runs", async () => {
+        const { database } = bindNotes();
+        const callbacksRun: string[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            const siblingMayCommit = latch();
+            const sibling = (async () =>
+            {
+                await siblingMayCommit.opened;
+                await database.engine.commit();
+            })();
+
+            await failureOf(database.engine.transactional(async () =>
+            {
+                database.engine.afterCommit(() =>
+                {
+                    callbacksRun.push("queued inside the transaction");
+                });
+                siblingMayCommit.open();
+                await sibling;
+
+                expect(callbacksRun).toEqual([]);
+
+                throw new Error("the work fails after the sibling's commit");
+            }));
+
+            await database.engine.commit();
+        });
+
+        expect(callbacksRun).toEqual([]);
+    });
+
+    test("a callback queued outside any transaction is still the sibling's commit to run", async () => {
+        const { database } = bindNotes();
+        const callbacksRun: string[] = [];
+
+        await runInTestRequestScope(async () =>
+        {
+            const siblingMayCommit = latch();
+
+            database.engine.afterCommit(() =>
+            {
+                callbacksRun.push("queued outside any transaction");
+            });
+
+            const sibling = (async () =>
+            {
+                await siblingMayCommit.opened;
+                await database.engine.commit();
+            })();
+
+            await database.engine.transactional(async () =>
+            {
+                database.engine.afterCommit(() =>
+                {
+                    callbacksRun.push("queued inside the transaction");
+                });
+                siblingMayCommit.open();
+                await sibling;
+
+                expect(callbacksRun).toEqual(["queued outside any transaction"]);
+
+                await database.engine.commit();
+            });
+        });
+
+        expect(callbacksRun).toEqual(["queued outside any transaction", "queued inside the transaction"]);
+    });
+});
+
 describe("a commit from work a settled transaction started and did not await", () => {
     test.each(SETTLED_TRANSACTIONS)("once a transaction opened with %s has %s, is refused before any SQL, so a write staged before the transaction waits for the next commit, which writes it alone", async (opener, settledOutcome) => {
         const { database } = bindNotes();
@@ -1833,7 +1989,7 @@ describe("a commit from work a settled transaction started and did not await", (
         expect(events).toEqual(["the transaction ended with a serialisation failure"]);
     });
 
-    test("Regression: from a failed attempt of a retried transactional(), it is refused while the next attempt runs, so that attempt's staging is never written outside it", async () => {
+    test("Regression: from a failed attempt of a retried transactional(), it takes nothing the next attempt staged, so that attempt's staging is never written outside it", async () => {
         const { database } = bindNotes();
         const repository = new NoteRepository();
         const straggler = new HeldStraggler();
@@ -1872,7 +2028,8 @@ describe("a commit from work a settled transaction started and did not await", (
         });
 
         expect(attemptCount).toBe(2);
-        expectRefusedAsLeftOverWork(stragglerOutcome, "rolled back");
+        // Nothing staged outside the next attempt is left to write, so the commit does nothing.
+        expect(stragglerOutcome).toBeNull();
         expect(database.writeStatements()).toEqual([]);
     });
 

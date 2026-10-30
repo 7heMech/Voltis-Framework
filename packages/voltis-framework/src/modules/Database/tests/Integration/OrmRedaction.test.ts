@@ -985,6 +985,27 @@ const SCENARIOS: Readonly<Record<string, SweepScenario>> = {
             return await leftOverWork;
         }),
     },
+    "TransactionSettledError, tracked read, from a read a committed transaction left running for a row holding planted values": {
+        fires: {
+            kind: "error",
+            errorClass: TransactionSettledError,
+            fields: { work: "tracked read", settledOutcome: "committed", connectionName: "primary" },
+            phrase: "from a read it started and did not await",
+        },
+        sendsPlantedValues: true,
+        run: async (world) => await runInTestRequestScope(async () =>
+        {
+            let leftOverRead: Promise<unknown> = Promise.resolve(null);
+
+            await world.database.engine.transactional(async () =>
+            {
+                // Started and not awaited, so its rows come back once the transaction has settled.
+                leftOverRead = world.notes.findOrFail(world.planted.key).then(() => null, (leftOverFailure: unknown) => leftOverFailure);
+            });
+
+            return await leftOverRead;
+        }),
+    },
     "QueryBuildError, from a new row holding an undefined cell": {
         fires: { kind: "error", errorClass: QueryBuildError, phrase: "undefined" },
         sendsPlantedValues: false,

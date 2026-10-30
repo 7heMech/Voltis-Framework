@@ -153,6 +153,19 @@ const essaysInArchiveSchema = table("essays", {
     ...softDeletes(),
 }, { schema: "archive", softDeletes: true });
 
+// A second declaration of the same SQL table: another table to the unit of work.
+const essaysDeclaredAgain = table("essays", {
+    id: idPrimaryKey(),
+    title: text().nullable(),
+    note: text().nullable(),
+    writerId: integer().nullable(),
+});
+
+class RedeclaredEssayRepository extends TableRepository<typeof essaysDeclaredAgain>
+{
+    protected readonly table = essaysDeclaredAgain;
+}
+
 class AliasedEssayRepository extends TableRepository<typeof aliasedEssays>
 {
     protected readonly table = aliasedEssays;
@@ -502,6 +515,19 @@ describe("a make() row belongs to the table it was made for", () => {
 
         expect(database.writeStatements()).toHaveLength(1);
         expect(database.writeStatements()[0]).toStartWith('insert into "essays"');
+    });
+
+    test("a second declaration of the same SQL table is another table, and the refusal says so rather than naming one table twice", async () => {
+        bindDatabase();
+        const essayRepository = new EssayRepository();
+        const redeclaredEssays = new RedeclaredEssayRepository();
+
+        const refusal = await runInTestRequestScope(() =>
+            FailureCapture.thrown(() => redeclaredEssays.stage(essayRepository.make({ title: "Made for the first declaration" })), UntrackedRowError)
+        );
+
+        expect([refusal.reason, refusal.tableName, refusal.otherTableName]).toEqual(["other-table", "essays", "essays"]);
+        expect(refusal.message).toContain("cannot take a row of table 'essays' through a repository of another declaration of table 'essays'");
     });
 
     test("a table of the same name in another schema is another table, and the refusal names it with its schema", async () => {
