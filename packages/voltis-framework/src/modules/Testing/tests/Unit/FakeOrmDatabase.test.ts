@@ -264,6 +264,17 @@ describe("FakeOrmDatabase", () => {
         expect(await db("archive").from(orders).where(orders.id.eq(1)).get()).toEqual([{ id: 1, reference: "R-1" }]);
     });
 
+    test("executeLatencyMs holds every statement for that long before it answers", async () => {
+        bindDatabase({ executeLatencyMs: 30 });
+
+        const startedAt = performance.now();
+        const rows = await db().from(orders).where(orders.id.eq(1)).get();
+
+        // Allowed a few milliseconds under the latency, since a timer may fire early.
+        expect(performance.now() - startedAt).toBeGreaterThanOrEqual(25);
+        expect(rows).toEqual([{ id: 1, reference: "R-1" }]);
+    });
+
     test("statementsOn() lists the statements one named connection ran, in the order it ran them, and none of another's", async () => {
         const database = bindDatabase({
             extraConnections: { archive: { driver: "postgres", host: "archive.internal", database: "archive_db", username: "app_user" } },

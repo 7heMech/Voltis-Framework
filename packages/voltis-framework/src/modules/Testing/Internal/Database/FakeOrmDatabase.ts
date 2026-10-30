@@ -34,6 +34,13 @@ export type FakeOrmDatabaseOptions = {
      * fails at the execution boundary, as in an app without encryption.
      */
     readonly encryptionManager?: EncryptionManager;
+
+    /**
+     * How long every statement takes, as a network round trip would, so
+     * a test can settle a transaction while a statement it started is
+     * still in flight; `0` when absent.
+     */
+    readonly executeLatencyMs?: number;
 };
 
 /** One statement a fake connection ran, with the side of the connection it ran on. */
@@ -164,6 +171,7 @@ export class FakeOrmDatabase
             ...(options.extraConnections === undefined ? {} : { extraConnections: options.extraConnections }),
             ...(options.encryptionManager === undefined ? {} : { encryptionManager: options.encryptionManager }),
             ...(options.isProductionEnvironment === undefined ? {} : { isProductionEnvironment: options.isProductionEnvironment }),
+            ...(options.executeLatencyMs === undefined ? {} : { connectionOptions: { executeLatencyMs: options.executeLatencyMs } }),
             fallbackApplicationName: "voltis-orm-tests",
             withUnitOfWork: true,
         });
