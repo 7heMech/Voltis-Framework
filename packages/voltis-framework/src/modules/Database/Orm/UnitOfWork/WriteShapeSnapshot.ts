@@ -9,7 +9,8 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  * would change along with the object, so an edit made inside the cell
  * would compare equal to its own snapshot and never be written. A
  * commit's plan copies the values it writes the same way, so an edit
- * made while the commit runs cannot change them.
+ * made while the commit runs cannot change them. Recorded primary keys
+ * use this copy too, so a changed cell cannot redirect a later write.
  *
  * It copies arrays, plain objects and `Uint8Array`s, which the unit of
  * work compares by content, and every `Date`, at any depth, which it

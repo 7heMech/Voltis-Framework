@@ -1,6 +1,7 @@
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { WriteShapeSnapshot } from "@voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 import type { KeyFinderOperation } from "@voltis/modules/Database/Orm/Types/KeyFinderOperation";
 import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
@@ -77,10 +78,16 @@ export class PrimaryKeyMatcher
         return cells === null ? null : this.recordedKeyOf(cells);
     }
 
-    /** A key's cells with their normalised form, which the identity map keys a row by. */
+    /**
+     * An independent snapshot of a key's cells with their normalised
+     * form. An edit inside a row's mutable key must change neither the
+     * immutable-key check's original nor a later write's WHERE clause.
+     */
     public recordedKeyOf(cells: RecordedKey["cells"]): RecordedKey
     {
-        return { cells: cells, normalised: this.normalise(cells) };
+        const snapshot = WriteShapeSnapshot.capture(cells);
+
+        return { cells: snapshot, normalised: this.normalise(snapshot) };
     }
 
     /**

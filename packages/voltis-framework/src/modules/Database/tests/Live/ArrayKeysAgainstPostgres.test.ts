@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
+import { ImmutableColumnChangedError } from "@voltis/modules/Database/Errors/ImmutableColumnChangedError";
 import { belongsTo } from "@voltis/modules/Database/Orm/Helpers/belongsTo";
 import { belongsToMany } from "@voltis/modules/Database/Orm/Helpers/belongsToMany";
 import { hasMany } from "@voltis/modules/Database/Orm/Helpers/hasMany";
@@ -8,19 +9,23 @@ import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/Table
 import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
+import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { LiveUnitOfWork } from "@voltis/modules/Testing/Internal/Database/LiveUnitOfWork";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
 const harness = new LiveDatabaseHarness({ fileTag: "array_keys" });
 
 const records = table("records", { id: text().array().primaryKey(), body: text() });
+const softRecords = table("soft_records", { id: text().array().primaryKey(), body: text(), ...softDeletes() }, { softDeletes: true });
 const compositeRecords = table("composite_records", { tenant: text(), id: text().array(), body: text() }, { primaryKey: ["tenant", "id"] });
 const integerRecords = table("integer_records", { id: bigint().array().primaryKey(), body: text() });
 const uuidRecords = table("uuid_records", { id: uuid().array().primaryKey(), body: text() });
@@ -49,6 +54,11 @@ class ArrayRepository extends TableRepository<typeof records>
 class CompositeRepository extends TableRepository<typeof compositeRecords>
 {
     protected readonly table = compositeRecords;
+}
+
+class SoftArrayRepository extends TableRepository<typeof softRecords>
+{
+    protected readonly table = softRecords;
 }
 
 class IntegerArrayRepository extends TableRepository<typeof integerRecords>
@@ -92,6 +102,7 @@ beforeAll(async () => {
     await harness.start();
     await harness.adminExecuteRaw(`
         create table records (id text[] primary key, body text not null);
+        create table soft_records (id text[] primary key, body text not null, deleted_at timestamptz(3));
         create table composite_records (tenant text not null, id text[] not null, body text not null, primary key (tenant, id));
         create table integer_records (id bigint[] primary key, body text not null);
         create table uuid_records (id uuid[] primary key, body text not null);
@@ -112,7 +123,7 @@ beforeEach(async () => {
         return;
     }
 
-    await harness.adminExecuteRaw("truncate memberships, children, groups, records, composite_records, integer_records, uuid_records, document_records");
+    await harness.adminExecuteRaw("truncate memberships, children, groups, records, soft_records, composite_records, integer_records, uuid_records, document_records");
 });
 
 afterEach(async () => {
@@ -303,5 +314,179 @@ describe("array keys against voltis_test", () => {
             expect(loadedChildren[0]?.owner).toBe(owners[0]);
             expect(loadedChildren[1]?.owner).toBe(owners[1]);
         });
+    });
+});
+
+// Key arrays are readonly in TypeScript; reflection exercises edits from untyped callers.
+describe("mutable array keys never redirect a write against voltis_test", () => {
+    liveTest.each(["lookup", "relation", "insert", "firstOrCreate", "updateOrCreate"] as const)("a row tracked through %s keeps its original key after an in-place edit", async (source) => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new ArrayRepository();
+
+        await harness.adminExecuteRaw("insert into records (id, body) values (array['victim'], 'victim original')");
+
+        if (source !== "insert")
+        {
+            await harness.adminExecuteRaw("insert into records (id, body) values (array['owner'], 'owner original')");
+        }
+
+        await unitOfWork.inRequest(async () =>
+        {
+            let owner: MutableRow<typeof records>;
+
+            if (source === "relation")
+            {
+                await harness.adminExecuteRaw("insert into children (id, owner_id, body) values (1, array['owner'], 'child')");
+
+                const childRepository = new ChildRepository();
+                const child = await childRepository.with(childRepository.relations.owner).findOrFail(1);
+
+                owner = child.owner;
+            }
+            else if (source === "insert")
+            {
+                const made = repository.make({ id: ["owner"], body: "owner original" });
+
+                repository.stage(made);
+                await unitOfWork.engine.commit();
+                owner = repository.persisted(made);
+            }
+            else if (source === "firstOrCreate")
+            {
+                owner = await repository.firstOrCreate({ id: ["owner"] }, { body: "owner original" });
+            }
+            else if (source === "updateOrCreate")
+            {
+                owner = await repository.updateOrCreate({ id: ["owner"] }, { body: "owner refreshed" });
+            }
+            else
+            {
+                owner = await repository.findOrFail(["owner"]);
+            }
+
+            Reflect.set(owner.id, "0", "victim");
+            owner.body = "owner edited";
+            repository.stage(owner);
+
+            const refusal = await FailureCapture.rejection(async () => await unitOfWork.engine.commit(), ImmutableColumnChangedError);
+
+            expect([refusal.tableName, refusal.columnName, refusal.columnKind]).toEqual(["records", "id", "primary-key"]);
+            expect((await harness.adminExecute("select body from records where id = array['victim']")).rows).toEqual([{ body: "victim original" }]);
+
+            // Restoring the original key permits a real edit: mutable
+            // key types remain supported, with the recorded identity fixed.
+            Reflect.set(owner.id, "0", "owner");
+            await unitOfWork.engine.commit();
+        });
+
+        expect((await harness.adminExecute("select id[1] as name, body from records order by name")).rows).toEqual([
+            { name: "owner", body: "owner edited" },
+            { name: "victim", body: "victim original" },
+        ]);
+    });
+
+    liveTest("bulk removals use the original array keys even after both rows' keys are edited in place", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new ArrayRepository();
+
+        await harness.adminExecuteRaw(`insert into records (id, body) values
+            (array['owner one'], 'owner one'), (array['owner two'], 'owner two'),
+            (array['victim one'], 'victim one'), (array['victim two'], 'victim two')`);
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const owners = await repository.findMany([["owner one"], ["owner two"]]);
+
+            expect(owners).toHaveLength(2);
+
+            for (const owner of owners)
+            {
+                Reflect.set(owner.id, "0", owner.body.replace("owner", "victim"));
+                repository.remove(owner);
+            }
+
+            await unitOfWork.engine.commit();
+        });
+
+        expect((await harness.adminExecute("select body from records order by body")).rows).toEqual([{ body: "victim one" }, { body: "victim two" }]);
+    });
+
+    liveTest("an edited array inside a composite key cannot redirect an UPDATE or DELETE", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new CompositeRepository();
+
+        await harness.adminExecuteRaw(`insert into composite_records (tenant, id, body) values
+            ('one', array['owner'], 'owner original'), ('one', array['victim'], 'victim original')`);
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const owner = await repository.findOrFail({ tenant: "one", id: ["owner"] });
+
+            Reflect.set(owner.id, "0", "victim");
+            owner.body = "owner edited";
+            repository.stage(owner);
+            await FailureCapture.rejection(async () => await unitOfWork.engine.commit(), ImmutableColumnChangedError);
+            unitOfWork.engine.discard();
+            repository.remove(owner);
+            await unitOfWork.engine.commit();
+        });
+
+        expect((await harness.adminExecute("select body from composite_records")).rows).toEqual([{ body: "victim original" }]);
+    });
+
+    liveTest("a soft removal retires the originally loaded row after an in-place key edit", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new SoftArrayRepository();
+
+        await harness.adminExecuteRaw(`insert into soft_records (id, body) values
+            (array['owner'], 'owner original'), (array['victim'], 'victim original')`);
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const owner = await repository.findOrFail(["owner"]);
+
+            Reflect.set(owner.id, "0", "victim");
+            repository.remove(owner);
+            await unitOfWork.engine.commit();
+            Reflect.set(owner.id, "0", "owner");
+        });
+
+        expect((await harness.adminExecute("select id[1] as name, deleted_at is not null as retired from soft_records order by name")).rows).toEqual([
+            { name: "owner", retired: true }, { name: "victim", retired: false },
+        ]);
+    });
+
+    liveTest("rolling back an upsert restores a record whose original key is still independent", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new ArrayRepository();
+
+        await harness.adminExecuteRaw(`insert into records (id, body) values
+            (array['owner'], 'owner original'), (array['victim'], 'victim original')`);
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const owner = await repository.findOrFail(["owner"]);
+            const rollback = new Error("roll back the temporary upsert");
+            const caught = await FailureCapture.rejection(async () => await unitOfWork.engine.transactional(async () =>
+            {
+                expect(await repository.updateOrCreate({ id: ["owner"] }, { body: "temporary" })).toBe(owner);
+                throw rollback;
+            }), Error);
+
+            expect(caught).toBe(rollback);
+            expect(owner.body).toBe("owner original");
+
+            Reflect.set(owner.id, "0", "victim");
+            owner.body = "owner edited";
+            repository.stage(owner);
+            await FailureCapture.rejection(async () => await unitOfWork.engine.commit(), ImmutableColumnChangedError);
+            unitOfWork.engine.discard();
+            Reflect.set(owner.id, "0", "owner");
+            owner.body = "owner original";
+        });
+
+        expect((await harness.adminExecute("select id[1] as name, body from records order by name")).rows).toEqual([
+            { name: "owner", body: "owner original" }, { name: "victim", body: "victim original" },
+        ]);
     });
 });
