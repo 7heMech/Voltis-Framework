@@ -1,6 +1,6 @@
 # Relations
 
-A relation tells a [table repository](./table-repositories.md) how its rows connect to rows of another table: a post's author, its comments, its tags. You declare them once, in the repository's `relations` field, and each becomes a typed **handle** — `this.posts.relations.author` — that you pass to `with()` or `load()` to load the related rows, or to `whereHas()` and `whereDoesntHave()` to filter by them; its `exists()` and `count()` turn it into a condition. A relation follows the foreign keys your [table declarations](../schema/keys-and-relations.md#foreign-keys) already carry, so there is no key to repeat and no join to write.
+A relation tells a [table repository](./table-repositories.md) how its rows connect to rows of another table: a post's author, its comments, its tags. You declare them once, in the repository's `relations` field, and each becomes a typed **handle** — `this.posts.relations.author` — that you pass to `with()` or `load()` to load the related rows, or to `whereHas()` and `whereDoesntHave()` to filter by them; its `exists()` and `count()` turn it into a condition, and `count()` into an ordering too. A relation follows the foreign keys your [table declarations](../schema/keys-and-relations.md#foreign-keys) already carry, so there is no key to repeat and no join to write.
 
 Loading is always explicit. Nothing loads because a property was read: a relation loads when a read asks for it, in batched queries for every row the read found, and the row's type shows the relations the read asked for:
 
@@ -506,6 +506,67 @@ A filter builds its subqueries through the Database module when it is called, so
 
 ---
 
+## Ordering by a relation
+
+A repository query orders its rows by a related table through an expression over its own table, so the rows it hands back stay tracked, loaded with whatever `with()` asks for. A handle's `count()` is one such expression: it is numeric, so `desc()` and `asc()` make it an ordering. For any other related value — an aggregate other than a count, or a related row's column — write a subquery with the builder, correlated to the repository's table by the key the relation follows, and take its one column with `single()`:
+
+```typescript
+// Illustrative — methods of PostRepository; max is from voltis/database
+/** Posts with the most comments first. */
+public async mostDiscussed()
+{
+    return await this.query()
+        .orderBy(this.relations.comments.count().desc(), posts.id.desc())
+        .get();
+}
+
+/** Posts with the newest comment first; posts with no comment last. */
+public async recentlyDiscussed()
+{
+    const latestComment = this.connection
+        .from(comments)
+        .select(max(comments.createdAt))
+        .where(comments.postId.eq(posts.id))
+        .single();
+
+    return await this.query()
+        .orderBy(latestComment.desc().nullsLast(), posts.id.desc())
+        .get();
+}
+
+/** Posts by their author's name. */
+public async byAuthorName()
+{
+    const authorName = this.connection
+        .from(users)
+        .select(users.name)
+        .where(users.id.eq(posts.authorId))
+        .single();
+
+    return await this.query()
+        .orderBy(authorName.asc(), posts.id.asc())
+        .get();
+}
+```
+
+Each is one statement, with the ordering's subquery evaluated per row and no JOIN:
+
+```sql
+select … from "posts" where "posts"."deleted_at" is null
+order by (select count(*) as "count" from "comments" where "comments"."post_id" = "posts"."id") desc, "posts"."id" desc
+```
+
+- **A handle's `count()` follows its relation:** a narrowed handle counts only its rows, retired rows are left out as a filter leaves them out, and a post with no comments counts `0`, so it orders without a `COALESCE`.
+- **A subquery you write is a builder read of its own.** It leaves out the retired rows of a table declaring the `softDeletes` option, as every builder read does ([Soft deletes in the query builder](../query-builder/soft-deletes.md)), but it carries no relation's narrowing: write its conditions in its own `where()`, and correlate it with the column the relation follows, `comments.postId` against `posts.id`.
+- **A subquery that finds no row orders by NULL.** A post with no comment has no latest comment, and Postgres sorts NULL as larger than any value, so it comes first in a descending order. `nullsFirst()` and `nullsLast()` on the ordering place it.
+- **End the ordering with the table's key.** Rows with the same count, or the same author, otherwise come back in no fixed order, so a page can repeat or skip one.
+- **Pagination.** `paginateByOffset()` pages any of these orderings. `paginate()` needs an ordering that can never be NULL, so it takes `count()`, and refuses a subquery whose value can be missing, such as `latestComment`, with `QueryBuildError`; wrap such a subquery in `coalesce()` to page it by keyset ([Pagination](../query-builder/pagination.md)).
+- **One subquery per row.** On a long listing, page the query and index the foreign key the subquery matches on.
+
+A subquery like these is a value like any other ([Composing queries — Subqueries as values](../query-builder/composing-queries.md#subqueries-as-values)). Joining along a declared relation instead, `orderBy(author.name)` after a join, is *Not yet implemented*.
+
+---
+
 ## A count per row
 
 A listing often shows a count beside each row — "12 comments" — without the rows counted. Loading such a count onto the rows a repository hands out, as `with()` loads a relation, is *Not yet implemented*; until it is, read the count as a column, either way below, and leave the related rows unloaded.
@@ -602,6 +663,7 @@ That holds while the comment's `postId` is the key it is stored with. After an u
 
 - **A `hasMany()` loads every related row.** There is no per-parent limit, such as "the latest five comments of each post" (*Not yet implemented*). A relation that grows without bound costs one large query and one tracked object per row. Narrow it with `where()`, query the related repository for what the screen needs, or read through a read model whose query ranks the rows with a window function ([Working at scale](./working-at-scale.md)).
 - **A count is not loaded onto rows yet.** To show one per row, select the relation's `count()` as a column ([A count per row](#a-count-per-row)) rather than loading the relation to count it.
+- **Ordering by a related table runs a subquery per row.** Index the foreign key it matches on, and end the ordering with the table's key ([Ordering by a relation](#ordering-by-a-relation)).
 - **Every related row is tracked.** Inside a request each one joins the identity map and counts towards the tracking warning, like a row the repository read itself ([Working at scale](./working-at-scale.md)).
 - **`defaultWith` is paid by every read.** A default that only some screens need belongs in a named load instead.
 - **Two relations can claim one name.** A load holds one relation under each name on each table's rows, so a handle of a different relation under a name another handle of the load already gives on the same table's rows — a default's, another repository's, or one under another parent — is refused, whether or not the rows overlap. Relations declared alike are one: a handle of another repository, or of another instance of the same class, never collides with its twin. Give different relations names of their own.

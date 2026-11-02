@@ -241,7 +241,7 @@ A repository query is the builder's SELECT narrowed to whole rows of one table, 
 | Call | What it does |
 |---|---|
 | `where(condition)` | Filters by a condition over the table; chained calls combine with AND |
-| `orderBy(...orders)`, `reorder(...orders)` | Appends to the ordering, or replaces it |
+| `orderBy(...orders)`, `reorder(...orders)` | Appends to the ordering, or replaces it; an ordering by a related table is a subquery ([Relations — Ordering by a relation](./relations.md#ordering-by-a-relation)) |
 | `latest(column?)`, `oldest(column?)` | Newest or oldest first, by the column given or by the table's `createdAt` property, replacing any ordering before them; with no column on a table that declares no `createdAt`, refused at the call with `QueryBuildError` |
 | `limit(count)`, `offset(count)` | A non-negative safe integer, sent as a bind; anything else refused with `QueryBuildError` naming the option, before any SQL |
 | `when(condition, callback)`, `unless(condition, callback)` | Applies the callback when `condition` is `true` — or, for `unless()`, `false` |
