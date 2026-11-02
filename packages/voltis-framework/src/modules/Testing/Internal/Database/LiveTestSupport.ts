@@ -182,6 +182,22 @@ export async function backendStates(harness: LiveDatabaseHarness, applicationNam
     }));
 }
 
+/**
+ * The named application's backend while it waits on a lock, once one
+ * does: how a live case knows a statement it started is blocked, rather
+ * than guessing with a delay.
+ */
+export async function backendWaitingOnLock(harness: LiveDatabaseHarness, applicationName: string): Promise<BackendState>
+{
+    const states = await waitForValue(
+        async () => await backendStates(harness, applicationName),
+        (backends) => backends.some((backend) => backend.waitEventType === "Lock"),
+        `a backend of '${applicationName}' waits on a lock`
+    );
+
+    return states.find((backend) => backend.waitEventType === "Lock") as BackendState;
+}
+
 /** How many backends the named application holds — the cheap form of {@link backendStates}. */
 export async function backendCount(harness: LiveDatabaseHarness, applicationName: string): Promise<number>
 {

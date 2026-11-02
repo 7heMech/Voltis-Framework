@@ -16,13 +16,12 @@ import { ConstraintDeferrability } from "@voltis/modules/Database/Types/Constrai
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { backendStates, waitForValue } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { backendWaitingOnLock } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import { LiveUnitOfWork } from "@voltis/modules/Testing/Internal/Database/LiveUnitOfWork";
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 import type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/GeneratedExpression";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
-import type { BackendState } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 
 /**
  * The unit of work's commits against a real PostgreSQL server: the
@@ -162,18 +161,6 @@ async function holdEmailInRival(applicationName: string, email: string): Promise
     await rival.execute({ text: "insert into voltis_live_commit_members (email) values ($1)", parameters: [email] });
 
     return rival;
-}
-
-/** The application's backend while it waits on a lock, once it does. */
-async function backendWaitingOnLock(applicationName: string): Promise<BackendState>
-{
-    const states = await waitForValue(
-        async () => await backendStates(harness, applicationName),
-        (backends) => backends.some((backend) => backend.waitEventType === "Lock"),
-        `a backend of '${applicationName}' waits on a lock`
-    );
-
-    return states.find((backend) => backend.waitEventType === "Lock") as BackendState;
 }
 
 /** The members' emails as the server holds them, in order. */
@@ -403,7 +390,7 @@ describe("callbacks queued while a commit is writing", () => {
 
             const firstCommit = unitOfWork.engine.commit();
 
-            await backendWaitingOnLock(applicationName);
+            await backendWaitingOnLock(harness, applicationName);
             repository.stage(repository.make({ email: "duplicate@example.test" }));
             unitOfWork.engine.afterCommit(() =>
             {
@@ -444,7 +431,7 @@ describe("a connection lost before its COMMIT is sent", () => {
             // INSERT waits on the rival's uncommitted row.
             const commit = unitOfWork.engine.commit();
 
-            await harness.terminateBackend((await backendWaitingOnLock(applicationName)).pid);
+            await harness.terminateBackend((await backendWaitingOnLock(harness, applicationName)).pid);
             await FailureCapture.rejection(async () => await commit, ConnectionLostError);
             await rival.execute({ text: "rollback", parameters: [] });
 
@@ -543,7 +530,7 @@ describe("work beside a flush", () => {
                 {
                     // Issued while the flush's INSERT waits on the rival, so
                     // the read meets the flush in progress.
-                    await backendWaitingOnLock(applicationName);
+                    await backendWaitingOnLock(harness, applicationName);
 
                     const sibling = db().select("select email from voltis_live_commit_members order by email");
 
@@ -626,7 +613,7 @@ describe("commits of sibling transactions against voltis_test", () => {
             });
 
             await firstHoldsRowOne.promise;
-            await backendWaitingOnLock(applicationName);
+            await backendWaitingOnLock(harness, applicationName);
             secondWaitsOnRowOne.resolve();
 
             return await Promise.allSettled([first, second]);
@@ -675,7 +662,7 @@ describe("commits of sibling transactions against voltis_test", () => {
             })();
 
             await transactionHoldsRowOne.promise;
-            await backendWaitingOnLock(applicationName);
+            await backendWaitingOnLock(harness, applicationName);
             outsideCommitWaits.resolve();
 
             return await Promise.allSettled([insideTransaction, outsideAnyTransaction]);
@@ -724,7 +711,7 @@ describe("commits of sibling transactions against voltis_test", () => {
             });
 
             await secondHoldsRowTwo.promise;
-            await backendWaitingOnLock(applicationName);
+            await backendWaitingOnLock(harness, applicationName);
             firstWaitsOnRowTwo.resolve();
 
             return await Promise.allSettled([first, second]);
