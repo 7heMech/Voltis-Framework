@@ -123,7 +123,7 @@ When a column must stay at precision 6 — a table another writer owns — these
 |---|---|---|
 | `timetz` | `string` | A time-of-day with an offset — a shape even Postgres's documentation discourages; no primitive represents it honestly, so it stays raw. |
 | `bytea` | `Uint8Array` | Concretely a Node `Buffer`, which **is** a `Uint8Array`. |
-| arrays (`int4[]`, `text[]`, …) | a JavaScript array | Element conversions follow the element type's own row above — `int8[]` is an array of *strings*, and the temporal arrays (`date[]`, `time[]`, `timestamp[]`, `timestamptz[]`) arrive as arrays of the same primitives as their scalars. |
+| arrays (`int4[]`, `text[]`, …) | a JavaScript array | Element conversions follow the element type's own row above — `int8[]` is an array of *strings*, and the temporal arrays (`date[]`, `time[]`, `timestamp[]`, `timestamptz[]`) arrive as arrays of the same primitives as their scalars. A JavaScript array holds no bounds, so an array whose lower bound is not 1, such as `'[0:0]={owner}'`, arrives as its elements alone, and sent back as an array it is stored with a lower bound of 1. Repository keys keep the bounds ([Table repositories — How keys are matched](./orm/table-repositories.md#how-keys-are-matched)). |
 | `citext` | `string` | An extension type whose OID is assigned per database, so it cannot be pinned statically. |
 
 ### Column families and declared decodes

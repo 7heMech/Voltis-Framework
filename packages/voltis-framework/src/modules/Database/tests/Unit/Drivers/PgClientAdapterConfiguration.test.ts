@@ -6,6 +6,7 @@ import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
 import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { DecodedArrayBounds } from "@voltis/modules/Database/Drivers/DecodedArrayBounds";
 import { PgClientAdapter } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgClientAdapter";
 import { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
@@ -273,6 +274,22 @@ describe("PgClientAdapter — client configuration", () => {
 
         test("an infinity element inside date[] fails loud through the wiring — arrays refuse what scalars refuse", () => {
             expect(() => wiredTypeParser(1182)("{infinity}")).toThrow(UnrepresentableTemporalValueError);
+        });
+
+        test.each([
+            ["text[] (1009), pg's own array parsing", 1009, "[0:0]={owner}"],
+            ["jsonb[] (3807), after the sanitise wrap", 3807, String.raw`[0:0]={"{\"keep\": 1}"}`],
+            ["date[] (1182), after the temporal wrap", 1182, "[0:0]={2026-08-26}"],
+        ])("%s keeps the text of an array with explicit bounds beside the array the row holds", (_reason, oid, serverText) => {
+            const parsed = wiredTypeParser(oid)(serverText);
+
+            expect(Array.isArray(parsed)).toBe(true);
+            expect(DecodedArrayBounds.serverTextOf(parsed)).toBe(serverText);
+        });
+
+        test("an array with the default bounds, and a pinned jsonb array document, keep no text", () => {
+            expect(DecodedArrayBounds.serverTextOf(wiredTypeParser(1009)("{owner}"))).toBe(null);
+            expect(DecodedArrayBounds.serverTextOf(wiredTypeParser(3802)("[1,2]"))).toBe(null);
         });
     });
 

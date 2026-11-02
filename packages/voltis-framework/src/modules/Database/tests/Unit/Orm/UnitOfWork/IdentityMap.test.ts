@@ -63,7 +63,7 @@ function entryFor(normalisedKey: string, binding: PersistenceBinding = noteRows)
         record: {
             owner: owningState,
             binding: binding,
-            key: { cells: { id: normalisedKey }, normalised: normalisedKey },
+            key: { cells: { id: normalisedKey }, heldCells: { id: normalisedKey }, normalised: normalisedKey },
             snapshot: {},
             ownedChildren: new Map(),
             isRetired: false,

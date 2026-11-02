@@ -167,7 +167,10 @@ export class CommitApplier
                 owner: state,
                 binding: binding,
                 key: key,
-                snapshot: WriteShapeSnapshot.capture(ManagedCellReader.snapshotShape(binding, appliedRow.storedWriteShape, inserted.storedRow)),
+                snapshot: WriteShapeSnapshot.captureStored(
+                    ManagedCellReader.snapshotShape(binding, appliedRow.storedWriteShape, inserted.storedRow),
+                    inserted.storedRow
+                ),
                 ownedChildren: inserted.write.ownedChildren,
                 isRetired: ManagedCellReader.isRetired(binding, inserted.storedRow),
             },
@@ -253,7 +256,9 @@ export class CommitApplier
 
         entry.record = {
             ...recordBefore,
-            snapshot: WriteShapeSnapshot.capture(storedWriteShape),
+            // A column the UPDATE left unwritten still holds what it was
+            // loaded with, explicit array bounds included.
+            snapshot: WriteShapeSnapshot.captureStored(storedWriteShape, recordBefore.snapshot),
             isRetired: CommitApplier.isRetiredAfter(write, recordBefore.isRetired),
         };
 

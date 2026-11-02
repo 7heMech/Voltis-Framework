@@ -10,6 +10,20 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  * a write uses to find its stored row.
  */
 export type RecordedKey = {
+    /**
+     * The cells as a write binds them to find the stored row: an array
+     * the row stores with explicit bounds is the server's text for it
+     * (`DecodedArrayBounds`), since its elements alone name another
+     * value.
+     */
     readonly cells: { readonly [columnPropertyName: string]: DatabaseValue };
+
+    /**
+     * The cells as an object holds them, which a key-change check
+     * compares with: the same as `cells`, except that an array stored
+     * with explicit bounds is its elements alone.
+     */
+    readonly heldCells: { readonly [columnPropertyName: string]: DatabaseValue };
+
     readonly normalised: string;
 };

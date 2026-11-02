@@ -1,3 +1,4 @@
+import { DecodedArrayBounds } from "@voltis/modules/Database/Drivers/DecodedArrayBounds";
 import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
 import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
@@ -521,7 +522,10 @@ export class FakeOrmDatabase
      * The rows the statement's first comparison of one of the table's
      * columns with a bound value or a bound list finds; every row when
      * its condition has none. Values compare by their text, as a key
-     * read as a string meets the same key bound as a number.
+     * read as a string meets the same key bound as a number, and an
+     * array held with explicit bounds by the server's text for it
+     * (`DecodedArrayBounds`), so only that text finds it, as on the
+     * server, where array equality compares the bounds too.
      */
     private static rowsFoundByFirstCondition(
         tableName: string,
@@ -547,7 +551,7 @@ export class FakeOrmDatabase
 
         const soughtValues = (Array.isArray(boundValue) ? boundValue : [boundValue]).map((value) => String(value));
 
-        return tableRows.filter((row) => soughtValues.includes(String(row[column])));
+        return tableRows.filter((row) => soughtValues.includes(String(DecodedArrayBounds.boundFormOf(row[column] as DatabaseValue))));
     }
 
     /** Whether a cell exceeds a bound value: as numbers when both read as numbers, as text otherwise. */

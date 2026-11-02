@@ -33,7 +33,7 @@ export class PersistenceBindingAssembler
             table: table.$definition,
             tableReference: table,
             keyIsDatabaseGenerated: keyMatcher.isDatabaseGenerated,
-            readStoredKey: (storedRow) => keyMatcher.readKey(storedRow),
+            readStoredKey: (storedRow) => keyMatcher.readStoredKey(storedRow),
             storedFormOfKey: (key) => keyMatcher.storedFormOf(key),
             whereKey: (key) => keyMatcher.whereKey(key),
             whereAnyKey: (keys) => keyMatcher.whereAnyKey(keys),

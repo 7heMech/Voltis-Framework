@@ -61,7 +61,7 @@ export class PartLoader
 
             for (const partRow of partRows)
             {
-                const ownerKey = ownerKeyMatcher.readKey({ [partBinding.ownerKeyPropertyName]: partRow[partBinding.viaPropertyName] });
+                const ownerKey = ownerKeyMatcher.readStoredKey({ [partBinding.ownerKeyPropertyName]: partRow[partBinding.viaPropertyName] });
 
                 // The via column is NOT NULL, so every part row points at
                 // an owner.

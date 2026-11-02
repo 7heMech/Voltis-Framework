@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { DecodedArrayBounds } from "@voltis/modules/Database/Drivers/DecodedArrayBounds";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { db } from "@voltis/modules/Database/Helpers/db";
@@ -25,6 +26,7 @@ import type { FakeOrmDatabaseOptions } from "@voltis/modules/Testing/Internal/Da
 
 const orders = table("orders", { id: idPrimaryKey(), reference: text() });
 const tags = table("tags", { id: uuid().primaryKey(), label: text() });
+const labelled = table("labelled", { id: idPrimaryKey(), labels: text().array() });
 const notes = table("notes", { id: idPrimaryKey(), body: text().encrypted() });
 
 const boundDatabases: FakeOrmDatabase[] = [];
@@ -60,6 +62,19 @@ describe("FakeOrmDatabase", () => {
         // nothing, so a suite pins ordering by the statement text.
         expect(byList.map((row) => row.id)).toEqual([1, 2]);
         expect(unconditioned).toHaveLength(2);
+    });
+
+    test("an array held with explicit bounds is found by the server's text for it alone, as Postgres compares the bounds too", async () => {
+        const boundedLabels = ["owner"];
+
+        DecodedArrayBounds.record(boundedLabels, "[0:0]={owner}");
+        bindDatabase().hold("labelled", [{ id: 1, labels: boundedLabels }, { id: 2, labels: ["owner"] }]);
+
+        const byText = await db().from(labelled).where(labelled.labels.eq("[0:0]={owner}" as never)).get();
+        const byElements = await db().from(labelled).where(labelled.labels.eq(["owner"])).get();
+
+        expect(byText.map((row) => row.id)).toEqual([1]);
+        expect(byElements.map((row) => row.id)).toEqual([2]);
     });
 
     test("an INSERT gives each row the next generated key, or the key it sent, and holds it for a later select", async () => {

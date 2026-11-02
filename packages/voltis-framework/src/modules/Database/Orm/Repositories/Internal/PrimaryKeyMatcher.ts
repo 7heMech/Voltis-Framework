@@ -1,5 +1,6 @@
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { DecodedArrayBounds } from "@voltis/modules/Database/Drivers/DecodedArrayBounds";
 import { ColumnKeyEncoder } from "@voltis/modules/Database/Orm/Internal/ColumnKeyEncoder";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { WriteShapeSnapshot } from "@voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
@@ -22,6 +23,9 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  * look up is reported missing without a query, and gives a key in the
  * form the server stores it, so the key an INSERT returns, or a key an
  * object re-spells, meets the key as the object or its record holds it.
+ * A key read off a stored row keeps the bounds of an array the server
+ * stores with explicit ones (`DecodedArrayBounds`), in its identity and
+ * in every condition that finds the row again.
  */
 export class PrimaryKeyMatcher
 {
@@ -80,15 +84,38 @@ export class PrimaryKeyMatcher
     }
 
     /**
-     * An independent snapshot of a key's cells with their normalised
-     * form. An edit inside a row's mutable key must change neither the
-     * immutable-key check's original nor a later write's WHERE clause.
+     * The key a row the table returned holds, or `null` when any key
+     * column is empty. Read before the row is handed on, so an array
+     * the server stores with explicit bounds still has its text.
+     */
+    public readStoredKey(storedRow: object): RecordedKey | null
+    {
+        const cells = this.readCells(storedRow);
+
+        if (cells === null)
+        {
+            return null;
+        }
+
+        const key = this.recordedKeyOf(cells);
+        const boundCells = Object.fromEntries(Object.entries(key.heldCells).map(([keyPropertyName, heldCell]) =>
+            [keyPropertyName, DecodedArrayBounds.serverTextOf(cells[keyPropertyName]) ?? heldCell]
+        ));
+
+        return { cells: boundCells, heldCells: key.heldCells, normalised: this.normalise(boundCells) };
+    }
+
+    /**
+     * An independent snapshot of a key's cells, as an object or a
+     * finder's argument holds them, with their normalised form. An edit
+     * inside a row's mutable key must change neither the immutable-key
+     * check's original nor a later write's WHERE clause.
      */
     public recordedKeyOf(cells: RecordedKey["cells"]): RecordedKey
     {
         const snapshot = WriteShapeSnapshot.capture(cells);
 
-        return { cells: snapshot, normalised: this.normalise(snapshot) };
+        return { cells: snapshot, heldCells: snapshot, normalised: this.normalise(snapshot) };
     }
 
     /**
@@ -99,7 +126,7 @@ export class PrimaryKeyMatcher
      */
     public requireStoredRowKey(row: object): RecordedKey
     {
-        const key = this.readKey(row);
+        const key = this.readStoredKey(row);
 
         if (key === null)
         {
@@ -131,14 +158,15 @@ export class PrimaryKeyMatcher
      * the server stores them: a key read as a string still matches the
      * same key held as a number, and an entity that holds its id spelled
      * another way the server reads — an uppercase uuid — still holds the
-     * key its row was stored under.
+     * key its row was stored under. An array stored with explicit
+     * bounds is compared by the elements the object was handed.
      */
     public changedKeyColumns(persistedObject: object, loadedKey: RecordedKey): readonly string[]
     {
         return this.keyPropertyNames.filter((keyPropertyName) =>
         {
             const cell = Reflect.get(persistedObject, keyPropertyName) as DatabaseValue | undefined;
-            const loadedCell = loadedKey.cells[keyPropertyName];
+            const loadedCell = loadedKey.heldCells[keyPropertyName];
 
             // TODO(VOLT-609): decide whether a key the application re-spells
             // the server's way stays the same key, as here, or is refused

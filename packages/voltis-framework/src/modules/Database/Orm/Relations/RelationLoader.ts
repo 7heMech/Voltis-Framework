@@ -1,5 +1,6 @@
 import { RelationIntegrityError } from "@voltis/modules/Database/Errors/RelationIntegrityError";
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { DecodedArrayBounds } from "@voltis/modules/Database/Drivers/DecodedArrayBounds";
 import { ColumnKeyEncoder } from "@voltis/modules/Database/Orm/Internal/ColumnKeyEncoder";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
@@ -110,11 +111,18 @@ export class RelationLoader
 
     /**
      * Loads `requested` onto every row in `owners`, each relation and then
-     * the relations under it.
+     * the relations under it. An owner the request tracks is read
+     * through `storedCellsOf()`, so an array it holds as loaded keeps
+     * the bounds its row stores.
      */
     public async load(owners: readonly object[], requested: readonly RequestedRelation[]): Promise<void>
     {
-        await this.loadOnto([...new Set(owners)].map((owner) => ({ row: owner, keyRow: owner })), requested);
+        const state = this.context.read.liveState();
+
+        await this.loadOnto(
+            [...new Set(owners)].map((owner) => ({ row: owner, keyRow: state?.storedCellsOf(owner) ?? owner })),
+            requested
+        );
     }
 
     /**
@@ -542,10 +550,16 @@ export class RelationLoader
         return softDeleteColumn !== null && RelationLoader.cellOf(row, softDeleteColumn) !== null;
     }
 
-    /** A row's cell, with an absent one read as `null`. */
+    /**
+     * A row's cell as the server stores it, with an absent one read as
+     * `null`: an array a row the table returned stores with explicit
+     * bounds is the server's text for it (`DecodedArrayBounds`), which a
+     * key is compared and bound by, since its elements alone name
+     * another value.
+     */
     private static cellOf(row: object, columnPropertyName: string): DatabaseValue
     {
-        return (Reflect.get(row, columnPropertyName) as DatabaseValue | undefined) ?? null;
+        return DecodedArrayBounds.boundFormOf((Reflect.get(row, columnPropertyName) as DatabaseValue | undefined) ?? null);
     }
 
     private static columnOf(table: AnyTable, columnPropertyName: string): Expression<DatabaseValue, string, boolean>

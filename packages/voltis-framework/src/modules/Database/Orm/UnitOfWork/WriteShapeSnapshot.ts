@@ -1,3 +1,5 @@
+import { DecodedArrayBounds } from "@voltis/modules/Database/Drivers/DecodedArrayBounds";
+import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
 import { OwnedValueCopier } from "@voltis/modules/Database/Orm/UnitOfWork/OwnedValueCopier";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
@@ -31,6 +33,32 @@ export class WriteShapeSnapshot
         for (const [columnPropertyName, cell] of Object.entries(writeShape))
         {
             snapshot[columnPropertyName] = WriteShapeSnapshot.copyCell(cell, copiesMade);
+        }
+
+        return snapshot;
+    }
+
+    /**
+     * `capture()` of a write shape read off a row the database stores as
+     * `storedRow` holds it: each copied array that holds the elements of
+     * a stored array with explicit bounds keeps that array's server text
+     * (`DecodedArrayBounds`), so the record still says which row a
+     * relation load should find after the object holds the elements
+     * alone. `storedRow` is a row the table just returned, or the
+     * snapshot of the row a commit leaves as it was.
+     */
+    public static captureStored(writeShape: WriteShape, storedRow: object): WriteShape
+    {
+        const snapshot = WriteShapeSnapshot.capture(writeShape);
+
+        for (const [columnPropertyName, snapshotCell] of Object.entries(snapshot))
+        {
+            const storedCell: unknown = Reflect.get(storedRow, columnPropertyName);
+
+            if (Array.isArray(snapshotCell) && DomainBridge.valuesEqual(snapshotCell, storedCell))
+            {
+                DecodedArrayBounds.carry(storedCell as object, snapshotCell);
+            }
         }
 
         return snapshot;

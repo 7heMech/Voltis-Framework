@@ -490,3 +490,171 @@ describe("mutable array keys never redirect a write against voltis_test", () => 
         ]);
     });
 });
+
+// PostgreSQL compares an array's bounds as well as its elements, so
+// '[0:0]={owner}' and '{owner}' are two keys, though both decode to
+// ['owner']. Prepending an element (`'owner' || array[...]`) is one
+// everyday way to store a lower bound other than 1.
+describe("array keys with explicit bounds against voltis_test", () => {
+    liveTest("a row stored with explicit bounds is a key of its own for reads, lookups and writes", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new ArrayRepository();
+
+        await harness.adminExecuteRaw("insert into records (id, body) values ('[0:0]={owner}', 'bounded'), (array['owner'], 'plain')");
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const [bounded, plain] = await repository.query().orderBy(records.body.asc()).get();
+
+            expect([bounded?.body, plain?.body]).toEqual(["bounded", "plain"]);
+            expect(plain).not.toBe(bounded);
+            expect(bounded?.id).toEqual(["owner"]);
+            expect(await repository.findOrFail(["owner"])).toBe(plain as MutableRow<typeof records>);
+            expect(await repository.findMany([["owner"]])).toEqual([plain as MutableRow<typeof records>]);
+
+            (bounded as MutableRow<typeof records>).body = "bounded edit";
+            repository.stage(bounded as MutableRow<typeof records>);
+            await unitOfWork.engine.commit();
+        });
+
+        expect((await harness.adminExecute("select array_lower(id, 1) as lower, body from records order by body")).rows).toEqual([
+            { lower: 0, body: "bounded edit" },
+            { lower: 1, body: "plain" },
+        ]);
+    });
+
+    liveTest("removing a bounded row deletes that row alone, and a soft removal retires it alone", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new ArrayRepository();
+        const softRepository = new SoftArrayRepository();
+
+        await harness.adminExecuteRaw(`
+            insert into records (id, body) values ('[0:0]={owner}', 'bounded'), (array['owner'], 'plain');
+            insert into soft_records (id, body) values ('[0:0]={owner}', 'bounded'), (array['owner'], 'plain');
+        `);
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const bounded = await repository.query().where(records.body.eq("bounded")).firstOrFail();
+            const softBounded = await softRepository.query().where(softRecords.body.eq("bounded")).firstOrFail();
+
+            repository.remove(bounded);
+            softRepository.remove(softBounded);
+            await unitOfWork.engine.commit();
+        });
+
+        expect((await harness.adminExecute("select body from records")).rows).toEqual([{ body: "plain" }]);
+        expect((await harness.adminExecute("select body, deleted_at is not null as retired from soft_records order by body")).rows).toEqual([
+            { body: "bounded", retired: true },
+            { body: "plain", retired: false },
+        ]);
+    });
+
+    liveTest("multidimensional bounds and an array inside a composite key keep their rows apart", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new ArrayRepository();
+        const compositeRepository = new CompositeRepository();
+
+        await harness.adminExecuteRaw(`
+            insert into records (id, body) values ('[0:0][1:2]={{a,b}}', 'bounded'), (array[array['a','b']], 'plain');
+            insert into composite_records (tenant, id, body) values ('one', '[2:2]={owner}', 'bounded'), ('one', array['owner'], 'plain');
+        `);
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const rows = await repository.query().orderBy(records.body.asc()).get();
+            const compositeRows = await compositeRepository.query().orderBy(compositeRecords.body.asc()).get();
+
+            expect(new Set(rows).size).toBe(2);
+            expect(new Set(compositeRows).size).toBe(2);
+            expect(await compositeRepository.findOrFail({ tenant: "one", id: ["owner"] })).toBe(compositeRows[1] as MutableRow<typeof compositeRecords>);
+
+            for (const row of [...rows, ...compositeRows])
+            {
+                row.body = `${row.body} edit`;
+            }
+
+            repository.stage(rows[0] as MutableRow<typeof records>);
+            compositeRepository.stage(compositeRows[0] as MutableRow<typeof compositeRecords>);
+            await unitOfWork.engine.commit();
+        });
+
+        expect((await harness.adminExecute("select array_dims(id) as dims, body from records order by body")).rows).toEqual([
+            { dims: "[0:0][1:2]", body: "bounded edit" },
+            { dims: "[1:1][1:2]", body: "plain" },
+        ]);
+        expect((await harness.adminExecute("select array_dims(id) as dims, body from composite_records order by body")).rows).toEqual([
+            { dims: "[2:2]", body: "bounded edit" },
+            { dims: "[1:1]", body: "plain" },
+        ]);
+    });
+
+    liveTest("relation loads attach each row by its bounded key, from a read and from held objects", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new ArrayRepository();
+        const childRepository = new ChildRepository();
+
+        await harness.adminExecuteRaw(`
+            insert into records (id, body) values ('[0:0]={owner}', 'bounded'), (array['owner'], 'plain');
+            insert into children (id, owner_id, body) values (1, '[0:0]={owner}', 'bounded child'), (2, array['owner'], 'plain child');
+            insert into groups (id, body) values ('[0:0]={group}', 'bounded group'), (array['group'], 'plain group');
+            insert into memberships (id, owner_id, group_id) values (1, '[0:0]={owner}', '[0:0]={group}'), (2, array['owner'], array['group']);
+        `);
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const ownersOf = (owners: readonly MutableRow<typeof records>[]): unknown => owners.map((owner) => ({
+                body: owner.body,
+                children: Reflect.get(owner, "children").map((child: MutableRow<typeof children>) => child.body),
+                groups: Reflect.get(owner, "groups").map((group: MutableRow<typeof groups>) => group.body),
+            }));
+            const expectedOwners = [
+                { body: "bounded", children: ["bounded child"], groups: ["bounded group"] },
+                { body: "plain", children: ["plain child"], groups: ["plain group"] },
+            ];
+
+            const owners = await repository.query().with(repository.relations.children, repository.relations.groups).orderBy(records.body.asc()).get();
+
+            expect(ownersOf(owners)).toEqual(expectedOwners);
+
+            // Held objects are read as they hold them: the bounds come
+            // from what the unit of work recorded when it loaded them.
+            await repository.load(owners, repository.relations.children, repository.relations.groups);
+            expect(ownersOf(owners)).toEqual(expectedOwners);
+
+            const loadedChildren = await childRepository.query().with(childRepository.relations.owner).orderBy(children.id.asc()).get();
+
+            expect(loadedChildren.map((child) => child.owner.body)).toEqual(["bounded", "plain"]);
+            expect(loadedChildren[0]?.owner).toBe(owners[0]);
+
+            await childRepository.load(loadedChildren, childRepository.relations.owner);
+            expect(loadedChildren.map((child) => child.owner.body)).toEqual(["bounded", "plain"]);
+        });
+    });
+
+    liveTest("a held bounded row stays a key of its own after a commit writes it", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const childRepository = new ChildRepository();
+
+        await harness.adminExecuteRaw(`
+            insert into records (id, body) values ('[0:0]={owner}', 'bounded'), (array['owner'], 'plain');
+            insert into children (id, owner_id, body) values (1, '[0:0]={owner}', 'bounded child');
+        `);
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const child = await childRepository.with(childRepository.relations.owner).findOrFail(1);
+
+            expect(child.owner.body).toBe("bounded");
+
+            // The UPDATE leaves the foreign key unwritten, so the row
+            // still stores its bounds, and a later load finds its owner.
+            child.body = "bounded child edit";
+            childRepository.stage(child);
+            await unitOfWork.engine.commit();
+            await childRepository.load([child], childRepository.relations.owner);
+
+            expect(child.owner.body).toBe("bounded");
+        });
+    });
+});

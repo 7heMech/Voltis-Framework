@@ -50,7 +50,7 @@ function entryFor(normalisedKey: string): TrackedObjectEntry
         record: {
             owner: owningState,
             binding: noteRows,
-            key: { cells: { id: normalisedKey }, normalised: normalisedKey },
+            key: { cells: { id: normalisedKey }, heldCells: { id: normalisedKey }, normalised: normalisedKey },
             snapshot: {},
             ownedChildren: new Map(),
             isRetired: false,

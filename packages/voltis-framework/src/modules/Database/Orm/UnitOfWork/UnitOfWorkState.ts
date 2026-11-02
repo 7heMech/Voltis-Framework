@@ -7,6 +7,8 @@ import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/Request
 import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
+import { DecodedArrayBounds } from "@voltis/modules/Database/Drivers/DecodedArrayBounds";
+import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { TableConnection } from "@voltis/modules/Database/Orm/Internal/TableConnection";
 import { PartMembership } from "@voltis/modules/Database/Orm/Parts/PartMembership";
@@ -40,6 +42,7 @@ import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefin
 import type { TransactionCommitOutcome } from "@voltis/modules/Database/Types/TransactionCommitListener";
 import type { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
 import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 import type { RequestOwnedObjectReason } from "@voltis/modules/Database/Types/RequestOwnedObjectReason";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
 import { log } from "@voltis/modules/Logging/Helpers/log";
@@ -962,7 +965,7 @@ export class UnitOfWorkState
                     owner: this,
                     binding: binding,
                     key: key,
-                    snapshot: WriteShapeSnapshot.capture(ManagedCellReader.snapshotShape(binding, binding.readWriteShape(loadedObject), storedRow)),
+                    snapshot: WriteShapeSnapshot.captureStored(ManagedCellReader.snapshotShape(binding, binding.readWriteShape(loadedObject), storedRow), storedRow),
                     ownedChildren: PartMembership.childrenOf(binding, loadedObject),
                     isRetired: ManagedCellReader.isRetired(binding, storedRow),
                 },
@@ -978,6 +981,47 @@ export class UnitOfWorkState
         this.warnIfTrackingTooManyObjects();
 
         return trackedObject;
+    }
+
+    /**
+     * The row a relation load reads a tracked object's cells from, to
+     * find its related rows by what it holds, unsaved edits included:
+     * the object itself, unless it still holds, as loaded, an array its
+     * row stores with explicit bounds, which the object holds as its
+     * elements alone. Then a row of its columns as it holds them, each
+     * such array as the server's text for it (`DecodedArrayBounds`). An
+     * object this scope does not track is read as it is.
+     */
+    public storedCellsOf(persistedObject: object): object
+    {
+        const record = this.registry.recordFor(persistedObject);
+
+        if (record === null || record.owner !== this)
+        {
+            return persistedObject;
+        }
+
+        const serverTexts = new Map<string, string>();
+
+        for (const [columnPropertyName, snapshotCell] of Object.entries(record.snapshot))
+        {
+            const serverText = DecodedArrayBounds.serverTextOf(snapshotCell);
+
+            if (serverText !== null && DomainBridge.valuesEqual(Reflect.get(persistedObject, columnPropertyName), snapshotCell))
+            {
+                serverTexts.set(columnPropertyName, serverText);
+            }
+        }
+
+        if (serverTexts.size === 0)
+        {
+            return persistedObject;
+        }
+
+        return Object.fromEntries(Object.keys(record.snapshot).map((columnPropertyName) => [
+            columnPropertyName,
+            serverTexts.get(columnPropertyName) ?? (Reflect.get(persistedObject, columnPropertyName) as DatabaseValue),
+        ]));
     }
 
     /**
@@ -1104,7 +1148,7 @@ export class UnitOfWorkState
 
         heldEntry.record = {
             ...recordBefore,
-            snapshot: WriteShapeSnapshot.capture(ManagedCellReader.snapshotShape(binding, binding.readWriteShape(heldObject), storedRow)),
+            snapshot: WriteShapeSnapshot.captureStored(ManagedCellReader.snapshotShape(binding, binding.readWriteShape(heldObject), storedRow), storedRow),
             isRetired: ManagedCellReader.isRetired(binding, storedRow),
         };
 

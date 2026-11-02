@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { DecodedArrayBounds } from "@voltis/modules/Database/Drivers/DecodedArrayBounds";
 import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
 import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
 import { bytea } from "@voltis/modules/Database/Schema/Helpers/bytea";
@@ -233,3 +234,69 @@ describe("PrimaryKeyMatcher recorded key snapshots", () => {
         expect(matcher.changedKeyColumns(row, key)).toEqual(["id"]);
     });
 });
+
+describe("a stored array key with explicit bounds stays a key of its own", () => {
+    // What a read decodes from the server's '[0:0]={owner}': the
+    // elements of '{owner}', with the server's text kept beside them.
+    function boundedArray(elements: DatabaseValue[], serverText: string): DatabaseValue[]
+    {
+        DecodedArrayBounds.record(elements, serverText);
+
+        return elements;
+    }
+
+    test("the key binds and is identified by the server's text, while the object is compared by its elements", () => {
+        const matcher = new PrimaryKeyMatcher(arrayKeys, "ArrayRepository");
+        const key = matcher.requireStoredRowKey({ id: boundedArray(["owner"], "[0:0]={owner}") });
+        const plainKey = matcher.requireStoredRowKey({ id: ["owner"] });
+
+        expect(key.cells).toEqual({ id: "[0:0]={owner}" });
+        expect(key.heldCells).toEqual({ id: ["owner"] });
+        expect(key.normalised).not.toBe(plainKey.normalised);
+        expect(matcher.storedFormOf(key)).toBe(key.normalised);
+        expect(matcher.storedFormOf(key)).not.toBe(matcher.storedFormOf(plainKey));
+    });
+
+    test("readStoredKey() reads the bounds and readKey() does not, so an object's elements never name the stored row", () => {
+        const matcher = new PrimaryKeyMatcher(arrayKeys, "ArrayRepository");
+        const row = { id: boundedArray(["owner"], "[0:0]={owner}") };
+
+        expect(matcher.readStoredKey(row)?.cells).toEqual({ id: "[0:0]={owner}" });
+        expect(matcher.readKey(row)?.cells).toEqual({ id: ["owner"] });
+        expect(matcher.readStoredKey({ id: null })).toBe(null);
+    });
+
+    test("a finder's argument is its elements, even an array a read decoded with bounds", () => {
+        const matcher = new PrimaryKeyMatcher(arrayKeys, "ArrayRepository");
+        const argumentKey = matcher.recordedKeyOf({ id: boundedArray(["owner"], "[0:0]={owner}") });
+
+        expect(argumentKey.cells).toEqual({ id: ["owner"] });
+        expect(argumentKey.normalised).toBe(matcher.recordedKeyOf({ id: ["owner"] }).normalised);
+    });
+
+    test("the server's text as a key argument meets the stored key, as the server reads it as that array", () => {
+        const matcher = new PrimaryKeyMatcher(arrayKeys, "ArrayRepository");
+        const key = matcher.requireStoredRowKey({ id: boundedArray(["owner"], "[0:0]={owner}") });
+
+        expect(matcher.recordedKeyOf({ id: "[0:0]={owner}" }).normalised).toBe(key.normalised);
+    });
+
+    test("an object still holding the elements has no changed key column; editing them, or emptying the cell, does", () => {
+        const matcher = new PrimaryKeyMatcher(arrayKeys, "ArrayRepository");
+        const key = matcher.requireStoredRowKey({ id: boundedArray(["owner"], "[0:0]={owner}") });
+
+        expect(matcher.changedKeyColumns({ id: ["owner"] }, key)).toEqual([]);
+        expect(matcher.changedKeyColumns({ id: ["victim"] }, key)).toEqual(["id"]);
+        expect(matcher.changedKeyColumns({ id: null }, key)).toEqual(["id"]);
+    });
+
+    test("multidimensional bounds and an array inside a composite key keep their text, beside the scalar cells", () => {
+        const matcher = new PrimaryKeyMatcher(compositeKeys, "CompositeRepository");
+        const key = matcher.requireStoredRowKey({ tenant: "one", id: boundedArray([["a", "b"]], "[0:0][1:2]={{a,b}}") });
+
+        expect(key.cells).toEqual({ tenant: "one", id: "[0:0][1:2]={{a,b}}" });
+        expect(key.heldCells).toEqual({ tenant: "one", id: [["a", "b"]] });
+        expect(key.normalised).not.toBe(matcher.requireStoredRowKey({ tenant: "one", id: [["a", "b"]] }).normalised);
+    });
+});
+
