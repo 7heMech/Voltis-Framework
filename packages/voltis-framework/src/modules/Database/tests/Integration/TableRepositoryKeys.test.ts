@@ -831,9 +831,8 @@ describe("a key the server can read is sent as written, never rewritten", () => 
 });
 
 describe("a readable spelling of a held row's key finds the object the request holds", () => {
-    // Each spelling misses the identity map, which holds the row under the
-    // key it was stored with, so it costs one query, sent as written; the
-    // row the server answers is the held one, so the held object comes back.
+    // Modelled integer and UUID equivalences share a cache entry.
+    // findMany() still queries, binding the original spelling unchanged.
     test.each<[string, () => object, string, DatabaseRow, unknown, unknown]>([
         ["leading zeros, for an int8 key", () => new AccountRepository(), "accounts", { c0: 1, c1: "a@example.test" }, 1, "01"],
         ["a plus sign", () => new AccountRepository(), "accounts", { c0: 1, c1: "a@example.test" }, 1, "+1"],
@@ -849,7 +848,7 @@ describe("a readable spelling of a held row's key finds the object the request h
         ["a braced uuid", () => new TokenRepository(), "tokens", { c0: CANONICAL_UUID, c1: "token" }, CANONICAL_UUID, `{${CANONICAL_UUID}}`],
         ["a uuid without hyphens", () => new TokenRepository(), "tokens", { c0: CANONICAL_UUID, c1: "token" }, CANONICAL_UUID, CANONICAL_UUID.replaceAll("-", "")],
         ["a composite key with a cell's leading zero", () => new MembershipRepository(), "memberships", { c0: 7, c1: 1, c2: "owner" }, { teamId: 7, userId: 1 }, { teamId: "07", userId: 1 }],
-    ])("%s: find(), findOrFail() and findMany() each send it as written and hand back the held object", async (_description, buildRepository, tableName, storedCells, storedKey, spelling) => {
+    ])("%s: find() and findOrFail() reuse the held object, and findMany() sends the spelling unchanged", async (_description, buildRepository, tableName, storedCells, storedKey, spelling) => {
         const database = bindDatabaseStoring(tableName, storedCells);
         const repository = withAnyKey(buildRepository());
 
@@ -865,7 +864,7 @@ describe("a readable spelling of a held row's key finds the object the request h
         const lookups = database.statements().filter((statement) => statement.text.includes(`from "${tableName}"`));
         const spellingCells = typeof spelling === "object" && spelling !== null ? Object.values(spelling) : [spelling];
 
-        expect(lookups).toHaveLength(4);
+        expect(lookups).toHaveLength(2);
 
         for (const lookup of lookups.slice(1))
         {

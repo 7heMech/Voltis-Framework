@@ -5,7 +5,7 @@ import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScop
 import { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
-import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
+import { ColumnKeyEncoder } from "@voltis/modules/Database/Orm/Internal/ColumnKeyEncoder";
 import { CommitPlanner } from "@voltis/modules/Database/Orm/UnitOfWork/CommitPlanner";
 import { PersistenceRegistry } from "@voltis/modules/Database/Orm/UnitOfWork/PersistenceRegistry";
 import { ScopeEndReporter } from "@voltis/modules/Database/Orm/UnitOfWork/ScopeEndReporter";
@@ -309,7 +309,7 @@ describe("CommitPlanner.plan()", () => {
 
             const [insert] = writesOf(planOf(state));
 
-            expect(insert?.operation === "insert" ? [insert.values["id"], insert.heldKey?.normalised] : null).toEqual([7, PrimaryKeyMatcher.normaliseCell(7)]);
+            expect(insert?.operation === "insert" ? [insert.values["id"], insert.heldKey?.normalised] : null).toEqual([7, ColumnKeyEncoder.normalise(7, "int4")]);
         }));
 
         test.each<[string, (state: UnitOfWorkState, code: object) => void]>([
@@ -388,7 +388,7 @@ describe("CommitPlanner.plan()", () => {
                 { id: 7, body: "As loaded", meta: { labels: [] } },
                 "body",
             ],
-        ])("a key is compared in the form the server stores it: %s is one row, refused though the identity map kept the two apart", inTestRequestScope((
+        ])("a key is compared in the form the server stores it: %s is one row, even across clear()", inTestRequestScope((
             _description: string,
             binding: PersistenceBinding,
             firstSpelling: DatabaseRow,
@@ -397,6 +397,9 @@ describe("CommitPlanner.plan()", () => {
         ) => {
             const { state } = freshScope();
             const firstObject = load(state, binding, firstSpelling);
+
+            state.clear();
+
             const secondObject = load(state, binding, secondSpelling);
 
             firstObject[changedPropertyName] = "Edited through the first spelling";

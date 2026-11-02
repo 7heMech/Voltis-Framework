@@ -1,7 +1,7 @@
 import { RelationIntegrityError } from "@voltis/modules/Database/Errors/RelationIntegrityError";
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { ColumnKeyEncoder } from "@voltis/modules/Database/Orm/Internal/ColumnKeyEncoder";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
-import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 import type { RelationLoadContext } from "@voltis/modules/Database/Orm/Types/RelationLoadContext";
 import type { RelationResolution } from "@voltis/modules/Database/Orm/Types/RelationResolution";
@@ -68,8 +68,8 @@ type RelatedRowsSelection = {
  * it held: a list for a `hasMany()` / `belongsToMany()`, ordered by the
  * related table's primary key, and one row or `null` otherwise.
  *
- * - Keys are matched by their string form, so a key read as a string
- *   meets the same key read as a number.
+ * - Keys are matched under the referenced column's SQL type, so JSON
+ *   primitives stay distinct and equivalent integer spellings meet.
  * - A related row is placed by the cells the database stores for it —
  *   read off the row the load's select returned, never off the object
  *   attached for it — so an unsaved edit to a key the load matches it
@@ -181,25 +181,26 @@ export class RelationLoader
     ): Promise<readonly LoadedRelatedRow[]>
     {
         const target = requested.node.relation.target;
+        const keySqlType = target.$definition.column(keys.targetColumn).definition.sqlType;
         const readRows = await this.selectRelatedRows(
             requested,
             resolution,
             keys.targetColumn,
-            RelationLoader.distinctCells(owners.map((owner) => owner.keyRow), keys.ownerColumn),
+            RelationLoader.distinctCells(owners.map((owner) => owner.keyRow), keys.ownerColumn, keySqlType),
             { includesRetiredRows: true, isOrderedByKey: false }
         );
         const hiddenRetiredRows = new Set(
             requested.includesRetiredRows ? [] : readRows.filter((readRow) => RelationLoader.isRetired(target, readRow))
         );
         const relatedRows = this.trackRelatedRows(resolution, readRows.filter((readRow) => hiddenRetiredRows.has(readRow) === false));
-        const relatedRowsByKey = RelationLoader.indexByCell(relatedRows, (relatedRow) => relatedRow.storedRow, keys.targetColumn);
-        const hiddenRowsByKey = RelationLoader.indexByCell([...hiddenRetiredRows], (hiddenRow) => hiddenRow, keys.targetColumn);
+        const relatedRowsByKey = RelationLoader.indexByCell(relatedRows, (relatedRow) => relatedRow.storedRow, keys.targetColumn, keySqlType);
+        const hiddenRowsByKey = RelationLoader.indexByCell([...hiddenRetiredRows], (hiddenRow) => hiddenRow, keys.targetColumn, keySqlType);
         const attachedEntries = new Map<object, LoadedRelatedRow>();
 
         for (const owner of owners)
         {
             const keyCell = RelationLoader.cellOf(owner.keyRow, keys.ownerColumn);
-            const normalisedKey = keyCell === null ? null : PrimaryKeyMatcher.normaliseCell(keyCell);
+            const normalisedKey = keyCell === null ? null : ColumnKeyEncoder.normalise(keyCell, keySqlType);
             const relatedEntry = normalisedKey === null ? null : relatedRowsByKey.get(normalisedKey) ?? null;
             const pointsAtNoRow = normalisedKey === null
                 ? keys.isNullable === false
@@ -237,17 +238,18 @@ export class RelationLoader
         keys: HasKeys
     ): Promise<readonly LoadedRelatedRow[]>
     {
-        const keyCells = RelationLoader.distinctCells(owners.map((owner) => owner.keyRow), keys.ownerColumn);
+        const keySqlType = requested.node.ownerTable.$definition.column(keys.ownerColumn).definition.sqlType;
+        const keyCells = RelationLoader.distinctCells(owners.map((owner) => owner.keyRow), keys.ownerColumn, keySqlType);
         const relatedRows = this.trackRelatedRows(resolution, await this.selectRelatedRows(requested, resolution, keys.targetColumn, keyCells, {
             includesRetiredRows: requested.includesRetiredRows,
             isOrderedByKey: true,
         }));
-        const relatedRowsByKey = RelationLoader.groupByStoredCell(relatedRows, keys.targetColumn);
+        const relatedRowsByKey = RelationLoader.groupByStoredCell(relatedRows, keys.targetColumn, keySqlType);
 
         for (const owner of owners)
         {
             const keyCell = RelationLoader.cellOf(owner.keyRow, keys.ownerColumn);
-            const ownerRelatedRows = keyCell === null ? [] : relatedRowsByKey.get(PrimaryKeyMatcher.normaliseCell(keyCell)) ?? [];
+            const ownerRelatedRows = keyCell === null ? [] : relatedRowsByKey.get(ColumnKeyEncoder.normalise(keyCell, keySqlType)) ?? [];
 
             if (keys.kind === "has-many")
             {
@@ -288,7 +290,9 @@ export class RelationLoader
         keys: BelongsToManyKeys
     ): Promise<readonly LoadedRelatedRow[]>
     {
-        const ownerKeyCells = RelationLoader.distinctCells(owners.map((owner) => owner.keyRow), keys.ownerColumn);
+        const ownerSqlType = requested.node.ownerTable.$definition.column(keys.ownerColumn).definition.sqlType;
+        const targetSqlType = requested.node.relation.target.$definition.column(keys.targetColumn).definition.sqlType;
+        const ownerKeyCells = RelationLoader.distinctCells(owners.map((owner) => owner.keyRow), keys.ownerColumn, ownerSqlType);
         const pivotRows = ownerKeyCells.length === 0
             ? []
             : await this.selectFrom(keys.pivot).where(RelationLoader.columnOf(keys.pivot, keys.pivotOwnerColumn).in(ownerKeyCells)).get();
@@ -296,7 +300,7 @@ export class RelationLoader
             requested,
             resolution,
             keys.targetColumn,
-            RelationLoader.distinctCells(pivotRows, keys.pivotTargetColumn),
+            RelationLoader.distinctCells(pivotRows, keys.pivotTargetColumn, targetSqlType),
             { includesRetiredRows: requested.includesRetiredRows, isOrderedByKey: true }
         ));
 
@@ -305,7 +309,8 @@ export class RelationLoader
         const relatedEntriesByKey = RelationLoader.indexByCell(
             relatedRows.map((relatedRow, position) => ({ ...relatedRow, position: position })),
             (entry) => entry.storedRow,
-            keys.targetColumn
+            keys.targetColumn,
+            targetSqlType
         );
         const linkedEntriesByOwnerKey = new Map<string, Map<object, LinkedRow>>();
 
@@ -315,14 +320,14 @@ export class RelationLoader
             const relatedKeyCell = RelationLoader.cellOf(pivotRow, keys.pivotTargetColumn);
             const linkedEntry = relatedKeyCell === null
                 ? undefined
-                : relatedEntriesByKey.get(PrimaryKeyMatcher.normaliseCell(relatedKeyCell));
+                : relatedEntriesByKey.get(ColumnKeyEncoder.normalise(relatedKeyCell, targetSqlType));
 
             if (ownerKeyCell === null || linkedEntry === undefined)
             {
                 continue;
             }
 
-            const normalisedOwnerKey = PrimaryKeyMatcher.normaliseCell(ownerKeyCell);
+            const normalisedOwnerKey = ColumnKeyEncoder.normalise(ownerKeyCell, ownerSqlType);
             const linkedEntries = linkedEntriesByOwnerKey.get(normalisedOwnerKey) ?? new Map<object, LinkedRow>();
 
             // Keyed by the row, so a related row two pivot rows link is
@@ -336,7 +341,7 @@ export class RelationLoader
             const ownerKeyCell = RelationLoader.cellOf(owner.keyRow, keys.ownerColumn);
             const linkedEntries = ownerKeyCell === null
                 ? undefined
-                : linkedEntriesByOwnerKey.get(PrimaryKeyMatcher.normaliseCell(ownerKeyCell));
+                : linkedEntriesByOwnerKey.get(ColumnKeyEncoder.normalise(ownerKeyCell, ownerSqlType));
             const orderedEntries = [...(linkedEntries?.values() ?? [])].toSorted((first, second) => first.position - second.position);
 
             RelationLoader.attach(owner.row, requested, orderedEntries.map((entry) => entry.attachedRow));
@@ -439,16 +444,16 @@ export class RelationLoader
 
     /**
      * The distinct non-null cells `columnPropertyName` holds across
-     * `rows`, compared by scalar text or array structure.
+     * `rows`, compared under the referenced column's SQL type.
      */
-    private static distinctCells(rows: readonly object[], columnPropertyName: string): readonly DatabaseValue[]
+    private static distinctCells(rows: readonly object[], columnPropertyName: string, sqlType: string): readonly DatabaseValue[]
     {
         const cellsByKey = new Map<string, DatabaseValue>();
 
         for (const row of rows)
         {
             const cell = RelationLoader.cellOf(row, columnPropertyName);
-            const normalisedKey = cell === null ? null : PrimaryKeyMatcher.normaliseCell(cell);
+            const normalisedKey = cell === null ? null : ColumnKeyEncoder.normalise(cell, sqlType);
 
             if (normalisedKey !== null && cellsByKey.has(normalisedKey) === false)
             {
@@ -467,8 +472,8 @@ export class RelationLoader
      * links to.
      *
      * Each entry is stored under the value its stored row holds in
-     * `columnPropertyName`, encoded by `normaliseCell()`, so scalar 5
-     * and "5" find the same row, while distinct array cells stay apart.
+     * `columnPropertyName`, encoded under the referenced column's SQL
+     * type, so only equivalent keys share an entry.
      * A row with no value there is left out, and when two rows hold the
      * same value, the first is kept. An entry is a stored row, or
      * something that carries one; `storedRowOf` says which row an entry
@@ -478,7 +483,8 @@ export class RelationLoader
     private static indexByCell<EntryType>(
         entries: readonly EntryType[],
         storedRowOf: (entry: EntryType) => object,
-        columnPropertyName: string
+        columnPropertyName: string,
+        sqlType: string
     ): ReadonlyMap<string, EntryType>
     {
         const entriesByKey = new Map<string, EntryType>();
@@ -486,7 +492,7 @@ export class RelationLoader
         for (const entry of entries)
         {
             const cell = RelationLoader.cellOf(storedRowOf(entry), columnPropertyName);
-            const normalisedKey = cell === null ? null : PrimaryKeyMatcher.normaliseCell(cell);
+            const normalisedKey = cell === null ? null : ColumnKeyEncoder.normalise(cell, sqlType);
 
             if (normalisedKey !== null && entriesByKey.has(normalisedKey) === false)
             {
@@ -499,13 +505,14 @@ export class RelationLoader
 
     /**
      * The object attached for each related row, grouped by the cell its
-     * stored row holds in `columnPropertyName` — by scalar text or array
-     * structure, in the order the rows were read. A row whose stored
+     * stored row holds in `columnPropertyName`, under the referenced
+     * column's SQL type, in the order the rows were read. A row whose stored
      * cell is null is in no group.
      */
     private static groupByStoredCell(
         relatedRows: readonly LoadedRelatedRow[],
-        columnPropertyName: string
+        columnPropertyName: string,
+        sqlType: string
     ): ReadonlyMap<string, readonly object[]>
     {
         const rowsByKey = new Map<string, object[]>();
@@ -516,7 +523,7 @@ export class RelationLoader
 
             if (cell !== null)
             {
-                const normalisedKey = PrimaryKeyMatcher.normaliseCell(cell);
+                const normalisedKey = ColumnKeyEncoder.normalise(cell, sqlType);
                 rowsByKey.set(normalisedKey, [...(rowsByKey.get(normalisedKey) ?? []), attachedRow]);
             }
         }

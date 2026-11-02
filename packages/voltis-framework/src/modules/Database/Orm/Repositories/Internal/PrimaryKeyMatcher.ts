@@ -1,5 +1,6 @@
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { ColumnKeyEncoder } from "@voltis/modules/Database/Orm/Internal/ColumnKeyEncoder";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { WriteShapeSnapshot } from "@voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
@@ -15,8 +16,8 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  * A repository's view of its table's primary key: reading the key an
  * object holds, turning a finder's key argument into the same form, and
  * building the conditions and ordering that select rows by key. Keys
- * are normalised to strings, so a key read as a string — a plain
- * `bigint()` — meets the same key read as a number. It also judges
+ * are encoded under their columns' SQL types, so JSON primitives stay
+ * distinct while equivalent integer and UUID spellings meet. It also judges
  * whether a finder looks a key up at all, so a key the finders do not
  * look up is reported missing without a query, and gives a key in the
  * form the server stores it, so the key an INSERT returns, or a key an
@@ -150,20 +151,14 @@ export class PrimaryKeyMatcher
     }
 
     /**
-     * A recorded key in the form the server stores it, joined as the
-     * normalised form is: each cell of a type the key judge models as
-     * the server writes it out — a uuid lowercased, an integer in plain
-     * decimal — and any other cell normalised as given. The commit
-     * matches the keys an INSERT returns by it, so a key the object holds
-     * spelled another way the server reads still meets its stored row.
+     * The same column-aware identity used for lookup and key-change
+     * checks. A commit matches an INSERT's returned keys with it, so
+     * equivalent input spellings meet without collapsing distinct JSON
+     * primitives or binary values.
      */
     public storedFormOf(key: RecordedKey): string
     {
-        const storedCells = this.keyPropertyNames.map(
-            (keyPropertyName) => this.storedFormOfCell(keyPropertyName, key.cells[keyPropertyName] as DatabaseValue)
-        );
-
-        return storedCells.length === 1 ? storedCells[0] as string : JSON.stringify(storedCells);
+        return this.normalise(key.cells);
     }
 
     /**
@@ -301,16 +296,9 @@ export class PrimaryKeyMatcher
      */
     private storedFormOfCell(keyPropertyName: string, cell: DatabaseValue): string
     {
-        const sqlType = this.keyColumnTypes.find((keyColumn) => keyColumn.propertyName === keyPropertyName)?.sqlType ?? null;
+        const sqlType = this.table.$definition.column(keyPropertyName).definition.sqlType;
 
-        if (Array.isArray(cell) && sqlType?.endsWith("[]"))
-        {
-            return PrimaryKeyMatcher.normaliseCell(PrimaryKeyMatcher.normaliseStoredArray(cell, sqlType.slice(0, -2)));
-        }
-
-        const storedForm = sqlType === null ? null : ColumnValueDomain.storedFormOfKey(cell, sqlType);
-
-        return storedForm ?? PrimaryKeyMatcher.normaliseCell(cell);
+        return ColumnKeyEncoder.normalise(cell, sqlType);
     }
 
     /**
@@ -345,78 +333,11 @@ export class PrimaryKeyMatcher
 
     private normalise(cells: { readonly [keyPropertyName: string]: DatabaseValue }): string
     {
-        const normalisedCells = this.keyPropertyNames.map(
-            (keyPropertyName) => PrimaryKeyMatcher.normaliseCell(cells[keyPropertyName] as DatabaseValue)
+        const normalisedCells = this.keyColumnTypes.map(
+            (keyColumn) => ColumnKeyEncoder.normalise(cells[keyColumn.propertyName] as DatabaseValue, keyColumn.sqlType)
         );
 
         return normalisedCells.length === 1 ? normalisedCells[0] as string : JSON.stringify(normalisedCells);
-    }
-
-    /**
-     * A structural identity, with scalar string/number equivalence kept.
-     * Arrays retain boundaries, nesting, nulls and element types: joining
-     * their text would let distinct keys identify the same stored row.
-     */
-    public static normaliseCell(cell: DatabaseValue): string
-    {
-        return JSON.stringify(PrimaryKeyMatcher.encodeCell(cell));
-    }
-
-    private static encodeCell(cell: DatabaseValue, isNested: boolean = false): DatabaseValue
-    {
-        if (Array.isArray(cell))
-        {
-            return ["array", cell.map((element) => PrimaryKeyMatcher.encodeCell(element, true))];
-        }
-
-        if (cell === null)
-        {
-            return ["null"];
-        }
-
-        if (PrimaryKeyMatcher.isPlainObject(cell))
-        {
-            return ["object", Object.keys(cell).sort().map((propertyName) => [
-                propertyName,
-                PrimaryKeyMatcher.encodeCell(cell[propertyName] as DatabaseValue, true),
-            ])];
-        }
-
-        return [isNested ? typeof cell : "scalar", PrimaryKeyMatcher.cellText(cell)];
-    }
-
-    /** Apply scalar matching rules per element, keeping JSON values typed. */
-    private static normaliseStoredArray(cells: readonly DatabaseValue[], elementSqlType: string): readonly DatabaseValue[]
-    {
-        return cells.map((cell): DatabaseValue =>
-        {
-            if (Array.isArray(cell))
-            {
-                return PrimaryKeyMatcher.normaliseStoredArray(cell, elementSqlType);
-            }
-
-            if (cell === null || elementSqlType === "json" || elementSqlType === "jsonb")
-            {
-                return cell;
-            }
-
-            return ColumnValueDomain.storedFormOfKey(cell, elementSqlType) ?? PrimaryKeyMatcher.cellText(cell);
-        });
-    }
-
-    private static cellText(cell: DatabaseValue): string
-    {
-        if (cell instanceof Date)
-        {
-            return cell.toISOString();
-        }
-
-        if (cell instanceof Uint8Array)
-        {
-            return Buffer.from(cell).toString("hex");
-        }
-
-        return String(cell);
     }
 
     private static isPlainObject(value: unknown): value is Record<string, unknown>

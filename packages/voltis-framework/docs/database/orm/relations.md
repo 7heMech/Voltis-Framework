@@ -254,7 +254,7 @@ select "tags"."id" as "c0", "tags"."name" as "c1" from "tags" where "tags"."id" 
 What a load does with the rows it gets:
 
 - **A `hasMany()` and a `belongsToMany()` list their rows in the related table's primary-key order.** Another order is *Not yet implemented*.
-- **Keys are matched by their string form,** so a foreign key read as a string — a plain `bigint()` column — meets the related key read as a number, and the other way round.
+- **Keys are matched under the referenced column's SQL type.** Equivalent integer and UUID spellings meet, while JSON numbers, strings and booleans stay distinct. Binary keys compare bytes. These rules apply when deduplicating lookup keys and attaching rows through every relation kind, including pivots ([Table repositories — How keys are matched](./table-repositories.md#how-keys-are-matched)).
 - **Every load runs its queries again and replaces the property,** on a row that already carries it too: a narrowed load replaces a full one, and a full load a narrowed one.
 - **A load finds the related rows in the database,** and places each by the keys the database stores for it. A new row staged and not yet committed is not among them, so code that writes and then shows what it wrote reloads after its `commit()`.
 - **The rows a load starts from are read as they hold them.** A read's own rows, and those handed to `load()`, ask for their related rows by the keys they hold, unsaved edits included: after an unsaved `comment.postId = 2`, a load of the comment's `post` loads post 2.

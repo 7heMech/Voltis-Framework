@@ -112,20 +112,17 @@ describe("table repository tracking", () => {
         });
     });
 
-    test("a find() with another spelling of a held row's key sends it as written and returns the held object, tracked under the key it was stored with", async () => {
+    test("an equivalent integer spelling returns the held object without another query", async () => {
         const harness = buildHarness();
 
         await runInTestRequestScope(async () => {
             const firstRead = await harness.repository.findOrFail(1);
-            // A route parameter arrives as text. The server reads "01" as 1,
-            // as the scripted answer does, so the row it returns is row 1.
+            // A route parameter arrives as text; the integer column's
+            // input rules establish that "01" identifies row 1.
             const respelledRead = await harness.repository.find("01" as never);
 
             expect(respelledRead).toBe(firstRead);
-            // The spelling missed the identity map, which holds the row under
-            // "1", so it cost one query, with the key sent as written.
-            expect(harness.selectsSent()).toBe(2);
-            expect(harness.selectParameters()[1]?.[0]).toBe("01");
+            expect(harness.selectsSent()).toBe(1);
         });
     });
 

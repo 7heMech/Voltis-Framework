@@ -19,6 +19,55 @@ const objectKeys = table("object_keys", { id: jsonb<DatabaseValue>().primaryKey(
 const binaryKeys = table("binary_keys", { id: bytea().primaryKey() });
 const dateKeys = table("date_keys", { id: timestamptz().primaryKey() });
 const dateArrayKeys = table("date_array_keys", { id: timestamptz().array().primaryKey() });
+const scalarIntegerKeys = table("integer_keys", { id: bigint().primaryKey() });
+const scalarUuidKeys = table("uuid_keys", { id: uuid().primaryKey() });
+
+describe("primary-key equality follows the column's SQL type", () => {
+    test.each([
+        ["a JSON number and string", objectKeys, 1, "1"],
+        ["a JSON boolean and string", objectKeys, true, "true"],
+        ["bytes and their hexadecimal display as bytea input", binaryKeys, new Uint8Array([0x31]), "31"],
+        ["JSON array elements", documentKeys, [1], ["1"]],
+    ] as const)("%s cannot share an identity, a returned-key match or an immutable-key comparison", (_reason, keyTable, first, second) => {
+        const matcher = new PrimaryKeyMatcher(keyTable, "ScalarRepository");
+        const firstKey = matcher.recordedKeyOf({ id: first });
+        const secondKey = matcher.recordedKeyOf({ id: second });
+
+        expect(firstKey.normalised).not.toBe(secondKey.normalised);
+        expect(matcher.storedFormOf(firstKey)).not.toBe(matcher.storedFormOf(secondKey));
+        expect(matcher.changedKeyColumns({ id: second }, firstKey)).toEqual(["id"]);
+    });
+
+    test.each([
+        ["integer spellings", scalarIntegerKeys, "+005", 5],
+        ["integer bigint input", scalarIntegerKeys, 5n, "5"],
+        ["UUID spellings", scalarUuidKeys, "A0EEBC999C0B4EF8BB6D6BB9BD380A11", "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"],
+        ["binary views", binaryKeys, Buffer.from([0x31]), new Uint8Array([0x31])],
+        ["hexadecimal bytea input", binaryKeys, "\\x31", new Uint8Array([0x31])],
+        ["escape bytea input", binaryKeys, "\\061", new Uint8Array([0x31])],
+        ["literal bytea input", binaryKeys, "31", new Uint8Array([0x33, 0x31])],
+        ["UTF-8 bytea input", binaryKeys, "é🙂", new Uint8Array(Buffer.from("é🙂", "utf8"))],
+        ["escaped backslashes", binaryKeys, "\\\\", new Uint8Array([0x5c])],
+        ["zero bytes", binaryKeys, "\\000", new Uint8Array([0])],
+        ["empty bytea input", binaryKeys, "", new Uint8Array()],
+        ["integer array spellings", integerKeys, ["+005", 9_007_199_254_740_993n, null], ["5", "9007199254740993", null]],
+    ] as const)("%s preserve one identity through lookup and commit matching", (_reason, keyTable, input, stored) => {
+        const matcher = new PrimaryKeyMatcher(keyTable, "ScalarRepository");
+        const inputKey = matcher.recordedKeyOf({ id: input });
+        const storedKey = matcher.recordedKeyOf({ id: stored });
+
+        expect(inputKey.normalised).toBe(storedKey.normalised);
+        expect(matcher.storedFormOf(inputKey)).toBe(matcher.storedFormOf(storedKey));
+        expect(matcher.changedKeyColumns({ id: stored }, inputKey)).toEqual([]);
+    });
+
+    test.each(["\\x3", "\\xzz", "\\400", "\\9", "\\", "\u0000", "\ud800"])("unrecognised bytea spelling %p cannot become a cached byte value", (input) => {
+        const matcher = new PrimaryKeyMatcher(binaryKeys, "BinaryRepository");
+
+        expect(matcher.recordedKeyOf({ id: input }).normalised)
+            .not.toBe(matcher.recordedKeyOf({ id: new Uint8Array(Buffer.from(input, "utf8")) }).normalised);
+    });
+});
 
 const distinctCells: readonly (readonly [string, DatabaseValue, DatabaseValue])[] = [
     ["commas belong to their elements", ["a,b", "c"], ["a", "b,c"]],
@@ -28,10 +77,6 @@ const distinctCells: readonly (readonly [string, DatabaseValue, DatabaseValue])[
     ["nesting is part of the key", [["a", "b"]], ["a", "b"]],
     ["nested boundaries are retained", [["a,b", "c"]], [["a", "b,c"]]],
     ["array syntax in a scalar stays scalar", ["a"], '["array",[["string","a"]]]'],
-    ["JSON numbers differ from strings", [1], ["1"]],
-    ["JSON booleans differ from strings", [true], ["true"]],
-    ["JSON object fields retain their values", [{ scope: "private" }], [{ scope: "public" }]],
-    ["JSON object values retain their types", [{ scope: 1 }], [{ scope: "1" }]],
     ["bytes retain element boundaries", [new Uint8Array([1]), new Uint8Array([2])], [new Uint8Array([1, 2])]],
     ["large integers retain every digit", [9_007_199_254_740_992n], [9_007_199_254_740_993n]],
 ];
@@ -54,12 +99,17 @@ describe("PrimaryKeyMatcher array identities", () => {
     });
 
     test("scalar numbers, bigints and their digit strings still identify the same row", () => {
-        expect(PrimaryKeyMatcher.normaliseCell(5)).toBe(PrimaryKeyMatcher.normaliseCell("5"));
-        expect(PrimaryKeyMatcher.normaliseCell(5n)).toBe(PrimaryKeyMatcher.normaliseCell("5"));
+        const matcher = new PrimaryKeyMatcher(scalarIntegerKeys, "IntegerRepository");
+
+        expect(matcher.recordedKeyOf({ id: 5 }).normalised).toBe(matcher.recordedKeyOf({ id: "5" }).normalised);
+        expect(matcher.recordedKeyOf({ id: 5n }).normalised).toBe(matcher.recordedKeyOf({ id: "5" }).normalised);
     });
 
     test("JSON key order does not create a second identity for the same document", () => {
-        expect(PrimaryKeyMatcher.normaliseCell([{ a: 1, b: 2 }])).toBe(PrimaryKeyMatcher.normaliseCell([{ b: 2, a: 1 }]));
+        const matcher = new PrimaryKeyMatcher(objectKeys, "DocumentRepository");
+
+        expect(matcher.recordedKeyOf({ id: [{ a: 1, b: 2 }] }).normalised)
+            .toBe(matcher.recordedKeyOf({ id: [{ b: 2, a: 1 }] }).normalised);
     });
 
     test.each([
@@ -84,9 +134,11 @@ describe("PrimaryKeyMatcher array identities", () => {
         [[1], ["1"]],
         [[true], ["true"]],
         [[{ role: 1 }], [{ role: "1" }]],
+        [[{ scope: "private" }], [{ scope: "public" }]],
     ] as const)("JSON array keys retain primitive types when matching RETURNING: %p differs from %p", (first, second) => {
         const matcher = new PrimaryKeyMatcher(documentKeys, "DocumentRepository");
 
+        expect(matcher.recordedKeyOf({ id: first }).normalised).not.toBe(matcher.recordedKeyOf({ id: second }).normalised);
         expect(matcher.storedFormOf(matcher.recordedKeyOf({ id: first })))
             .not.toBe(matcher.storedFormOf(matcher.recordedKeyOf({ id: second })));
     });
