@@ -514,11 +514,12 @@ export class Application
     }
 
     /**
-     * Programmatic command invocation from application code (a route, a
-     * job, a scheduler). Prefer passing the command class — reference-first
-     * wiring that survives renames and minification because the name is
-     * read from the class's own `signature` literal — and fall back to the
-     * raw command name string for genuinely dynamic dispatch:
+     * Programmatic command invocation from application code (a route
+     * handler, a controller, another command). Prefer passing the command
+     * class — reference-first wiring that survives renames and
+     * minification because the name is read from the class's own
+     * `signature` literal — and fall back to the raw command name string
+     * for genuinely dynamic dispatch:
      *
      * ```ts
      * await app.callCommand(SendEmailsCommand, ["42", "--queue=priority"]);

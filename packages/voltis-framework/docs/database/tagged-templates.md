@@ -3,6 +3,7 @@
 The `sql` tag is the module's flagship query form: SQL that reads like SQL, where **every interpolation becomes a bound parameter by construction**. There is no way to hold it that splices a value into the statement text — the safety is structural, not disciplinary.
 
 ```typescript
+// Illustrative — assumes a userId and a since date in hand
 import { db } from 'voltis/database';
 
 const user = await db().sql`select * from users where id = ${userId}`.first();
@@ -27,8 +28,8 @@ Some kinds of interpolation are recognised structurally; **everything else is a 
 | An **array** | **One** bound Postgres array parameter — pair it with `any(...)`, it is never expanded into an IN-list. |
 | `identifier('column_name')` | An escaped identifier spliced into the text — never bound, never raw. |
 | Another (unconsumed) `sql` handle | Its text spliced inline, its binds renumbered into this statement. |
-| A **select builder** — `db().from(users).where(…)` | Its compiled statement spliced inline as a subquery, its binds renumbered into this statement. A lock clause it carries rides the top-level command and is judged where the template executes (see [Locking reads](./query-builder/locking.md)). A builder that binds an **encrypted column's** value is refused — the template path never encrypts. |
-| A `table()` or `alias()` reference | The escaped, schema-qualified name — `"users"`, `"app"."users"`, `"users" as "u"` for an alias. |
+| A **select builder** — `db().from(users).where(…)` | Its compiled statement spliced inline as a subquery, its binds renumbered into this statement. A lock clause it carries rides the top-level command and is judged where the template executes (see [Locking reads](./query-builder/locking.md)). A select whose `with()` member writes is spliced unchecked: the server runs it only at the top of the statement ([Composing queries — Data-modifying CTEs](./query-builder/composing-queries.md#data-modifying-ctes)). A builder that binds an **encrypted column's** value is refused — the template path never encrypts. A select over a table with the `softDeletes` option carries its soft-delete filter ([Query builder — Soft deletes](./query-builder/soft-deletes.md#raw-sql-and-tagged-templates)). |
+| A `table()` or `alias()` reference | The escaped, schema-qualified name — `"users"`, `"app"."users"`, `"users" as "u"` for an alias. The bare name reads every row: no soft-delete filter is added. |
 | A column — `users.email` — or any builder expression | Its SQL, qualified by the table's alias: `"users"."email"`; values inside an expression stay bound. |
 | A column set — `users.$except(users.settings)` | A comma-separated select list of the remaining columns; a set that holds an encrypted column, or excludes every column, is refused. |
 | A named query — `select.as('recent')` — or a `valuesSource(...)` list | A row source: the subquery (or `values` list) with its alias, ready for a `from` or `join`. |
@@ -49,6 +50,7 @@ Values follow the same domain and type map as the verbs — see [Values and type
 Column and table names cannot be bound parameters — the server needs them at parse time. Interpolating a plain string would bind it (and produce SQL comparing a column *to a string*), so dynamic identifiers go through `identifier()`. A name the schema already declares needs none of this — interpolate the column reference (`${users.email}`) or the table (`${users}`) and it writes its own escaped identifier; `identifier()` is the escape hatch for a name no declaration carries:
 
 ```typescript
+// Illustrative — assumes a userInput string from the request
 import { db } from 'voltis/database';
 
 const sortColumn = userInput === 'email' ? 'email' : 'created_at';
@@ -145,6 +147,7 @@ Splicing is by structure, not string concatenation — a fragment's *values* sta
 Everything the tag hands around is nameable: `PendingQuery<Row>` (the handle), `IdentifierFragment` (what `identifier()` returns), and `SqlInterpolation` (the whole domain a `${…}` accepts) are exported as **types** from `voltis/database` — type-only on purpose, because instances always come from `sql` and `identifier()` themselves:
 
 ```typescript
+// Illustrative — assumes a since date in hand
 import { db } from 'voltis/database';
 import type { IdentifierFragment, PendingQuery } from 'voltis/database';
 
@@ -187,7 +190,7 @@ Reading from a replica is a three-character pin:
 const reportRows = await db().read.sql`select * from daily_totals where day > ${since}`;
 ```
 
-Because the router treats every tagged statement as a potential write, an unpinned template also **flags sticky read-your-writes** for the invocation — on a split entry, one `` db().sql`select …` `` moves the request's later plain reads onto the primary. The `read` pin above opts out of both the routing and the flag together.
+Because the router treats every tagged statement as a potential write, an unpinned template also **flags sticky read-your-writes** for the request — on a split entry, one `` db().sql`select …` `` moves the request's later plain reads onto the primary. The `read` pin above opts out of both the routing and the flag together.
 
 The side is resolved when the handle first *executes* (consumption time), not when it is created. The full priority order — and the sticky mechanics — live in [Read/write splitting](./read-write-splitting.md#tagged-templates-route-write).
 
@@ -201,4 +204,5 @@ The side is resolved when the handle first *executes* (consumption time), not wh
 - [Transactions](./transactions.md) — templates join a transaction ambiently, and the consume-inside-the-callback rule for lazy handles.
 - [Composing queries](./query-builder/composing-queries.md) — splicing a select builder into a template, and the builder's own `with()` for the writes a template cannot splice.
 - [Expressions](./query-builder/expressions.md#the-sql-fragment) — the `sql` fragment helper: the composing twin of this tag, for a fragment *inside* a builder.
+- [Query builder — Soft deletes](./query-builder/soft-deletes.md#raw-sql-and-tagged-templates) — why a spliced select carries its soft-delete filter and a table reference does not.
 - [Errors](./errors.md) — `SqlCompilationError` for bad interpolations and identifiers; `QueryExecutionError` for server failures.

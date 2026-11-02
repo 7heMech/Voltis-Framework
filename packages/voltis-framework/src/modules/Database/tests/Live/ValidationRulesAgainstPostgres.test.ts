@@ -1,24 +1,20 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { fileURLToPath } from "node:url";
 
-import { Application } from "@voltis/modules/System/Application";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
-import { backendStates, captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { backendStates, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
 import { citext } from "@voltis/modules/Database/Schema/Helpers/citext";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
-import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { index } from "@voltis/modules/Database/Schema/Helpers/index";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
@@ -27,7 +23,7 @@ import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
 import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
 import { v } from "@voltis/modules/Validation/Helpers/v";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { Application } from "@voltis/modules/System/Application";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import type { SchemaShape } from "@voltis/modules/Validation/SchemaValidator";
 import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefinition";
@@ -67,12 +63,7 @@ import type { TableDefinition } from "@voltis/modules/Database/Schema/TableDefin
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
-
-const composer = new FixtureComposer({
-    fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
-    temporaryDirectoryPrefix: "voltis-database-live-validation-",
-});
+const harness = new LiveDatabaseHarness({ fileTag: "validation_rules" });
 
 const APPLICATION_NAME = "voltis-live-validation";
 const CHANNEL_APPLICATION_NAME = "voltis-live-validation-channels";
@@ -119,6 +110,16 @@ const accounts = table("voltis_live_validation_accounts", {
         index(t.username).unique().where(t.deletedAt.isNull()).name("voltis_live_validation_accounts_live_username_key"),
     ],
 });
+
+/**
+ * A table with the softDeletes option, whose handles are unique across
+ * every row, retired or not, as its full unique constraint has them.
+ */
+const handles = table("voltis_live_validation_handles", {
+    id: idPrimaryKey(),
+    handle: text().unique(),
+    ...softDeletes(),
+}, { softDeletes: true });
 
 /** One column per value domain the value check judges. */
 const samples = table("voltis_live_validation_samples", {
@@ -359,9 +360,6 @@ class SpawnedLiveApp
     }
 }
 
-/** Every application a case booted in-process, so teardown is guaranteed even when one fails midway. */
-const applicationsAwaitingTeardown = new Set<Application>();
-
 /** The Registration module's files, composed into the live app at the paths they are committed under. */
 const REGISTRATION_MODULE_FILES: readonly string[] = [
     "modules/Registration/RegistrationModule.ts",
@@ -372,31 +370,14 @@ const REGISTRATION_MODULE_FILES: readonly string[] = [
     "modules/Registration/Interface/Routes/registration.routes.ts",
 ];
 
-function databaseConfigSource(databaseConfig: DatabaseConfigShape): string
-{
-    return "// Composed over `live-app` as `config/database.ts` (generated from the live harness coordinates).\n"
-        + "import type { DatabaseConfigShape } from \"@voltis/modules/Database/Config/DatabaseConfig\";\n\n"
-        + `export const databaseConfig: DatabaseConfigShape = ${JSON.stringify(databaseConfig, null, 4)};\n`;
-}
-
 /** The live app with the Registration module composed in, over the harness's own coordinates. */
 async function composeRegistrationApp(): Promise<string>
 {
-    const moduleOverrides = Object.fromEntries(REGISTRATION_MODULE_FILES.map((relativePath) => [
-        relativePath,
-        { copyFrom: fileURLToPath(new URL(`../fixtures/live-app/overrides/${relativePath}`, import.meta.url)) },
-    ]));
-
-    return await composer.compose("live-app", {
-        "config/database.ts": {
-            inlineSource: databaseConfigSource({
-                default: "primary",
-                bootCheck: "off",
-                connections: { primary: harness.connectionConfigEntry({ applicationName: CHANNEL_APPLICATION_NAME }) },
-            }),
-        },
-        ...moduleOverrides,
-    });
+    return await LiveApp.compose({
+        default: "primary",
+        bootCheck: "off",
+        connections: { primary: harness.connectionConfigEntry({ applicationName: CHANNEL_APPLICATION_NAME }) },
+    }, LiveApp.overridesAtTheirPaths(REGISTRATION_MODULE_FILES));
 }
 
 async function postRegistration(application: Application, payload: Record<string, unknown>): Promise<Response>
@@ -417,7 +398,7 @@ beforeAll(async () => {
     await harness.start();
     // The harness's reset drops `public` and every extension installed
     // in it, so citext is created afresh after each start.
-    await harness.adminExecuteRaw("create extension if not exists citext");
+    await harness.adminExecuteRaw("create extension if not exists citext schema public");
     await harness.adminExecuteRaw("set lock_timeout = '3s'");
     await harness.adminExecuteRaw(`
         create table voltis_live_validation_teams (
@@ -442,6 +423,12 @@ beforeAll(async () => {
         );
         create unique index voltis_live_validation_accounts_live_username_key
             on voltis_live_validation_accounts (username) where deleted_at is null;
+        create table voltis_live_validation_handles (
+            id bigint generated always as identity primary key,
+            handle text not null,
+            deleted_at timestamptz(3) null,
+            constraint ${uniqueConstraintNameOver(handles.$definition, "handle")} unique (handle)
+        );
         create table voltis_live_validation_samples (
             id bigint generated always as identity primary key,
             token uuid not null,
@@ -475,6 +462,7 @@ beforeEach(async () => {
             voltis_live_validation_members,
             voltis_live_validation_teams,
             voltis_live_validation_accounts,
+            voltis_live_validation_handles,
             voltis_live_validation_samples,
             voltis_live_validation_app_members,
             voltis_live_validation_app_teams
@@ -485,6 +473,7 @@ beforeEach(async () => {
             ('grace@example.com', 'GraceHopper', 1);
         insert into voltis_live_validation_profiles (member_id) values (2);
         insert into voltis_live_validation_accounts (username, deleted_at) values ('ada', now());
+        insert into voltis_live_validation_handles (handle, deleted_at) values ('ada', null), ('bob', now());
         insert into voltis_live_validation_samples (token, seat, serial_number, wide_number)
             values ('${STORED_TOKEN}', 2147483647, 9223372036854775807, 9007199254740992);
         insert into voltis_live_validation_app_teams (name) values ('core');
@@ -500,6 +489,7 @@ afterAll(async () => {
             drop table if exists voltis_live_validation_members;
             drop table if exists voltis_live_validation_teams;
             drop table if exists voltis_live_validation_accounts;
+            drop table if exists voltis_live_validation_handles;
             drop table if exists voltis_live_validation_samples;
             drop table if exists voltis_live_validation_app_members;
             drop table if exists voltis_live_validation_app_teams;
@@ -596,7 +586,7 @@ describe("database validation rules against Postgres", () => {
 
                 // …and a second live "ada" is refused by the index under
                 // its own name — the answer the scoped rule now gives.
-                const duplicateInsert = await captureRejection(
+                const duplicateInsert = await FailureCapture.rejection(
                     () => connection.insert(accounts).values({ username: "ada" }).execute()
                 );
 
@@ -629,12 +619,34 @@ describe("database validation rules against Postgres", () => {
         });
     });
 
+    describe("a table with the softDeletes option", () => {
+        liveTest("unique() counts a retired row, as the table's unique constraint does, while exists() leaves it out, since a retired row is gone", async () => {
+            const outcomes = await withBoundManager(async (connection) => ({
+                uniqueRetired: await fieldErrorsOf({ handle: "bob" }, { handle: v.string().unique(handles.handle) }),
+                uniqueFree: await fieldErrorsOf({ handle: "cat" }, { handle: v.string().unique(handles.handle) }),
+                existsRetired: await fieldErrorsOf({ handle: "bob" }, { handle: v.string().exists(handles.handle) }),
+                existsLive: await fieldErrorsOf({ handle: "ada" }, { handle: v.string().exists(handles.handle) }),
+                insertRetired: await FailureCapture.rejection(() => connection.insert(handles).values({ handle: "bob" }).execute()),
+            }));
+
+            expect([outcomes.uniqueRetired, outcomes.uniqueFree, outcomes.existsRetired, outcomes.existsLive]).toEqual([
+                { handle: ["The handle has already been taken."] },
+                {},
+                { handle: ["The selected handle is invalid."] },
+                {},
+            ]);
+            // The control: the server refuses the retired handle too.
+            expect(outcomes.insertRetired).toBeInstanceOf(UniqueViolationError);
+            expect((outcomes.insertRetired as UniqueViolationError).constraintName).toBe(uniqueConstraintNameOver(handles.$definition, "handle"));
+        });
+    });
+
     describe("case and the column's own comparison", () => {
         liveTest("on a citext column a differently-cased handle is taken and present — the answer its unique constraint gives an insert", async () => {
             const outcomes = await withBoundManager(async (connection) => ({
                 uniqueLowerCase: await fieldErrorsOf({ handle: "adalovelace" }, { handle: v.string().unique(members.handle) }),
                 existsUpperCase: await fieldErrorsOf({ handle: "ADALOVELACE" }, { handle: v.string().exists(members.handle) }),
-                insertLowerCase: await captureRejection(
+                insertLowerCase: await FailureCapture.rejection(
                     () => connection.insert(members).values({ email: "other@example.com", handle: "adalovelace", teamId: LIVE_TEAM_ID }).execute()
                 ),
             }));
@@ -818,7 +830,7 @@ describe("database validation rules against Postgres", () => {
         ])("%s, compared the way a check would ask, is refused by the server itself as %s", async (_label, sqlState, compare) => {
             // The premise of the value check: each of these, sent, would
             // fail the statement — and inside a transaction, doom it.
-            const rejection = await withBoundManager(async (connection) => await captureRejection(() => compare(connection)));
+            const rejection = await withBoundManager(async (connection) => await FailureCapture.rejection(() => compare(connection)));
 
             expect(rejection).toBeInstanceOf(QueryExecutionError);
             expect((rejection as QueryExecutionError).sqlState).toBe(sqlState);
@@ -874,44 +886,17 @@ describe("database validation rules against Postgres", () => {
     });
 
     describe("through the channels of a booted application", () => {
-        beforeEach(() => {
-            resetFrameworkGlobals();
-        });
-
-        // Hook registration order is teardown order: children die first
-        // (they run from composed roots), in-process apps settle second,
-        // roots are removed third, and the globals sweep runs last.
+        // Hook registration order is teardown order: spawned children are
+        // stopped first, since they run from composed roots, then the
+        // in-process apps settle, the roots are removed and the globals reset.
         afterEach(async () => {
             await SpawnedLiveApp.killAll();
         });
 
-        afterEach(async () => {
-            const pendingTeardowns = [...applicationsAwaitingTeardown].map(
-                (application) => application.shutdown()
-            );
-
-            applicationsAwaitingTeardown.clear();
-            await Promise.all(pendingTeardowns);
-        });
-
-        afterEach(async () => {
-            await FixtureComposer.removeAll();
-        });
-
-        afterEach(() => {
-            resetFrameworkGlobals();
-        });
+        LiveApp.installTeardown();
 
         liveTest("a served form request answers a JSON client 422 with each database rule's field error, and 201 once the email is free and the team exists", async () => {
-            const application = new Application({ basePath: await composeRegistrationApp() });
-            applicationsAwaitingTeardown.add(application);
-
-            // Phase 1 of the logger bootstrap is console-only; silence it
-            // so the boot's narrative stays out of the runner output.
-            getGlobalLogger().setLevel(LogLevel.SILENT);
-
-            await application.boot();
-            application.run();
+            const application = await LiveApp.serve(await composeRegistrationApp());
 
             const refused = await postRegistration(application, { email: "taken@example.com", teamId: 999 });
 

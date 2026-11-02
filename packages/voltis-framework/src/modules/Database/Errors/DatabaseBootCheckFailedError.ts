@@ -3,7 +3,8 @@ import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 /**
  * Why the boot-time check aborted the boot: the connection did not
  * answer under `bootCheck: "require"`, or it answered from a server
- * below the supported version floor — which aborts in every mode.
+ * below the supported version floor — which aborts in every mode that
+ * runs the check, `"warn"` and `"require"` alike.
  */
 export type BootCheckFailureReason = "unreachable" | "unsupported";
 
@@ -45,7 +46,8 @@ export class DatabaseBootCheckFailedError extends DatabaseError
                     `fix the target, or relax bootCheck to "warn" if the app must boot without it.`
                 : `The boot-time database check found connection '${connectionName}' on an unsupported server${detailClause}. ` +
                     `The version floor is a compatibility contract, so the boot aborts under every 'database.bootCheck' mode ` +
-                    `— upgrade the server, or point the connection at a supported one.`,
+                    `that runs the check, "warn" and "require" alike — upgrade the server, or point the connection at a ` +
+                    `supported one.`,
             options
         );
         this.name = "DatabaseBootCheckFailedError";

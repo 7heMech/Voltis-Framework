@@ -16,6 +16,8 @@ import { registerSecurityRoutes } from '@modules/Security/Interface/Routes/secur
  */
 export class SecurityModule extends Module
 {
+    public static readonly displayName: string = 'SecurityModule';
+
     public register(_container: ServiceContainer): void
     {
         // Nothing to bind: the routes only demonstrate response headers the

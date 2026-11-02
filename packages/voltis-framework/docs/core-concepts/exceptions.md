@@ -1,49 +1,43 @@
 # Exceptions
 
-Voltis provides a set of typed HTTP exception classes that you can throw from anywhere inside the request lifecycle — controllers, services, middleware, or application handlers. When an exception is thrown, the framework catches it and converts it into the appropriate JSON HTTP response automatically.
+Voltis provides a set of typed HTTP exception classes for the interface layer: a controller, a middleware or a route handler throws one to end the request with a particular status. When one escapes, the framework catches it and turns it into the matching error response — JSON for an API client, an HTML error page for a browser ([Negotiated rendering](./exception-handling.md#negotiated-rendering-json-vs-html)).
+
+Code in the domain and application layers does not import `voltis/http`: it throws its own `DomainException` or `AppException`, which the interface layer translates to a status ([Domain and application exceptions](#domain-and-application-exceptions)), and the framework's default handler answers the database module's not-found and stale-save errors with a 404 and a 409, unless the app maps them itself ([Exception handling — Database errors](./exception-handling.md#database-errors--404-and-409)).
 
 ---
 
 ## Why throw instead of returning a response?
 
-Throwing an exception is cleaner than constructing an error response manually, especially when the error originates deep inside a service or domain layer that has no access to `context.response`.
+Throwing an exception is cleaner than building an error response by hand at every point a request can fail, and it lets code with no access to `context.response` end the request. A repository's `findOrFail()` is the everyday case: it throws when no row has the key, and the framework answers with a 404.
 
 ```typescript
-// Without exceptions — the service has to know about HTTP
+// Illustrative — PostController's show action, over the Blog module's PostRepository and PostResource
+
+// Without exceptions — every action checks for null and builds the error response itself
 public async show(context: Context): Promise<HttpResponse>
 {
-    const event = await this.calendarService.findEvent(context.request.params.id);
+    const id = await context.request.paramAs('id', v.number().integer().positive());
+    const post = await this.posts.with(this.posts.relations.author).find(id);
 
-    if (event === null)
+    if (post === null)
     {
-        return context.response.json({ code: "not_found", message: "404 Not Found." }, 404);
+        return context.response.json({ code: 'not_found', message: '404 Not Found.' }, HttpStatus.NOT_FOUND);
     }
 
-    return context.response.json(event);
+    return context.response.json({ data: PostResource.make(post) });
 }
 
-// With exceptions — throw from anywhere, the framework handles the rest
+// With exceptions — findOrFail() throws, and the framework answers with a 404
 public async show(context: Context): Promise<HttpResponse>
 {
-    const event = await this.calendarService.findEvent(context.request.params.id);
-    return context.response.json(event);
-}
+    const id = await context.request.paramAs('id', v.number().integer().positive());
+    const post = await this.posts.with(this.posts.relations.author).findOrFail(id);
 
-// Inside CalendarService:
-public async findEvent(id: string): Promise<CalendarEvent>
-{
-    const event = await this.repository.findById(id);
-
-    if (event === null)
-    {
-        throw new NotFoundException(`Event ${id} does not exist.`);
-    }
-
-    return event;
+    return context.response.json({ data: PostResource.make(post) });
 }
 ```
 
-The exception propagates up the call stack and is handled by the framework — no HTTP knowledge needed inside the service.
+The exception propagates up the call stack and the framework handles it. The same holds below the controller, where no HTTP knowledge is needed: an application handler that loads through a repository lets its not-found error propagate, and throws an `AppException` of its own for a business failure ([Throwing from outside controllers](#throwing-from-outside-controllers)). The repository side is on [Table repositories](../database/orm/table-repositories.md).
 
 ---
 
@@ -65,7 +59,7 @@ All exception classes are imported from `voltis/http`.
 
 All of these extend `HttpException`, which in turn extends the native `Error` class.
 
-> **`ValidationException` is intentionally not in this list.** It lives in the Validation module (`voltis/validation`) and is channel-agnostic — it does not extend `HttpException`, carries no `statusCode`, and has no import from `voltis/http`. The HTTP layer's `DefaultExceptionHandler` translates it to a 422 response at the boundary, and other channels (CLI commands, queued jobs) can translate the same exception however their transport requires. See the [Validation module docs](../validation/index.md) for details and the 422 response shape below for the rendered form.
+> **`ValidationException` is intentionally not in this list.** It lives in the Validation module (`voltis/validation`) and is channel-agnostic — it does not extend `HttpException`, carries no `statusCode`, and has no import from `voltis/http`. The HTTP layer's `DefaultExceptionHandler` translates it to a 422 response at the boundary, and other channels (CLI commands) can translate the same exception however their transport requires. See the [Validation module docs](../validation/index.md) for details and the 422 response shape below for the rendered form.
 
 ### Raised by the framework
 
@@ -133,41 +127,32 @@ Clients should always prefer `code` over `message` for programmatic error handli
 `Controller` provides shorthand methods for the most common exception types. These are the idiomatic way to abort a request from inside a controller action:
 
 ```typescript
-import { Context, Controller, HttpResponse, bindController } from "voltis/http";
-
-export class CalendarControllerDefinition extends Controller
+// Illustrative — PostController's show action, over the Blog module's PostRepository and PostResource
+public async show(context: Context): Promise<HttpResponse>
 {
-    public async show(context: Context): Promise<HttpResponse>
+    const id = await context.request.paramAs('id', v.number().integer().positive());
+    const post = await this.posts.withTrashed().with(this.posts.relations.author).find(id);
+
+    if (post === null)
     {
-        const event = await this.service.find(context.request.params.id);
-
-        if (event === null)
-        {
-            this.notFound("Calendar event not found.");
-        }
-
-        return context.response.json(event);
+        this.notFound('No post has that id.');
     }
 
-    public async destroy(context: Context): Promise<HttpResponse>
+    if (post.deletedAt !== null)
     {
-        if (!context.user.isAdmin())
-        {
-            this.forbidden("Only administrators can delete events.");
-        }
-
-        await this.service.delete(context.request.params.id);
-        return context.response.empty();
+        this.gone('This post was removed.');
     }
+
+    return context.response.json({ data: PostResource.make(post) });
 }
 ```
 
-All helper methods are typed as `never` — TypeScript treats them as control flow terminators, so there is no need for a `return` after calling them and no risk of accidentally continuing execution past an abort.
+All helper methods are typed as `never` — TypeScript treats them as control flow terminators, so there is no need for a `return` after calling them and no risk of accidentally continuing execution past an abort. Above, TypeScript knows `post` is not `null` once the `this.notFound()` branch is behind it. `withTrashed()` lets the lookup find a post that was retired, so the action can answer it with a 410 rather than a 404 ([Soft deletes](../database/orm/soft-deletes.md)).
 
 ### Available helpers
 
 ```typescript
-// In any Controller subclass:
+// Illustrative — the Controller helpers' signatures, callable in any Controller subclass:
 this.notFound(message?: string): never
 this.badRequest(message?: string): never
 this.unauthorised(message?: string): never
@@ -179,17 +164,18 @@ this.tooManyRequests(retryAfter?: number, message?: string): never
 this.serviceUnavailable(retryAfter?: number, message?: string): never
 this.validationFailed(errors: Record<string, string[]>, message?: string): never
 
-// Generic abort with any status code:
+// Generic abort with any status the HttpStatus constant names:
 this.abort(status: HttpStatus, message?: string): never
 ```
 
 `abort()` is a catch-all for status codes that do not have a dedicated helper. It always produces `code: "http_exception"` in the JSON response body regardless of the status code passed — it is intentionally generic. If the client needs a meaningful machine-readable `code` field, throw the specific exception class directly instead (e.g. `throw new ForbiddenException()` gives `code: "forbidden"`):
 
 ```typescript
+// Illustrative — inside a controller action
 import { HttpStatus } from "voltis/http";
 
-this.abort(HttpStatus.PAYMENT_REQUIRED, "Please subscribe to continue.");
-// → { "code": "http_exception", "message": "402 Please subscribe to continue." }
+this.abort(HttpStatus.NOT_ACCEPTABLE, "Only JSON responses are available.");
+// → { "code": "http_exception", "message": "406 Only JSON responses are available." }
 ```
 
 ---
@@ -198,7 +184,7 @@ this.abort(HttpStatus.PAYMENT_REQUIRED, "Please subscribe to continue.");
 
 ### ValidationException
 
-`ValidationException` lives in `voltis/validation` (NOT `voltis/http`) and is channel-agnostic — it carries no `statusCode` of its own. It exists outside the HTTP exception hierarchy so non-HTTP code (CLI commands, queued jobs, internal services) can throw and catch it without dragging in HTTP semantics. The HTTP layer's `DefaultExceptionHandler` translates it to the 422 response shape shown below at the boundary; other channels translate it however their transport requires.
+`ValidationException` lives in `voltis/validation` (NOT `voltis/http`) and is channel-agnostic — it carries no `statusCode` of its own. It exists outside the HTTP exception hierarchy so non-HTTP code (CLI commands, internal services) can throw and catch it without dragging in HTTP semantics. The HTTP layer's `DefaultExceptionHandler` translates it to the 422 response shape shown below at the boundary; other channels translate it however their transport requires.
 
 `ValidationException` carries an `errors` payload — a map of field names to arrays of validation messages. The framework's HTTP handler includes this payload in the JSON response body under the `errors` key:
 
@@ -298,7 +284,7 @@ ERROR  Unhandled exception on GET /calendar/events
 
 Without `cause`, the database error would vanish the moment you re-throw. With `cause`, the full origin is always available during incident investigation.
 
-This works for any exception, not just 5xx. If a service throws a `NotFoundException` wrapping a cache miss, the cache miss is preserved on the chain even though 4xx exceptions are not logged by default:
+This works for any exception, not just 5xx. If a controller throws a `NotFoundException` wrapping a cache miss, the cache miss is preserved on the chain even though 4xx exceptions are not logged by default:
 
 ```typescript
 throw new NotFoundException("User not found.", { cause: cacheMissError });
@@ -310,7 +296,7 @@ The cause is accessible on the exception object at `exception.cause` if your own
 
 ## Domain and application exceptions
 
-Not every exception your application throws is an HTTP error. Voltis provides two base classes from `voltis/exceptions` for this: `DomainException` (business rule violations — `InsufficientStockException`, etc.) and `AppException` (application coordination failures — `OrderAlreadyProcessedException`, etc.). Neither imports from `voltis/http`. They live in `Domain/Exceptions/` and `Application/Exceptions/` respectively, and get translated to HTTP responses at the interface boundary by a `ControllerExceptionHandler` or `HttpExceptionHandler`. Because all domain exceptions share a common base, a single `{ exceptions: [DomainException], handler: ... }` entry on `bootstrap/HttpKernel.ts` catches the whole family via prototype-chain dispatch.
+Not every exception your application throws is an HTTP error. Voltis provides two base classes from `voltis/exceptions` for this: `DomainException` (business rule violations — `InsufficientStockException`, etc.) and `AppException` (application coordination failures — `OrderAlreadyProcessedException`, etc.). Neither imports from `voltis/http`. They live in `Domain/Exceptions/` and `Application/Exceptions/` respectively, and get translated to HTTP responses at the interface boundary by a `ControllerExceptionHandler` or `HttpExceptionHandler`. Because all domain exceptions share a common base, a single `{ exceptions: [DomainException], handler: ... }` entry on `bootstrap/HttpKernel.ts` catches the whole family via prototype-chain dispatch. One that no handler translates meets the framework default, which answers it with a generic 500 and logs it as an error.
 
 See the full guide: [Domain and Application Exceptions](./domain-exceptions.md)
 
@@ -318,35 +304,38 @@ See the full guide: [Domain and Application Exceptions](./domain-exceptions.md)
 
 ## Throwing from outside controllers
 
-Exceptions can be thrown from anywhere inside the request lifecycle — middleware, application services, domain services, repository implementations. The framework catches everything that escapes to the kernel boundary.
+The framework catches every error that escapes to the kernel boundary from the code the request awaits: a middleware, a route handler, a controller, and whatever they call and await in turn. The HTTP exception classes belong to the interface layer — middleware, route handlers and controllers — while the layers beneath keep to errors of their own, which reach the same boundary:
 
 ```typescript
-// Inside a middleware
+// Illustrative — inside a middleware
 public handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
 {
-    const token = context.request.headers.get("Authorization");
+    const token = context.request.header('Authorization');
 
     if (token === null)
     {
-        throw new UnauthorisedException("No token provided.");
+        throw new UnauthorisedException('No token provided.');
     }
 
     return next();
 }
 
-// Inside a service class
-public async getEvent(id: string): Promise<CalendarEvent>
+// Illustrative — inside an application handler, with no voltis/http import:
+// findOrFail() throws EntityNotFoundError when no order has the id
+public async handle(action: CancelOrderAction): Promise<string>
 {
-    const event = await this.repository.findById(id);
+    const order = await this.orders.findOrFail(action.orderId);
 
-    if (event === null)
-    {
-        throw new NotFoundException(`Event ${id} not found.`);
-    }
+    order.cancel();
+    this.orders.stage(order);
+    await this.commit();
 
-    return event;
+    return order.getId();
 }
 ```
+
+- **A repository's `findOrFail()` throws `EntityNotFoundError`** when no row has the key, which the default handler answers with a 404; a commit whose save meets a row deleted since the load — or, on a table with the `versionColumn` option, saved by someone else — throws `StaleEntityError`, answered with a 409 ([Exception handling — Database errors](./exception-handling.md#database-errors--404-and-409)).
+- **A business failure is an `AppException` or a `DomainException`** of the module's own, mapped to a status at the interface boundary ([Domain and Application Exceptions](./domain-exceptions.md)).
 
 ---
 
@@ -355,8 +344,8 @@ public async getEvent(id: string): Promise<CalendarEvent>
 When an exception escapes to the HTTP kernel:
 
 1. `context.response` is **reset** — any partial state written before the throw is discarded.
-2. The exception is **reported** (logged at ERROR level) if the status code is 5xx. 4xx exceptions are not logged — they are client errors, not framework bugs.
-3. The exception is **rendered** — converted to a JSON response with the appropriate status code, `code`, and `message`.
+2. The exception is **reported** (logged at ERROR level) if it is answered with a 5xx — a 5xx `HttpException`, or any error the default handler has no status for, which it answers with a 500. 4xx exceptions are not logged — they are client errors, not framework bugs — and neither are the channel-agnostic errors the default handler answers with a 4xx: `ValidationException`, `InvalidHttpDateError`, `RecordNotFoundError` and `StaleEntityError`.
+3. The exception is **rendered** — converted to an error response with the appropriate status code, `code`, and `message`: JSON for an API client, an HTML error page for a browser.
 4. CORS headers are **reapplied** if CORS is configured — so CORS headers are never missing on error responses.
 
 See [Exception Handling](./exception-handling.md) for how to customise rendering for a specific controller.
@@ -365,7 +354,7 @@ See [Exception Handling](./exception-handling.md) for how to customise rendering
 
 ## Response envelope
 
-All exception responses share the same JSON envelope:
+Every JSON error response the framework's default handler renders shares the same envelope:
 
 ```json
 { "code": "string", "message": "string" }
@@ -409,3 +398,5 @@ import { ValidationException } from "voltis/validation";
 - [Exception Handling](./exception-handling.md) — per-controller handler, the full exception flow, and customising error rendering.
 - [Controllers](./controllers.md) — controller actions, helper methods, and the response contract.
 - [Middleware](./middleware.md) — throwing from middleware.
+- [Domain and Application Exceptions](./domain-exceptions.md) — the errors the layers beneath the controller throw, and mapping them to a status.
+- [Exception Handling — Database errors](./exception-handling.md#database-errors--404-and-409) — the default 404 and 409 for the database module's errors, and taking them over.

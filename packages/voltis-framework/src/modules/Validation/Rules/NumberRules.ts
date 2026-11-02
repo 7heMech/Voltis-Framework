@@ -324,15 +324,31 @@ export class LessThanOrEqualRule implements ValidationRule<number>
     }
 }
 
+/**
+ * Two checks with two messages: a value that is no integer at all — a
+ * fraction or an infinity — gets the plain message, and an integer
+ * past the safe range one naming the range, since telling a client
+ * that 1e21 is not an integer would be false.
+ */
 export class IntegerRule implements ValidationRule<number>
 {
     public readonly name: string = "integer";
+
+    public placeholders(): Record<string, unknown>
+    {
+        return { min: Number.MIN_SAFE_INTEGER, max: Number.MAX_SAFE_INTEGER };
+    }
 
     public validate(value: number): RuleResult
     {
         if (!Number.isInteger(value))
         {
             return "Must be an integer.";
+        }
+
+        if (!Number.isSafeInteger(value))
+        {
+            return "Must be an integer between :min and :max.";
         }
 
         return true;

@@ -1,13 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 
@@ -26,7 +22,7 @@ import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/D
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "session_hygiene" });
 
 /** One framework connection with a max-1 pool, so reuse is guaranteed to hit the same physical session. */
 async function withSingleSessionConnection<ReturnType>(
@@ -35,39 +31,15 @@ async function withSingleSessionConnection<ReturnType>(
     configOverrides: Partial<DatabaseConnectionConfig> = {}
 ): Promise<ReturnType>
 {
-    const container = createTestServiceContainer();
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(
+    return withLiveManager(
+        harness,
         {
-            default: "primary",
-            bootCheck: "off",
-            connections: {
-                primary: harness.connectionConfigEntry({
-                    applicationName,
-                    ...configOverrides,
-                    pool: { max: 1, ...(configOverrides.pool ?? {}) },
-                }),
-            },
+            applicationName: applicationName,
+            withEncryption: false,
+            connectionOverrides: { ...configOverrides, pool: { max: 1, ...(configOverrides.pool ?? {}) } },
         },
-        container,
-        "voltis-live-tests",
-        new PostgresDriver(),
-        makePaginationSettings()
+        (connection) => work(connection)
     );
-
-    try
-    {
-        return await work(manager.connection());
-    }
-    finally
-    {
-        await manager.shutdown();
-    }
 }
 
 beforeAll(async () => {

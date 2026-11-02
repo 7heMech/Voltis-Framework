@@ -16,6 +16,7 @@ This page is the map of the module. Read it for the shape of the layer, then fol
 - The parsed body is normalised before your handler by kernel-declared input transforms — `TrimStrings` and `ConvertEmptyStringsToNull` ship enabled and removable, and you can add your own. See [Input transforms](./input-transforms.md).
 - Bracket-notation keys (`user[name]`, `tags[]`) in form bodies and query strings are expanded into nested objects / arrays, bounded by two configurable DoS limits. See [Input expansion](./input-expansion.md).
 - The response is built fluently: `response.json(...)`, `.html(...)`, `.text(...)`, `.xml(...)`, `.redirect(...)`, `.empty()`, with chainable status and header mutators. See [Response](./response.md).
+- Shape API output with a **resource** — `PostResource.make(post)`, `.collection(posts)`, `.page(page)` — a class whose synchronous `toJson()` builds the response's shape from the fields it names, so a row's other columns and an entity's private state stay out of it. See [Resources](./resources.md).
 - Serve multiple representations from one endpoint with `context.respondTo({ json, html, xml })` — it runs the branch matching the client's `Accept` header and raises an automatic `406` when none fit. See [Content Negotiation](./content-negotiation.md).
 - First-class HTTP caching: `ETag` validators, conditional `304 Not Modified` short-circuiting, and a `CacheControl` directive builder. See [Caching and conditional requests](./caching.md).
 - Secure-by-default cookies: encrypted and authenticated by default (with signed and plain modes), read with `request.cookie(...)` and set with `response.cookie(...)`. See [Cookies](./cookies.md).
@@ -72,6 +73,7 @@ The `Context` is the single object the pipeline passes around. It exposes two ge
 | --- | --- | --- |
 | Read the incoming request | `context.request` | [Request](./request.md) |
 | Build the outgoing response | `context.response` | [Response](./response.md) |
+| Decide what a value looks like in the response | a `Resource` | [Resources](./resources.md) |
 | Serve the right format per client | `context.respondTo({ ... })` | [Content Negotiation](./content-negotiation.md) |
 | Share data forward through the pipeline | `context.set(...)` / `context.get(...)` | [Context](./context.md) |
 
@@ -98,7 +100,8 @@ For the complete walkthrough — including the per-request DI scope and the thre
 - [Context](./context.md) — the per-request object threading the request, response, and a per-request state map through the pipeline.
 - [Request](./request.md) — the read side: typed query / body / route-parameter accessors, body parsers, method predicates, and content-negotiation reads.
 - [Immutable request input](./immutable-input.md) — the stance: request input is a read-only, frozen record; the sanctioned ways to normalise it (input transforms) and to carry computed data (the `context` state map), and how it differs from Express / Laravel.
-- [Response](./response.md) — the build side: JSON / HTML / text / XML helpers, status, headers, redirects, and empty responses.
+- [Response](./response.md) — the build side: JSON / HTML / text / XML helpers, what `json()` refuses, status, headers, redirects, and empty responses.
+- [Resources](./resources.md) — `Resource` from `voltis/http`: why API output goes through one, writing `toJson()`, `make()` / `collection()` / `page()`, nesting, typing a resource to a load so a forgotten one fails to compile, the resource errors, and `create:resource`.
 - [Response streaming](./streaming.md) — `response.stream()`: sending the body while it is produced, backpressure, the `request.signal` client-disconnect signal, and mid-stream failure semantics.
 - [Server-sent events](./server-sent-events.md) — `response.eventStream()`: live event push to `EventSource` clients, event ids and `Last-Event-ID` reconnection, heartbeats, and proxy-safe defaults.
 - [Request body streaming](./request-body-streaming.md) — `request.bodyStream()`: chunk-by-chunk reading of the incoming body, the one-shot consumption contract, and per-chunk size-cap enforcement.
@@ -134,7 +137,7 @@ For the complete walkthrough — including the per-request DI scope and the thre
 
 ---
 
-## See also
+## Related
 
 - [Routing](../routing.md) — how URLs map to handlers before a request reaches the HTTP layer, and the route-handler return contract.
 - [Middleware](../middleware.md) — the pipeline the `Context` flows through, and the response-return contract that relies on the shared `context.response`.

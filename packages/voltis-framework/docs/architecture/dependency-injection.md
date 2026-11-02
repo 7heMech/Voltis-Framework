@@ -21,11 +21,11 @@ If you've used a JS DI container before, this is closer to Spring or .NET DI tha
 | How a class declares its dependencies | TypeScript constructor parameter types, read by AST scan | `@inject(Token)` decorator + `reflect-metadata` runtime polyfill |
 | When the dependency graph is built | Boot time (or pre-compiled at `voltis build`) | Lazily at first resolution, via `Reflect.getMetadata` |
 | What primary key the registries use | Constructor reference identity (for classes) + string (for interface tokens) | Decorator-injected token strings / symbols |
-| When binding errors surface | At boot — before any request is served | At first resolution — typically mid-request |
+| When binding errors surface | At boot, for every class reached from a class binding — before any request is served | At first resolution — typically mid-request |
 | Runtime dependencies for DI itself | None — TypeScript compiler is dev-time only | `reflect-metadata` polyfill in production |
 | Source-tree shape | Load-bearing in dev (the scanner reads source files) | Irrelevant — decorators carry the metadata |
 
-The trade-off Voltis makes: pay a one-time AST-scan cost at boot, in exchange for zero per-class boilerplate, zero runtime DI dependencies, full TypeScript types preserved in registrations, and an "everything fails at boot, never at request time" guarantee.
+The trade-off Voltis makes: pay a one-time AST-scan cost at boot, in exchange for zero per-class boilerplate, zero runtime DI dependencies, full TypeScript types preserved in registrations, and a boot-time check of the dependency graph below every class binding, so a binding whose own dependencies are broken fails the boot rather than a request (which classes the check does not reach is under [Why this design](#why-this-design)).
 
 ---
 
@@ -121,13 +121,17 @@ The constructor reference is still a Map key. The container holds the factory cl
 
 ### 3. `BindingRegistry` — userland `container.bind(...)` calls
 
-Used by userland modules to bind an abstract interface to a concrete implementation:
+Used by userland modules to bind a contract — an interface in the module's `Application/Contracts/` — to the concrete class that implements it. The binding lives in the module's service provider, its composition root:
 
 ```ts
-container.bind(CalendarEventRepositoryInterface, CalendarEventRepository);
+// Illustrative — the example app's CalendarServiceProvider.register()
+public register(container: ServiceContainer): void
+{
+    container.bind('CalendarEventRepositoryInterface', CalendarEventRepository);
+}
 ```
 
-`CalendarEventRepositoryInterface` is the token. On resolution, the binding's `implementation` field (`CalendarEventRepository`, the concrete class) is fed to the dependency map for instantiation.
+The contract's name, `'CalendarEventRepositoryInterface'`, is the token: TypeScript erases interfaces, so the binding names the contract as a string, and a constructor parameter typed to the contract resolves through it — the resolver looks the parameter's declared type name up among the string tokens. On resolution, the binding's `implementation` field (`CalendarEventRepository`, the concrete class) is fed to the dependency map for instantiation. A class token — `container.bind(AbstractBase, ConcreteImpl)` — lands in the same registry, keyed by the constructor reference. See [Service Providers](../core-concepts/service-providers.md) for where the bindings go.
 
 ### 4. Dependency-map fallback — AST-driven recursive instantiation
 
@@ -158,8 +162,8 @@ Each property of the Voltis container is a deliberate response to a known footgu
 
 - **No decorators on every class** — userland code stays clean. A `CalendarEventRepository` looks like a normal class, not a metadata-encrusted one. New contributors don't need to know about decorators or `reflect-metadata` to add a class.
 - **No `reflect-metadata` runtime dependency** — one less polyfill in the bundle, no global pollution of the `Reflect` namespace, no "did you forget to import `reflect-metadata` first?" gotcha.
-- **Boot-time graph validation** — every missing binding, every circular dependency, every unresolved primitive parameter, and every singleton whose class dependencies reach a request-scoped registration is found by `StructuralGraphValidator` before the server accepts a request. You don't ship a build that crashes on first traffic.
-- **Full TypeScript types preserved** — `bind(Router, MyRouter)` uses real class references on both sides. No string aliases to drift, no type erasure between the type annotation and the runtime registration.
+- **Boot-time graph validation** — `StructuralGraphValidator` walks the constructor dependencies of every class bound with a class binding (`bind`, `transient`, `singleton`, `requestScoped`; factory bindings are not walked), and finds every missing binding, every circular dependency, every unresolved primitive parameter, and every singleton whose class dependencies reach a request-scoped registration below them before the server accepts a request. Its walk starts from the bindings: a class the container first meets when a request or a command resolves it — a controller, a command, a global middleware, an input transform — is not a starting point, so a dependency missing below one of those, and below no binding, surfaces when it is first resolved.
+- **Full TypeScript types preserved** — `bind(AbstractBase, ConcreteImpl)` uses real class references on both sides, with no type erasure between the type annotation and the runtime registration. A contract is the binding that needs a string key, because TypeScript erases interfaces: the token is the interface's own name, the same name the constructor parameter's type annotation carries, so a renamed interface needs its binding renamed with it.
 - **Production-build correctness** — the AST scan happens in dev; in prod the map is pre-compiled into a static registry. The bundled binary contains no TypeScript compiler.
 
 ---
@@ -172,7 +176,7 @@ These are the assumption-revisions that catch out anyone reaching for another co
 
 The signature is `abstract new (...args: any[]) => T` because:
 - It's used as a Map key in three registries — `Map.get` needs reference equality, not instantiability.
-- It must accept abstract classes (`Clock`, `Repository`) because `container.bind(AbstractBase, ConcreteImpl)` is the canonical pattern.
+- It must accept abstract classes (`Clock`, for one) because `container.bind(AbstractBase, ConcreteImpl)` binds an abstract class to its implementation.
 - It must accept classes with typed constructors (`EncryptionManager(config, drivers, keyManager)`) — `unknown[]` in contravariant position rejects every typed-parameter class.
 
 Constructor-argument types come from the AST extractor (`ConstructorParameterExtractor` → `ParameterMetadata`), not from this type. Changing `ServiceConstructor` does **not** change what arguments the container passes when it instantiates a class.
@@ -184,7 +188,7 @@ Framework instance / factory registries use **constructor reference identity** a
 But minifiers can mangle `constructor.name`, so any code that read `.name` for lookups would be broken in production. That's why:
 - `container.registerFrameworkSingleton(Constructor, instance, **typeName**)` requires an explicit `typeName` string.
 - Classes that need runtime discovery must be statically exported (`export class Foo`) so the AST scanner can see them.
-- `displayName` static properties exist on minification-sensitive classes (exception handlers, exception classes).
+- `displayName` static properties exist on minification-sensitive classes (exception handlers and exception classes among them), read through `readConstructorName()` by the diagnostics that name a userland class — the exception pipeline, controllers, middleware, resources and the ORM among them. A few container messages (a duplicate binding, an ambiguous class name) read `.name` directly, so a `--minify` build names the minified class there.
 
 See [production builds](../deployment/production-builds.md) for the full set of rules.
 
@@ -192,7 +196,7 @@ See [production builds](../deployment/production-builds.md) for the full set of 
 
 If you want to change how a constructor parameter is resolved, the change goes in `MapCompilation/ConstructorParameterExtractor.ts` or `TypeReferenceNormaliser.ts` — **not** in `ServiceConstructor` or `ServiceToken`. Those type-system contracts only govern call-site type-checking; they have zero effect on runtime resolution.
 
-### 4. Errors surface at boot, not at first request
+### 4. A broken binding below a class binding fails the boot, not a request
 
 If you add a new framework service and the boot crashes with `StructuralGraphValidator` complaining about a missing binding, the fix is upstream of the resolver — usually a missing `register*Factory` call in a `FrameworkModule.register()` body. Resist the urge to "make it lazy" by deferring resolution; the boot-time guarantee is load-bearing.
 
@@ -214,9 +218,9 @@ The resolver passes each registration's real lifetime to `descendInto` before an
 ## Consequences for userland (things app developers should know)
 
 - **Constructor type annotations are load-bearing.** `constructor(private readonly events: EventRepository)` is the binding declaration. Renaming `EventRepository` in the parameter type, or removing it, changes what the container resolves — there is no separate registration list to keep in sync.
-- **Interface-only `.ts` files behave specially.** A file containing only `export interface FooInterface { … }` produces no AST class node; the scanner can't see it as a registerable thing. Bind it via `container.bind('FooInterface', ConcreteFoo)` (string token) and consume it via the interface's class-style alias pattern documented in [Service Container](../core-concepts/service-container.md).
+- **Interface-only `.ts` files behave specially.** A file containing only `export interface FooInterface { … }` produces no AST class node; the scanner can't see it as a registerable thing. Bind it via `container.bind('FooInterface', ConcreteFoo)` (string token), in the module's service provider, and consume it by typing a constructor parameter as `FooInterface`: the resolver finds the binding by that declared type name. See [Service Container](../core-concepts/service-container.md).
 - **Primitive parameters need factories.** A constructor parameter typed as `number` or `string` cannot be auto-resolved (it has no class identity). Use `container.bindFactory(...)` so userland controls how the primitive is sourced.
-- **`bind(AbstractClass, ConcreteSubclass)` works because both are real exported class references.** Both halves of the binding survive `import` round-trips at the constructor-identity level. String aliases are an escape hatch, not the default.
+- **`bind(AbstractClass, ConcreteSubclass)` works because both are real exported class references.** Both halves of the binding survive `import` round-trips at the constructor-identity level. A contract is bound by its interface's name instead, because an interface has no runtime reference — that string token is the sanctioned way to bind one. Any other string alias is an escape hatch, not the default.
 - **Type annotations are also what minification-safety rules protect.** When CLAUDE.md says "never rely on `Function.prototype.name`", it's protecting the very identity contract this whole system depends on.
 
 ---
@@ -239,6 +243,7 @@ If a change touches DI registration, module discovery, exception dispatch, contr
 
 - [Service Container (how to USE it)](../core-concepts/service-container.md) — the task-oriented reference for app developers.
 - [Service Providers](../core-concepts/service-providers.md) — composition-root wiring for userland modules.
+- [Module structure](./module-structure.md) — where a module's contracts live, and the service provider that binds them.
 - [Modules](../core-concepts/modules.md) — the lifecycle hooks (`register()` / `boot()`) where DI registration lives.
 - [Production builds](../deployment/production-builds.md) — minification safety rules, the compiled class registry, and the dev-vs-prod resolver split.
 - [Framework modules](./framework-modules.md) — how framework-owned services register into the four resolution paths.

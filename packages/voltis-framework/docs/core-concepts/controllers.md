@@ -27,7 +27,7 @@ export class UserControllerDefinition extends Controller
 export const UserController = bindController(UserControllerDefinition);
 ```
 
-Three things are required:
+These are required:
 
 1. Extend `Controller`.
 2. **`export` the definition class.** The class registry produced by `voltis build` discovers controllers by following static export paths, so the definition class needs an export form the bundler can see — `export class …` is the simplest. (See [Why must the definition class be exported?](#why-must-the-definition-class-be-exported) below.)
@@ -86,14 +86,17 @@ export const CalendarController = bindController(CalendarControllerDefinition);
 
 `GetEventsHandler` — and its own dependencies — are resolved automatically by the container. You only need to bind interfaces to concrete implementations. Concrete classes with no ambiguity are resolved without any explicit binding.
 
-If the handler depends on an interface (e.g. `CalendarEventRepositoryInterface`), bind it in your module's `register()` method:
+If the handler depends on a contract (e.g. `CalendarEventRepositoryInterface`), the module's [service provider](./service-providers.md) binds it to the class that implements it:
 
 ```typescript
+// Illustrative — CalendarServiceProvider's register(), in modules/Calendar/Infrastructure/Providers/CalendarServiceProvider.ts
 public register(container: ServiceContainer): void
 {
-    container.bind("CalendarEventRepositoryInterface", InMemoryCalendarEventRepository);
+    container.bind("CalendarEventRepositoryInterface", CalendarEventRepository);
 }
 ```
+
+Where contracts live and where they are bound is set out on [Module structure](../architecture/module-structure.md).
 
 ---
 
@@ -184,11 +187,14 @@ Why this is enforced so strictly:
 If you need to build a response from external data (wrapping an upstream `fetch` result, serving a cached payload), copy the data onto `context.response` rather than constructing a new instance:
 
 ```typescript
+// Illustrative — a controller action that forwards an upstream response
+import { HttpStatus, type Context, type HttpResponse } from "voltis/http";
+
 public async proxy(context: Context): Promise<HttpResponse>
 {
     const upstream = await fetch("https://example.com/data");
     return context.response
-        .setStatus(upstream.status)
+        .setStatus(upstream.status as HttpStatus)
         .setBody(await upstream.text())
         .setContentType(upstream.headers.get("content-type") ?? "application/octet-stream");
 }
@@ -205,7 +211,7 @@ public async proxy(context: Context): Promise<HttpResponse>
 Action parameters follow the same DI rules as constructor parameters, with one addition: the framework itself provides the `Context` object.
 
 - **A parameter typed `Context`** is auto-injected by the framework with the current request's context. Injection is **by type, not position** — if you name the parameter `ctx` or `request`, it still works as long as the declared type is `Context`.
-- **A parameter typed as any other DI-resolvable class or interface** is resolved from the container the same way constructor dependencies are (concrete classes auto-resolve, interfaces need a binding in a module's `register()`).
+- **A parameter typed as any other DI-resolvable class or interface** is resolved from the container the same way constructor dependencies are (concrete classes auto-resolve, interfaces need a binding, which a module's [service provider](./service-providers.md) makes).
 - **Primitive parameters** (`string`, `number`, `boolean`, etc.) are **not** supported on action methods and will throw at resolve time. Read primitive values from the request instead:
 
 ```typescript
@@ -256,13 +262,46 @@ return context.response.redirect("/login");              // 302 redirect
 
 ---
 
+## Writing Data — the Commit Methods
+
+`Controller` carries the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — as do `Service`, `Handler`, `Middleware` and `Command`. They reach the request's [unit of work](../database/orm/unit-of-work.md), so an action that changes rows through a [table repository](../database/orm/table-repositories.md) stages them and writes them with `this.commit()`:
+
+```typescript
+// Illustrative — PostController's store action, over the PostRepository from Table repositories
+public async store(context: Context): Promise<HttpResponse>
+{
+    const input = await context.request.validate(StorePostRequest);
+
+    const post = this.posts.make({
+        authorId: input.authorId,
+        title: input.title,
+        slug: input.slug,
+        body: input.body,
+    });
+
+    this.posts.stage(post);   // no SQL yet
+    await this.commit();      // one INSERT
+
+    return context.response.json({ data: { id: this.posts.persisted(post).id } }, HttpStatus.CREATED);
+}
+```
+
+- **`this.commit()` writes everything staged in the request's unit of work**, whoever staged it: the action itself, or a service or handler it called. A command called in-process keeps a unit of work of its own, so what it stages is not in the action's. Nothing staged is written until a commit runs. When a request ends without failing and writes are still staged, nothing staged is written, and the request-end report logs a warning with the count of staged writes per table. A request that failed reports nothing: a throw that leaves the action or reaches the kernel, even one an exception handler rendered, a disconnect or a shutdown leaves its staged writes abandoned on purpose. A middleware's own throw that an outer middleware catches and answers does not fail the request ([Request lifecycle — How a scope ends](../architecture/request-lifecycle.md#how-a-scope-ends--scopeoutcome)).
+- **When the action hands the work to a handler,** as the Orders module's `OrderController` below does, the handler stages and commits, and the action only shapes the response.
+- **The commit methods are `protected`.** Only the controller and its subclasses call them. The type `bindController()` returns offers only public methods that return a response, so a route that names a commit method does not compile.
+- **An action cannot take one of the base's names.** `Controller` declares the [helper methods](./exceptions.md#controller-helper-methods) (`abort()`, `notFound()`, `badRequest()` …) and the commit methods (`commit()`, `clear()` …), so an action named after one of them does not compile: its signature does not match the base's (TS2416), and under `noImplicitOverride`, which a new app's `tsconfig.json` sets, it also lacks `override` (TS4114).
+
+What each method does, inside a request and outside one, is on [The application layer](./application-layer.md); the commit itself is taught on [The unit of work](../database/orm/unit-of-work.md).
+
+---
+
 ## Registering Controller Routes
 
 Register controller actions inside your module's `boot()` hook or inside a route registration function called from `boot()`:
 
 ```typescript
-// CalendarModule.ts
-public async boot(container: ServiceContainer): Promise<void>
+// Illustrative — CalendarModule's boot(), in modules/Calendar/CalendarModule.ts
+public override async boot(container: ServiceContainer): Promise<void>
 {
     const router = await container.resolve(Router);
     registerCalendarRoutes(router);
@@ -368,7 +407,7 @@ Controllers are resolved from the container on every request. Their default life
 
 - If not explicitly bound → resolved as **transient** (a new instance per request handling).
 - If bound as `singleton` → one instance is shared across all requests (avoid stateful fields).
-- If bound as `requestScoped` → one instance per request, disposed after the request completes.
+- If bound as `requestScoped` → one instance per request, released when the request's scope ends.
 
 For most controllers, the default (transient) behaviour is correct.
 
@@ -376,45 +415,45 @@ For most controllers, the default (transient) behaviour is correct.
 
 ## Error Handling
 
-If an action throws, the framework catches it and converts it into an appropriate JSON response. Typed exception classes — `NotFoundException`, `ForbiddenException`, and others from `voltis/http`, plus `ValidationException` from `voltis/validation` — are rendered with the matching HTTP status and a machine-readable `code`:
+If an action throws, the framework catches it and renders an error response — JSON for an API client, an HTML error page for a browser. Typed exception classes — `NotFoundException`, `ForbiddenException`, and others from `voltis/http`, plus `ValidationException` from `voltis/validation` — are rendered with the matching HTTP status and a machine-readable `code`. An error no handler maps answers with a `500`.
+
+A missing row needs no exception of your own. A repository's `findOrFail()` throws [`EntityNotFoundError`](../database/errors.md#entitynotfounderror) when no row matches (by default: a per-call `notFound`, or the repository's own `notFoundError()`, can throw an error of yours instead — see [Not found](../database/orm/table-repositories.md#not-found)), and unless a handler of yours maps it first, the default handler answers it with a `404` and a generic body — the error's message, which names the table and the statement, never reaches the client:
 
 ```typescript
+// Illustrative — PostController's show action, over the PostRepository from Table repositories
 public async show(context: Context): Promise<HttpResponse>
 {
-    const event = await this.service.findEvent(context.request.params.id);
-    return context.response.json(event);
-}
+    const id = await context.request.paramAs('id', v.number().integer().positive());
+    const post = await this.posts.with(this.posts.relations.author).findOrFail(id);   // 404 when no row matches
 
-// Inside CalendarService:
-public async findEvent(id: string): Promise<CalendarEvent>
-{
-    const event = await this.repository.findById(id);
-
-    if (event === null)
-    {
-        throw new NotFoundException(`Event ${id} not found.`);
-    }
-
-    return event;
+    return context.response.json({ data: PostResource.make(post) });
 }
 ```
+
+The row goes out through a [resource](./http/resources.md), which names the fields a response sends, rather than straight to `json()`. A service or handler that needs a missing row reported the same way calls `findOrFail()` too: application and domain code never throws an HTTP exception ([Domain and Application Exceptions](./domain-exceptions.md)).
 
 The controller also exposes shorthand helpers for the most common cases:
 
 ```typescript
+// Illustrative — PostController's destroy action; an earlier middleware stored canDeletePosts on the context
 public async destroy(context: Context): Promise<HttpResponse>
 {
-    if (!context.user.can("delete:events"))
+    if (context.get<boolean>('canDeletePosts') !== true)
     {
-        this.forbidden("Insufficient permissions.");
+        this.forbidden('Insufficient permissions.');
     }
 
-    await this.service.delete(context.request.params.id);
+    const id = await context.request.paramAs('id', v.number().integer().positive());
+    const post = await this.posts.findOrFail(id);
+
+    this.posts.remove(post);
+    await this.commit();
+
     return context.response.empty();
 }
 ```
 
-See [Exceptions](./exceptions.md) for the full list of exception classes and helper methods, and [Exception Handling](./exception-handling.md) for how to attach a per-controller handler.
+See [Exceptions](./exceptions.md) for the full list of exception classes and helper methods, and [Exception Handling](./exception-handling.md) for how to attach a per-controller handler, and for the default answers to the ORM's not-found and stale-save errors.
 
 ---
 
@@ -442,18 +481,24 @@ import type { Context } from "voltis/http";
 
 ## Full Example
 
+A controller over the Orders module's application layer: it validates the input, hands it to a handler, and shapes the response. The handlers own the work — `PlaceOrderHandler` stages the order and commits it ([The application layer](./application-layer.md)), and `GetCustomerOrdersHandler` answers from a read model:
+
 ```typescript
 // modules/Orders/Interface/Controllers/OrderController.ts
+import { Context, Controller, HttpResponse, HttpStatus, bindController } from 'voltis/http';
+import { v } from 'voltis/validation';
 
-import { Context, Controller, HttpResponse, bindController } from "voltis/http";
-import { GetOrdersHandler } from "@modules/Orders/Application/Queries/GetOrders/GetOrdersHandler";
-import { CreateOrderHandler } from "@modules/Orders/Application/Commands/CreateOrder/CreateOrderHandler";
+import { PlaceOrderAction } from '@modules/Orders/Application/Actions/PlaceOrder/PlaceOrderAction';
+import { PlaceOrderHandler } from '@modules/Orders/Application/Actions/PlaceOrder/PlaceOrderHandler';
+import { GetCustomerOrdersHandler } from '@modules/Orders/Application/Queries/GetCustomerOrders/GetCustomerOrdersHandler';
+import { GetCustomerOrdersQuery } from '@modules/Orders/Application/Queries/GetCustomerOrders/GetCustomerOrdersQuery';
+import { PlaceOrderRequest } from '@modules/Orders/Interface/Requests/PlaceOrderRequest';
 
 export class OrderControllerDefinition extends Controller
 {
     public constructor(
-        private readonly getOrdersHandler: GetOrdersHandler,
-        private readonly createOrderHandler: CreateOrderHandler
+        private readonly placeOrder: PlaceOrderHandler,
+        private readonly getCustomerOrders: GetCustomerOrdersHandler,
     )
     {
         super();
@@ -461,22 +506,18 @@ export class OrderControllerDefinition extends Controller
 
     public async index(context: Context): Promise<HttpResponse>
     {
-        const orders = await this.getOrdersHandler.handle({});
-        return context.response.json({ data: orders });
-    }
+        const customerId = await context.request.paramAs('customerId', v.number().integer().positive());
+        const orders = await this.getCustomerOrders.handle(new GetCustomerOrdersQuery(customerId));
 
-    public async show(context: Context): Promise<HttpResponse>
-    {
-        const id = context.request.params.id;
-        // ... resolve and return a single order
-        return context.response.json({ id });
+        return context.response.json({ data: orders });
     }
 
     public async store(context: Context): Promise<HttpResponse>
     {
-        const body = await context.request.json();
-        await this.createOrderHandler.handle({ ...body });
-        return context.response.json({ created: true }, 201);
+        const input = await context.request.validate(PlaceOrderRequest);
+        const orderId = await this.placeOrder.handle(new PlaceOrderAction(input.customerId, input.lines));
+
+        return context.response.json({ data: { id: orderId } }, HttpStatus.CREATED);
     }
 }
 
@@ -493,3 +534,7 @@ export const OrderController = bindController(OrderControllerDefinition);
 - [Middleware](./middleware.md) — applying middleware to controller routes.
 - [Exceptions](./exceptions.md) — throwable HTTP exception classes and controller helper methods.
 - [Exception Handling](./exception-handling.md) — per-controller handlers and the full exception flow.
+- [The application layer](./application-layer.md) — the commit methods a controller shares with services, handlers, middleware and commands.
+- [Table repositories](../database/orm/table-repositories.md) — the repository a tier-1 controller reads and stages rows through.
+- [Resources](./http/resources.md) — shaping a row or an entity into a response.
+- [Service Providers](./service-providers.md) — where a module binds the contracts its handlers depend on.

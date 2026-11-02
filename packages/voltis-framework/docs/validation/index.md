@@ -55,18 +55,26 @@ In a controller:
 
 ```typescript
 // modules/User/Interface/Controllers/UserController.ts
+// Illustrative — CreateUserAction and its CreateUserHandler are your own
 import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
+import { CreateUserAction } from '@modules/User/Application/Actions/CreateUser/CreateUserAction';
+import { CreateUserHandler } from '@modules/User/Application/Actions/CreateUser/CreateUserHandler';
 import { CreateUserRequest } from '@modules/User/Interface/Requests/CreateUserRequest';
 
 export class UserControllerDefinition extends Controller
 {
+    public constructor(private readonly createUser: CreateUserHandler)
+    {
+        super();
+    }
+
     public async store(context: Context): Promise<HttpResponse>
     {
         // `data` is typed as { email, password, passwordConfirm, role, tags? }
         // automatically — no casts, no schemas duplicated in TypeScript.
         const data = await context.request.validate(CreateUserRequest);
 
-        await this.userService.create(data);
+        await this.createUser.handle(new CreateUserAction(data));
 
         return context.response.json({ created: true });
     }
@@ -75,15 +83,15 @@ export class UserControllerDefinition extends Controller
 export const UserController = bindController(UserControllerDefinition);
 ```
 
-Response on a valid payload — `data` flows straight to your service.
+Response on a valid payload — `data` flows straight to your handler.
 
-Response on an invalid payload (422 Unprocessable Entity):
+Response on an invalid payload (422 Unprocessable Entity), for a request that wants JSON; any other request gets an HTML error page listing the same fields and messages ([Negotiated rendering](../core-concepts/exception-handling.md#negotiated-rendering-json-vs-html)):
 
 ```json
 {
     "code": "validation_failed",
-    "message": "The given data was invalid.",
-    "fields": {
+    "message": "422 The given data was invalid.",
+    "errors": {
         "email":           ["The email field is required."],
         "passwordConfirm": ["Password confirmation does not match."],
         "tags.2":          ["Must be at least 2 characters."]
@@ -131,7 +139,7 @@ import { v } from 'voltis/validation';
 import { ValidationException } from 'voltis/validation';
 ```
 
-It lives in the Validation module — not in `voltis/http` — so non-HTTP code (CLI commands, queued jobs) can throw and catch it without dragging in HTTP semantics. The HTTP layer's `DefaultExceptionHandler` translates it to a 422 response at the boundary; other channels translate it however their transport requires.
+It lives in the Validation module — not in `voltis/http` — so non-HTTP code, such as a CLI command, can throw and catch it without dragging in HTTP semantics. The HTTP layer's `DefaultExceptionHandler` translates it to a 422 response at the boundary, and the console's default handler to its per-field errors and exit code `2` ([Console exception handling](../console/exception-handling.md#the-default-handler)).
 
 ---
 

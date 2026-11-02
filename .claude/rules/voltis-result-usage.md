@@ -18,7 +18,7 @@ Use `Result` when failure is a **normal outcome** the caller should reasonably e
 - Config lookups (`tryGet` — the canonical demo)
 - Parsers (URL, JSON, custom DSLs, anything where invalid input is expected)
 - Validators (where the caller may want to branch rather than throw)
-- Repository finders where "not found" is normal (`findById`, `findByEmail`)
+- A finder of your own whose "not found" carries a typed failure the caller branches on (an account that is missing, or suspended). The framework's repository finders do not return `Result`: `find()` returns the object or `null`, since strict TypeScript already forces the null check and absence carries no payload, and `findOrFail()` throws — the error its `notFound` option returns, if the call passes one, else the repository's overridden `notFoundError()`, else `EntityNotFoundError`, which the default HTTP handler answers with a 404
 - Optional resolutions where the absence of a value is meaningful
 
 ## When to throw
@@ -43,7 +43,7 @@ If failure is uncommon, unrecoverable, or only meaningful at the framework bound
     | Application-layer coordination failure (a command/query/orchestration step couldn't proceed) | extend `AppException` | `UserAlreadyRegisteredException`, `PaymentDeclinedException` |
     | Library / framework / mechanism failure (a parser, validator, lookup, or framework primitive couldn't do its mechanical job) | extend `Error` directly via a module-level base | `ConfigKeyMissingError`, `ValidationException`, `DateTimeError` |
 
-    **The third row is the one most likely to be missed.** Parse failures, missing config keys, invalid input shapes, malformed strings, unknown identifiers — these are not "business errors" and **must not** be forced into `DomainException` / `AppException`. Each framework/library module should expose its own module-level base extending `Error` (e.g. `DateTimeError`, `ValidationException`) and define its specific errors as subclasses of that base.
+    **The third row is the one most likely to be missed.** Parse failures, missing config keys, invalid input shapes, malformed strings, an identifier the mechanism itself does not recognise (a time zone name `InvalidZoneError` refuses) — these are not "business errors" and **must not** be forced into `DomainException` / `AppException`. A record the caller asked for that does not exist (a post, an account) is not a mechanism failure: the lookup worked, so its error is an application outcome and extends `AppException`. Each framework/library module should expose its own module-level base extending `Error` (e.g. `DateTimeError`, `ValidationException`) and define its specific errors as subclasses of that base.
 
     Every error class — regardless of category — needs:
     - `public static readonly displayName = "ClassName"` (minification safety)

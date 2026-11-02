@@ -11,15 +11,23 @@ bun voltis serve        # also the app's `dev` script
 Boots the application, binds the HTTP server, and prints the startup summary:
 
 ```
-╭─ Voltis ────────────────────────────────╮
-│   Local     http://0.0.0.0:8080/        │
-│   Env       development                 │
-│   Version   voltis 0.0.0 · bun 1.4.2    │
-│   Press Ctrl+C to stop                  │
-╰─────────────────────────────────────────╯
+╭─ Voltis ───────────────────────────────────────────────────╮
+│                                                            │
+│   Local      http://0.0.0.0:8080/                          │
+│   Env        development                                   │
+│   Version    voltis 0.0.0 · bun 1.4.2                      │
+│   Database   primary — PostgreSQL 18.6 — connected (3ms)   │
+│                                                            │
+│   Press Ctrl+C to stop                                     │
+│                                                            │
+╰────────────────────────────────────────────────────────────╯
 ```
 
-Serve is the one command that calls `Application.run()` in *your* terminal — every other command boots the app but never binds a socket. Ctrl+C triggers the framework's [graceful shutdown](../system/shutdown.md).
+The `Database` row is always there: the database boot check's verdict for each configured connection, with a row per side for a connection split into read and write sides; one `<name> — bootCheck off` row per connection when `database.bootCheck` is `'off'`; or `not configured` when the app configures none ([The serve startup box](../database/monitoring.md#the-serve-startup-box)).
+
+Serve is the one command that calls `Application.run()` in *your* terminal — every other application-tier command boots the app but never binds a socket, and the [bootless commands](#the-two-dispatch-tiers) never boot it. Ctrl+C triggers the framework's [graceful shutdown](../system/shutdown.md).
+
+`serve` runs outside any request scope: it declares [`runsInRequestScope = false`](./commands.md#commands-that-run-outside-a-request-scope), since its `handle()` never settles and a scope around it would stay open for the whole process. Each HTTP request the server dispatches gets a request scope of its own from the HTTP kernel, with its own unit of work. Code the process runs outside any request — a module's `boot()` hook, or a timer or listener set there — has no unit of work: staging there is refused with [`UnitOfWorkUnavailableError`](../database/errors.md#unitofworkunavailableerror) (`no-scope`). Work of that kind runs through `container.runInScope()`, a request of its own ([Where state lives](../database/orm/where-state-lives.md)).
 
 To run the server as a **background process** instead — spawned detached, managed afterwards with `server:status` / `server:stop` — see [Detached server management](./detached-server.md).
 
@@ -97,7 +105,7 @@ process.exit(await app.runFromCommandLine());
 
 `runFromCommandLine(argv?)` owns the whole sequence — an empty argv dispatches `serve`; boot (with the log policy above); dispatch; the graceful shutdown; the exit code — so its ordering and failure semantics evolve as framework updates rather than as edits to every app's `main.ts`. The failure semantics it guarantees: a boot failure exits `1` (the fatal banner has already printed); a dispatch failure prints its message and *still runs the shutdown* — a failed command drains database pools and flushes the log transports carrying the failure's own log lines; a teardown failure exits non-zero even when the command succeeded. `serve` never settles the returned promise — its signal handlers own teardown and exit, so the `process.exit` only fires for one-shot commands.
 
-For embedders that need to interleave their own work between the stages, the granular calls stay public: `bootForCommand(argv)` (which is `boot()` plus the console log policy — plain HTTP entry points keep calling `boot()`), `handleCommand(argv)`, and `shutdown()`. `runFromCommandLine` is their blessed composition. For invoking commands from *inside* the running app, see [`callCommand`](./commands.md#calling-commands-from-application-code).
+For embedders that need to interleave their own work between the stages, the granular calls stay public: `bootForCommand(argv)` (which is `boot()` plus the console log policy — plain HTTP entry points keep calling `boot()`), `handleCommand(argv)`, and `shutdown()`. `runFromCommandLine` is their blessed composition. For invoking commands from *inside* the running app, see [`callCommand`](./commands.md#calling-commands-from-application-code): a command called that way from inside a request runs as part of it, with a unit of work of its own, unless it declares `runsInRequestScope = false` ([A command called in-process](./commands.md#a-command-called-in-process)).
 
 ---
 
@@ -109,3 +117,4 @@ For embedders that need to interleave their own work between the stages, the gra
 - [Output](./output.md#degradation) — exactly how each UX component behaves without its library.
 - [Application boot](../system/application-boot.md) — what the boot narrative is narrating.
 - [Graceful shutdown](../system/shutdown.md) — what Ctrl+C on `serve` actually does.
+- [Where state lives](../database/orm/where-state-lives.md) — what runs outside a request scope in the serve process, and `container.runInScope()` for work of its own.

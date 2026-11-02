@@ -4,9 +4,10 @@ import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifet
  * The channel whose kernel opened the current request scope. `HTTP`
  * frames wrap one request and `CONSOLE` frames wrap one command
  * invocation — the two kernel-opened values. The other two mark frames
- * opened directly with `RequestScope.run(...)`: `OUT_OF_BAND` for real
- * work outside any kernel (queue jobs, scheduled tasks, warm-up
- * scripts), `TEST` strictly for test code. Keep them apart — consumers
+ * no kernel opened: `OUT_OF_BAND` for real work outside any kernel
+ * (queue jobs, scheduled tasks, warm-up scripts), which
+ * `container.runInScope()` opens, and `TEST` strictly for test code,
+ * opened with `RequestScope.run(...)`. Keep them apart — consumers
  * narrow behaviour on this string, and a production job identifying as
  * a test would misdirect any channel-conditional logic or diagnostic
  * that echoes the channel.
@@ -26,6 +27,18 @@ export type RequestScopeChannel = typeof RequestScopeChannel[keyof typeof Reques
  * for. One frame is created per invocation by the owning kernel and
  * shared by everything that runs inside it.
  *
+ * `parentFrame` is the frame this one was opened in when both belong
+ * to one request: a command called in-process — by an HTTP handler,
+ * another command, or out-of-band work — opens a frame of its own
+ * whose parent is the frame current at the call. Every other frame
+ * starts a request of its own, with `null`: an HTTP request, a command
+ * run from the command line, and out-of-band work. The command keeps
+ * its own store, and with it its own unit of work; what spans the
+ * request is the Database module's sticky routing and its
+ * open-manual-transaction refusal, through
+ * `RequestScope.liveFrameChain()`, and the ownership of the objects
+ * the ORM hands out, which the command shares with its caller.
+ *
  * `channelContext` is typed `object` because the Container module sits
  * below Http and Console in the dependency graph and cannot name their
  * context classes. Consumers narrow by checking `channel` first and
@@ -41,4 +54,5 @@ export type RequestScopeFrame = {
     readonly requestScopedInstanceStore: RequestScopedInstanceStore;
     readonly channel: RequestScopeChannel;
     readonly channelContext: object;
+    readonly parentFrame: RequestScopeFrame | null;
 };

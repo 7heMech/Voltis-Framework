@@ -1,14 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import {
     CapturingTransport,
     ensureTestLoggerBootstrapped,
@@ -16,6 +12,7 @@ import {
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 ensureTestLoggerBootstrapped();
@@ -23,7 +20,7 @@ ensureTestLoggerBootstrapped();
 type SettleHarness = {
     readonly manager: DatabaseManager;
     readonly connection: DatabaseConnection;
-    readonly openedConnections: FakeDriverConnection[];
+    readonly openedConnections: readonly FakeDriverConnection[];
     textsOf(connectionIndex: number): readonly string[];
 };
 
@@ -40,46 +37,19 @@ function buildHarness(options: {
     readonly executeLatencyMs?: number;
 } = {}): SettleHarness
 {
-    const openedConnections: FakeDriverConnection[] = [];
-    const driver = new FakeDriver({
-        ...(options.executeLatencyMs === undefined
-            ? {}
-            : { connectionOptions: { executeLatencyMs: options.executeLatencyMs } }),
-        configureNewConnection: (fakeConnection) =>
-        {
-            fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
-            openedConnections.push(fakeConnection);
-        },
+    const database = FakeDatabase.create({
+        ...(options.executeLatencyMs === undefined ? {} : { connectionOptions: { executeLatencyMs: options.executeLatencyMs } }),
+        ...(options.transactions === undefined ? {} : { databaseConfig: { transactions: options.transactions } }),
+        fallbackApplicationName: "fallback-app",
+        defaultResult: { rows: [{ answer: 1 }], affectedCount: 1 },
     });
 
-    const container = createTestServiceContainer();
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(
-        {
-            default: "primary",
-            bootCheck: "off",
-            ...(options.transactions === undefined ? {} : { transactions: options.transactions }),
-            connections: {
-                primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
-            },
-        },
-        container,
-        "fallback-app",
-        driver,
-        makePaginationSettings()
-    );
-
     return {
-        manager,
-        connection: manager.connection(),
-        openedConnections,
+        manager: database.manager,
+        connection: database.manager.connection(),
+        openedConnections: database.connections,
         textsOf: (connectionIndex: number): readonly string[] =>
-            (openedConnections[connectionIndex]?.executedStatements ?? []).map((statement) => statement.text),
+            (database.connections[connectionIndex]?.executedStatements ?? []).map((statement) => statement.text),
     };
 }
 
@@ -270,6 +240,40 @@ describe("settle safety — a connection never returns to the pool dirty", () =>
             (record) => record.levelName === "WARN" && record.message.includes("outcome is UNKNOWN")
         );
         expect(ambiguityWarnings).toHaveLength(1);
+    });
+
+    test("a connection the driver declared dead BEFORE COMMIT is never sent it — the transaction settles rolled back, afterRollback hooks run, and nothing is reported ambiguous", async () => {
+        // Regression: COMMIT was once sent to the dead socket, and its
+        // failure reported as the unknown-outcome case — no hooks, an
+        // UNKNOWN warning — although a COMMIT that never reached the
+        // server cannot have committed anything.
+        const capturedLogs = captureLogs();
+        const harness = buildHarness({ transactions: { defaultRetries: 3 } });
+        const hookRuns: string[] = [];
+
+        let observedFailure: unknown = null;
+        try
+        {
+            await harness.connection.transaction(async (transaction) =>
+            {
+                transaction.afterCommit(() => { hookRuns.push("afterCommit"); });
+                transaction.afterRollback(() => { hookRuns.push("afterRollback"); });
+                await transaction.insert("insert before the server ends the session");
+                harness.openedConnections[0]?.simulateDeath();
+            });
+        }
+        catch (thrown)
+        {
+            observedFailure = thrown;
+        }
+        await log().flush();
+
+        expect(observedFailure).toBeInstanceOf(ConnectionLostError);
+        expect(harness.textsOf(0)).toEqual(["begin", "insert before the server ends the session"]);
+        expect(hookRuns).toEqual(["afterRollback"]);
+        expect(harness.textsOf(0).filter((text) => text === "begin")).toHaveLength(1);
+        expect(capturedLogs.records().some((record) => record.message.includes("outcome is UNKNOWN"))).toBe(false);
+        expect(harness.connection.stats().write.evictedTotal).toBe(1);
     });
 
     describe("commit honesty on an aborted session", () => {

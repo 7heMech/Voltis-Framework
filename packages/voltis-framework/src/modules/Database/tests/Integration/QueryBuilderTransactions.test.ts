@@ -1,18 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
 import { archive, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
@@ -37,72 +32,38 @@ import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Data
 // channel — a bound logger is a precondition for every case here.
 ensureTestLoggerBootstrapped();
 
-const SPLIT_ENTRY_CONFIG: DatabaseConfigShape = {
-    default: "primary",
-    bootCheck: "off",
-    connections: {
-        primary: {
-            driver: "postgres",
-            host: "primary.internal",
-            database: "app_db",
-            username: "app_user",
-            read: { host: "replica.internal" },
-        },
-    },
-};
-
 /** The stream's own projection, scripted so a pull has rows to hold the slot with. */
 const STREAM_TEXT_FRAGMENT = "\"archive\".\"id\" as \"c0\"";
 
 type TransactionHarness = {
     readonly connection: DatabaseConnection;
-    readonly writeConnections: FakeDriverConnection[];
-    readonly readConnections: FakeDriverConnection[];
+    readonly writeConnections: readonly FakeDriverConnection[];
+    readonly readConnections: readonly FakeDriverConnection[];
     writeTexts(): readonly string[];
 };
 
 function buildHarness(): TransactionHarness
 {
-    const writeConnections: FakeDriverConnection[] = [];
-    const readConnections: FakeDriverConnection[] = [];
-
-    const driver = new FakeDriver({
-        configureNewConnection: (fakeConnection, target) =>
-        {
-            fakeConnection.scriptDefaultResult({ rows: [], affectedCount: 0, columnNames: [] });
-            fakeConnection.scriptResultFor(STREAM_TEXT_FRAGMENT, {
-                rows: [{ c0: 1 }, { c0: 2 }, { c0: 3 }],
-                affectedCount: 3,
-                columnNames: ["c0"],
-            });
-
-            if (target.side === "read")
-            {
-                readConnections.push(fakeConnection);
-            }
-            else
-            {
-                writeConnections.push(fakeConnection);
-            }
-        },
+    const database = FakeDatabase.create({
+        withReadReplica: true,
+        fallbackApplicationName: "fallback-app",
+        defaultResult: { rows: [], affectedCount: 0, columnNames: [] },
     });
 
-    const container = createTestServiceContainer();
-
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(SPLIT_ENTRY_CONFIG, container, "fallback-app", driver, makePaginationSettings());
+    database.prepareEachConnection((fakeConnection) =>
+    {
+        fakeConnection.scriptResultFor(STREAM_TEXT_FRAGMENT, {
+            rows: [{ c0: 1 }, { c0: 2 }, { c0: 3 }],
+            affectedCount: 3,
+            columnNames: ["c0"],
+        });
+    });
 
     return {
-        connection: manager.connection(),
-        writeConnections,
-        readConnections,
-        writeTexts: (): readonly string[] =>
-            writeConnections.flatMap((fakeConnection) => fakeConnection.executedStatements.map((statement) => statement.text)),
+        connection: database.manager.connection(),
+        writeConnections: database.connectionsOn("write"),
+        readConnections: database.connectionsOn("read"),
+        writeTexts: (): readonly string[] => database.statements({ side: "write" }).map((statement) => statement.text),
     };
 }
 

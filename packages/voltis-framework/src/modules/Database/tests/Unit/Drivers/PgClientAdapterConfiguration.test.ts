@@ -6,6 +6,7 @@ import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
 import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
 import { PgClientAdapter } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgClientAdapter";
 import { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
@@ -273,6 +274,31 @@ describe("PgClientAdapter — client configuration", () => {
 
         test("an infinity element inside date[] fails loud through the wiring — arrays refuse what scalars refuse", () => {
             expect(() => wiredTypeParser(1182)("{infinity}")).toThrow(UnrepresentableTemporalValueError);
+        });
+
+        test.each([
+            ["text[] (1009), pg's own array parsing", 1009, "[0:0]={owner}"],
+            ["jsonb[] (3807), after the sanitise wrap", 3807, String.raw`[0:0]={"{\"keep\": 1}"}`],
+            ["date[] (1182), after the temporal wrap", 1182, "[0:0]={2026-08-26}"],
+        ])("%s keeps the text of an array with explicit bounds beside the array the row holds", (_reason, oid, serverText) => {
+            const parsed = wiredTypeParser(oid)(serverText);
+
+            expect(Array.isArray(parsed)).toBe(true);
+            expect(DecodedServerText.serverTextOf(parsed)).toBe(serverText);
+        });
+
+        test.each([
+            ["jsonb (3802), a document a key was stripped from", 3802, '{"scope": "safe", "__proto__": {"role": "admin"}}'],
+            ["jsonb[] (3807), an element a key was stripped from", 3807, String.raw`{"{\"__proto__\": {\"role\": \"admin\"}}"}`],
+            ["jsonb (3802), a number past a double's precision", 3802, '{"n": 12345678901234567890}'],
+            ["jsonb[] (3807), an element's number past a double's precision", 3807, String.raw`{"{\"n\": 12345678901234567890}","{\"n\": 1}"}`],
+        ])("%s keeps the server's text beside the stripped value", (_reason, oid, serverText) => {
+            expect(DecodedServerText.serverTextOf(wiredTypeParser(oid)(serverText))).toBe(serverText);
+        });
+
+        test("an array with the default bounds, and a pinned jsonb array document, keep no text", () => {
+            expect(DecodedServerText.serverTextOf(wiredTypeParser(1009)("{owner}"))).toBe(null);
+            expect(DecodedServerText.serverTextOf(wiredTypeParser(3802)("[1,2]"))).toBe(null);
         });
     });
 

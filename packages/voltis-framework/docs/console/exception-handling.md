@@ -4,15 +4,17 @@ An error thrown from a command routes through the console exception chain — th
 
 ## The chain
 
-Three layers get a chance at every uncaught error, closest first:
+An uncaught error from a running command meets these layers, closest first:
 
 1. **The command's own handler** — declared via `static exceptionHandler` on the command class.
 2. **App-wide mappings** — declared on the userland `ConsoleKernel` in `bootstrap/ConsoleKernel.ts`.
 3. **The framework default** — always runs as the safety floor for anything unclaimed.
 
-The guarantee covers the whole dispatch pipeline, not just your `handle()` method: a failure during command resolution, class loading (a command file with a broken import), argv parsing, or the list/help views still renders cleanly and produces a deterministic exit code. Those pre-command failures go straight to the framework default handler — layers 1 and 2 interpret failures of a *running* command, and no command was running yet.
+The guarantee covers the whole dispatch pipeline, not just your `handle()` method: a failure during command resolution, class loading (a command file with a broken import), argv parsing, or the list/help views still renders cleanly and produces a deterministic exit code. Those pre-command failures go straight to the framework default handler — the command's own handler and the app-wide mappings interpret failures of a *running* command, and no command was running yet.
 
-A handler that itself crashes is contained: the crash is logged at error level and surfaced to stderr, and the default handler still renders the original error. The original is never logged twice — if the crashing handler had already reported it, the floor skips its own report.
+A command that runs with no request scope meets the framework default alone, too: one declaring [`runsInRequestScope = false`](./commands.md#commands-that-run-outside-a-request-scope), whether run from the command line or called in-process, and any command on the [bootless tier](./serve-and-production.md#the-two-dispatch-tiers). Its own handler and the app-wide mappings are resolved through the invocation's request scope, so neither runs there.
+
+A handler that itself crashes is contained: the crash is logged at error level — an app-wide handler's crash is also printed to stderr — and the default handler still renders the original error. The original is never logged twice — if the crashing handler had already reported it, the floor skips its own report.
 
 ## Writing a handler
 
@@ -53,7 +55,7 @@ export class SyncCalendarCommand extends ConsoleCommand
 }
 ```
 
-The per-command handler gets first chance at anything thrown from that command. It is inherited by subclasses via static inheritance — declare it once on a base command and every concrete subclass picks it up.
+The per-command handler gets first chance at anything thrown once the command is built — by its declared validation or its `handle()` — when the command runs in a request scope (the default). A failure constructing the command, a constructor dependency that throws for example, goes to the app-wide mappings and the default handler. It is inherited by subclasses via static inheritance — declare it once on a base command and every concrete subclass picks it up.
 
 ## App-wide mappings
 
@@ -93,13 +95,14 @@ Expected outcomes — bad input, a deliberate `fail()`, a cancelled prompt, a pr
 
 Everything the default handler prints is defanged before it reaches the terminal: control characters (the ANSI/CSI/OSC escape introducers) are stripped from error messages and stack traces, so an exception that embeds untrusted input cannot inject escape sequences. Genuine newlines and tab alignment in multi-line messages are preserved. Handlers you write yourself should do the same with [`io.sanitise()`](./output.md#echoing-untrusted-input) when a message embeds input the command did not author.
 
-One failure renders here **without** consulting your handlers, by design: dispatching a command against a **disposed service container** (typically `Application.callCommand` after `shutdown()` has settled). The invocation fails loud at scope creation — `Cannot open a request scope on a disposed service container`, exit `1` — before any userland handler is considered, because handlers are themselves resolved through the container and none could be constructed against a disposed one. If a handler you expected to run did not, and the message above is in the output, the command was dispatched after the application shut down — fix the call ordering rather than the handler.
+One failure renders here **without** consulting your handlers, by design: dispatching a command against a **disposed service container** (typically `Application.callCommand` after `shutdown()` has settled). A command that runs in a request scope (the default) fails loud at scope creation — `Cannot open a request scope on a disposed service container`, exit `1` — before any userland handler is considered, because handlers are themselves resolved through the container and none could be constructed against a disposed one. If a handler you expected to run did not, and the message above is in the output, the command was dispatched after the application shut down — fix the call ordering rather than the handler.
 
 ---
 
 ## Related
 
 - [Writing commands](./commands.md#exit-codes) — `fail()`, `succeed()`, and the exit-code vocabulary the handlers speak.
+- [Writing commands — commands that run outside a request scope](./commands.md#commands-that-run-outside-a-request-scope) — the commands whose throw meets only the default handler.
 - [Configuration](./configuration.md#the-userland-consolekernel) — where the `exceptionHandlers` field lives alongside the kernel's other declarations.
 - [Exceptions](../core-concepts/exceptions.md) — the channel-agnostic `report()` / `ExceptionReport` contract shared with HTTP handlers.
 - [Prompts](./prompts.md#cancellation-is-one-path) — where `PromptCancelledError` comes from.

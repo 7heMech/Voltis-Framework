@@ -16,9 +16,8 @@ import type { CalendarEventDTO } from '@modules/Calendar/Application/DTOs/Calend
  * in action, and the reason it matters is the resolved GRAPH, not just the
  * handler's own fields: an unregistered concrete resolves transient, so
  * without the registration the facade's boot-bound instance would hold its
- * own `InMemoryCalendarEventRepository` (a mutable in-memory store) while
- * every request built a fresh one — `/calendar` and `/calendar-facade-demo`
- * would read different data.
+ * own read model while every request built a fresh one — `/calendar` and
+ * `/calendar-facade-demo` would read through different objects.
  *
  * A GlobalServiceSlot facade fronts a process-wide singleton — never a
  * request-scoped service. For per-request state, use the request-scoped

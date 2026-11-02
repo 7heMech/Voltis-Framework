@@ -8,6 +8,7 @@ import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
@@ -33,6 +34,12 @@ export type ConsoleCommandInvocationOptions = {
     /** `null` on the bootless tier — handle() then receives `[input, context]`. */
     readonly serviceContainer: ServiceContainer | null;
     readonly requestScopedInstanceStore: RequestScopedInstanceStore | null;
+    /**
+     * The invocation's outcome recorder. A throw the per-command
+     * exception handler renders never reaches the kernel, so the invoker
+     * records it here.
+     */
+    readonly scopeOutcomeRecorder: ScopeOutcomeRecorder;
 };
 
 /**
@@ -242,6 +249,7 @@ export class ConsoleCommandInvoker
 
             if (handlerExitCode !== null)
             {
+                options.scopeOutcomeRecorder.recordFailure("threw");
                 return handlerExitCode;
             }
 

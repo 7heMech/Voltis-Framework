@@ -3,9 +3,10 @@
 `response.stream()` sends the body **while it is being produced** — the client receives the first bytes before the last ones exist. Reach for it when buffering the whole payload first is wasteful or impossible: large exports, relaying an upstream stream (an LLM API, another service), or anything generated incrementally.
 
 ```typescript
+// Illustrative — assumes db() from voltis/database, the Orders module's orders table and a serialiseCsvRow() of your own
 router.get('/export', (context) => {
     return context.response.stream(async (stream) => {
-        for await (const row of orders.eachRow()) {
+        for await (const row of db().from(orders).stream()) {
             await stream.write(serialiseCsvRow(row));
         }
     }, { contentType: 'text/csv' });
@@ -147,7 +148,9 @@ The scope settles **with the stream** — whichever comes first:
 - the producer [fails mid-stream](#when-a-producer-fails-mid-stream), or
 - the server [drains for shutdown](#what-happens-on-server-shutdown).
 
-At that point the request is over: its store is disposed, and a request-scoped read from work that outlives the stream fails loud with `RequestScopeEndedError` — including reads after your own `close()` call, so do scoped work *before* closing. Observing "the client is gone" stays the job of [`stream.signal`](#the-client-disconnect-signal); normal completion just ends the scope quietly. The database module's leak net runs at the same moment: a query-builder [`stream()`](../../database/query-builder/streaming.md) the producer opened and left open is closed then, with a warning, and its connection returned to the pool.
+Each of these ends the request's scope as `completed` or as `failed` with a reason, the outcome its disposal listeners receive ([Request lifecycle — How a scope ends](../../architecture/request-lifecycle.md#how-a-scope-ends--scopeoutcome)). At that point the request is over: its store is disposed, and a request-scoped read from work that outlives the stream fails loud with `RequestScopeEndedError` — including reads after your own `close()` call, so do scoped work *before* closing. Observing "the client is gone" stays the job of [`stream.signal`](#the-client-disconnect-signal); normal completion just ends the scope quietly.
+
+The database module's leak net runs at the same moment: a query-builder [`stream()`](../../database/query-builder/streaming.md) the producer opened and left open is closed then, with a warning, and its connection returned to the pool. The request's unit of work ends then too: a row or an entity the request loaded is usable inside the producer, as in the handler, and refused once the stream has settled ([Where state lives](../../database/orm/where-state-lives.md)), and the warnings the unit of work logs at a request's end are written at that moment when the scope ends as `completed` — the producer finished or called `close()` — and not at all when it ends as `failed`: a producer failure, a client disconnect or a shutdown ([The unit of work](../../database/orm/unit-of-work.md)).
 
 A request whose armed stream never reaches the wire — a `HEAD` request, an error thrown after arming — settles immediately when the handler returns, exactly like a buffered response: the producer never ran, so there is nothing to wait for.
 

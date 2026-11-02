@@ -5,7 +5,7 @@ import type { TableReference } from "@voltis/modules/Database/Schema/TableRefere
  * Which table reference built a column reference. A column knows its
  * table only by alias (`users.email.$table` is `"users"`), while the
  * reference holds what a caller holding just the column may need — the
- * definition with its `connection` setting, the schema and the primary
+ * definition with its `connection` option, the schema and the primary
  * key. The database validation rules take a bare column
  * (`.unique(users.email)`) and look their table up here.
  *

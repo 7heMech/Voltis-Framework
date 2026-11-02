@@ -1,6 +1,6 @@
 export interface CalendarEventDTO
 {
-    id: string;
-    title: string;
-    date: string;
+    readonly id: string;
+    readonly title: string;
+    readonly date: string;
 }

@@ -86,7 +86,7 @@ describe("CommandSourceDiscoverer", () => {
     });
 
     describe("discover — files outside the command roots are invisible", () => {
-        test("ignores module source outside Interface/Commands/, including application-layer Commands directories", async () => {
+        test("ignores module source outside Interface/Commands/, including the application layer's Actions and an older app's Application/Commands", async () => {
             await writeFixtureFile(
                 joinPath(tempBasePath, "modules/Billing/Interface/Commands/SyncInvoicesCommand.ts"),
                 "export class SyncInvoicesCommand {}"
@@ -96,8 +96,14 @@ describe("CommandSourceDiscoverer", () => {
                 "export class Invoice {}"
             );
 
-            // Application Commands are DDD state-change commands, not CLI
-            // entry points — the scan roots must not pick them up.
+            // An application-layer action is a state change a handler carries
+            // out, not a CLI entry point, so the scan roots never pick it up —
+            // under Application/Actions/, or under the Application/Commands/ an
+            // older app still has, whose classes are named like CLI commands.
+            await writeFixtureFile(
+                joinPath(tempBasePath, "modules/Billing/Application/Actions/CreateInvoice/CreateInvoiceAction.ts"),
+                "export class CreateInvoiceAction {}"
+            );
             await writeFixtureFile(
                 joinPath(tempBasePath, "modules/Billing/Application/Commands/CreateInvoice/CreateInvoiceCommand.ts"),
                 "export class CreateInvoiceCommand {}"

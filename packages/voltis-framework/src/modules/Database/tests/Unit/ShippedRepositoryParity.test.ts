@@ -1,23 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
  * Drift guard over the REAL shipped artefacts, not a fixture: the
  * create-voltis template is the canonical userland blueprint and the
- * example-app is its populated expression, and
- * `shared/Infrastructure/Persistence/Repository.ts` is maintained
- * byte-identical between the two.
+ * example-app is its populated expression, and every shared BASE — a
+ * file a new app's classes extend — is kept byte-identical between the
+ * two: the domain bases, the application bases, the two repository
+ * bases and the console command base. The app's wiring under `shared/`
+ * (`SharedModule.ts`, `Interface/Middleware/*`) may differ: the
+ * example-app keeps its demos there.
  *
- * The parity matters because that file is the top of every concrete
- * repository's inheritance chain: the one place an app knows both the
- * domain entity and the table's row, through the abstract
- * `toDomain` / `toRow` pair over the declared `table`. Concrete
- * repositories extend it, never the framework directly, so a silent
- * fork between the copies would scaffold new apps from one contract
- * while the showcase app demonstrates another.
+ * The repository bases matter most: every concrete repository extends
+ * one of them, never the framework directly, so a silent fork between
+ * the copies would scaffold new apps from one contract while the
+ * showcase app demonstrates another.
  *
- * The sibling `Schema/` directory is pinned beside it: it is where
+ * The sibling `Schema/` directory is pinned beside them: it is where
  * `create:table` writes a declaration and where `schema:validate`
  * looks for them, so both shipped trees keep it present through an
  * empty `.gitkeep` before the first table exists.
@@ -35,49 +36,88 @@ function readShippedFile(repositoryRelativePath: string): string
     return readFileSync(resolveShippedPath(repositoryRelativePath), "utf-8");
 }
 
-const SHIPPED_REPOSITORY_BASE_PATHS = [
-    "packages/create-voltis/template/shared/Infrastructure/Persistence/Repository.ts",
-    "apps/example-app/shared/Infrastructure/Persistence/Repository.ts",
+const TEMPLATE_SHARED_PATH = "packages/create-voltis/template/shared/";
+const EXAMPLE_APP_SHARED_PATH = "apps/example-app/shared/";
+
+/** Every shared base, by its path under `shared/`. */
+const SHARED_BASE_PATHS = [
+    "Application/Handlers/Handler.ts",
+    "Application/Jobs/Job.ts",
+    "Application/Services/Service.ts",
+    "Domain/AggregateRoot.ts",
+    "Domain/DomainEvent.ts",
+    "Domain/Entity.ts",
+    "Domain/ValueObject.ts",
+    "Infrastructure/Persistence/AggregateRepository.ts",
+    "Infrastructure/Persistence/TableRepository.ts",
+    "Interface/Commands/ConsoleCommand.ts",
 ] as const;
 
-const TEMPLATE_SCHEMA_DIRECTORY_PATH = "packages/create-voltis/template/shared/Infrastructure/Persistence/Schema/";
-const EXAMPLE_APP_SCHEMA_DIRECTORY_PATH = "apps/example-app/shared/Infrastructure/Persistence/Schema/";
-
-const SHIPPED_SCHEMA_DIRECTORY_PATHS = [
-    TEMPLATE_SCHEMA_DIRECTORY_PATH,
-    EXAMPLE_APP_SCHEMA_DIRECTORY_PATH,
+/** The template's shared files that are app wiring, which the example-app may extend with its demos. */
+const SHARED_WIRING_PATHS = [
+    "Interface/Middleware/ApiMiddleware.ts",
+    "Interface/Middleware/AuthMiddleware.ts",
+    "Interface/Middleware/WebMiddleware.ts",
+    "SharedModule.ts",
 ] as const;
 
-describe("shipped repository base parity", () => {
-    test("the template's shared/Infrastructure/Persistence/Repository.ts and the example-app's are byte-identical — the app-level repository contract cannot fork silently", () => {
-        const [templateRepositoryBase, exampleAppRepositoryBase] = SHIPPED_REPOSITORY_BASE_PATHS.map(readShippedFile);
+const SHIPPED_SHARED_PATHS = [TEMPLATE_SHARED_PATH, EXAMPLE_APP_SHARED_PATH] as const;
 
-        expect(exampleAppRepositoryBase).toBe(templateRepositoryBase);
+const SCHEMA_DIRECTORY_PATH = "Infrastructure/Persistence/Schema/";
+
+/** Every TypeScript file under `directory`, as a path relative to it. */
+function typeScriptFilesUnder(directory: string, root: string = directory): readonly string[]
+{
+    return readdirSync(directory).flatMap((entry) =>
+    {
+        const fullPath = join(directory, entry);
+
+        if (statSync(fullPath).isDirectory())
+        {
+            return typeScriptFilesUnder(fullPath, root);
+        }
+
+        return entry.endsWith(".ts") ? [relative(root, fullPath)] : [];
+    });
+}
+
+describe("shipped shared base parity", () => {
+    test.each([...SHARED_BASE_PATHS])("shared/%s is byte-identical in the template and the example-app — the base a new app extends cannot fork silently", (sharedBasePath) => {
+        const [templateBase, exampleAppBase] = SHIPPED_SHARED_PATHS.map((sharedPath) => readShippedFile(`${sharedPath}${sharedBasePath}`));
+
+        expect(exampleAppBase).toBe(templateBase);
     });
 
-    test("both shipped bases carry the abstract entity-to-row bridge over a declared table — the toDomain / toRow pair and the TableReference import survive in each", () => {
-        // The parity check alone would stay green if BOTH copies lost
-        // the abstract seam together; this pins the contract every
-        // concrete repository extends surviving in the shipped
-        // artefacts, and the one import path for the table reference.
-        for (const shippedPath of SHIPPED_REPOSITORY_BASE_PATHS)
-        {
-            const shippedRepositoryBase = readShippedFile(shippedPath);
+    test("every TypeScript file the template ships under shared/ is a base pinned above or named wiring — a new base joins the parity list", () => {
+        // A base added to the template without a place in the list would
+        // escape the parity check; so would one left behind by a rename.
+        const templateFiles = typeScriptFilesUnder(resolveShippedPath(TEMPLATE_SHARED_PATH)).toSorted();
 
-            expect(shippedRepositoryBase).toContain("import type { TableReference } from 'voltis/database';");
-            expect(shippedRepositoryBase).toContain("export abstract class Repository<EntityType, RowType>");
-            expect(shippedRepositoryBase).toContain("protected abstract readonly table: TableReference<string, {}>;");
-            expect(shippedRepositoryBase).toContain("protected abstract toDomain(row: RowType): EntityType;");
-            expect(shippedRepositoryBase).toContain("protected abstract toRow(entity: EntityType): RowType;");
+        expect(templateFiles).toEqual([...SHARED_BASE_PATHS, ...SHARED_WIRING_PATHS].toSorted());
+    });
+
+    test("both shipped repository bases extend the framework's own, forwarding every generic", () => {
+        // The parity check alone would stay green if BOTH copies lost the
+        // framework base together; this pins it surviving in each, with
+        // the one import path it comes from.
+        for (const sharedPath of SHIPPED_SHARED_PATHS)
+        {
+            const tableRepositoryBase = readShippedFile(`${sharedPath}Infrastructure/Persistence/TableRepository.ts`);
+            const aggregateRepositoryBase = readShippedFile(`${sharedPath}Infrastructure/Persistence/AggregateRepository.ts`);
+
+            expect(tableRepositoryBase).toContain("import { TableRepository as FrameworkTableRepository } from 'voltis/database';");
+            expect(tableRepositoryBase).toContain("> extends FrameworkTableRepository<TableType, RowType>");
+            expect(aggregateRepositoryBase).toContain("import { AggregateRepository as FrameworkAggregateRepository } from 'voltis/database';");
+            expect(aggregateRepositoryBase).toContain("> extends FrameworkAggregateRepository<TableType, RootType, PartsType>");
         }
     });
 });
 
 describe("shipped schema directory parity", () => {
     test("both shipped trees keep shared/Infrastructure/Persistence/Schema/ present through an empty .gitkeep — the directory create:table targets exists before the first table is declared", () => {
-        for (const schemaDirectoryPath of SHIPPED_SCHEMA_DIRECTORY_PATHS)
+        for (const sharedPath of SHIPPED_SHARED_PATHS)
         {
-            const gitkeepPath = `${schemaDirectoryPath}.gitkeep`;
+            const gitkeepPath = `${sharedPath}${SCHEMA_DIRECTORY_PATH}.gitkeep`;
 
             expect(existsSync(resolveShippedPath(gitkeepPath))).toBe(true);
             expect(readShippedFile(gitkeepPath)).toBe("");
@@ -93,7 +133,7 @@ describe("shipped schema directory parity", () => {
         // Finder writes a gitignored `.DS_Store` into any folder it
         // opens; it never ships, so it is not an entry this guard
         // counts.
-        const shippedEntries = readdirSync(resolveShippedPath(TEMPLATE_SCHEMA_DIRECTORY_PATH))
+        const shippedEntries = readdirSync(resolveShippedPath(`${TEMPLATE_SHARED_PATH}${SCHEMA_DIRECTORY_PATH}`))
             .filter((entry) => entry !== ".DS_Store");
 
         expect(shippedEntries).toEqual([".gitkeep"]);

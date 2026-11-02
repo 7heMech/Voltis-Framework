@@ -66,12 +66,10 @@ The generated file is a slot-backed abstract class with a TODO service alias. Tw
 // Illustrative — modules/Billing/Interface/Facades/Cart.ts after wiring
 // up a userland CartService with a total() method.
 import { GlobalServiceSlot, Lifetime } from 'voltis/container';
-import { CartService } from '@modules/Billing/Domain/Services/CartService';
+import { CartService } from '@modules/Billing/Application/Services/CartService';
 
 export abstract class Cart
 {
-    public static readonly displayName: string = 'Cart';
-
     // The declared lifetime — fed into forFacade below, which validates
     // it against the slot primitive so the two can never drift apart.
     public static readonly lifetime = Lifetime.SINGLETON;
@@ -152,10 +150,10 @@ export class BillingModule extends Module
 {
     public register(container: ServiceContainer): void
     {
-        // Interface-to-concrete bindings only.
+        container.singleton(CartService, CartService);
     }
 
-    public async boot(container: ServiceContainer): Promise<void>
+    public override async boot(container: ServiceContainer): Promise<void>
     {
         Cart.bind(await container.resolve(CartService));
     }
@@ -168,7 +166,7 @@ Anything that runs after boot — every request, every command with an applicati
 
 ## A singleton facade fronts one process-wide instance
 
-The instance you bind in `boot()` is shared by every request for the lifetime of the process. Three consequences:
+The instance you bind in `boot()` is shared by every request for the lifetime of the process. The consequences:
 
 - **Make the backing service a genuine singleton.** An unregistered concrete class resolves as *transient* — a fresh instance per `resolve()` call — so the facade's boot-resolved instance and anything resolved elsewhere silently diverge. Register the class with `container.singleton(...)` and the facade, constructor injection, and direct resolution all share one instance. Statelessness of the service's *own fields* is not enough to skip this: resolving pins the whole dependency graph, and state anywhere in it — an in-memory repository, a cache, a connection — splits between the facade's copy and everyone else's.
 - **Never front a request-scoped service with a `GlobalServiceSlot` facade.** A singleton facade holds one instance for all requests, and resolving a request-scoped binding without a per-request store silently degrades it to per-call construction — no error, just quietly wrong. When the backing state is genuinely per-request, use the request-scoped family instead: [Request-scoped facades](#request-scoped-facades). For small computed values, the [`Context`](./http/context.md) state map remains the simplest carrier.
@@ -183,20 +181,22 @@ A facade-backed singleton is shared by every concurrent request. Whether that sh
 
 The leak begins the moment *per-user or per-request* context lands in a singleton's fields: a `currentUser` property, an unkeyed results cache, a buffer that accumulates between calls. Keep that state out of anything slot-bound — it belongs on the `Context`, or on a request-scoped service that is constructor-injected per request and never facade-backed. The container refuses the most direct form of the leak, a singleton taking a request-scoped service while it is being built; see [Singletons and Request-Scoped Services](./service-container.md#singletons-and-request-scoped-services).
 
-Looking ahead, two concerns to hold onto as the framework grows:
+Beside the rule sit these concerns:
 
-- **Session and authentication** (future modules) will carry the current user's identity on request-scoped services behind request-scoped facades, or into singletons as method arguments read from `Context` — never in a singleton's fields.
-- **Concurrent mutation of shared app-global state** (two requests racing writes on one store) is a data-integrity question for the database layer's transactions rather than a facade question — but worth remembering when an in-memory store graduates to real persistence.
+- **Session and authentication** are *Not yet implemented*. The current user's identity is per-request state, so it belongs on request-scoped services behind request-scoped facades, or reaches singletons as method arguments read from `Context` — never in a singleton's fields.
+- **Concurrent writes to shared data** (two requests changing the same rows) are the database layer's to arbitrate rather than a facade's: [transactions](../database/transactions.md) and row locks, and a table's `versionColumn`, whose stale save is refused with `StaleEntityError` ([Optimistic locking](../database/orm/optimistic-locking.md)).
+
+The database applies the rule to its own objects. Every row or entity the ORM hands out belongs to the request that loaded or made it: kept in a singleton's field or a cache and read by another request, it is refused with [`RequestOwnedObjectError`](../database/errors.md#requestownedobjecterror) before any value leaves it, so a shared cache never hands one request's row to the next. To hand data on, copy a row with `copyOf()` (from `voltis/database`) while the request runs, or map an entity to a DTO or a [resource](./http/resources.md). [Where state lives](../database/orm/where-state-lives.md) sets out the guarantee and its known limits.
 
 ## Request-scoped facades
 
-Some services are honestly **per-request**: a database session carrying this request's transaction, the current visit, later the authenticated user. Sharing one instance across concurrent requests would leak state between them — so these get the second facade family:
+Some services are honestly **per-request**: the current visit, and the signed-in user once authentication lands (*Not yet implemented*). Sharing one instance across concurrent requests would leak state between them — so these get the second facade family:
 
 ```bash
 bun voltis create:facade Visit -m Calendar --request-scoped --helper
 ```
 
-The generated file differs from the singleton family in three visible ways. Fully wired — this is the example-app's `Visit` facade over a per-request `CalendarVisit` service — it looks like this:
+The generated file differs from the singleton family in these visible ways. Fully wired, it looks like this — modelled on the example-app's `Visit` facade over a per-request `CalendarVisit` service:
 
 ```ts
 // Illustrative — modules/Calendar/Interface/Facades/Visit.ts after wiring
@@ -207,8 +207,6 @@ import { CalendarVisit } from '@modules/Calendar/Application/Services/CalendarVi
 
 export abstract class Visit
 {
-    public static readonly displayName: string = 'Visit';
-
     public static readonly lifetime = Lifetime.REQUEST_SCOPED;
 
     private static readonly slot = RequestScopedServiceSlot.forFacade<CalendarVisit>({
@@ -227,6 +225,11 @@ export abstract class Visit
         return Visit.slot.get();
     }
 
+    public static async token(): Promise<string>
+    {
+        return (await Visit.current()).token();
+    }
+
     public static reset(): void
     {
         Visit.slot.reset();
@@ -237,7 +240,8 @@ export abstract class Visit
 - **The lifetime is declared on the class and validated.** `lifetime = Lifetime.REQUEST_SCOPED` is fed into `forFacade`, whose option type only admits the matching literal — a mismatched marker is a compile error, and a value forced past the types fails loud at class-definition time with `FacadeLifetimeMismatchError`. The declaration and the slot primitive can never drift apart.
 - **`bind()` installs a recipe, not an instance.** There is no single instance to bind at boot — the slot stores *which token to resolve and which container to resolve it through*, and every read resolves per request. The recipe's token must be registered request-scoped (`container.requestScoped(...)` or `bindFactoryRequestScoped(...)`) — `bind` verifies this and throws `RequestScopedLifetimeMismatchError` at boot otherwise, because any other lifetime would silently hand out a fresh instance per call instead of one per request.
 - **Reads are async.** `current()` and every delegating static return promises, because container resolution is async. Within one request the resolution is memoised: the first read constructs the instance, every later read — from middleware, the handler, or an exception handler — returns the same one.
-- **Do not read one inside a factory.** A read is a fresh container resolution, so the container cannot see a dependency cycle that passes through it: instead of `Circular dependency detected`, the cycle overflows the stack or leaves the request hanging. Inside a factory, take dependencies with `context.resolve(...)` — see [What Cycle Detection Cannot See](./service-container.md#what-cycle-detection-cannot-see). A known issue which is meant to be solved. Tracked as VOLT-570.
+
+**Do not read a request-scoped facade inside a factory.** A read is a fresh container resolution, so the container cannot see a dependency cycle that passes through it: instead of `Circular dependency detected`, the cycle overflows the stack or leaves the request hanging. Inside a factory, take dependencies with `context.resolve(...)` — see [What Cycle Detection Cannot See](./service-container.md#what-cycle-detection-cannot-see). This is a known limitation: detecting such a cycle is *Not yet implemented*.
 
 Registration and binding live in the owning module, exactly like the singleton family but with the recipe shape:
 
@@ -262,41 +266,78 @@ Streamed responses extend the scope past the handler's return: the producer of `
 
 The console channel has the same shape: one command invocation is the console channel's "request", with its own scope carrying the invocation's store and `CommandContext`. A request-scoped facade works identically inside a command handler. The one carve-out is long-running hosts: a command declaring `runsInRequestScope = false` (the framework's `serve` does — its handler deliberately never settles) runs with no scope at all, because a scope around a never-returning handler would stay active for the whole process. Inside a served process, each HTTP request still gets its own frame from the HTTP kernel.
 
+A command called in-process — from an HTTP handler, another command or out-of-band work, through `app().callCommand(...)` — opens a frame of its own, with its own store, so its request-scoped services and its unit of work are its own. Its frame names its caller's as its `parentFrame`, because the command belongs to its caller's request: the state a whole request shares — the database's sticky read-your-writes flags, its refusal of a commit while a manual transaction is open on the commit's connection, and the objects the ORM hands out — spans the command and its caller ([The frame API](#the-frame-api) below; [Where state lives](../database/orm/where-state-lives.md) for the ORM's side). A command declaring `runsInRequestScope = false` stays frameless even when called in-process: it never reaches its caller's frame, though the objects its caller's ORM handed out stay usable in it ([`runOutside()`](#the-frame-api) below).
+
 ### The validity window — fail loud, never leak
 
 A request-scoped read has three ways to be unavailable, and each fails loud with its own error rather than quietly resolving something shared:
 
 - **No recipe bound** — `GlobalServiceNotBoundError`, exactly like an unbound singleton facade.
-- **No active scope** — `NoActiveRequestScopeError`. Code running outside any request or command (module boot, a detached callback invoked later) has no per-request store to resolve against. Out-of-band work opens its own scope — see below.
+- **No active scope** — `NoActiveRequestScopeError`. Code running outside any request or command (module boot, a detached callback invoked later) has no per-request store to resolve against. The message names the read that was made and points to `container.runInScope(...)`, which is how out-of-band work opens its own scope — see below.
 - **The scope has ended** — `RequestScopeEndedError`. The scope lives **exactly as long as the request**: a buffered response settles when the handler returns; a streamed response settles when the stream ends (its producer keeps a live scope for the stream's whole life — see [the request scope](#the-request-scope) above). Only work that outlives that settlement — a fire-and-forget continuation, a detached timer, code after the stream closed — still observes the frame with its store gone, and the read explains exactly that. Resolve services while the request is live and close over them.
 
-`tryGet()` is the soft read: `null` across all three modes, for callers that own the "not available" decision themselves.
+`tryGet()` is the soft read: `null` in each of these cases, for callers that own the "not available" decision themselves.
 
-### Out-of-band work: `RequestScope.run`
+### Out-of-band work: `container.runInScope()`
 
-Tests, queue jobs, and scheduled work run outside any kernel-opened scope. `RequestScope` (exported from `voltis/container`) lets them open their own frame around a unit of work:
+Scripts, scheduled tasks and warm-ups run outside any kernel-opened scope. `container.runInScope(work)` runs them in a request scope of their own, where request-scoped facades, request-scoped services and the database's repositories and unit of work behave as they do in a request:
 
 ```ts
-// Illustrative — a queue job opening its own request scope. `container`
-// is the app's ServiceContainer; the store comes from its factory.
-import { RequestScope, RequestScopeChannel } from 'voltis/container';
+// Illustrative — out-of-band work, such as a scheduled task. `container` is
+// the app's ServiceContainer, for example app().container.
+import { CalendarVisit } from '@modules/Calendar/Application/Services/CalendarVisit';
+import { Visit } from '@modules/Calendar/Interface/Facades/Visit';
 
-await RequestScope.run(
-    {
-        requestScopedInstanceStore: container.createRequestScopedInstanceStore(),
-        channel: RequestScopeChannel.OUT_OF_BAND,
-        channelContext: {},
-    },
-    async () => {
-        // Visit.current() resolves against this frame's store; two reads
-        // here return the same instance, and nothing leaks outside run().
-    }
-);
+const visitToken = await container.runInScope(async (requestScopedInstanceStore) =>
+{
+    // Resolved through the scope's store: one instance for the whole scope.
+    const visit = await container.resolve(CalendarVisit, requestScopedInstanceStore);
+
+    // Facades, repositories and the unit of work read the scope itself.
+    const sameVisit = await Visit.current();   // the same instance as visit
+
+    return sameVisit.token();
+});
 ```
 
-Pick the channel by who is opening the frame: **`OUT_OF_BAND`** for real work outside any kernel — queue jobs, scheduled tasks, warm-up scripts — and **`TEST`** strictly for test code (as in the [testing recipe below](#testing)). The two exist separately because consumers narrow behaviour on the channel string, and a production job identifying as a test would misdirect any channel-conditional logic or diagnostics.
+- **`work` receives the scope's store.** `container.resolve(token, store)` takes the store explicitly, so resolve through it to give a request-scoped dependency one instance for the whole scope. Code that reads the scope — request-scoped facades, repositories, the unit of work — needs nothing passed.
+- **The scope ends when `work` settles.** `runInScope()` opens a fresh store and an `OUT_OF_BAND` frame with no parent, and once `work` settles it disposes the store: `completed` when `work` returns, and `failed` with reason `threw` when it throws, whose error then propagates unchanged. It resolves to what `work` returns.
+- **Disposing the store runs the work that ends a scope**: the unit of work's request-end report, and the database's sweep of a manual transaction or a pooled stream left open. The report stays silent for a scope that failed.
+- **It is always a request of its own.** Called while an HTTP request or a command runs, `work` still gets a frame with no parent, which shadows the caller's: it shares none of the caller's scope state — its request-scoped services, its unit of work, its sticky read-your-writes flags — and it never ends with the caller. The ORM's objects stay with the request that made them: each side refuses the other's. A database transaction it is called inside still holds, being async context rather than scope state: work started inside `transactional()` runs in that transaction. Left running once that transaction has begun to settle, such work can no longer stage, queue a callback or commit through it, nor have the rows of a repository read tracked ([`TransactionSettledError`](../database/errors.md#transactionsettlederror), [The unit of work — Work a settled transaction left running](../database/orm/unit-of-work.md#work-a-settled-transaction-left-running)), so await it inside the transaction, or start it outside one. What that means for the ORM's objects is on [Where state lives](../database/orm/where-state-lives.md).
+- **A disposed container refuses it**, with `ContainerDisposedError`, before `work` runs — once the application has shut down:
 
-The two reads differ deliberately: `RequestScope.hasActiveFrame()` reports whether this code is inside a **live** scope (a frame is present *and* its store has not been disposed), while `RequestScope.currentFrame()` is a raw read that returns the frame even after its scope has ended — async work that outlives the settled request still sees where it came from. Branch on `hasActiveFrame()`; inspect with `currentFrame()`.
+```
+Cannot open a request scope on a disposed service container — the application has shut down and its service instances have been released.
+```
+
+`RequestScope.run(frame, callback)`, from `voltis/container`, stays the low-level primitive the kernels open their frames with, and the one the [testing recipe below](#testing) uses. The caller builds the frame and owns its store, and `run()` disposes nothing: until the caller disposes the store, the frame's scope never ends — no request-end report, no sweep of what was left open — and work started inside it still finds a live scope after `run()` returns. Out-of-band work uses `runInScope()`, which does both for you.
+
+Pick the channel by who is opening the frame: **`OUT_OF_BAND`** for real work outside any kernel — scheduled tasks, warm-up scripts — which is the channel `runInScope()` opens, and **`TEST`** strictly for frames test code opens with `RequestScope.run(...)` (as in the [testing recipe below](#testing)). The two exist separately because consumers narrow behaviour on the channel string, and production work identifying as a test would misdirect any channel-conditional logic or diagnostics.
+
+### How a scope ended — `ScopeOutcome`
+
+Disposing a store tells its disposal listeners how the scope ended, as a `ScopeOutcome` (a type exported from `voltis/container`): completed, or failed with a reason that says why, never what was thrown. The unit of work reads it to stay silent about a scope that failed. The reasons, and where each kernel disposes its store, are on [Request lifecycle — How a scope ends](../architecture/request-lifecycle.md#how-a-scope-ends--scopeoutcome).
+
+### The frame API
+
+A frame (`RequestScopeFrame`) carries the scope's store, its `channel`, its `channelContext`, and its `parentFrame`. `RequestScope` reads frames for code that needs more than a facade read:
+
+| Member | What it gives you |
+| --- | --- |
+| `RequestScope.currentFrame()` | The frame this code inherited, or `null` — a raw read that still returns a frame whose scope has ended. |
+| `RequestScope.hasActiveFrame()` | Whether this code runs inside a **live** scope: a frame is present and its store has not been disposed. |
+| `RequestScope.requireFrame()` | The inherited frame, throwing `NoActiveRequestScopeError` when there is none. |
+| `frame.parentFrame` | The frame current where a command was called in-process — an HTTP handler's, another command's, out-of-band work's — and `null` for every frame that starts a request of its own: an HTTP request, a command run from the command line, the frame `runInScope()` opens. |
+| `RequestScope.liveFrameChain()` | The live frames this code runs within, innermost first: the current frame, then each `parentFrame`, stopping before the first whose scope has ended. Empty outside a live scope. |
+| `RequestScope.outermostLiveFrame()` | The chain's last frame — the request the current frame belongs to, as far as it still runs — or `null`. |
+| `RequestScope.runOutside(callback)` | Runs `callback` with no frame, though its caller runs in one: request-scoped facade reads and `requireFrame()` fail inside it, and staging is refused as outside any scope. A transaction it is called inside still holds. |
+| `RequestScope.frameLeftByRunOutside()` | The frame `runOutside()` was called from, for code running frameless inside it; `null` inside a frame, and for code no request started. |
+
+For a command called in-process from an HTTP handler, `liveFrameChain()` is the command's frame and then the handler's, while the handler's scope lasts. The database reads the chain for the state a request shares: its sticky read-your-writes flags live on the outermost live frame, and a commit is refused while a manual transaction is open on its connection in any frame of the chain. `runOutside()` is how the console kernel runs a `runsInRequestScope = false` command called in-process, and it resolves such a command's dependencies with no store, so a request-scoped one is built afresh at each resolution. Work `runOutside()` runs is still its caller's request's own, so the objects that request's ORM handed out stay usable inside it, and no other request's are.
+
+A frame built by hand for `RequestScope.run(...)` must pass `parentFrame` — `null` unless it really is opened inside another frame of the same request.
+
+Branch on `hasActiveFrame()`, and inspect with `currentFrame()`: async work that outlives its settled request still sees, through `currentFrame()`, where it came from.
 
 ### Hybrid facades — a singleton that consults the scope
 
@@ -375,7 +416,7 @@ test('checkout totals the cart', async () => {
 
 The generated facade ships all three: `bind()` for stubbing, `reset()` for teardown, and `current()` for asserting against the bound service directly. While an app is *serving*, slots are sealed — stub before `run()` or after `shutdown()` settles; plain unit tests never serve, so they are unaffected.
 
-Request-scoped facades differ in three ways, because their `bind` takes a **recipe** (token + container), not an instance. Stubbing means registering the fake *request-scoped on a container*, binding the facade to that token, and opening a scope around the assertion (the [out-of-band pattern above](#out-of-band-work-requestscoperun)) — a read outside one failing loud is the contract, not a test problem:
+Request-scoped facades are stubbed differently, because their `bind` takes a **recipe** (token + container), not an instance. Stubbing means registering the fake *request-scoped on a container*, binding the facade to that token, and opening a scope around the assertion with `RequestScope.run(...)` and the `TEST` channel ([the low-level primitive above](#out-of-band-work-containerruninscope)) — a read outside one failing loud is the contract, not a test problem. The frame is opened by hand, so nothing disposes its store and its scope's end work never runs, which a facade assertion does not need:
 
 ```ts
 // Illustrative — stubbing a request-scoped facade. `container` is the
@@ -403,6 +444,7 @@ test('the visit token is stable within one scope', async () => {
             requestScopedInstanceStore: container.createRequestScopedInstanceStore(),
             channel: RequestScopeChannel.TEST,
             channelContext: {},
+            parentFrame: null,
         },
         async () => {
             expect(await Visit.token()).toBe(await Visit.token());
@@ -417,7 +459,10 @@ test('the visit token is stable within one scope', async () => {
 
 - [Service Container](./service-container.md) — the first-class wiring path facades complement, and the lifetime semantics both facade families rest on.
 - [Request lifecycle](../architecture/request-lifecycle.md) — where the kernel opens the request scope around each dispatch, and when it ends.
+- [Where state lives](../database/orm/where-state-lives.md) — the database's side of *Shared is not leaked*: request-owned objects, caches, `runInScope()` work and in-process commands.
+- [Console commands](../console/commands.md) — calling a command in-process, and `runsInRequestScope`.
 - [Modules](./modules.md) — the `register()` / `boot()` hooks and where `Interface/Facades/` sits in the module layout.
+- [Module structure](../architecture/module-structure.md) — the module tree, with `Interface/Facades/` in its layer, and what each layer may import.
 - [Generators](../console/generators.md) — `create:facade` alongside the other `create:*` scaffolding commands.
 - [Password hashing](../hashing/passwords.md) — the `Hash` facade in depth, the pattern singleton facades mirror.
 - [The Lockbox facade](../encryption/lockbox.md) — the richest built-in facade surface.

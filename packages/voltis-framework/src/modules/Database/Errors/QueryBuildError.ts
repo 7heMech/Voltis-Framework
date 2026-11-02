@@ -9,7 +9,8 @@ import type { DatabaseQueryBuildCode } from "@voltis/modules/Database/Types/Data
  * column in a position ciphertext cannot honour, a `jsonb` operator
  * on a `json` column, a lock on a query that is then streamed), when
  * the statement compiles (an empty `values()`, a `distinctOn` that
- * disagrees with the ordering, an unresolved reference), or as a walk
+ * disagrees with the ordering, an unresolved reference, more than the
+ * 65,535 parameters one statement can bind), or as a walk
  * is planned (a nullable keyset ordering, a source with no primary
  * key, a join shape the walk cannot carry, an `explain` option the
  * statement cannot take). A few can only be judged once rows are

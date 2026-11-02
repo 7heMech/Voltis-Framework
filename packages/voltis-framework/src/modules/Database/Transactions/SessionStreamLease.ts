@@ -35,6 +35,13 @@ export class SessionStreamLease implements StreamConnectionLease
 
     public async acquire(stream: OpenStream): Promise<DriverCursor>
     {
+        // A first pull beside the unit of work's flush waits for it, as
+        // a statement does; any other claims the slot in the same step.
+        if (this.session.flushScopeBlocksCaller())
+        {
+            await this.session.waitWhileFlushScopeBlocksCaller();
+        }
+
         const slot = this.session.claimStreamSlot({
             sql: this.statement.text,
             parameterCount: this.statement.parameters.length,

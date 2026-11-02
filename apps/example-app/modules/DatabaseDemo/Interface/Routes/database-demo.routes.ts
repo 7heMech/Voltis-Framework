@@ -6,8 +6,10 @@ import { HttpGroup } from 'voltis/http';
 import {
     DB, InvalidCursorError, IsolationLevel, QueryExecutionError, count, db, excluded, mergeAction, text, valuesSource,
 } from 'voltis/database';
-import { demoTeams, demoTeamsCreateStatement } from '@modules/DatabaseDemo/Infrastructure/Persistence/Schema/DemoTeamsTable';
-import { demoUsers, demoUsersCreateStatement } from '@modules/DatabaseDemo/Infrastructure/Persistence/Schema/DemoUsersTable';
+import { DemoTableBootstrap } from '@modules/DatabaseDemo/Infrastructure/Persistence/DemoTableBootstrap';
+import { demoTeams } from '@modules/DatabaseDemo/Infrastructure/Persistence/Schema/DemoTeamsTable';
+import { demoUsers } from '@modules/DatabaseDemo/Infrastructure/Persistence/Schema/DemoUsersTable';
+import { DemoUserController } from '@modules/DatabaseDemo/Interface/Controllers/DemoUserController';
 import { DemoUserResource } from '@modules/DatabaseDemo/Interface/Resources/DemoUserResource';
 
 /**
@@ -48,11 +50,22 @@ import { DemoUserResource } from '@modules/DatabaseDemo/Interface/Resources/Demo
  *   `stream()` and breaks out, showing the connection released.
  * - `GET /database/query-builder/page` is keyset pagination: a page of
  *   two, and `?after=<cursor>` for the next.
+ *
+ * The `/database/repository` group is the same tables through a tier-1
+ * repository, `DemoUserRepository`, injected into `DemoUserController`:
+ *
+ * - `GET /database/repository` lists every user with their team loaded
+ *   by `with()`, shaped by a resource typed to that loaded shape.
+ * - `GET /database/repository/teams/:team` filters by the relation with
+ *   `whereHas()` — `platform` once the write tour above has run.
+ * - `POST /database/repository` makes a new user, stages it, and the
+ *   controller's `this.commit()` writes it.
  */
 export function registerDatabaseDemoRoutes(router: Router): void
 {
     registerDirectSqlRoutes(router);
     registerQueryBuilderRoutes(router);
+    registerRepositoryRoutes(router);
 }
 
 /** The direct-SQL surface: verbs, tagged templates, transactions and the socket-free wiring report. */
@@ -233,18 +246,6 @@ function registerDirectSqlRoutes(router: Router): void
     });
 }
 
-/**
- * Demo bootstrap only — `create table if not exists` keeps the routes
- * copy-paste runnable on an empty database; `table()` declares the
- * shape the builder types against and emits no DDL. Real apps own their
- * schema in migrations, once the framework ships them.
- */
-async function ensureQueryBuilderDemoTables(): Promise<void>
-{
-    await db().statement(demoTeamsCreateStatement(demoTeams.$name));
-    await db().statement(demoUsersCreateStatement(demoUsers.$name, demoTeams.$name));
-}
-
 /** The typed query builder over the two demo declarations. */
 function registerQueryBuilderRoutes(router: Router): void
 {
@@ -323,7 +324,7 @@ function registerQueryBuilderRoutes(router: Router): void
         // idempotent). Seed rows with the POST below first.
         group.get('/', async (context) =>
         {
-            await ensureQueryBuilderDemoTables();
+            await DemoTableBootstrap.ensureCreated();
 
             const members = await db().from(demoUsers)
                 .leftJoin(demoTeams, demoTeams.id.eq(demoUsers.teamId))
@@ -357,7 +358,7 @@ function registerQueryBuilderRoutes(router: Router): void
         //   curl -X POST http://localhost:8080/database/query-builder
         group.post('/', async (context) =>
         {
-            await ensureQueryBuilderDemoTables();
+            await DemoTableBootstrap.ensureCreated();
 
             // An upsert whose conflict arm keeps the row — `returning()`
             // then reports the existing row on a repeat run.
@@ -413,7 +414,7 @@ function registerQueryBuilderRoutes(router: Router): void
         // in the response show it back.
         group.get('/stream', async (context) =>
         {
-            await ensureQueryBuilderDemoTables();
+            await DemoTableBootstrap.ensureCreated();
 
             const stream = db().from(demoUsers).orderBy(demoUsers.id.asc()).stream({ batchSize: 2 });
             const emails: string[] = [];
@@ -448,7 +449,7 @@ function registerQueryBuilderRoutes(router: Router): void
         // handler written here.
         group.get('/page', async (context) =>
         {
-            await ensureQueryBuilderDemoTables();
+            await DemoTableBootstrap.ensureCreated();
 
             const page = await db().from(demoUsers)
                 .orderBy(demoUsers.id.asc())
@@ -460,17 +461,29 @@ function registerQueryBuilderRoutes(router: Router): void
         // The numbered form — ?page= and ?size= read from the request,
         // the total counted for lastPage, and every link (first,
         // previous, next, last) written from the request. The rows are
-        // shaped by a resource on their way out: through() maps them and
-        // keeps the meta and links exactly as the paginator built them.
+        // shaped by a resource on their way out: DemoUserResource.page()
+        // maps them and keeps the meta and links exactly as the paginator
+        // built them.
         group.get('/offset-page', async (context) =>
         {
-            await ensureQueryBuilderDemoTables();
+            await DemoTableBootstrap.ensureCreated();
 
             const page = await db().from(demoUsers)
                 .orderBy(demoUsers.id.asc())
                 .paginateByOffset(context.request, { defaultSize: 2, withTotal: true });
 
-            return context.response.json(page.through(DemoUserResource.from));
+            return context.response.json(DemoUserResource.page(page));
         }).name('database.queryBuilder.offsetPage');
+    });
+}
+
+/** The same demo tables through a tier-1 repository, injected into a controller. */
+function registerRepositoryRoutes(router: Router): void
+{
+    router.group({ prefix: '/database/repository', middleware: [HttpGroup.Web] }, (group) =>
+    {
+        group.get('/', DemoUserController.index).name('database.repository.index');
+        group.get('/teams/:team', DemoUserController.onTeam).name('database.repository.onTeam');
+        group.post('/', DemoUserController.store).name('database.repository.store');
     });
 }

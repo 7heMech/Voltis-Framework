@@ -3,6 +3,7 @@
 `PrototypeSafeJson` is the framework's one answer to JSON prototype pollution: a drop-in `JSON.parse` for untrusted text, and a sanitiser for structures some other library already parsed. It removes or rejects the two shapes that turn plain data into an attack — before the value can travel anywhere.
 
 ```typescript
+// Illustrative — assumes rawText, JSON text from outside the process
 import { PrototypeSafeJson } from 'voltis/utilities';
 
 // Reject (the default): dangerous input fails loud.
@@ -48,6 +49,7 @@ Only the genuinely dangerous shapes are acted on. An innocent `"constructor": "C
 `JSON.parse` plus the guard, in one call:
 
 ```typescript
+// Illustrative — assumes untrustedText, JSON text from outside the process
 import { DangerousJsonKeyError, PrototypeSafeJson } from 'voltis/utilities';
 
 try
@@ -110,6 +112,7 @@ New modules that parse untrusted JSON should reach for this class rather than ba
 ## Related
 
 - [Values and types](../database/values-and-types.md#the-postgres-type-map) — the first adopter: what `json` / `jsonb` columns arrive as, including the strip behaviour.
+- [ORM — Safety](../database/orm/safety.md) — how the ORM strips a stored document's `__proto__` keys when it parses a cell, and keeps such a key a plain key in the copies it takes.
 - [BracketKeyExpander](./bracket-key-expander.md) — the sibling boundary guard: prototype-safe expansion of bracket-notation keys in form input.
 - [StringLeafWalker](./string-leaf-walker.md) — the sibling structure primitive: prototype-safe per-leaf transforms over nested values.
 - [Result](./result.md) — another `voltis/utilities` primitive: typed success/failure returns for functions where failure is part of the API surface.

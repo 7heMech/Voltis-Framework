@@ -1,4 +1,3 @@
-import { ColumnValueDomain } from "@voltis/modules/Validation/Internal/ColumnValueDomain";
 import { DatabaseRowProbe } from "@voltis/modules/Validation/Internal/DatabaseRowProbe";
 import type { DatabaseCheckTarget } from "@voltis/modules/Validation/Types/DatabaseCheckTarget";
 import type { RuleResult, ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
@@ -38,7 +37,7 @@ export class ColumnValueRule implements ValidationRule<string | number>
     public validate(value: string | number): RuleResult
     {
         const fitsEveryColumn = this.targets.every(
-            (target) => ColumnValueDomain.accepts(value, target.sqlType, target.decode)
+            (target) => DatabaseRowProbe.fitsColumn(value, target)
         );
 
         return fitsEveryColumn ? true : "The :attribute is invalid.";
@@ -70,7 +69,7 @@ export class UniqueRule implements ValidationRule<string | number>
     {
         // Outside the column's domain the value check beside this rule
         // has already failed the field, and no row can hold the value.
-        if (ColumnValueDomain.accepts(value, this.target.sqlType, this.target.decode) === false)
+        if (DatabaseRowProbe.fitsColumn(value, this.target) === false)
         {
             return true;
         }
@@ -109,7 +108,7 @@ export class ExistsRule implements ValidationRule<string | number>
     {
         // Outside the column's domain the value check beside this rule
         // has already failed the field; there is nothing to look up.
-        if (ColumnValueDomain.accepts(value, this.target.sqlType, this.target.decode) === false)
+        if (DatabaseRowProbe.fitsColumn(value, this.target) === false)
         {
             return true;
         }

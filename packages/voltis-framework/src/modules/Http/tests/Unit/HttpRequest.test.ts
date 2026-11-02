@@ -444,6 +444,38 @@ describe("HttpRequest", () => {
             });
         });
 
+        test("a JSON body's fields the schema does not declare are left out of what validate() hands back, so none of them reaches a row spread from it", async () => {
+            // The mass-assignment guard at its first step: a client can send
+            // any field a table might hold, and only the schema's come back.
+            const request = jsonRequest(JSON.stringify({
+                title: "Standup",
+                isAdmin: true,
+                id: 999,
+                version: 7,
+                createdAt: "1999-01-01T00:00:00Z",
+                deletedAt: null,
+            }));
+
+            const validated = await request.validate(EchoTitleRequest);
+
+            expect(validated).toEqual({ title: "Standup" });
+        });
+
+        test("a form body's undeclared fields are left out at every depth: at the top, inside a nested object, and inside each item of an array", async () => {
+            const request = formPostRequest(
+                "event[title]=Launch&event[capacity]=100&event[ownerId]=7&tags[]=alpha" +
+                "&attendees[0][age]=30&attendees[0][role]=admin&isAdmin=1"
+            );
+
+            const validated = await request.validate(CreateEventRequest);
+
+            expect(validated).toEqual({
+                event: { title: "Launch", capacity: 100 },
+                tags: ["alpha"],
+                attendees: [{ age: 30 }],
+            });
+        });
+
         test("an unparseable numeric form value is rejected with the number field's real error — coercion never repairs invalid input", async () => {
             // The non-fixing contract end to end: "abc" cannot coerce, so it
             // reaches the schema as the raw string and the rejection is the
@@ -1086,6 +1118,14 @@ describe("HttpRequest", () => {
                 expect(id).toBe(42);
             });
 
+            test("a route param of 9007199254740991, the largest safe integer, is read as that number", async () => {
+                const request = requestWithParams({ id: "9007199254740991" });
+
+                const id = await request.paramAs("id", v.number().integer().positive());
+
+                expect(id).toBe(Number.MAX_SAFE_INTEGER);
+            });
+
             test("does not mutate request.params or affect request.param() — three access patterns coexist", async () => {
                 // Critical isolation pin: the new typed accessor
                 // must coexist with the typed-destructure pattern
@@ -1151,6 +1191,29 @@ describe("HttpRequest", () => {
                 if (caught instanceof ValidationException)
                 {
                     expect(caught.errors.id!.join(" ")).toContain("positive");
+                }
+            });
+
+            test.each([
+                ["9007199254740993 (parsed to its rounded neighbour 2^53)", "9007199254740993"],
+                ["1e21 (parsed to an integer past the safe range)", "1e21"],
+            ])("Regression: a route param of %s is refused by .integer() and never handed on as a number", async (_label, rawId) => {
+                const request = requestWithParams({ id: rawId });
+
+                let caught: unknown = null;
+                try
+                {
+                    await request.paramAs("id", v.number().integer().positive());
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(ValidationException);
+                if (caught instanceof ValidationException)
+                {
+                    expect(caught.errors.id).toEqual(["Must be an integer between -9007199254740991 and 9007199254740991."]);
                 }
             });
 

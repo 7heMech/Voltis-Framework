@@ -16,16 +16,18 @@ export const consoleConfig = {
     // Set false in cron/CI images so prompts never wait on stdin.
     interactive: env<boolean>('CONSOLE_INTERACTIVE', true),
 
-    // Gates the figlet banner on bare `voltis` / `voltis list`.
+    // Gates the figlet banner on the booted app's command listing.
     banner: env<boolean>('CONSOLE_BANNER', true),
 };
 ```
 
 | Key | Values | Meaning |
 | --- | --- | --- |
-| `console.ansi` | `'auto'` \| `'always'` \| `'never'` | Colour/styling mode for all output. |
-| `console.interactive` | `boolean` | Whether prompts may ask; `false` gives every run `--no-interaction` semantics. |
-| `console.banner` | `boolean` | Whether the big-letter banner renders on the bare listing. |
+| `console.ansi` | `'auto'` \| `'always'` \| `'never'` | Colour/styling mode for a command's output. |
+| `console.interactive` | `boolean` | Whether prompts may ask; `false` gives every command `--no-interaction` semantics. |
+| `console.banner` | `boolean` | Whether the big-letter banner renders on the command listing. |
+
+The settings are read when a command runs on the booted application — a userland command, `serve`, or anything run through the app's own entry (`bun main.ts`). `bun voltis` answers the bare listing, `list`, `--help` and its other framework commands before any config is loaded, with the defaults (`'auto'`, `true`, `true`); the global flags below still apply there ([The two dispatch tiers](./serve-and-production.md#the-two-dispatch-tiers)).
 
 The backing environment variables (`CONSOLE_ANSI`, `CONSOLE_INTERACTIVE`, `CONSOLE_BANNER`) are declared in `env.schema.ts` with defaults, so none are required in `.env`.
 
@@ -58,7 +60,9 @@ export class ConsoleKernel extends ConsoleKernelDefinition
 }
 ```
 
-A fourth field, `discoverCommands`, defaults to `true`; set it to `false` to disable the auto-discovery scan entirely — only framework commands and explicitly listed classes will exist.
+A fourth field, `discoverCommands`, defaults to `true`; set it to `false` to stop discovered commands from running — only framework commands and explicitly listed classes run. `bun voltis`, `bun voltis list` and `--help` still scan for discovered commands and list them.
+
+A command registered here, and an alias, are listed and helped on the app's own entry (`bun main.ts list`, `bun main.ts <name> --help`). `bun voltis list` and `bun voltis <name> --help` run before the app's kernel loads, so they do not show them yet (*Not yet implemented*); running one through `bun voltis` works.
 
 ## Global flags
 
@@ -71,7 +75,7 @@ Every command implicitly accepts the framework-owned flags. They are collected b
 | `-n`, `--no-interaction` | Never ask interactive questions. |
 | `-v` / `-vv` / `-vvv`, `--verbose` | Raise output verbosity (verbose / very verbose / debug). |
 | `--ansi` / `--no-ansi` | Force colour on or off, beating `console.ansi`. |
-| `-V`, `--version` | Print the framework version. |
+| `-V`, `--version` | Print the framework version (answered by `bun voltis`; the app's own entry accepts the flag and ignores it). |
 
 `--quiet` wins over any `-v` stacking, and flags after a bare `--` are treated as positional values, not globals. Verbosity also controls how much of the application's *boot narrative* reaches the terminal — see [Serve and production](./serve-and-production.md#boot-logs-and-command-output).
 

@@ -34,11 +34,14 @@ export type StubTypeCheckResult =
  *     (`packages/create-voltis/template/tsconfig.json`): the stub must
  *     compile under the settings a freshly scaffolded app actually uses.
  *     Resolution differs by necessity — the `voltis/*` and `@voltis/*`
- *     aliases stand in for the app's `node_modules`, and the template's
- *     own `@app/*` … `@bootstrap/*` aliases are absent, since only the
- *     stubs are written. One checking deviation: `skipLibCheck` is
- *     enabled — declaration files of ambient dependencies are not what
- *     a stub check verifies, and checking them roughly doubles the run.
+ *     aliases stand in for the app's `node_modules`. The template's own
+ *     aliases (`@app/*` … `@bootstrap/*`) are read from its tsconfig at
+ *     check time and resolve inside the temp project, so a stub that
+ *     imports the app's shared bases or another generated file compiles
+ *     against those files when the caller passes them in beside it. One
+ *     checking deviation: `skipLibCheck` is enabled — declaration files
+ *     of ambient dependencies are not what a stub check verifies, and
+ *     checking them roughly doubles the run.
  *
  * A run invokes `tsc --noEmit` once over ALL provided stubs, so a suite
  * checking several stub families pays for a single compiler start-up.
@@ -53,7 +56,9 @@ export class GeneratedStubTypeChecker
     /**
      * Type-check the given stub sources (keyed by app-relative path, e.g.
      * `modules/Billing/Interface/Facades/Cart.ts`) in one compiler run.
-     * The temp project is removed before returning, pass or fail — the
+     * Every file a stub imports through an app alias is passed the same
+     * way (a shared base, a generated table declaration). The temp
+     * project is removed before returning, pass or fail — the
      * diagnostics text carries everything a failure needs.
      */
     public async check(stubFilesByRelativePath: Record<string, string>): Promise<StubTypeCheckResult>
@@ -113,6 +118,7 @@ export class GeneratedStubTypeChecker
                 paths: {
                     ...await this.buildVoltisAliasPaths(frameworkRootPath),
                     "@voltis/*": [joinPath(frameworkRootPath, "src", "*")],
+                    ...await this.readTemplateAliasPaths(frameworkRootPath),
                 },
             },
             include: ["**/*.ts"],
@@ -146,6 +152,21 @@ export class GeneratedStubTypeChecker
         }
 
         return aliasPaths;
+    }
+
+    /**
+     * The template's own path aliases, as its tsconfig declares them —
+     * relative to the project root, which is where the temp tsconfig is
+     * written, so `@shared/*` reaches the project's own `shared/`.
+     */
+    private async readTemplateAliasPaths(frameworkRootPath: string): Promise<Record<string, string[]>>
+    {
+        const templateTsconfigPath = joinPath(frameworkRootPath, "..", "create-voltis", "template", "tsconfig.json");
+        const templateTsconfig = await Bun.file(templateTsconfigPath).json() as {
+            readonly compilerOptions: { readonly paths: Record<string, string[]> };
+        };
+
+        return templateTsconfig.compilerOptions.paths;
     }
 
     private async runTypeScriptCompiler(projectPath: string): Promise<StubTypeCheckResult>

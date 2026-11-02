@@ -1,56 +1,39 @@
-import { Repository } from '@shared/Infrastructure/Persistence/Repository';
+import { AggregateRepository } from '@shared/Infrastructure/Persistence/AggregateRepository';
+import { CalendarEvent } from '@modules/Calendar/Domain/Entities/CalendarEvent';
+import { EventDate } from '@modules/Calendar/Domain/ValueObjects/EventDate';
+import { EventTitle } from '@modules/Calendar/Domain/ValueObjects/EventTitle';
+import type { CalendarEventRepositoryInterface } from '@modules/Calendar/Application/Contracts/CalendarEventRepositoryInterface';
 import { calendarEvents } from '@modules/Calendar/Infrastructure/Persistence/Schema/CalendarEventsTable';
-import type { CalendarEvent } from '@modules/Calendar/Domain/Entities/CalendarEvent';
-import type { CalendarEventRepositoryInterface } from './Contracts/CalendarEventRepositoryInterface';
-import type { InferRow } from 'voltis/database';
+import type { InferInsert, InferRow } from 'voltis/database';
 
 /**
- * The calendar_events row as the declaration infers it — the
- * persistence shape this repository translates to and from.
+ * The Calendar module's database repository: an aggregate repository
+ * over calendar_events, mapping each row to a CalendarEvent and back.
+ * The commit stamps created_at and updated_at under the table's
+ * timestamps option, so the event never models them.
  */
-type CalendarEventRow = InferRow<typeof calendarEvents>;
-
 export class CalendarEventRepository
-    extends Repository<CalendarEvent, CalendarEventRow>
+    extends AggregateRepository<typeof calendarEvents, CalendarEvent>
     implements CalendarEventRepositoryInterface
 {
+    public static override readonly displayName: string = 'CalendarEventRepository';
+
     protected readonly table = calendarEvents;
 
-    protected toDomain(row: CalendarEventRow): CalendarEvent
+    protected toDomain(row: InferRow<typeof calendarEvents>): CalendarEvent
     {
-        // TODO: implement once CalendarEvent.reconstitute() and value objects are built
-        throw new Error('Not yet implemented.');
+        return CalendarEvent.reconstitute(row.id, EventTitle.reconstitute(row.title), EventDate.reconstitute(row.date));
     }
 
-    protected toRow(entity: CalendarEvent): CalendarEventRow
+    // The row type asks for the id, since the table's uuid key has no
+    // default; the unit of work writes the event's own id, assigned by
+    // CalendarEvent.create(), into the key column either way.
+    protected toRow(event: CalendarEvent): InferInsert<typeof calendarEvents>
     {
-        // TODO: implement once CalendarEvent value objects are built
-        throw new Error('Not yet implemented.');
-    }
-
-    // TODO: REMOVE findById, save, delete, all once the ORM phase ships the framework's repository base.
-    // These methods are temporary stubs to satisfy CalendarEventRepositoryInterface while
-    // that base does not yet exist. Once it does and shared/Infrastructure/Persistence/Repository.ts
-    // extends it, these will be provided automatically through the inheritance chain and must be
-    // deleted from this file — only toDomain(), toRow(), and the table reference should remain.
-
-    public async findById(id: string): Promise<CalendarEvent | null>
-    {
-        throw new Error('Not yet implemented.');
-    }
-
-    public async save(event: CalendarEvent): Promise<void>
-    {
-        throw new Error('Not yet implemented.');
-    }
-
-    public async delete(id: string): Promise<void>
-    {
-        throw new Error('Not yet implemented.');
-    }
-
-    public async all(): Promise<CalendarEvent[]>
-    {
-        throw new Error('Not yet implemented.');
+        return {
+            id: event.getId(),
+            title: event.getTitle().getValue(),
+            date: event.getDate().getValue(),
+        };
     }
 }

@@ -4,10 +4,10 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
 /**
- * The declaration DSL and the expression helpers are the query
- * builder's whole userland vocabulary, and each one is a file whose
- * name IS the exported function's name. That makes the barrel's
- * coverage mechanically checkable, in both directions:
+ * The declaration DSL, the expression helpers and the ORM's relation
+ * and part helpers are the module's whole helper vocabulary, and each
+ * one is a file whose name IS the exported function's name. That makes
+ * the barrel's coverage mechanically checkable, in both directions:
  *
  *   - a helper file with no export line is a function userland cannot
  *     reach, and the miss is invisible — nothing fails, the helper is
@@ -23,12 +23,13 @@ import { join } from "node:path";
 
 const MODULE_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
-const HELPER_DIRECTORIES: readonly string[] = ["Schema/Helpers", "Query/Helpers"];
+const HELPER_DIRECTORIES: readonly string[] = ["Schema/Helpers", "Query/Helpers", "Orm/Helpers"];
 
 /** Floors, so a directory that failed to read cannot pass this file over an empty set. */
 const MINIMUM_HELPER_COUNTS: Readonly<Record<string, number>> = {
     "Schema/Helpers": 30,
     "Query/Helpers": 40,
+    "Orm/Helpers": 9,
 };
 
 function helperNamesIn(relativeDirectory: string): readonly string[]

@@ -53,30 +53,68 @@ If your threat model requires that all data be encrypted under the *active* key 
 
 ## Re-encryption sweeps
 
-The diagnostic helper for this workflow is `Lockbox.usesCurrentKey(token)`:
+The diagnostic helper for this workflow is `Lockbox.usesCurrentKey(token)`. A sweep is one-off operator work, so a console command is its natural home: a command's `handle()` runs in a request scope of its own, so the rows a repository reads are tracked and `this.commit()` writes the ones it staged.
+
+The command below sweeps a `notes` table whose `encryptedBody` column — a plain `text()` column — holds tokens the app sealed itself with `Lockbox`, through a table repository, `NoteRepository` (declaring one is on [ORM — Table repositories](../database/orm/table-repositories.md)). It walks the table 500 rows at a time and commits each batch before the next is read:
 
 ```typescript
+// modules/Notes/Interface/Commands/ReencryptNotesCommand.ts
+import { defineSignature } from 'voltis/console';
 import { Lockbox } from 'voltis/encryption';
 
-// In a background job iterating encrypted DB columns
-for await (const row of rowsWithEncryptedColumn()) {
-    if (Lockbox.usesCurrentKey(row.encryptedNotes)) {
-        continue; // Already on the current key
+import { NoteRepository } from '@modules/Notes/Infrastructure/Persistence/NoteRepository';
+import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';
+
+export class ReencryptNotesCommand extends ConsoleCommand
+{
+    public static readonly signature = defineSignature('notes:reencrypt');
+
+    public static readonly description = 'Re-encrypt every note under the current APP_KEY.';
+
+    public constructor(private readonly notes: NoteRepository)
+    {
+        super();
     }
 
-    const plaintext = await Lockbox.decrypt(row.encryptedNotes, {
-        aad: `row:notes:${row.id}`,
-    });
+    public async handle(): Promise<number>
+    {
+        await this.notes.query().chunk(500, async (batch) =>
+        {
+            for (const note of batch)
+            {
+                if (Lockbox.usesCurrentKey(note.encryptedBody))
+                {
+                    continue; // already on the current key
+                }
 
-    row.encryptedNotes = await Lockbox.encrypt(plaintext, {
-        aad: `row:notes:${row.id}`,
-    });
+                const plaintext = await Lockbox.decrypt(note.encryptedBody, {
+                    aad: `row:notes:${note.id}`,
+                });
 
-    await row.save();
+                note.encryptedBody = await Lockbox.encrypt(plaintext, {
+                    aad: `row:notes:${note.id}`,
+                });
+
+                this.notes.stage(note);
+            }
+
+            await this.commit(); // writes this batch's re-encrypted notes
+        });
+
+        return this.succeed('Every note is on the current key.');
+    }
 }
 ```
 
-`usesCurrentKey` returns `true` when the payload's `kid` matches the current `APP_KEY`'s kid, `false` otherwise. It defensively returns `false` for unparseable tokens too — re-encrypting on unknown input is safer than silently skipping.
+`usesCurrentKey` returns `true` when the payload's `kid` matches the current `APP_KEY`'s kid, `false` otherwise. It defensively returns `false` for unparseable tokens too — re-encrypting on unknown input is safer than silently skipping — so such a token reaches `decrypt()`, which throws and ends the sweep at that row. To log and skip it instead, guard with `Lockbox.inspect()` ([below](#inspecting-before-re-encrypting)).
+
+How the sweep writes:
+
+- **Only a staged row is written.** Assigning `note.encryptedBody` changes the object; `stage(note)` is what puts it in the next commit, and a row the loop skips is never written.
+- **Each batch commits on its own.** The `commit()` at the end of the callback sends one UPDATE per staged row — in one transaction when the batch staged more than one. A sweep that stops part-way keeps every batch it committed, and running it again skips those rows, because their tokens are already on the current key.
+- **The walk holds one batch at a time.** `chunk()` holds no connection between batches, and lets go of each batch's rows once its callback returns, so the sweep's memory stays flat however large the table is. What a repository's walk keeps is on [ORM — Working at scale](../database/orm/working-at-scale.md).
+
+A query-builder write is the alternative when no repository is declared for the table: `db().update(notes).set({ encryptedBody: token }).where(notes.id.eq(id)).execute()` writes one row straight away, with no staging and no commit. A column declared with `.encrypted()` seals and opens its tokens itself, so it is swept by writing each row's value back — see [Encrypted columns — key rotation](../database/query-builder/encrypted-columns.md#key-rotation).
 
 When the sweep finishes, every payload in that column references the current key, and the old key can be safely removed from `APP_PREVIOUS_KEYS`.
 
@@ -85,10 +123,13 @@ When the sweep finishes, every payload in that column references the current key
 If your sweep needs more context (which purpose is this? which algorithm?) before deciding how to re-encrypt, `Lockbox.inspect(token)` reads the metadata without decrypting:
 
 ```typescript
-const inspectResult = Lockbox.inspect(row.encryptedNotes);
-if (!inspectResult.ok) {
+// Illustrative — inside the sweep's batch loop above
+const inspectResult = Lockbox.inspect(note.encryptedBody);
+
+if (inspectResult.ok === false)
+{
     // Probably not a Lockbox payload at all — InvalidPayloadError
-    log.warn({ rowId: row.id }, 'Unparseable payload in encrypted column');
+    log().warn('Unparseable payload in an encrypted column', { noteId: note.id });
     continue;
 }
 
@@ -182,3 +223,5 @@ Skipping step 2 (forgetting to add the old key to `APP_PREVIOUS_KEYS`) is the mo
 - [The Lockbox facade — `inspect`](./lockbox.md#lockboxinspecttoken) — read kid / algorithm / purpose without decrypting.
 - [Errors — `KeyNotFoundError`](./errors.md#keynotfounderror) — recovery patterns when a kid no longer matches.
 - [Wire format — kid](./wire-format.md#kid--key-fingerprint) — how the kid is computed and embedded.
+- [Encrypted columns — key rotation](../database/query-builder/encrypted-columns.md#key-rotation) — sweeping a column declared with `.encrypted()`, which seals its own tokens.
+- [ORM — Working at scale](../database/orm/working-at-scale.md) — a repository's `chunk()`, the walk the sweep command uses, and what it keeps of each batch.

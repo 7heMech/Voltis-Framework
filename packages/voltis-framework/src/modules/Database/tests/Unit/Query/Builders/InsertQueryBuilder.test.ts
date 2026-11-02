@@ -10,6 +10,7 @@ import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { now } from "@voltis/modules/Database/Query/Helpers/now";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import type { InsertQueryBuilder } from "@voltis/modules/Database/Query/Builders/InsertQueryBuilder";
 
 /**
  * The insert builder. Two guards carry the weight: `values()` refuses
@@ -382,5 +383,40 @@ describe("InsertQueryBuilder — a generated column has no insert key", () => {
                 action: { kind: "do_nothing" },
             });
         });
+    });
+});
+
+describe("InsertQueryBuilder — the 65,535 parameters one statement can bind", () => {
+    // The grammar owns the count and its message; these cases pin that
+    // every way an insert runs meets it before reaching the target.
+    const ONE_PAST_THE_LIMIT_REFUSAL = "the statement binds 65536 parameters, more than the 65535 one PostgreSQL statement can carry";
+
+    /** `count` new teams, each binding one parameter: its name. */
+    function teamRows(count: number): readonly { readonly name: string }[]
+    {
+        return Array.from({ length: count }, (_, index) => ({ name: `team ${index + 1}` }));
+    }
+
+    test("an insert binding exactly 65,535 parameters runs: execute() hands the target every parameter", async () => {
+        const { target, builders } = harness();
+
+        await builders.insert(teams).values(teamRows(65_535)).execute();
+
+        expect(target.executedStatements.map((execution) => execution.statement.parameters.length)).toEqual([65_535]);
+    });
+
+    test.each<[string, (insert: InsertQueryBuilder<typeof teams>) => Promise<unknown>]>([
+        ["execute()", async (insert) => await insert.execute()],
+        ["returning().get()", async (insert) => await insert.returning().get()],
+        ["returning().first()", async (insert) => await insert.returning().first()],
+        ["returning(column).value()", async (insert) => await insert.returning(teams.id).value()],
+        ["explain()", async (insert) => await insert.explain()],
+    ])("Regression: %s refuses an insert one parameter past the limit with QueryBuildError, and nothing reaches the target", async (_terminal, runInsert) => {
+        const { target, builders } = harness();
+        const refusal = await captureRejection(async () => await runInsert(builders.insert(teams).values(teamRows(65_536))));
+
+        expect(refusal).toBeInstanceOf(QueryBuildError);
+        expect(refusal.message).toContain(ONE_PAST_THE_LIMIT_REFUSAL);
+        expect(target.executedStatements).toHaveLength(0);
     });
 });

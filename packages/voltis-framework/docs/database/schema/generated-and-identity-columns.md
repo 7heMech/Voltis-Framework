@@ -50,7 +50,7 @@ export const articles = table('articles', {
     title: text(),
     slug: text().generatedAs((): GeneratedExpression<string> => articles.title.lower(), { stored: true }),
     ...timestamps(),
-});
+}, { timestamps: true });
 
 // typeof articles.$row    → { id: number; title: string; slug: string; createdAt: Instant; updatedAt: Instant }
 // typeof articles.$insert → { title: string; createdAt?: Instant; updatedAt?: Instant }
@@ -100,6 +100,8 @@ const created = await db().insert(articles)
 // → readonly { id: number; slug: string }[] — both generated, both read back
 ```
 
+A table repository's rows carry the computed value like any other column. `make()` takes no key for a column the database always fills — naming one is a compile error — and a commit refuses a row staged to be saved or restored whose generated column was changed with [`ImmutableColumnChangedError`](../errors.md#immutablecolumnchangederror), before any SQL, since the database computes that value ([Table repositories](../orm/table-repositories.md)).
+
 ---
 
 ## Related
@@ -111,3 +113,4 @@ const created = await db().insert(articles)
 - [Writing](../query-builder/writing.md) — `values()`, `set()` and `returning()`, where the write refusal lands and the generated value comes back.
 - [Upserts and merge](../query-builder/upserts-and-merge.md) — `doUpdate()`, `doUpdateFromExcluded()` and the merge arms that refuse a generated column.
 - [Expressions — server-side values](../query-builder/expressions.md#server-side-values) — `now()` and `uuidv7()`, the server-side defaults `timestamps()` and `uuidPrimaryKey()` declare.
+- [Table repositories](../orm/table-repositories.md) — `make()`'s insert shape, and the commit's refusal of a changed generated column.

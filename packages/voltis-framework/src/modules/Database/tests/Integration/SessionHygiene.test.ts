@@ -1,12 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { DatabasePoolConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
@@ -15,7 +12,7 @@ ensureTestLoggerBootstrapped();
 type HygieneHarness = {
     readonly manager: DatabaseManager;
     readonly connection: DatabaseConnection;
-    readonly openedConnections: FakeDriverConnection[];
+    readonly openedConnections: readonly FakeDriverConnection[];
     resetCountOf(connectionIndex: number): number;
 };
 
@@ -28,48 +25,18 @@ type HygieneHarness = {
  */
 function buildHarness(poolConfig?: DatabasePoolConfig): HygieneHarness
 {
-    const openedConnections: FakeDriverConnection[] = [];
-    const driver = new FakeDriver({
-        configureNewConnection: (fakeConnection) =>
-        {
-            fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
-            openedConnections.push(fakeConnection);
-        },
+    const database = FakeDatabase.create({
+        ...(poolConfig === undefined ? {} : { primaryOverrides: { pool: poolConfig } }),
+        fallbackApplicationName: "fallback-app",
+        defaultResult: { rows: [{ answer: 1 }], affectedCount: 1 },
     });
 
-    const container = createTestServiceContainer();
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(
-        {
-            default: "primary",
-            bootCheck: "off",
-            connections: {
-                primary: {
-                    driver: "postgres",
-                    host: "primary.internal",
-                    database: "app_db",
-                    username: "app_user",
-                    ...(poolConfig === undefined ? {} : { pool: poolConfig }),
-                },
-            },
-        },
-        container,
-        "fallback-app",
-        driver,
-        makePaginationSettings()
-    );
-
     return {
-        manager,
-        connection: manager.connection(),
-        openedConnections,
+        manager: database.manager,
+        connection: database.manager.connection(),
+        openedConnections: database.connections,
         resetCountOf: (connectionIndex: number): number =>
-            openedConnections[connectionIndex]?.sessionResetCount ?? -1,
+            database.connections[connectionIndex]?.sessionResetCount ?? -1,
     };
 }
 

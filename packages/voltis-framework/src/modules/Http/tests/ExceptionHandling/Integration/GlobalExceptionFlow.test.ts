@@ -11,6 +11,8 @@ import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
 import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
+import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
@@ -40,6 +42,24 @@ class ValidationGlobalHandler extends HttpExceptionHandler
                 { code: "global_validation_failed", fields: error.errors },
                 HttpStatus.UNPROCESSABLE_ENTITY
             );
+        }
+
+        return null;
+    }
+}
+
+class RecordNotFoundGlobalHandler extends HttpExceptionHandler
+{
+    public override report(_error: unknown, _context: Context): ExceptionReport
+    {
+        return ExceptionReport.suppress();
+    }
+
+    public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
+    {
+        if (error instanceof RecordNotFoundError)
+        {
+            return context.response.json({ code: "record_missing" }, HttpStatus.NOT_FOUND);
         }
 
         return null;
@@ -217,6 +237,53 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             {
                 installed.restore();
             }
+        });
+    });
+
+    describe("the database module's not-found error: a 404 by default, and a userland mapping first", () => {
+        // A repository's findOrFail() throws EntityNotFoundError, a
+        // RecordNotFoundError. The route throws it as findOrFail() would.
+        const statementText = 'select "users"."id" from "users" where "users"."id" = $1 limit 1';
+
+        test("with no userland mapping, the framework default answers a findOrFail() miss with the generic 404", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null);
+
+            router.get("/users/:id", () => {
+                throw new EntityNotFoundError("findOrFail()", "users", statementText);
+            });
+            router.compile(createTestServiceContainer());
+
+            const response = await httpKernel.handle(createJsonRequestContext("/users/7"));
+
+            expect(response.status).toBe(HttpStatus.NOT_FOUND);
+            expect(await readJson(response)).toEqual({ code: "not_found", message: "404 Not Found" });
+        });
+
+        test("a userland mapping of RecordNotFoundError renders first, and catches the repository's subclass through the prototype chain", async () => {
+            const router = new Router();
+            const mappings: ExceptionHandlerMapping[] = [
+                { exceptions: [RecordNotFoundError], handler: RecordNotFoundGlobalHandler },
+            ];
+            const httpKernel = createTestHttpKernel(
+                router,
+                new MiddlewareGlobalRegistry(),
+                null,
+                {
+                    exceptionHandlers: mappings,
+                    serviceContainer: buildContainerWithHandlers([RecordNotFoundGlobalHandler]),
+                }
+            );
+
+            router.get("/users/:id", () => {
+                throw new EntityNotFoundError("findOrFail()", "users", statementText);
+            });
+            router.compile(createTestServiceContainer());
+
+            const response = await httpKernel.handle(createJsonRequestContext("/users/7"));
+
+            expect(response.status).toBe(HttpStatus.NOT_FOUND);
+            expect(await readJson(response)).toEqual({ code: "record_missing" });
         });
     });
 

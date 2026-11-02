@@ -14,7 +14,7 @@ import { valuesSource } from "@voltis/modules/Database/Schema/Helpers/valuesSour
  * A column names its table only by alias, while the database
  * validation rules take a bare column (`.unique(users.email)`) and need
  * the table reference behind it — its definition, its connection
- * setting, its primary key. The lookup answers with the very reference
+ * option, its primary key. The lookup answers with the very reference
  * that built the column, and with `null` for a column no declaration
  * built.
  */

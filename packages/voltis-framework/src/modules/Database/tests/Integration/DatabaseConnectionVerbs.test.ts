@@ -2,21 +2,17 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import {
     CapturingTransport,
     flushTestLogger,
     installCapturingLogger,
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 let capturedLogs: { transport: CapturingTransport; restore: () => void };
@@ -31,7 +27,7 @@ afterEach(() => {
 
 type VerbHarness = {
     readonly connection: DatabaseConnection;
-    readonly builtConnections: FakeDriverConnection[];
+    readonly builtConnections: readonly FakeDriverConnection[];
     readonly manager: DatabaseManager;
 };
 
@@ -41,41 +37,14 @@ function buildVerbHarness(options: {
     splitEntry?: boolean;
 } = {}): VerbHarness
 {
-    const builtConnections: FakeDriverConnection[] = [];
-
-    const driver = new FakeDriver({
+    const database = FakeDatabase.create({
+        withReadReplica: options.splitEntry === true,
+        ...(options.slowQueryMs === undefined ? {} : { databaseConfig: { logging: { slowQueryMs: options.slowQueryMs } } }),
+        fallbackApplicationName: "fallback-app",
         connectionOptions: { executeLatencyMs: options.executeLatencyMs ?? 0 },
-        configureNewConnection: (fakeConnection) =>
-        {
-            builtConnections.push(fakeConnection);
-        },
     });
 
-    const databaseConfig: DatabaseConfigShape = {
-        default: "primary",
-        bootCheck: "off",
-        ...(options.slowQueryMs === undefined ? {} : { logging: { slowQueryMs: options.slowQueryMs } }),
-        connections: {
-            primary: {
-                driver: "postgres",
-                host: "primary.internal",
-                database: "app_db",
-                username: "app_user",
-                ...(options.splitEntry === true ? { read: { host: "replica.internal" } } : {}),
-            },
-        },
-    };
-
-    const container = createTestServiceContainer();
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(databaseConfig, container, "fallback-app", driver, makePaginationSettings());
-
-    return { connection: manager.connection(), builtConnections, manager };
+    return { connection: database.manager.connection(), builtConnections: database.connections, manager: database.manager };
 }
 
 describe("DatabaseConnection verbs", () => {

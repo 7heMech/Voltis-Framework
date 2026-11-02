@@ -184,6 +184,7 @@ The fingerprint is a hash of the query's **shape** — the row-determining claus
 - A **moved bind value does not**. Every bind is hashed with its value erased, so `where(users.createdAt.gt(thirtyDaysAgo))` computed per request keeps yesterday's cursors valid — the cursor is bound to the query, not to one evaluation of it.
 - **The select list is not part of the shape.** Narrowing or widening what a page selects keeps its cursors valid.
 - **A table source reduces to its identity** — name, schema, alias — so a column added to a declaration changes nothing, while two aliases of one table stay distinct.
+- **The soft-delete filter is part of the `where`.** On a table declared with the `softDeletes` option, the predicate the builder adds to hide retired rows is in the shape. Declaring the option on a table therefore invalidates the cursors in flight for its queries that hide retired rows — a `withTrashed()` query reads the rows it read before and keeps accepting them — and a cursor minted under `withTrashed()` or `onlyTrashed()` is refused by the same query without it, and the reverse ([Soft deletes](./soft-deletes.md)).
 
 ### `scope` — binding a cursor beyond the query
 
@@ -303,7 +304,7 @@ const counted = await db().from(users)
 ```
 
 - **`hasNext` comes from the over-fetch** — the window is `size + 1` rows, and one row past the page means a next page exists. **`hasPrevious` comes from the page number** — `true` exactly when `page > 1`.
-- **`total` is `null` unless asked for.** `withTotal: true` runs the query's own `count()` — the whole set, not the page — as a second statement. Absence is stated, never guessed.
+- **`total` is `null` unless asked for.** `withTotal: true` runs the query's own `count()` — the whole set, not the page — as a second statement. Absence is stated, never guessed. Because of that second statement, a query whose `with` clause writes refuses `withTotal: true`, before any SQL — the write would run twice: `paginateByOffset() with withTotal runs the query twice, once for the page and once for its total, so the write in its with clause would run twice — run the write on its own first, with execute() or returning(), or leave withTotal off`.
 - **The ordering needs to be deterministic, not `NULL`-free.** An offset window compares no rows, so a nullable ordering walks here where `paginate()` would refuse it, and the join-shape rules of a keyset walk do not apply — a right, full or lateral join pages (a joined query must still `select()` its columns: the nested row shape has no flat row to page). Every table source's primary key is appended as the tie-breaker, outer-joined tables included, so two requests for the same page agree on its rows; a plain `distinct()` takes no tie-breakers — the distinct row is its own identity, and the server refuses an ordering outside its select list. No ordering and no table with a primary key to fall back on is refused: `paginateByOffset() needs an ordering: order the query, or paginate a table source with a primary key`.
 - **The window has a ceiling.** `page` and `size` are each positive safe integers, and the window's end — `page × size`, the position `to` reports — must stay one: `page 1099511627776 at size 1048576 lies past the safe-integer offset ceiling`. At runtime a non-boolean `withTotal` is refused rather than read as yes (`withTotal takes a boolean — received yes`), and a query carrying its own `limit()` / `offset()` is refused as it is for `paginate()`: `paginateByOffset() owns the query's limit and offset — remove limit() / offset() from the query`.
 
@@ -335,6 +336,7 @@ Keyset is the default choice for anything a client scrolls through; reach for of
 - [Page objects](../../pagination/page-objects.md) — the `Page` and `OffsetPage` classes both forms resolve to, their derived facts, and `through()`.
 - [The JSON envelope](../../pagination/json-envelope.md) — what `response.json(page)` writes, for the client that consumes it.
 - [Pagination — Configuration](../../pagination/configuration.md) — the `cursor` setting beside `defaultSize`, `maxSize` and `maxLinkWindow` in `config/pagination.ts`.
+- [ORM — Table repositories](../orm/table-repositories.md) — a repository query's `paginate()` and `paginateByOffset()`, the same walks, handing out the repository's objects — rows from a table repository, roots from an aggregate repository.
 - [Purposes — Framework-minted purposes](../../encryption/purposes.md#framework-minted-purposes) — `database.pagination-cursor`, and why the cursor's key is independent of every purpose you pick.
 - [Errors — `InvalidCursorError`](../errors.md#invalidcursorerror) and [`CursorDirectionError`](../errors.md#cursordirectionerror) — the two cursor refusals in the error family, with their codes and resolutions.
 - [Exception handling — Global exception handlers](../../core-concepts/exception-handling.md#global-exception-handlers) — where the `400` mapping above is declared and how dispatch picks it.

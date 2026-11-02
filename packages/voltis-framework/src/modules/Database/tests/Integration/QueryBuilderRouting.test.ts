@@ -1,19 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { DB } from "@voltis/modules/Database/DB";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { LockOutsideTransactionError } from "@voltis/modules/Database/Errors/LockOutsideTransactionError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { archive, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 
 /**
  * Where a BUILDER's statement runs. The routing rules themselves are
@@ -31,79 +26,40 @@ import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Data
  * be released at statement end and protect nothing.
  */
 
-const SPLIT_ENTRY_CONFIG: DatabaseConfigShape = {
-    default: "primary",
-    bootCheck: "off",
-    connections: {
-        primary: {
-            driver: "postgres",
-            host: "primary.internal",
-            database: "app_db",
-            username: "app_user",
-            read: { host: "replica.internal" },
-        },
-    },
-};
-
 type BuilderRoutingHarness = {
     readonly connection: DatabaseConnection;
     readonly manager: DatabaseManager;
     statementsOn(side: "read" | "write"): readonly string[];
 };
 
-function buildHarness(databaseConfig: DatabaseConfigShape = SPLIT_ENTRY_CONFIG): BuilderRoutingHarness
+function buildHarness(): BuilderRoutingHarness
 {
-    const readConnections: FakeDriverConnection[] = [];
-    const writeConnections: FakeDriverConnection[] = [];
-
-    const driver = new FakeDriver({
-        configureNewConnection: (fakeConnection, target) =>
-        {
-            // Zero rows answer every read terminal that returns a set,
-            // and the three that read a named cell get their own
-            // scripted column — routing is what these cases assert, so
-            // the rows themselves are deliberately uninteresting.
-            fakeConnection.scriptDefaultResult({ rows: [], affectedCount: 0, columnNames: [] });
-            fakeConnection.scriptResultFor("count(*)", { rows: [{ count: "0" }], affectedCount: 1, columnNames: ["count"] });
-            fakeConnection.scriptResultFor("exists (", { rows: [{ exists: false }], affectedCount: 1, columnNames: ["exists"] });
-            fakeConnection.scriptResultFor("explain", {
-                rows: [{ "QUERY PLAN": [{ Plan: { "Node Type": "Seq Scan" } }] }],
-                affectedCount: 1,
-                columnNames: ["QUERY PLAN"],
-            });
-
-            if (target.side === "read")
-            {
-                readConnections.push(fakeConnection);
-            }
-            else
-            {
-                writeConnections.push(fakeConnection);
-            }
-        },
+    const database = FakeDatabase.create({
+        withReadReplica: true,
+        fallbackApplicationName: "fallback-app",
+        defaultResult: { rows: [], affectedCount: 0, columnNames: [] },
     });
 
-    const container = createTestServiceContainer();
-
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(databaseConfig, container, "fallback-app", driver, makePaginationSettings());
+    // Zero rows answer every read terminal that returns a set, and the
+    // three that read a named cell get their own scripted column —
+    // routing is what these cases assert, so the rows themselves are
+    // deliberately uninteresting.
+    database.prepareEachConnection((fakeConnection) =>
+    {
+        fakeConnection.scriptResultFor("count(*)", { rows: [{ count: "0" }], affectedCount: 1, columnNames: ["count"] });
+        fakeConnection.scriptResultFor("exists (", { rows: [{ exists: false }], affectedCount: 1, columnNames: ["exists"] });
+        fakeConnection.scriptResultFor("explain", {
+            rows: [{ "QUERY PLAN": [{ Plan: { "Node Type": "Seq Scan" } }] }],
+            affectedCount: 1,
+            columnNames: ["QUERY PLAN"],
+        });
+    });
 
     return {
-        connection: manager.connection(),
-        manager,
+        connection: database.manager.connection(),
+        manager: database.manager,
         statementsOn: (side: "read" | "write"): readonly string[] =>
-        {
-            const sideConnections = side === "read" ? readConnections : writeConnections;
-
-            return sideConnections.flatMap(
-                (fakeConnection) => fakeConnection.executedStatements.map((statement) => statement.text)
-            );
-        },
+            database.statements({ side: side }).map((statement) => statement.text),
     };
 }
 

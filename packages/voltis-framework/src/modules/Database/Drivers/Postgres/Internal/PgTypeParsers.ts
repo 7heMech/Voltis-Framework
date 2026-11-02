@@ -2,6 +2,8 @@ import { Instant } from "@voltis/modules/DateTime/Instant";
 import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
 import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
+import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
+import { JsonNumberText } from "@voltis/modules/Database/Drivers/JsonNumberText";
 import { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
 import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
@@ -117,6 +119,9 @@ export class PgTypeParsers
      */
     public static readonly JSON_ARRAY_OIDS: ReadonlySet<number> = new Set([199, 3807]);
 
+    /** One `[lower:upper]` per dimension, then `=`, as `array_out` writes them. */
+    private static readonly ARRAY_DIMENSIONS_PREFIX: RegExp = /^(?:\[-?\d+:-?\d+\])+=/;
+
     /**
      * The temporal array types — `1182 = date[]`, `1183 = time[]`,
      * `1115 = timestamp[]`, `1185 = timestamptz[]`. Their delegated
@@ -152,9 +157,83 @@ export class PgTypeParsers
         return PrototypeSafeJson.sanitise(parsedValue, { dangerousKeys: "strip" }) as DatabaseValue;
     }
 
+    /**
+     * A delegated `json[]` / `jsonb[]` parse, sanitised, with the array's
+     * text recorded when an element decoded short of what it stores
+     * (`DecodedServerText`): sanitising stripped a key from it, or it
+     * holds a number no JavaScript number holds exactly, which
+     * `parseElementTexts`, pg's parse of the same text as `text[]`,
+     * hands over each element's JSON text to find.
+     */
+    public static sanitiseDelegatedJsonArray(
+        rawValue: string,
+        parseDelegated: (rawValue: string) => unknown,
+        parseElementTexts: (rawValue: string) => unknown
+    ): DatabaseValue
+    {
+        const sanitisedValue = PgTypeParsers.sanitiseParsedJson(parseDelegated(rawValue));
+        const holdsInexactNumber = (): boolean => JsonNumberText.mayHoldInexactNumber(rawValue)
+            && [parseElementTexts(rawValue)].flat(Infinity)
+                .some((elementText) => typeof elementText === "string" && JsonNumberText.holdsInexactNumber(elementText));
+
+        PgTypeParsers.recordWhenDecodedShort(sanitisedValue, rawValue, () => parseDelegated(rawValue), holdsInexactNumber);
+
+        return sanitisedValue;
+    }
+
+    /**
+     * Whether an array's text names its dimensions, which `array_out`
+     * writes only when a lower bound is not 1 (`'[0:0]={owner}'`): the
+     * bounds a decoded JavaScript array cannot hold.
+     */
+    public static hasExplicitArrayBounds(rawValue: string): boolean
+    {
+        return PgTypeParsers.ARRAY_DIMENSIONS_PREFIX.test(rawValue);
+    }
+
     private static parseJsonSafely(rawValue: string): DatabaseValue
     {
-        return PrototypeSafeJson.parse<DatabaseValue>(rawValue, { dangerousKeys: "strip" });
+        const sanitisedValue = PrototypeSafeJson.parse<DatabaseValue>(rawValue, { dangerousKeys: "strip" });
+
+        PgTypeParsers.recordWhenDecodedShort(
+            sanitisedValue,
+            rawValue,
+            () => JSON.parse(rawValue),
+            () => JsonNumberText.holdsInexactNumber(rawValue)
+        );
+
+        return sanitisedValue;
+    }
+
+    /**
+     * Records the text a sanitised value was parsed from when it decoded
+     * short of what the server stores, so two stored documents that
+     * decode equal stay two keys: stripping changed it, or it holds a
+     * number no JavaScript number holds exactly. A stripped key is
+     * spelled out in jsonb's text, which escapes only quotes,
+     * backslashes and control characters, so text naming neither key
+     * is never parsed a second time. A `json` column's text is kept as
+     * written, and a key escaped there is not seen, but `json` has no
+     * equality, so it is never a key.
+     */
+    private static recordWhenDecodedShort(
+        sanitisedValue: DatabaseValue,
+        rawValue: string,
+        parseUnsanitised: () => unknown,
+        holdsInexactNumber: () => boolean
+    ): void
+    {
+        if (typeof sanitisedValue !== "object" || sanitisedValue === null)
+        {
+            return;
+        }
+
+        const mayHaveBeenStripped = rawValue.includes("__proto__") || rawValue.includes("constructor");
+
+        if ((mayHaveBeenStripped && JSON.stringify(sanitisedValue) !== JSON.stringify(parseUnsanitised())) || holdsInexactNumber())
+        {
+            DecodedServerText.record(sanitisedValue, rawValue);
+        }
     }
 
     private static parseDateColumn(rawValue: string): DatabaseValue

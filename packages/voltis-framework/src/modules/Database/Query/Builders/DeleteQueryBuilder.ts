@@ -1,4 +1,8 @@
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
+import { SoftDeleteAssembler } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteAssembler";
+import { SoftDeleteMode } from "@voltis/modules/Database/Query/Builders/Types/SoftDeleteMode";
+import { SoftDeleteScope } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteScope";
+import type { SoftDeleteTable } from "@voltis/modules/Database/Query/Builders/Types/SoftDeleteTable";
 import { ReturningQuery } from "@voltis/modules/Database/Query/Builders/ReturningQuery";
 import { StatementBuilder } from "@voltis/modules/Database/Query/Builders/StatementBuilder";
 import { QueryOptionValidator } from "@voltis/modules/Database/Query/Builders/Internal/QueryOptionValidator";
@@ -17,6 +21,7 @@ type DeleteShape = {
     readonly node: DeleteStatementNode;
     readonly referencedAliases: readonly string[];
     readonly isUnrestrictedAllowed: boolean;
+    readonly softDeleteScope: SoftDeleteScope;
 };
 
 /**
@@ -27,19 +32,35 @@ type DeleteShape = {
  */
 export class DeleteQueryBuilder<Target extends WriteTarget, Sources extends readonly QuerySource[]> extends StatementBuilder
 {
-    public readonly node: DeleteStatementNode;
+    /** The statement as this builder was given it — what every clause method derives from. */
+    private readonly rawNode: DeleteStatementNode;
 
     private readonly target: Target;
     private readonly referencedAliases: readonly string[];
     private readonly isUnrestrictedAllowed: boolean;
+    private readonly softDeleteScope: SoftDeleteScope;
+    private assembledNode: DeleteStatementNode | null = null;
 
     public constructor(dependencies: QueryBuilderDependencies, target: Target, shape: DeleteShape)
     {
         super(dependencies);
         this.target = target;
-        this.node = shape.node;
+        this.rawNode = shape.node;
         this.referencedAliases = shape.referencedAliases;
         this.isUnrestrictedAllowed = shape.isUnrestrictedAllowed;
+        this.softDeleteScope = shape.softDeleteScope;
+    }
+
+    /**
+     * The statement as it runs: the clauses this builder was given, plus
+     * the read filter of every soft-delete table in its `using()`
+     * sources. The target itself is never filtered.
+     */
+    public get node(): DeleteStatementNode
+    {
+        this.assembledNode ??= SoftDeleteAssembler.assembleDelete(this.rawNode, this.softDeleteScope);
+
+        return this.assembledNode;
     }
 
     public static over<Target extends WriteTarget>(
@@ -52,6 +73,7 @@ export class DeleteQueryBuilder<Target extends WriteTarget, Sources extends read
             node: { kind: "delete", with: withNode, target: target.$toSourceNode(), using: [], where: null, returning: null },
             referencedAliases: [],
             isUnrestrictedAllowed: false,
+            softDeleteScope: SoftDeleteScope.LIVE,
         });
     }
 
@@ -59,9 +81,10 @@ export class DeleteQueryBuilder<Target extends WriteTarget, Sources extends read
     public using<Source extends SourceLike>(source: Source): DeleteQueryBuilder<Target, readonly [...Sources, SourceEntryOf<Source>]>
     {
         return new DeleteQueryBuilder<Target, readonly [...Sources, SourceEntryOf<Source>]>(this.dependencies, this.target, {
-            node: { ...this.node, using: [...this.node.using, source.$toSourceNode()] },
+            node: { ...this.rawNode, using: [...this.rawNode.using, source.$toSourceNode()] },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, source.$freeAliases),
             isUnrestrictedAllowed: this.isUnrestrictedAllowed,
+            softDeleteScope: this.softDeleteScope,
         });
     }
 
@@ -69,16 +92,45 @@ export class DeleteQueryBuilder<Target extends WriteTarget, Sources extends read
     public where<Refs extends ScopeOf<Sources>>(condition: Expression<boolean | null, Refs, boolean>): DeleteQueryBuilder<Target, Sources>
     {
         return this.derive({
-            node: { ...this.node, where: StatementBuilder.conjoin(this.node.where, condition.node) },
+            node: { ...this.rawNode, where: StatementBuilder.conjoin(this.rawNode.where, condition.node) },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, condition.referencedAliases),
             isUnrestrictedAllowed: this.isUnrestrictedAllowed,
+            softDeleteScope: this.softDeleteScope,
         });
     }
 
     /** States in code that deleting every row is meant. */
     public allowUnrestricted(): DeleteQueryBuilder<Target, Sources>
     {
-        return this.derive({ node: this.node, referencedAliases: this.referencedAliases, isUnrestrictedAllowed: true });
+        return this.derive({
+            node: this.rawNode,
+            referencedAliases: this.referencedAliases,
+            isUnrestrictedAllowed: true,
+            softDeleteScope: this.softDeleteScope,
+        });
+    }
+
+    /**
+     * Reads the retired rows of soft-delete tables in `using()` too:
+     * every one, or only the tables named. The target is never filtered
+     * either way, but a retired source row can now match, so the delete
+     * may touch more target rows.
+     */
+    public withTrashed(...tables: readonly SoftDeleteTable[]): DeleteQueryBuilder<Target, Sources>
+    {
+        return this.withSoftDeleteMode("withTrashed()", SoftDeleteMode.WithTrashed, tables);
+    }
+
+    /**
+     * Reads only the retired rows of soft-delete tables in `using()`:
+     * every one, or only the tables named. The target is never filtered,
+     * so with no table named, `using()` must read a table with the
+     * `softDeletes` option by the time the statement is built, or it is
+     * refused; match the target's retired rows in `where()`.
+     */
+    public onlyTrashed(...tables: readonly SoftDeleteTable[]): DeleteQueryBuilder<Target, Sources>
+    {
+        return this.withSoftDeleteMode("onlyTrashed()", SoftDeleteMode.OnlyTrashed, tables);
     }
 
     // ------------------------------------------------------------------
@@ -151,7 +203,7 @@ export class DeleteQueryBuilder<Target extends WriteTarget, Sources extends read
 
     protected override compile(): CompiledQuery
     {
-        return this.dependencies.services.grammar.compile(this.node);
+        return this.dependencies.services.grammar.compile(this.node, this.compileOptions());
     }
 
     protected override statementNode(): StatementNode
@@ -161,10 +213,22 @@ export class DeleteQueryBuilder<Target extends WriteTarget, Sources extends read
 
     protected override assertSafeToExecute(): void
     {
-        if (this.node.where === null && this.isUnrestrictedAllowed === false)
+        // The caller's own where decides: a soft-delete filter on a joined
+        // source never makes an unrestricted write look restricted.
+        if (this.rawNode.where === null && this.isUnrestrictedAllowed === false)
         {
             throw new UnrestrictedWriteError("delete", this.target.$name);
         }
+    }
+
+    private withSoftDeleteMode(verb: string, mode: SoftDeleteMode, tables: readonly SoftDeleteTable[]): DeleteQueryBuilder<Target, Sources>
+    {
+        return this.derive({
+            node: this.rawNode,
+            referencedAliases: this.referencedAliases,
+            isUnrestrictedAllowed: this.isUnrestrictedAllowed,
+            softDeleteScope: this.softDeleteScope.withMode(verb, mode, tables),
+        });
     }
 
     private derive(shape: DeleteShape): DeleteQueryBuilder<Target, Sources>

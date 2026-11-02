@@ -78,7 +78,7 @@ The levels are chosen for the console channel's defaults: one-shot commands floo
 Off by default; enabled by one config value:
 
 ```typescript
-// config/database.ts
+// Illustrative — the logging block of config/database.ts
 logging: { slowQueryMs: 500 },
 ```
 
@@ -99,7 +99,7 @@ Everything a [transaction](./transactions.md) does is observable on the `Databas
 **Slow transactions** — the span-level sibling of the slow-query warning, enabled by its own threshold:
 
 ```typescript
-// config/database.ts
+// Illustrative — the logging block of config/database.ts
 logging: { slowQueryMs: 500, slowTransactionMs: 2_000 },
 ```
 
@@ -111,7 +111,7 @@ Slow transaction on 'primary' (write): 2841ms (threshold 2000ms).
 
 with `connection`, `side`, `durationMs`, `statementCount`, and `retryCount` — and **never any statement text**: a span-level signal identifies the pool-hogging transaction; the per-statement warning above is where text belongs. A long transaction holds its pooled connection and its locks for the whole span, so this is the "who is hogging the pool" signal. The span is measured **begin to settlement** and the line is emitted before the `afterCommit` / `afterRollback` hooks run — hooks execute after the connection is back in the pool, so a slow hook can never inflate the pool-holding window this warning reports.
 
-**Lifecycle lines at debug** — for tracing a transaction's shape in development (file transports and `-vv` see them; the routine stays out of production noise): `BEGIN` (connection, side, isolation, read-only mode, attempt), savepoint entry and release (name, depth), settlement (outcome, statement count, span), and each retry (which typed error, the chosen backoff, the attempt numbers).
+**Lifecycle lines at debug** — for tracing a transaction's shape in development (file transports and `-vv` see them; the routine stays out of production noise): `BEGIN` (connection, side, isolation, read-only mode, attempt), savepoint entry, release and rollback (name, depth), settlement (outcome, statement count, span), and each retry (which typed error, the chosen backoff, the attempt numbers). A savepoint scope that rolls back says more at debug: how many `afterCommit` and `afterRollback` hooks it discarded, how many of the unit of work's in-memory undos it ran (`rollbackListenerCount`), the scopes still open inside it that roll back with it (`abandonedSavepoints`), a scope abandoned when the scope around it ended, and a scope that exits without recovery because the transaction is doomed beyond savepoint rollback.
 
 **Warnings that report a problem being handled:**
 
@@ -119,8 +119,68 @@ with `connection`, `side`, `durationMs`, `statementCount`, and `retryCount` — 
 - **A leaked manual handle** — a `beginTransaction()` handle still open when its request settles is rolled back, and the warning names the connection and how long the handle was open. A leak is a bug being reported.
 - **Retry exhaustion and abandonment** — giving up after the configured attempts (connection, attempt count, time spent), or abandoning a retry because a different failure arrived.
 - **The commit ambiguity** — a `COMMIT` interrupted by connection loss warns that the outcome is unknown; see [the transactions page](./transactions.md#commit-rollback-and-the-one-genuine-ambiguity) for why nothing retries or fires hooks there.
+- **A savepoint scope that could not recover** — when `ROLLBACK TO SAVEPOINT`, or the `RELEASE SAVEPOINT` after it, fails, a warning names the savepoint and the statement that failed (`failedStatement`); the transaction stays aborted and the original error still propagates.
+- **Work the unit of work dropped at a transaction's COMMIT** — writes staged, or callbacks queued, inside a transaction that no `commit()` inside it took; see [Unit-of-work signals](#unit-of-work-signals) below.
 
-**Hook failures at error level** — under the default `"log"` policy, each failing `afterCommit` hook is logged at **error** with the connection, the hook's position in registration order, and the failure; `afterRollback` hook failures log the same way. The transaction's own outcome is never changed by a hook's failure.
+**Hook failures at error level** — under the default `"log"` policy, each failing `afterCommit` hook is logged at **error** with the connection, the hook's position in registration order, and the failure's own message; `afterRollback` hook failures log the same way. The transaction's own outcome is never changed by a hook's failure. The record's `error` field carries the hook's own error message, so keep values you would not log out of the errors your hooks throw. The unit of work's after-commit callbacks follow the same policy and log the same line; one run by a `commit()` that had nothing to write, outside any transaction, logs a form with no connection:
+
+```
+An afterCommit hook (position 1) on 'primary' failed — the commit stood; remaining hooks continue (afterCommitHookFailure: "log").
+An afterCommit callback (position 1) failed after a commit() that had nothing to write; remaining callbacks continue (afterCommitHookFailure: "log").
+```
+
+**Failures undoing in-memory state, at error** — when a transaction or a savepoint scope rolls back, the unit of work undoes what it changed in memory inside it — what its commits applied, what its work staged — and, at the transaction's own rollback, lets go of the objects first loaded inside it; and when a transaction's COMMIT is sent it settles what was staged there. A step of either that throws is logged at error — "A rollback listener on 'primary' failed while undoing in-memory state …" or "A commit listener on 'primary' failed while settling in-memory state …" — with `connection`, `rolledBackScope` (`"the transaction"`, or `"savepoint '<name>'"` for a savepoint scope) and `error` for a rollback step, and `connection`, `outcome` (`"committed"`, or `"commit-lost"` when the connection was lost after the COMMIT was sent) and `error` for a commit step; the remaining steps still run, and the message warns that the objects that step covered may no longer match the database.
+
+---
+
+## Unit-of-work signals
+
+The [unit of work](./orm/unit-of-work.md) — what the ORM's repositories load and stage, and what `commit()` writes — reports on the `Database` channel too. Its lines name connections, tables and counts — never a value.
+
+**The request-end report** — when a request scope ends having completed (an HTTP request, a console command), the unit of work warns about work that was lost:
+
+```
+The unit of work ended with 1 staged write that was never committed, so nothing staged was written. Call commit() to write staged changes; to drop them on purpose, call discard() and then clear().
+The unit of work ended with 1 after-commit callback still waiting, so it never ran: afterCommit() runs a callback after the next commit(), and no commit followed it. Call commit() after queuing a callback, or pass it as transactional()'s afterCommit option.
+The unit of work ended with 1 tracked object changed but never staged, so the changes were not written. Stage each object whose changes should be written before committing.
+```
+
+- **Staged writes never committed** (`stagedWriteCount`, `stagedWritesByTable`) and **callbacks still waiting** (`waitingCallbackCount`) warn in every environment: a forgotten commit is lost work, and the log line is how it is found.
+- **Objects changed but never staged** (`changedObjectCount`, `changedObjectsByTable`) warn outside production — when `app.environment` is anything but `"production"` — and in production only with [`database.orm.warnUnstagedChangesInProduction`](./configuration.md#the-config-file), since the check compares every tracked object at the end of every request.
+- **A scope that failed reports nothing** — its work was abandoned on purpose. What counts as a failed scope, and what else the report leaves out, is on [The unit of work](./orm/unit-of-work.md).
+
+**The tracking warning** — once per request scope, in every environment, production included, when the scope tracks more objects than `database.orm.trackedObjectWarningThreshold` (`10_000` by default; `null` turns it off), with `trackedObjectCount` and `threshold`:
+
+```
+The unit of work in this request scope tracks 10001 objects, more than its warning threshold of 10000, and holds every one until the scope ends. Walk a large read with chunk(), which releases each batch before the next, or call clear() between the batches of a loop that commits.
+```
+
+**Work dropped at a transaction's COMMIT** — a write staged inside a transaction, or a callback queued there, that no `commit()` inside it took is dropped when the transaction's COMMIT is sent, so a later commit can never write it outside the transaction it belongs to. Each warns in every environment, with `connection` and `droppedWriteCount` and `droppedWritesByTable`, or `droppedCallbackCount`; when the COMMIT's answer was lost with the connection, the line reads "ended with its COMMIT lost" in place of "committed". A transaction that rolls back drops such work silently:
+
+```
+The transaction on 'primary' committed with 1 staged write that no commit() inside it took, so it was never written and is dropped. Call commit() inside transactional() before its work returns.
+The transaction on 'primary' committed with 1 after-commit callback queued inside it that no commit() inside it took, so it never ran and is dropped. Call commit() after queuing a callback, or pass it as transactional()'s afterCommit option.
+```
+
+Inside a transaction opened with `readOnly: true`, no `commit()` could have taken the writes — a commit with writes is refused there ([Transactions — Read-only transactions](./transactions.md#read-only-transactions-and-the-read-side)) — so the dropped writes' line names another remedy:
+
+```
+The transaction on 'primary' committed with 1 staged write that no commit() inside it took, so it was never written and is dropped. The transaction was read-only, and refuses a commit with writes: stage and commit the write after it ends, or in a read-write transaction.
+```
+
+**A commit that lost its connection** — when a `commit()` running in a transaction of its own loses its connection once every statement has run, and its COMMIT may have been sent, whether its writes stand is unknown. The unit of work then clears the commit's staged writes, tracks the objects whose INSERTs answered as stored, and drops the commit's callbacks, and warns, with `connection`, `stagedWriteCount`, `trackedInsertCount` and `droppedCallbackCount`:
+
+```
+commit() lost its connection on 'primary' after its writes were sent, so whether they stand is unknown. Its 3 staged write(s) are cleared, so a retried commit() writes nothing twice; 2 inserted object(s) are tracked as stored, so one that never landed fails with StaleEntityError on its next update; 1 afterCommit callback(s) were dropped.
+```
+
+A lone statement whose connection was lost gives the same line, tracking nothing it inserted.
+
+**An earlier object an INSERT stops tracking** — when a commit inserts a row under a key the request had already loaded another object for, because that object's row left the database outside the unit of work, the older object stops being tracked, with `table`:
+
+```
+A commit inserted a row of table 'posts' under a key this request had already loaded another object for: the row that object was loaded from had left the database outside the unit of work. That object is no longer tracked.
+```
 
 ---
 
@@ -143,7 +203,7 @@ Keys are sorted and values are URL-encoded and single-quoted with `'` escaped as
 
 ## The `Database` log channel
 
-`Database` is a reserved framework channel — everything operational rides it: boot-check outcomes, the production plaintext warning, slow queries and slow transactions, the transaction lifecycle and retry lines, leaked-handle and hook-failure reports, pool-maintenance failures (a reaper backfill that could not create, a validation ping that found a corpse), and shutdown-drain stragglers. Streams ride it too, because a stream holds a pooled connection between pulls and must never be invisible to the "who is holding the pool?" question: a **debug** line when a stream opens and another when it closes (batches, rows and the span it was open — never the statement text), a **warn** when a stream's open-to-close span exceeds `logging.slowQueryMs` (text and parameter count, under the same redaction rules as a slow query), a **warn** when the idle watchdog closes a stream that went `streaming.idleTimeoutMs` without a pull, and a **warn** when a stream — or a manual transaction — was still open as its request settled and the framework closed it for you. The stream lines, as they read:
+`Database` is a reserved framework channel — everything operational rides it: boot-check outcomes, the production plaintext warning, slow queries and slow transactions, the transaction lifecycle and retry lines, leaked-handle and hook-failure reports, the [unit of work's](#unit-of-work-signals) request-end report, tracking warning, dropped work, lost commits and objects an INSERT stopped tracking, pool-maintenance failures (a reaper backfill that could not create, a validation ping that found a corpse), and shutdown-drain stragglers. Streams ride it too, because a stream holds a pooled connection between pulls and must never be invisible to the "who is holding the pool?" question: a **debug** line when a stream opens and another when it closes (batches, rows and the span it was open — never the statement text), a **warn** when a stream's open-to-close span exceeds `logging.slowQueryMs` (text and parameter count, under the same redaction rules as a slow query), a **warn** when the idle watchdog closes a stream that went `streaming.idleTimeoutMs` without a pull, and a **warn** when a stream — or a manual transaction — was still open as its request settled and the framework closed it for you. The stream lines, as they read:
 
 ```
 Slow stream on 'primary': 12043ms open (threshold 500ms).
@@ -181,10 +241,12 @@ const drain = DB.current().shutdownReport();   // totals once a shutdown has run
 
 ## Related
 
-- [Configuration](./configuration.md) — the `bootCheck` / `bootCheckTimeoutMs` keys, both logging thresholds, the `transactions` settings, and shape validation vs reachability.
+- [Configuration](./configuration.md) — the `bootCheck` / `bootCheckTimeoutMs` keys, both logging thresholds, the `transactions` and `orm` settings, and shape validation vs reachability.
 - [Transactions](./transactions.md) — the machinery behind every signal in the transaction section: settlement, retry, hooks, and the leak net.
 - [TLS](./tls.md) — answering the `(unencrypted)` suffix: modes, certificates, and the production posture.
 - [Pooling](./pooling.md) — `stats()` in depth, maintenance warnings, and the shutdown drain's narrative line.
 - [Streaming](./query-builder/streaming.md) — what a stream holds between pulls, the idle watchdog, the leak net, and every stream line on this channel in context.
 - [Errors](./errors.md) — `DatabaseBootCheckFailedError` and the family-wide redaction guarantees.
 - [Logging](../logging/index.md) — channels, transports, and where the `Database` channel's lines land.
+- [The unit of work](./orm/unit-of-work.md) — what the request-end report covers, when a scope counts as failed, and how to abandon work on purpose.
+- [Working at scale](./orm/working-at-scale.md) — what to do when the tracking warning fires: `chunk()`, `clear()` and read models.

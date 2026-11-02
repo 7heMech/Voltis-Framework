@@ -94,12 +94,13 @@ return next();
 **Error-translation (convert downstream errors into a specific response):**
 
 ```typescript
+// Illustrative — ValidationException is imported from voltis/validation
 try {
     return await next();
 }
 catch (error) {
-    if (error instanceof ValidationError) {
-        return context.response.json({ errors: error.issues }, HttpStatus.UNPROCESSABLE_ENTITY);
+    if (error instanceof ValidationException) {
+        return context.response.json({ errors: error.errors }, HttpStatus.UNPROCESSABLE_ENTITY);
     }
     throw error;
 }
@@ -248,6 +249,7 @@ Use:
 - `app.afterMiddleware(...)` for middleware registered in the outbound response portion of the onion
 
 ```typescript
+// Illustrative — RequestLoggerMiddleware, GlobalAuthMiddleware and ResponseLogMiddleware are your own middleware classes
 import { App } from "voltis/system";
 
 const app = new App({
@@ -521,13 +523,13 @@ For after middleware, Voltis reverses the internal after stack so post-handler e
 Middleware can stop the request pipeline by **returning an `HttpResponse`** instead of calling `next()`. This is the explicit, self-documenting way to express "deny this request and produce a response":
 
 ```typescript
-import { HttpStatus } from "voltis/http";
+import { HttpStatus, Middleware, type Context, type HttpResponse, type MiddlewareNext } from "voltis/http";
 
 export class BlockPreviewMiddleware extends Middleware
 {
     public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        if (context.request.queryParam("blocked") === "1")
+        if (context.request.query.get("blocked") === "1")
         {
             return context.response.text("Preview blocked by middleware.", HttpStatus.FORBIDDEN);
         }
@@ -580,7 +582,7 @@ This is useful for:
 
 ## Error Handling
 
-If middleware throws and the error is not handled inside the middleware itself, Voltis lets that error bubble to `HttpKernel`, which converts the request into a `500 Internal Server Error` response.
+If middleware throws and the error is not handled inside the middleware itself, Voltis lets that error bubble to `HttpKernel`, which hands it to the app's global exception handlers and then to the framework default — the same path an error thrown by a route handler takes once it leaves the middleware chain. An HTTP exception answers with its own status, and an error no handler maps answers with a `500 Internal Server Error` response. See [Exception Handling](./exception-handling.md).
 
 Use early responses for expected control flow such as:
 
@@ -589,6 +591,33 @@ Use early responses for expected control flow such as:
 - validation blocking
 
 Reserve thrown errors for unexpected failures.
+
+---
+
+## Committing from Middleware
+
+`Middleware` carries the commit methods — `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` — as `Controller`, `Service`, `Handler` and `Command` do. They reach the request's [unit of work](../database/orm/unit-of-work.md), and they are `protected`, so only the middleware class and its subclasses call them.
+
+Calling `this.commit()` after `await next()` is legal, and writes whatever the request staged. Avoid it:
+
+- **It writes what a failed action staged.** When the controller's own exception handler renders a throw, `next()` still resolves normally, with the rendered error response, so a commit after it writes whatever the action staged before it threw. A throw no controller handler renders rejects `next()` instead, so the commit is never reached.
+- **It hides a forgotten commit.** A request that ends without failing, with writes still staged, is reported at its end; a middleware that commits every request writes them silently instead.
+
+```typescript
+// Illustrative — Middleware, Context, HttpResponse and MiddlewareNext imported from voltis/http
+// ❌ Commits around the action, whether or not the action succeeded
+export class CommitAfterMiddleware extends Middleware
+{
+    public override async handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    {
+        const response = await next();
+        await this.commit();
+        return response;
+    }
+}
+```
+
+Commit where the work is done — in the controller action, the handler or the service. The commit methods are taught in full on [The application layer](./application-layer.md).
 
 ---
 
@@ -625,3 +654,15 @@ See [Middleware Parameters](./middleware-params.md) for the full guide, includin
 - middleware aliases (typed keys, not strings)
 - typed per-registration parameters via `Middleware.with()`
 - constructor injection of services from the DIC
+- the commit methods, reaching the request's unit of work
+
+---
+
+## Related
+
+- [Middleware Parameters](./middleware-params.md) — per-registration parameters with `with()`, constructor injection, and request-scoped dependencies.
+- [Middleware Groups and Aliases](./middleware-groups.md) — bundling and naming sets of middleware behind typed keys.
+- [Routing](./routing.md) — the routes and groups middleware attaches to.
+- [CORS](./http/cors.md) — the first-party middleware the framework registers itself.
+- [Exception Handling](./exception-handling.md) — where an error thrown in middleware goes once it leaves the chain.
+- [The application layer](./application-layer.md) — the commit methods middleware shares with controllers, services, handlers and commands.

@@ -5,6 +5,8 @@ import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import type { TrappableSignal } from "@voltis/modules/Console/Types/TrappableSignal";
 import type { CommandValidationClass } from "@voltis/modules/Console/Validation/CommandValidation";
+import { UnitOfWorkGateway } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkGateway";
+import type { TransactionalOptions } from "@voltis/modules/Database/Orm/Types/TransactionalOptions";
 
 /**
  * The abstract base every console command extends — userland reaches
@@ -130,5 +132,108 @@ export abstract class Command
     ): void
     {
         this.context.signalTrapRegistry.trap(signals, handler);
+    }
+
+    /**
+     * Writes everything staged in this request scope's unit of work,
+     * whichever repository staged it — a command called in-process has
+     * a unit of work of its own, so its commit writes only what it
+     * staged. A lone statement runs on its own, more in one
+     * transaction, and inside a read-write transaction open on the
+     * writes' connection, as a savepoint scope of it. It refuses, before
+     * any SQL, what its plan shows it cannot write, and writes inside a
+     * read-only transaction open on their connection. The callbacks
+     * queued with `afterCommit()` run once the writes stand, or after
+     * the COMMIT of the transaction around it. Outside any request scope
+     * it does nothing; once its request scope has ended, it is refused,
+     * and so it is, before any SQL, from work a transaction started and
+     * did not await, once that transaction has begun to settle, when the
+     * commit would write through that transaction's connection, or,
+     * writing nothing, hand on callbacks while that transaction is the
+     * innermost one the calling code runs in.
+     */
+    protected async commit(): Promise<void>
+    {
+        await UnitOfWorkGateway.commit();
+    }
+
+    /**
+     * Runs `work` in a database transaction — on `options.connection`,
+     * or the default connection — that commits when `work` returns and
+     * rolls back when it throws. It writes nothing staged by itself:
+     * staged writes reach the transaction through a `commit()` inside
+     * `work`, which flushes them into it; a commit whose writes belong
+     * to another connection is refused, unless a transaction is open on
+     * that connection too, which it flushes into instead. In a
+     * read-only transaction — `readOnly: true` — the server refuses
+     * writes to the application's tables, so a commit whose writes
+     * would go into one is refused before any SQL. `options` takes the
+     * transaction options, `retries` among them, and an `afterCommit`
+     * callback that receives what `work` returned and runs once, after
+     * the outermost COMMIT. The outermost transaction's rollback — an
+     * attempt's before a retry included, never a nested call's, which
+     * rolls back only its savepoint — lets go of the objects first
+     * loaded through it, so the next attempt reads them afresh; an
+     * object not first loaded through it — held before the attempt, or
+     * loaded meanwhile by other work of the request outside it — keeps
+     * the edits `work` made to it. Outside any request scope the
+     * transaction still runs: the commits inside it do nothing, and
+     * staging is refused. Once its request scope has ended, it is
+     * refused.
+     */
+    protected async transactional<ResultType>(
+        work: () => Promise<ResultType>,
+        options?: TransactionalOptions<ResultType>
+    ): Promise<ResultType>
+    {
+        return await UnitOfWorkGateway.transactional(work, options);
+    }
+
+    /**
+     * Drops the writes staged in this request scope's unit of work, and
+     * the callbacks waiting for its next commit, without writing
+     * anything; the objects it loaded stay tracked. Outside any request
+     * scope it does nothing; once its request scope has ended, it is
+     * refused, and so it is from work a transaction or a savepoint scope
+     * of it started and did not await, once the transaction has begun to
+     * settle or the scope has rolled back, when it finds a write on that
+     * transaction's connection to drop, or a callback while that
+     * transaction is the innermost one the calling code runs in.
+     */
+    protected discard(): void
+    {
+        UnitOfWorkGateway.discard();
+    }
+
+    /**
+     * Queues `callback` to run once the next `commit()` stands — after
+     * the real COMMIT when a transaction surrounds that commit. Queued
+     * inside a transaction, it belongs to that transaction: a rollback
+     * of the work that queued it, before a commit takes it, drops it,
+     * and so does the transaction's COMMIT, with a warning, when no
+     * commit inside took it, so a later commit never runs it. Refused
+     * outside any request scope, where no commit would ever run it, once
+     * its request scope has ended, and from work a transaction or a
+     * savepoint scope of it started and did not await, once the
+     * transaction has begun to settle or the scope has rolled back, when
+     * that transaction is the innermost one the calling code runs in.
+     */
+    protected afterCommit(callback: () => void | Promise<void>): void
+    {
+        UnitOfWorkGateway.afterCommit(callback);
+    }
+
+    /**
+     * Drops the identity map, so a loop over a large table holds only the
+     * batch it is on: a row read again builds a new object, and an object
+     * the loop keeps still commits as an UPDATE when staged again, though
+     * never in a commit that writes its row through the new object too.
+     * Refused while writes are staged — `commit()` or `discard()` them
+     * first. Outside any request scope it does nothing; once its
+     * request scope has ended, it is refused.
+     */
+    protected clear(): void
+    {
+        UnitOfWorkGateway.clear();
     }
 }

@@ -1,7 +1,9 @@
 import { DatabaseValueDomain } from "@voltis/modules/Database/Sql/DatabaseValueDomain";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
 import type { ColumnEncryption } from "@voltis/modules/Database/Types/ColumnEncryption";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+import type { Instant } from "@voltis/modules/DateTime/Instant";
 import type { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
 import type { ScopeStack } from "@voltis/modules/Database/Query/Grammar/ScopeStack";
 import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
@@ -10,18 +12,40 @@ import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
 /**
  * One compilation in progress: the sink its text pieces and binds
  * accumulate in — shared with every fragment or builder spliced along
- * the way, so the bind numbering is one sequence — and the alias scopes
- * visible at the current point of emission. Every identifier the
- * grammar writes goes through the dialect's single-segment escape.
+ * the way, so the bind numbering is one sequence — the alias scopes
+ * visible at the current point of emission, and the time the
+ * statement's writes stamp their tables' timestamps with, when the
+ * compilation was given one. Every identifier the grammar writes goes
+ * through the dialect's single-segment escape.
  */
 export class StatementEmission
 {
     public constructor(
         public readonly sink: SpliceSink,
         public readonly scopes: ScopeStack,
-        private readonly dialect: SqlDialect
+        private readonly dialect: SqlDialect,
+        private readonly statementTime: Instant | null = null
     )
     {
+    }
+
+    /**
+     * The time the statement's writes stamp, refused with
+     * `QueryBuildError` when the compilation was given none: every
+     * builder passes the framework clock's reading when it compiles, so
+     * this refuses only a statement compiled some other way.
+     */
+    public requireStatementTime(): Instant
+    {
+        if (this.statementTime === null)
+        {
+            throw new QueryBuildError(
+                "a write that stamps its table's timestamps was compiled without the time to stamp them with; compile " +
+                "it through its builder, which reads the framework clock when it compiles"
+            );
+        }
+
+        return this.statementTime;
     }
 
     public write(text: string): void

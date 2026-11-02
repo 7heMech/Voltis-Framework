@@ -24,14 +24,18 @@ export type TransactionStatementContext = {
     readonly overriddenPinnedSide: ConnectionSide | null;
 
     /**
-     * `"guarded"` refuses aborted and settled sessions alike — every
-     * user, ambient, and scope-entry statement. `"recovery"` bypasses
-     * only the aborted guard, because `ROLLBACK TO SAVEPOINT` (and
-     * the `RELEASE` after it) is exactly the statement Postgres
-     * permits — and recovery requires — in the aborted state.
-     * Runner-only.
+     * `"guarded"` refuses aborted and settled sessions alike, and work
+     * from outside the innermost open savepoint scope — every user and
+     * ambient statement. `"scope-control"` is a scope's own `SAVEPOINT`
+     * and `RELEASE`: refused on an aborted or settled session, but
+     * issued by the runner from the code around the scope, so the
+     * scope check does not apply. `"recovery"` bypasses the aborted
+     * guard too, because `ROLLBACK TO SAVEPOINT` (and the `RELEASE`
+     * after it) is exactly the statement Postgres permits — and
+     * recovery requires — in the aborted state. The last two are
+     * runner-only.
      */
-    readonly guard: "guarded" | "recovery";
+    readonly guard: "guarded" | "scope-control" | "recovery";
 
     /**
      * Control statements (the savepoint trio) do not count toward the

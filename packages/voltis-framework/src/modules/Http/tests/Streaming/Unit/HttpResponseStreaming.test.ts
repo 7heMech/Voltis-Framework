@@ -5,6 +5,10 @@ import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { StreamedResponseBody } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
 import { InvalidHeartbeatIntervalError } from "@voltis/modules/Http/Streaming/Errors/InvalidHeartbeatIntervalError";
 import { HttpStreamingError } from "@voltis/modules/Http/Streaming/Errors/HttpStreamingError";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { RedactionSentinels } from "@voltis/modules/Testing/Internal/Assertions/RedactionSentinels";
+import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * Response-level streaming wiring on {@link HttpResponse}: the
@@ -254,6 +258,51 @@ describe("HttpResponse body replacement — framework-discard semantics", () => 
         await Bun.sleep(0);
 
         expect(producerRan).toBe(false);
+    });
+
+    test("replacing a stream body that has already errored still uses the replacement, and logs the failed cancel at debug, naming the request and the error, never a body", async () => {
+        const { transport, restore } = installCapturingLogger();
+        log().setLevel(LogLevel.DEBUG);
+
+        try
+        {
+            const sentinels = new RedactionSentinels();
+            const replacementValue = sentinels.plant("replacement");
+            const response = new HttpResponse(
+                RequestAbortBroker.fromNativeRequest(new Request("https://voltis.test/download", { method: "GET" }))
+            );
+
+            response.stream(async (writer) => {
+                await writer.write(sentinels.plant("chunk"));
+            });
+
+            // A finite stream the shutdown drain ends before anyone reads it
+            // is errored, never closed, so cancelling it rejects.
+            response.streamedBodyEngine?.endForServerShutdown();
+
+            response.json({ value: replacementValue });
+            await Bun.sleep(0);
+            await flushTestLogger();
+
+            expect(response.body).toBe(JSON.stringify({ value: replacementValue }));
+            expect(response.hasStreamingBody).toBe(false);
+
+            const debugRecords = transport.records().filter((record) => record.channel === "HTTP" && record.level === LogLevel.DEBUG);
+
+            expect(debugRecords.map((record) => record.message)).toEqual([
+                "Cancelling a discarded streamed response body failed — the replacement body is used regardless.",
+            ]);
+            expect(debugRecords[0]?.context).toEqual({
+                method: "GET",
+                url: "https://voltis.test/download",
+                error: RequestAbortBroker.serverShutdownReason.message,
+            });
+            sentinels.assertAbsentFromLogRecords(transport.records());
+        }
+        finally
+        {
+            restore();
+        }
     });
 });
 

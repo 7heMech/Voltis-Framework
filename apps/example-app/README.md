@@ -32,6 +32,11 @@ The server starts on `http://localhost:80` by default. Test routes:
 - `GET /api/calendar/:id`
 - `GET /api/calendar/export`
 - `DELETE /api/calendar/:id`
+- `GET /database/repository`
+- `GET /database/repository/teams/:team`
+- `POST /database/repository`
+
+The `/database/repository` routes are DatabaseDemo's tier-1 repository routes. `Calendar` registers further demo routes beside these (`/calendar-request-scope`, `/negotiated` and `/cookie-demo` among them), and the `DatabaseDemo`, `Links`, `Security` and `Streaming` showcase modules register further routes of their own, each in its module's `Interface/Routes/` file.
 
 ---
 
@@ -42,15 +47,16 @@ Most JavaScript and PHP frameworks use MVC with Active Record — the model is b
 Voltis takes a different approach: **MVC on the outside, DDD on the inside**.
 
 - The **Interface layer** (controllers, routes, middleware) is the familiar MVC surface.
-- The **Application layer** (commands, queries, handlers) orchestrates work.
+- The **Application layer** (actions, queries, handlers, and the contracts they depend on) orchestrates work.
 - The **Domain layer** (entities, value objects, events) holds pure business logic with no knowledge of the database.
 - The **Infrastructure layer** (repositories, services) handles persistence and external APIs.
 
-The key rule is that **dependencies only ever point inward**:
+The key rule is that **dependencies point inward**, toward the domain:
 
 ```
 Interface → Application → Domain
-Infrastructure ↔ Domain  (via Repository bridge only)
+Infrastructure → Application, Domain  (implements Application's contracts; maps rows to and from domain objects)
+Interface → Infrastructure            (the tier-1 path only: a table repository, or a table declaration)
 ```
 
 Domain never knows about HTTP or the database. You can test your business rules without starting a server or touching a database.
@@ -72,30 +78,43 @@ apps/example-app/
 │   └── ConsoleKernel.ts      Console-channel kernel: explicit commands, exception handler mappings + aliases
 │
 ├── config/
-│   ├── app.ts                App name, environment, debug flag
+│   ├── app.ts                App name, environment, debug flag, host, port, URL, shutdown windows, timezone, locale, keys
+│   ├── console.ts            Console output: colour, interactive prompts, the banner
 │   ├── cors.ts               CORS rules consumed directly by the framework's HTTP runtime
-│   ├── database.ts           Database connections, pooling, TLS and boot-check settings
+│   ├── database.ts           Database connections, pooling, TLS, boot check, logging, transactions, annotations, streaming and ORM settings
+│   ├── datetime.ts           ISO output precision and the first day of the week
+│   ├── encryption.ts         The encryption algorithm and its drivers (the keys come from app.ts)
+│   ├── hashing.ts            Password hashing algorithms and their parameters
+│   ├── http.ts               Body size, trusted proxies and hosts, cookies, bracket expansion, streaming and security headers
 │   ├── logging.ts            Logging channels, formatters, and levels
-│   ├── mail.ts               Mail settings (stub until voltis/mail lands)
-│   └── server.ts             Server runtime tunables (port, host, etc.)
+│   ├── mail.ts               Mail settings (a placeholder: no mail module reads it yet)
+│   ├── pagination.ts         Pagination settings, cursor protection among them
+│   ├── server.ts             A placeholder: nothing reads it yet
+│   └── validation.ts         Validation pipeline limits
 │
 ├── shared/                   Cross-module primitives. Only things used by multiple modules live here.
 │   ├── SharedModule.ts       Entry point for the shared module — auto-discovered alongside feature modules
 │   ├── Application/
-│   │   └── Jobs/
-│   │       └── Job.ts        Base class for queued/background jobs
+│   │   ├── Handlers/
+│   │   │   └── Handler.ts    Base for handlers — carries out one action or answers one query
+│   │   ├── Jobs/
+│   │   │   └── Job.ts        Base class for queued/background jobs
+│   │   └── Services/
+│   │       └── Service.ts    Base for application services — coordination that is neither a domain rule nor an adapter
 │   ├── Domain/
-│   │   ├── Entity.ts         Base for all domain entities — has an id, equals()
+│   │   ├── Entity.ts         Base for entities that are not aggregate roots — has an id, equals()
 │   │   ├── ValueObject.ts    Base for value objects — immutable, self-validating, no id
-│   │   ├── AggregateRoot.ts  Extends Entity — cluster entry point, holds domain events
+│   │   ├── AggregateRoot.ts  Base for aggregate roots — extends voltis/domain's AggregateRoot directly, not the shared Entity; holds domain events
 │   │   └── DomainEvent.ts    Base for domain events raised by aggregates
 │   ├── Infrastructure/
 │   │   └── Persistence/
-│   │       ├── Repository.ts App-level base repository — holds the table reference, declares toDomain / toRow (the voltis/database base lands with the ORM phase)
-│   │       └── Schema/       Shared table() declarations, scanned by schema:validate like a module's
+│   │       ├── AggregateRepository.ts  App-level base for repositories that map rows to aggregate roots (toDomain / toRow)
+│   │       ├── TableRepository.ts      App-level base for repositories that hand back a table's rows as tracked objects
+│   │       └── Schema/                 Shared table() declarations, scanned by schema:validate like a module's
 │   └── Interface/
 │       ├── Commands/
-│       │   └── ConsoleCommand.ts        Base class for CLI commands
+│       │   ├── ConsoleCommand.ts        Base class for CLI commands
+│       │   └── DemoConsoleCommand.ts    Showcase for the console output components (bun voltis demo:console)
 │       ├── Middleware/                  App-wide middleware shared across modules
 │       │   ├── ApiMiddleware.ts
 │       │   ├── AuthMiddleware.ts
@@ -108,7 +127,11 @@ apps/example-app/
 │   └── logs/                 Log files written by the framework's logging module
 │
 └── modules/                  Where your application lives. Each module is self-contained.
-    └── Calendar/             Example module — see detailed breakdown below
+    ├── Calendar/             Example module — see detailed breakdown below
+    ├── DatabaseDemo/         The database surface: SQL, transactions, the query builder, and a tier-1 repository
+    ├── Links/                URL generation, signed URLs and redirects
+    ├── Security/             The default security response headers
+    └── Streaming/            Streamed responses and server-sent events
 ```
 
 `bootstrap/App.ts` only constructs the `App` and supplies the per-channel kernels. CORS lives in `config/cors.ts` and is read directly by the framework. Routes are not wired here — each module registers its own routes from its `boot()` hook, and the framework auto-discovers modules at startup.
@@ -125,7 +148,8 @@ The Calendar module is the working example in this app:
 modules/Calendar/
 │
 ├── CalendarModule.ts         Module entry point. Voltis auto-discovers this file at boot.
-│                             register() — explicit DI bindings (interface → concrete only)
+│                             register() — registers CalendarServiceProvider, which binds the contracts,
+│                                          and gives two concretes a lifetime: a singleton and a request-scoped service
 │                             boot()     — runs after all modules register, safe to resolve services
 │
 ├── config/
@@ -135,41 +159,45 @@ modules/Calendar/
 │   ├── Entities/
 │   │   └── CalendarEvent.ts  The aggregate root. Owns business rules and raises domain events.
 │   ├── ValueObjects/
-│   │   ├── EventDate.ts      A valid Date wrapper — validates and encapsulates date logic
+│   │   ├── EventDate.ts      The event's date and time on the calendar, a LocalDateTime
 │   │   └── EventTitle.ts     A non-empty string wrapper — enforces title constraints
 │   ├── Events/
 │   │   └── CalendarEventCreated.ts   Raised when a new calendar event is created
+│   ├── Exceptions/
+│   │   └── InvalidEventTitleException.ts   A domain exception: the title broke its rule
 │   └── Services/
 │       └── CalendarEventConflictChecker.ts   Pure domain logic that doesn't belong on an entity
 │
-├── Application/              Orchestration layer. Coordinates domain and infrastructure.
-│   ├── Commands/
+├── Application/              Orchestration layer. Coordinates the domain, through contracts Infrastructure implements.
+│   ├── Actions/
 │   │   └── CreateEvent/
-│   │       ├── CreateEventCommand.ts   Data object carrying the intent to create an event
-│   │       └── CreateEventHandler.ts  Executes the command: validates, creates, saves, dispatches events
+│   │       ├── CreateEventAction.ts    Data object carrying the intent to create an event
+│   │       └── CreateEventHandler.ts   Carries out the action: creates the event, stages it, commits
 │   ├── Queries/
 │   │   └── GetEvents/
 │   │       ├── GetEventsQuery.ts       Data object carrying read parameters
-│   │       └── GetEventsHandler.ts    Reads from the repository, maps to DTOs
+│   │       └── GetEventsHandler.ts     Reads events as DTOs from the read model
+│   ├── Contracts/
+│   │   ├── CalendarEventReadModelInterface.ts   The read side the query depends on
+│   │   ├── CalendarEventRepositoryInterface.ts  The repository contract the action depends on
+│   │   └── CalendarSyncServiceInterface.ts      The sync service the job will depend on
 │   ├── Jobs/
 │   │   └── SyncCalendarJob.ts         Queued background job for async calendar work
+│   ├── Services/
+│   │   └── CalendarVisit.ts           An application service: one visit token per request, behind the Visit facade
 │   └── DTOs/
 │       └── CalendarEventDTO.ts        Plain data transfer object — no behaviour, no domain rules
 │
 ├── Infrastructure/           Database, external services, and persistence details.
 │   ├── Persistence/
-│   │   ├── Contracts/
-│   │   │   └── CalendarEventRepositoryInterface.ts   Interface the Application layer depends on
 │   │   ├── Schema/
 │   │   │   └── CalendarEventsTable.ts     table() declaration — the row type is InferRow<typeof calendarEvents>
-│   │   ├── CalendarEventRepository.ts         Database implementation — a stub until the ORM phase
-│   │   └── InMemoryCalendarEventRepository.ts  In-memory implementation for testing
+│   │   ├── CalendarEventRepository.ts         The tier-2 repository: maps each row to a CalendarEvent and back
+│   │   └── InMemoryCalendarEventReadModel.ts  The read model, in memory: two fixed events, so the build smoke needs no database
 │   ├── Providers/
-│   │   └── CalendarServiceProvider.ts  Composition root for the module's interface→concrete bindings
+│   │   └── CalendarServiceProvider.ts  Composition root: binds each Application contract to the class that implements it
 │   └── Services/
-│       ├── Contracts/
-│       │   └── CalendarSyncServiceInterface.ts  Interface for the sync service
-│       ├── GoogleCalendarAdapter.ts    Adapts the Google Calendar API to our service interface
+│       ├── GoogleCalendarAdapter.ts    Implements CalendarSyncServiceInterface; a stub whose sync() is not yet implemented
 │       └── IcsFileExporter.ts         Exports calendar data as ICS files
 │
 └── Interface/                HTTP and CLI surface — the MVC part of the hybrid.
@@ -179,6 +207,9 @@ modules/Calendar/
     │       └── CalendarControllerExceptionHandler.ts  Per-controller exception handler
     ├── Commands/
     │   └── SyncCalendarCommand.ts     CLI command that triggers calendar sync
+    ├── Facades/
+    │   ├── Calendar.ts                A singleton facade over GetEventsHandler
+    │   └── Visit.ts                   A request-scoped facade over CalendarVisit
     ├── Middleware/                    Module-level middleware, aliases, and groups for calendar routes
     │   ├── CalendarAuthMiddleware.ts
     │   ├── CalendarAdminMiddleware.ts
@@ -203,11 +234,11 @@ modules/Calendar/
 
 Three words that are easy to blur.
 
-An **Entity** lives in the Domain layer. It contains business rules and behaviour, has an identity (`id`), can raise domain events, and knows nothing about the database.
+An **Entity** lives in the Domain layer. It contains business rules and behaviour, has an identity (`id`), and knows nothing about the database. An aggregate root — the one entity that code outside its aggregate holds a reference to — also records domain events.
 
-A **row** is a table's persistence shape as its `table()` declaration infers it — `InferRow<typeof calendarEvents>` — never a hand-written class. The repository is the only place that knows both: it uses `toDomain()` and `toRow()` to translate between them.
+A **row** is a table's persistence shape as its `table()` declaration infers it — `InferRow<typeof calendarEvents>` — never a hand-written class. An aggregate repository is the only place that knows both: it uses `toDomain()` and `toRow()` to translate between them. A table repository hands the row back as it is, with no entity at all.
 
-The **model** is the domain model as a layer — the M in MVC — not a class suffix. Voltis does not require ORM model classes: domain entities and value objects form the application's domain model, while the Schema declarations describe the database structure. The Calendar module maps out the shape this app is aiming for — the domain layer under `Domain/`, the repository translating rows to entities, and the table declaration under `Schema/` — even while the repository's query methods wait for the ORM phase.
+The **model** is the domain model as a layer — the M in MVC — not a class suffix. Voltis does not require ORM model classes: domain entities and value objects form the application's domain model, while the Schema declarations describe the database structure. The Calendar module shows the shape working: the domain layer under `Domain/`, the repository translating rows to entities, and the table declaration under `Schema/`.
 
 ```
 CalendarEvent (Domain/Entity)                         — business rules, raises events
@@ -219,12 +250,17 @@ InferRow<typeof calendarEvents> (Infrastructure/Schema)  — the flat row shape
 
 A value object wraps a single piece of data with validation and meaning. It is immutable and has no identity — two value objects with the same value are considered equal.
 
+A value object validates in a static `create()`; `reconstitute()` rebuilds one from stored data without re-checking it, so a rule added later never makes stored rows unloadable.
+
 ```typescript
 // Without value objects — anything can be passed in
-new CalendarEvent(id, "title", someDate);
+CalendarEvent.create("", someDate);
 
-// With value objects — invalid data is rejected at construction time
-new CalendarEvent(id, new EventTitle("My Meeting"), new EventDate(new Date()));
+// With value objects — invalid data is rejected where the value is created
+CalendarEvent.create(
+    EventTitle.create('My Meeting'),                          // throws InvalidEventTitleException if blank
+    EventDate.create(LocalDateTime.parse('2026-06-01T09:00:00')),
+);
 ```
 
 ### AggregateRoot
@@ -233,11 +269,11 @@ An AggregateRoot is an entity that acts as the entry point for a cluster of rela
 
 `CalendarEvent` is an aggregate root. If it had attendees or recurrence rules, external code would never manipulate those directly — it would always go through `CalendarEvent`.
 
-### Application Command vs CLI Command
+### Application Action vs CLI Command
 
-These are completely different things that share the word "command".
+These are completely different things, and the two words keep them apart.
 
-An **Application Command** (`Application/Commands/`) is a data object carrying an intent to change state. It is paired with a Handler that executes it. This is a CQRS pattern — it has nothing to do with the CLI.
+An **Application Action** (`Application/Actions/`) is a data object carrying an intent to change state. It is paired with a Handler that carries it out. This is a CQRS pattern — it has nothing to do with the CLI.
 
 A **CLI Command** (`Interface/Commands/`) is a command-line entrypoint, like an Artisan command in Laravel. It parses CLI input and delegates to Application handlers or Jobs.
 
@@ -250,32 +286,34 @@ Both interfaces lead to the same Application layer.
 
 ### Domain events
 
-When something significant happens in the domain, the aggregate records it as a domain event. The repository dispatches those events after saving.
+When something significant happens in the domain, the aggregate records it as a domain event. Dispatching recorded events once their changes commit is *Not yet implemented*: it arrives with the Events module.
 
 ```
-CalendarEvent.create()         — raises CalendarEventCreated
-repository.save(event)         — persists the entity
-repository dispatches events   — CalendarEventCreated fires
-listener reacts                — sends confirmation email, updates search index, etc.
+CalendarEvent.create()         — records CalendarEventCreated on the event
+repository.stage(event)        — stages the event for the handler's commit
+this.commit()                  — writes it: one INSERT
+listener reacts                — once the Events module dispatches it: a confirmation email, a search index update
 ```
 
 Domain events decouple reactions from the action itself. The entity knows nothing about emails or search indexes.
 
 ### Repository pattern
 
-All repositories follow a fixed inheritance chain:
+All repositories follow a fixed inheritance chain, in one of two tiers:
 
 ```
-voltis/database Repository           ←  findById, save, delete, all — lands with the ORM phase
+voltis/database AggregateRepository / TableRepository   ←  finders and staging
         ↓
-shared/Infrastructure/Persistence/Repository  ←  holds the table reference, declares toDomain / toRow
+shared/Infrastructure/Persistence/AggregateRepository / TableRepository   ←  the app's own bases
         ↓
-CalendarEventRepository              ←  holds calendarEvents, implements toDomain + toRow
+CalendarEventRepository   ←  an AggregateRepository over calendarEvents, mapping rows to CalendarEvent roots: toDomain + toRow
 ```
 
-Concrete repositories never import from `voltis/database` directly. They always extend the shared app base. This gives you one place to add app-wide behaviour like soft deletes or multi-tenancy.
+A `TableRepository` hands back a table's rows as tracked objects in the declared shape; an `AggregateRepository` maps each row to a domain aggregate root and back. A repository finds and stages; the commit methods on the bases that run application work (`Service`, `Handler`, `Controller`, `Middleware`, `Command`) write what was staged. Concrete repositories never extend a `voltis/database` class directly — they extend the shared app base, which gives you one place for behaviour every repository in the app shares. `bun voltis create:repository <Name> -m <Module> --table=<table>` scaffolds a table repository, and `--aggregate` an aggregate one.
 
-The in-memory repository (`InMemoryCalendarEventRepository`) implements the interface directly — it has no database infrastructure and stores `CalendarEvent` objects in a plain Map.
+Aggregates always belong to a module: the shared tree holds the bases they extend, never a root of its own. An aggregate several modules need gets a module of its own, and the others refer to it by id — see [Module structure — aggregates belong to a module](../../packages/voltis-framework/docs/architecture/module-structure.md#aggregates-belong-to-a-module).
+
+Calendar's handlers depend on contracts in its `Application/Contracts/`, which Infrastructure implements and `CalendarServiceProvider` binds — see [Module structure — contracts belong to the Application layer](../../packages/voltis-framework/docs/architecture/module-structure.md#contracts-belong-to-the-application-layer) and [where contracts are bound](../../packages/voltis-framework/docs/architecture/module-structure.md#where-contracts-are-bound). Calendar reads through a separate contract, `CalendarEventReadModelInterface`, bound to `InMemoryCalendarEventReadModel`: two fixed events, so the e2e build smoke drives the module with no database. Its writes go through the real `CalendarEventRepository`. The DatabaseDemo module shows the other tier live: `DemoUserRepository`, a `TableRepository` with each user's team as a `belongsTo()` relation, injected straight into `DemoUserController` with no interface between. The framework's [ORM documentation](../../packages/voltis-framework/docs/database/orm/index.md) covers both tiers, relations and the unit of work in full.
 
 ### Declaring tables
 
@@ -290,20 +328,26 @@ Path aliases keep imports clean and prevent fragile deep relative paths like `..
 
 | Alias              | Points to                            | When to use                           |
 | ------------------ | ------------------------------------ | ------------------------------------- |
-| `voltis/http`      | Framework HTTP public API            | HTTP kernel, requests, responses      |
+| `voltis/http`      | Framework HTTP public API            | HTTP kernel, requests, responses, `Resource` |
 | `voltis/system`    | Framework system public API          | `App` and system utilities            |
 | `voltis/console`   | Framework console public API         | `ConsoleKernelDefinition` and console types |
 | `voltis/job`       | Framework job public API             | `JobKernelDefinition` and job types         |
 | `voltis/logging`   | Framework logging public API         | Logger, request logging middleware    |
 | `voltis/exceptions`| Framework exceptions public API      | `DomainException`, `AppException`, `ExceptionHandler` |
-| `voltis/database`  | Framework database public API        | table(), the query builder, InferRow  |
+| `voltis/database`  | Framework database public API        | `db()`, `table()`, the query builder, `InferRow`, the repository bases the shared ones extend |
+| `voltis/domain`    | Framework domain public API          | `Entity`, `AggregateRoot`, `ValueObject`, `DomainEvent`, `Identity` |
+| `voltis/application` | Framework application-layer public API | `Service`, `Handler`, `AggregateRepositoryContract` |
 | `voltis/config`    | Framework config public API          | `config()`, `env()` accessors         |
+| `voltis/container` | Framework container public API       | `ServiceContainer` types in module hooks, `GlobalServiceSlot` / `RequestScopedServiceSlot` / `Lifetime` for facades |
+| `voltis/datetime`  | Framework date and time public API   | `LocalDateTime`, `Instant`, `Clock`, `Duration` and the other temporal types |
 | `@modules/*`       | `./modules/*`                        | Importing from another module         |
-| `@shared/*`        | `./shared/*`                         | Importing shared domain primitives    |
+| `@shared/*`        | `./shared/*`                         | Importing shared bases and app-wide contracts |
 | `@config/*`        | `./config/*`                         | Importing config files                |
 | `@bootstrap/*`     | `./bootstrap/*`                      | Importing bootstrap wiring            |
 | `@app/*`           | `./`                                 | Root catch-all for anything else      |
 
+
+The `voltis/*` rows are the entries an app reaches for most. The framework's [`package.json`](../../packages/voltis-framework/package.json) `exports` map lists every one, `voltis/hashing`, `voltis/validation` and `voltis/utilities` among them.
 
 Never use `@voltis/*` in userland — that alias is for internal framework code only.
 
@@ -314,14 +358,14 @@ Never use `@voltis/*` in userland — that alias is for internal framework code 
 
 | What                            | Convention                          | Example                                  |
 | ------------------------------- | ----------------------------------- | ---------------------------------------- |
-| Domain interfaces               | `Interface` suffix                  | `CalendarEventRepositoryInterface`       |
+| Contracts (`Application/Contracts/`) | `Interface` suffix             | `CalendarEventRepositoryInterface`       |
 | Tables                          | `<Name>Table.ts`, camelCase export  | `CalendarEventsTable.ts` → `calendarEvents` |
 | Repositories                    | Named after what they persist       | `CalendarEventRepository`                |
-| In-memory repositories          | `InMemory` prefix                   | `InMemoryCalendarEventRepository`        |
+| In-memory implementations       | `InMemory` prefix                   | `InMemoryCalendarEventReadModel`         |
 | External API adapters           | `Adapter` suffix                    | `GoogleCalendarAdapter`                  |
 | Internal services               | `Service` suffix                    | `CalendarSyncService`                    |
 | Exporters                       | `Exporter` suffix                   | `IcsFileExporter`                        |
-| Application Commands            | `Command` suffix                    | `CreateEventCommand`                     |
+| Application Actions             | `Action` suffix                     | `CreateEventAction`                      |
 | Application Queries             | `Query` suffix                      | `GetEventsQuery`                         |
 | CLI Commands                    | `Command` suffix                    | `SyncCalendarCommand`                    |
 | Jobs                            | `Job` suffix                        | `SyncCalendarJob`                        |

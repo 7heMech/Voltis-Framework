@@ -3,6 +3,21 @@ import { describe, expect, test } from "bun:test";
 import { v } from "@voltis/modules/Validation/Helpers/v";
 import { MultipleOfRule } from "@voltis/modules/Validation/Rules/NumberRules";
 
+/** `.integer()`'s message for an integer past the safe-integer range. */
+const SAFE_RANGE_MESSAGE = "Must be an integer between -9007199254740991 and 9007199254740991.";
+
+/**
+ * Every message `.integer()` gives `value`, or none when it passes. The
+ * whole list is compared, so a refusal pins which of the rule's two
+ * messages fired, and that it fired alone.
+ */
+async function integerMessagesFor(value: number): Promise<readonly string[]>
+{
+    const result = await v.schema({ count: v.number().required().integer() }).validateWithoutThrow({ count: value });
+
+    return result.success ? [] : result.errors.all()["count"] ?? [];
+}
+
 /**
  * Per-rule coverage for `NumberField`. The schema-level happy-path
  * cases are tested in `SchemaValidator.test.ts`; this file drills into
@@ -159,6 +174,76 @@ describe("NumberField", () => {
             expect((await schema.validateWithoutThrow({ count: 0 })).success).toBe(true);
             expect((await schema.validateWithoutThrow({ count: 25 })).success).toBe(true);
             expect((await schema.validateWithoutThrow({ count: 26 })).success).toBe(false);
+        });
+    });
+
+    describe(".integer() — the safe-integer domain", () => {
+        // An integer quantity is a safe integer. Past ±(2^53 - 1) a
+        // number has already lost integer precision — 9007199254740993
+        // parses to 9007199254740992 — and from 1e21 it stringifies in
+        // exponent notation, so an id or a count there may not be the
+        // value the client sent, or one a consumer can carry. An integer
+        // past the range earns a message naming the range; anything that
+        // is no integer at all gets the plain integer message.
+
+        test.each([
+            ["2^53 - 1 (the largest safe integer)", Number.MAX_SAFE_INTEGER],
+            ["-(2^53 - 1) (the smallest safe integer)", Number.MIN_SAFE_INTEGER],
+            ["zero", 0],
+            ["an ordinary count", 42],
+        ])("%s passes", async (_label, value) => {
+            expect(await integerMessagesFor(value)).toEqual([]);
+        });
+
+        test("-0 passes and is handed back as -0 — it is a safe integer, and the rule normalises nothing", async () => {
+            const result = await v.schema({ count: v.number().required().integer() }).validateWithoutThrow({ count: -0 });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(Object.is(result.data.count, -0)).toBe(true);
+            }
+        });
+
+        test.each([
+            ["2^53 (the first integer past the safe range)", 2 ** 53],
+            ["-2^53 (the first past it on the negative side)", -(2 ** 53)],
+            ["2^53 + 2 (an integer the number holds exactly)", 2 ** 53 + 2],
+            ["1e21 (which stringifies in exponent notation)", 1e21],
+            ["-1e21", -1e21],
+            ["Number.MAX_VALUE (the largest finite number)", Number.MAX_VALUE],
+        ])("Regression: %s is refused with the safe-range message, never passed as an integer", async (_label, value) => {
+            expect(await integerMessagesFor(value)).toEqual([SAFE_RANGE_MESSAGE]);
+        });
+
+        test.each([
+            ["a fraction", 1.5],
+            ["a negative fraction", -0.5],
+            ["0.1 + 0.2", 0.1 + 0.2],
+            ["5e-324 (the smallest positive number)", Number.MIN_VALUE],
+            ["Infinity", Number.POSITIVE_INFINITY],
+            ["-Infinity", Number.NEGATIVE_INFINITY],
+        ])("%s is refused with the plain integer message, not the safe-range one", async (_label, value) => {
+            expect(await integerMessagesFor(value)).toEqual(["Must be an integer."]);
+        });
+
+        test.each([
+            ["a fraction", 1.5],
+            ["an integer past the safe range", 2 ** 53],
+        ])("an override replaces the message for %s — through .message() and through a messages() entry keyed <field>.integer alike — filling :attribute, :min and :max", async (_label, value) => {
+            // Both checks report under the one rule name, so one
+            // override replaces both messages, and the range
+            // placeholders are filled whichever check failed.
+            const template = "The :attribute must be a whole number from :min to :max.";
+            const overriddenInChain = v.schema({ count: v.number().required().integer().message(template) });
+            const overriddenByKey = v.schema({ count: v.number().required().integer() });
+
+            const chainResult = await overriddenInChain.validateWithoutThrow({ count: value });
+            const keyResult = await overriddenByKey.runWithMessages({ count: value }, { "count.integer": template }, {}, null);
+
+            const expectedErrors = { count: ["The count must be a whole number from -9007199254740991 to 9007199254740991."] };
+            expect(chainResult.success === false && chainResult.errors.all()).toEqual(expectedErrors);
+            expect(keyResult.success === false && keyResult.errors.all()).toEqual(expectedErrors);
         });
     });
 

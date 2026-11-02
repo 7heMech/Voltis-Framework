@@ -102,6 +102,22 @@ describe("PooledConnection", () => {
             expect(pooled.state).toBe(PooledConnectionState.Dead);
         });
 
+        test("only the driver's own announcement says the session is gone — a dead mark the framework sets to force an eviction does not", () => {
+            // A transaction reads the difference to decide whether a
+            // COMMIT can still reach the server: an evicted socket may
+            // still work, a socket the driver declared dead cannot.
+            const announcedConnection = new FakeDriverConnection();
+            const announced = new PooledConnection(announcedConnection, 0);
+            const evicted = new PooledConnection(new FakeDriverConnection(), 0);
+
+            announcedConnection.simulateDeath(deathStub());
+            evicted.markDead(deathStub());
+
+            expect(announced.hasDriverAnnouncedDeath).toBe(true);
+            expect(evicted.state).toBe(PooledConnectionState.Dead);
+            expect(evicted.hasDriverAnnouncedDeath).toBe(false);
+        });
+
         test("a death announcement racing a deliberate close is ignored — the Closed record wins", () => {
             // The socket's end event can arrive after the pool has
             // already torn the connection down on purpose; recording

@@ -96,7 +96,9 @@ const plaintext = await Lockbox.decryptBuffer(envelopeBytes);
 Only `EncryptionError` subclasses are wrapped into `Result.error`; anything else (a driver bug, a native crypto failure, an unrelated programmer error) still throws. See the family-scoped catch in [Errors](./errors.md#catching-the-whole-family).
 
 ```typescript
+// Illustrative — inside a function that receives token and userId; reissueToken is your own
 import { Lockbox, KeyNotFoundError, TamperedPayloadError } from 'voltis/encryption';
+import { log } from 'voltis/logging';
 
 const result = await Lockbox.tryDecrypt(token);
 
@@ -111,7 +113,7 @@ if (result.error instanceof KeyNotFoundError) {
 
 if (result.error instanceof TamperedPayloadError) {
     // Could be active tampering, or AAD/purpose mismatch on our side.
-    log.warn({ token }, 'Decrypt rejected — payload failed authentication');
+    log().warn('Decrypt rejected — payload failed authentication', { token });
     return null;
 }
 
@@ -132,6 +134,7 @@ throw result.error;
 Both selectors return a fresh **`BoundLockbox`** that carries the binding and exposes the same encrypt / decrypt / tryDecrypt API. They're immutable — every selector call returns a new instance rather than mutating an existing one, so calling order doesn't matter:
 
 ```typescript
+// Illustrative — assumes value, the plaintext to encrypt
 import { Lockbox, EncryptionAlgorithm } from 'voltis/encryption';
 
 // These two produce identical results:
@@ -146,6 +149,7 @@ const b = await Lockbox.forPurpose('email').driver(EncryptionAlgorithm.Aes128Gcm
 Pin a non-default cipher for one operation. Pass the typed `EncryptionAlgorithm` constant (both the constant and the matching string literal compile, but the constant surfaces in IDE autocomplete and reads as intentional):
 
 ```typescript
+// Illustrative — assumes value, the plaintext to encrypt
 import { Lockbox, EncryptionAlgorithm } from 'voltis/encryption';
 
 // Encrypt a legacy-interop payload under CBC.
@@ -174,23 +178,33 @@ On decrypt, the bound purpose is enforced symmetrically against the payload's `p
 Returns `true` if the payload was encrypted under the current `APP_KEY`, `false` if it was encrypted under an `APP_PREVIOUS_KEYS` entry. Defensively returns `false` for unparseable tokens (re-encryption is safer than silent skipping).
 
 ```typescript
-for (const row of rows) {
-    if (!Lockbox.usesCurrentKey(row.encryptedColumn)) {
-        // Re-encrypt under the current key during this background sweep
-        const plaintext = await Lockbox.decrypt(row.encryptedColumn);
-        row.encryptedColumn = await Lockbox.encrypt(plaintext);
-        await row.save();
+// Illustrative — the batch loop of the sweep command on Key rotation
+await this.notes.query().chunk(500, async (batch) =>
+{
+    for (const note of batch)
+    {
+        if (Lockbox.usesCurrentKey(note.encryptedBody) === false)
+        {
+            const aad = `row:notes:${note.id}`;
+            const plaintext = await Lockbox.decrypt(note.encryptedBody, { aad });
+
+            note.encryptedBody = await Lockbox.encrypt(plaintext, { aad });
+            this.notes.stage(note);
+        }
     }
-}
+
+    await this.commit();
+});
 ```
 
-See [Key rotation](./key-rotation.md#re-encryption-sweeps) for the operator workflow.
+A changed row is written only once it is staged and committed. See [Key rotation](./key-rotation.md#re-encryption-sweeps) for the whole command and the operator workflow.
 
 ### `Lockbox.inspect(token)`
 
 Returns a `Result<DecryptionContext, EncryptionError>` describing a payload **without decrypting it**. Useful for diagnostics ("which key produced this?", "what algorithm?", "was this under a rotated key?") and for re-encryption planners.
 
 ```typescript
+// Illustrative — assumes token, an encrypted payload
 import { Lockbox } from 'voltis/encryption';
 
 const result = Lockbox.inspect(token);
@@ -217,7 +231,10 @@ if (result.ok) {
 Replace the bound manager. The DI-resolved `EncryptionManager` is a singleton — re-binding affects the static facade only, not previously-resolved injected references. Use primarily in tests to inject a stub manager.
 
 ```typescript
+// Illustrative — framework-internal test code: an app cannot import @voltis/*
+import { afterEach, beforeEach } from 'bun:test';
 import { Lockbox } from 'voltis/encryption';
+import { resetGlobalEncryptionManager } from '@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor';
 import { makeEncryptionManager } from '@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers';
 
 beforeEach(() => {
@@ -230,7 +247,7 @@ afterEach(() => {
 });
 ```
 
-The framework ships `makeEncryptionManager(overrides?)` under `@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers` for in-test construction with sensible defaults.
+This is the framework's own test code. `makeEncryptionManager(overrides?)`, which builds a manager with sensible defaults, is a framework test helper, and `resetGlobalEncryptionManager()` clears the facade's slot. Both live under `@voltis/*`, outside the public API, so an app cannot import either. A way for an app's own tests to build a manager and reset the facade belongs with the userland testing helpers, which are planned (*Not yet implemented*).
 
 ### `Lockbox.current()`
 

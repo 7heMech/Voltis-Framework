@@ -23,6 +23,7 @@ import {
     badges,
     ledgerEntries,
     reports,
+    subscribers,
     teams,
     warehouseRows,
 } from "@voltis/modules/Testing/Internal/Database/ValidationRuleTestSchema";
@@ -145,7 +146,7 @@ describe("the database validation rules", () => {
             expect(database.statements().filter((statement) => statement.side === "read")).toEqual([]);
         });
 
-        test("a table's connection setting chooses the connection the check runs on", async () => {
+        test("a table's connection option chooses the connection the check runs on", async () => {
             const database = bindDatabase();
 
             await v.schema({ title: v.string().unique(reports.title) }).validateWithoutThrow({ title: "Quarterly" });
@@ -215,6 +216,49 @@ describe("the database validation rules", () => {
                 "select exists (select \"accounts\".\"email\" as \"email\" from \"accounts\" " +
                 "where \"accounts\".\"email\" = $1 and \"accounts\".\"deleted_at\" is null) as \"c0\""
             );
+        });
+
+        test("unique() over a table with the softDeletes option counts its retired rows too, as the table's unique index does", async () => {
+            const database = bindDatabase();
+
+            await v.schema({ email: v.string().unique(subscribers.email) }).validateWithoutThrow({ email: FREE_EMAIL });
+
+            expect(database.checks().map((check) => check.text)).toEqual([
+                "select exists (select \"subscribers\".\"email\" as \"email\" from \"subscribers\" where \"subscribers\".\"email\" = $1) as \"c0\"",
+            ]);
+        });
+
+        test("exists() over the same table keeps the read filter: a retired row is gone, so it names nothing that exists", async () => {
+            const database = bindDatabase();
+
+            await v.schema({ email: v.string().exists(subscribers.email) }).validateWithoutThrow({ email: FREE_EMAIL });
+
+            expect(database.checks().map((check) => check.text)).toEqual([
+                "select exists (select \"subscribers\".\"email\" as \"email\" from \"subscribers\" " +
+                "where \"subscribers\".\"email\" = $1 and \"subscribers\".\"deleted_at\" is null) as \"c0\"",
+            ]);
+        });
+
+        test("a rule's where narrows either check, and the read filter still follows the rule", async () => {
+            const database = bindDatabase();
+
+            await v.schema({
+                taken: v.string().unique(subscribers.email, { where: subscribers.status.eq("active") }),
+                known: v.string().exists(subscribers.email, { where: subscribers.status.eq("active") }),
+            }).validateWithoutThrow({ taken: FREE_EMAIL, known: FREE_EMAIL });
+
+            expect(database.checks().map((check) => [check.text, check.parameters])).toEqual([
+                [
+                    "select exists (select \"subscribers\".\"email\" as \"email\" from \"subscribers\" " +
+                    "where \"subscribers\".\"email\" = $1 and \"subscribers\".\"status\" = $2) as \"c0\"",
+                    [FREE_EMAIL, "active"],
+                ],
+                [
+                    "select exists (select \"subscribers\".\"email\" as \"email\" from \"subscribers\" " +
+                    "where \"subscribers\".\"email\" = $1 and \"subscribers\".\"status\" = $2 and \"subscribers\".\"deleted_at\" is null) as \"c0\"",
+                    [FREE_EMAIL, "active"],
+                ],
+            ]);
         });
 
         test("a correlated subquery over the checked table passes the where check, reporting only its outer alias", async () => {
@@ -448,6 +492,14 @@ describe("the database validation rules", () => {
             const database = bindDatabase();
 
             expect(await errorsOf(v.schema({ score: v.number().bail().unique(accounts.score) }), { score: 32_768 })).toEqual({ score: ["The score is invalid."] });
+            expect(database.statements()).toEqual([]);
+        });
+
+        test("Regression: in a bail().integer().exists() chain an integer past the safe range stops at integer(), with its safe-range message — the value check never runs, and nothing is sent", async () => {
+            const database = bindDatabase();
+
+            expect(await errorsOf(v.schema({ teamId: v.number().bail().integer().exists(teams.id) }), { teamId: 2 ** 53 }))
+                .toEqual({ teamId: ["Must be an integer between -9007199254740991 and 9007199254740991."] });
             expect(database.statements()).toEqual([]);
         });
 

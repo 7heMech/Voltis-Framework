@@ -60,6 +60,18 @@ export const accounts = table("accounts", {
     ...softDeletes(),
 });
 
+/**
+ * A table declaring the `softDeletes` option, for how the rules treat
+ * retired rows: a `.unique()` check over it counts them, since its
+ * unique index still holds them, and an `.exists()` check does not.
+ */
+export const subscribers = table("subscribers", {
+    id: idPrimaryKey(),
+    email: text(),
+    status: text(),
+    ...softDeletes(),
+}, { softDeletes: true });
+
 /** A `serial()` key, so `ignore` is checked against the int4 range. */
 export const badges = table("badges", {
     id: serial().primaryKey(),

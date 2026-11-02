@@ -2,7 +2,7 @@
 
 The query builder is the typed way to write a statement: declare a table once with `table()`, and every query over it is checked before it runs — each column carries the operators of its type, each row arrives in the shape the declaration promises, and each value travels as a bound parameter. It compiles to the same `CompiledStatement` the [query verbs](../running-queries.md) and the [`sql` tag](../tagged-templates.md) run, routes by the same rules, and reports through the same errors, so it mixes freely with direct SQL in one codebase.
 
-It is built for PostgreSQL 18 or later — the floor the module boots against ([Monitoring — the boot health check](../monitoring.md#the-boot-health-check)) — and it emits statements only: no DDL, no migrations, no ORM. Those are later phases that build on these pages. The `table()` declarations every query is typed over have a section of their own, [Schema](../schema/index.md): a declaration records the keys, constraints, indexes and generated columns a table carries, and [`schema:validate`](../schema/validating-schemas.md) checks the declarations against each other.
+It is built for PostgreSQL 18 or later — the floor the module boots against ([Monitoring — the boot health check](../monitoring.md#the-boot-health-check)) — and it emits statements only: no DDL and no migrations, which are a later phase that builds on these pages. The [ORM](../orm/index.md)'s repositories are built on the builder and ship beside it: every read, write and upsert a repository or a commit sends is a builder statement over the same declarations, and a repository's `query()` filters and orders with the same column expressions, over the repository's own table ([Table repositories](../orm/table-repositories.md)). The `table()` declarations every query is typed over have a section of their own, [Schema](../schema/index.md): a declaration records the keys, constraints, indexes and generated columns a table carries, and [`schema:validate`](../schema/validating-schemas.md) checks the declarations against each other.
 
 ---
 
@@ -134,7 +134,7 @@ const compiled = db().from(users).where(users.plan.eq('pro')).toSql();
 - **The declaration is trusted, never verified.** Nothing compares a `table()` declaration with the database's catalogue — a wrong declaration surfaces as a server error, a failed decode, or not at all ([Schema — requirements](../schema/index.md#requirements-and-what-it-is-not)). A vector's dimension count is checked on the way out and on the way back in.
 - **Extensions must exist.** `vector(n)` needs pgvector and `citext()` needs `citext` installed in the database; the builder emits no `create extension` ([Schema — requirements](../schema/index.md#requirements-and-what-it-is-not)).
 - **Encrypted columns and protected cursors use the app's `APP_KEY`** through the Encryption module — a rotation without the previous key listed breaks both ([Encrypted columns](./encrypted-columns.md#key-rotation), [Pagination](./pagination.md#cursors)).
-- **It is not an ORM, a migration tool or a schema introspector.** A `table()` declaration describes a table that must already exist — [keeping the database in step with it](../schema/declaring-tables.md#the-database-must-match-the-declaration) is yours to do; the ORM, [migrations](../schema/index.md#coming-later), introspection and other dialects are later phases that build on these pages.
+- **It is not an ORM, a migration tool or a schema introspector.** A `table()` declaration describes a table that must already exist — [keeping the database in step with it](../schema/declaring-tables.md#the-database-must-match-the-declaration) is yours to do. The [ORM](../orm/index.md) is built on the builder rather than inside it, and ships beside it; [migrations](../schema/index.md#coming-later), introspection and other dialects are later phases that build on these pages.
 
 ---
 
@@ -177,5 +177,6 @@ The example app's `DatabaseDemo` module (`apps/example-app/modules/DatabaseDemo/
 
 **Cross-cutting**
 
+- [Soft deletes](./soft-deletes.md) — the `softDeletes` option's read filter: which reads it applies to, joins, subqueries and set operations, `withTrashed()` and `onlyTrashed()` with their refusals, why a write's own table runs as written, MERGE, raw SQL and tagged templates, and cursors.
 - [Encrypted columns](./encrypted-columns.md) — `.encrypted()`, what is refused and why, the purpose contract and the `Lockbox` interop, column-bound not row-bound, the rename hazard, key rotation, failures and inspection.
 - [Inspecting and explaining](./debugging.md) — `toSql()`, `toDebugSql()`, `dump()` / `dumpDebugSql()`, `explain()`, where inspection lives, option validation and what inspection never shows.

@@ -1,8 +1,9 @@
-import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
-import { AfterCommitHookFailureMode } from "@voltis/modules/Database/Types/AfterCommitHookFailureMode";
+import { AfterCommitHookRunner } from "@voltis/modules/Database/Transactions/AfterCommitHookRunner";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
+import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
+import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
@@ -15,7 +16,8 @@ import type { TransactionSession } from "@voltis/modules/Database/Transactions/T
  * One attempt's place in the retry loop — attempt 1 of a retryless
  * run is `{ attemptNumber: 1, willRetryOnClass40: false, retryCount: 0 }`.
  * The settler reads it to decide hook discard (a retried attempt's
- * hooks are discarded with its rollback) and to stamp the settle log.
+ * hooks are discarded with its rollback; its rollback listeners still
+ * run) and to stamp the settle log.
  */
 export type AttemptContext = {
     readonly attemptNumber: number;
@@ -55,13 +57,33 @@ export type SettlementSource = "callback" | "manual";
  *   death) — an error that merely PASSED THROUGH the callback from
  *   another connection leaves this session healthy, and healthy
  *   sessions always get a real ROLLBACK before release.
- * - Release comes first, then the settle log, then hooks — the logged
+ * - Rollback listeners are settled first, as soon as the terminal
+ *   statement settles: run on every exit that ends rolled back —
+ *   those a scope of the work registered newest first, then the
+ *   transaction's own — a retried attempt's included, so a retry never
+ *   starts from in-memory state built on undone work — and dropped
+ *   unrun when COMMIT succeeds. They are synchronous and in-memory,
+ *   so running them before release holds the connection no longer
+ *   than the calls take.
+ * - Release comes next, then the settle log, then hooks — the logged
  *   span measures begin-to-settlement, never hook time, and hooks can
  *   never hold a pooled connection.
  * - A failed terminal statement is warned and the corpse evicted
  *   (the session marks itself dead before rethrowing), and the
- *   afterRollback hooks still run — the transaction ends rolled back
- *   either way, so compensation hooks have the same claim to run.
+ *   rollback listeners and afterRollback hooks still run — the
+ *   transaction ends rolled back either way, so the undo and the
+ *   compensation hooks have the same claim to run.
+ * - A commit while a savepoint scope is still open is refused, since
+ *   COMMIT would keep that scope's unfinished work: the callback path
+ *   rolls the transaction back first; a manual `commit()` refuses
+ *   without settling, as on an aborted session.
+ * - A COMMIT sent and then lost to connection loss has an UNKNOWN
+ *   outcome: the work may stand, so its listeners are dropped unrun —
+ *   undoing in-memory state for work that may have committed would
+ *   invite a duplicate write — and neither hook queue runs. A COMMIT
+ *   never sent, because the connection was already gone, is no such
+ *   case: the transaction rolled back with its session, and settles
+ *   as rolled back like any other failed COMMIT.
  * - A settled-guard refusal (`TransactionSettledError`) propagates
  *   untouched: it is a caller error, not a wire failure, and none of
  *   the wire-failure handling may run for it.
@@ -94,8 +116,9 @@ export class TransactionSettler
      * `TransactionSettledError` on a spent session,
      * `TransactionAbortedError` (or the retryable cause itself — see
      * below) on an aborted one, and propagates commit wire failures
-     * per shape. On success the connection is released, the settle
-     * line logged, and the afterCommit hooks run.
+     * per shape. On success the rollback listeners are dropped, the
+     * connection released, the settle line logged, and the afterCommit
+     * hooks run.
      *
      * The aborted refusal holds at TWO check points: the synchronous
      * guard below, and the terminal link's own re-check at its turn
@@ -114,6 +137,14 @@ export class TransactionSettler
      * the swallowed cause is itself class-40, the CAUSE is what the
      * callback path throws, so a swallowed deadlock retries (or
      * exhausts) exactly like an unswallowed one.
+     *
+     * An open savepoint scope is refused by source in the same shape:
+     * COMMIT would keep that scope's unfinished work, so the callback
+     * path settles as rolled back and throws
+     * `SavepointScopeConflictError`, and a manual `commit()` throws it
+     * without settling. One check point is enough here: settlement
+     * begins in the same synchronous step, and a settling session
+     * refuses new scopes.
      */
     public async settleCommit(
         session: TransactionSession,
@@ -123,7 +154,7 @@ export class TransactionSettler
     {
         if (session.isSettled)
         {
-            throw new TransactionSettledError(this.connectionName, session.settledOutcome ?? "rolled back");
+            throw new TransactionSettledError(this.connectionName, session.settledOutcome ?? "rolled back", "handle use");
         }
 
         if (session.isAborted)
@@ -143,6 +174,30 @@ export class TransactionSettler
             }
 
             throw new TransactionAbortedError(this.connectionName, { cause: abortedCause });
+        }
+
+        const openScope = session.outermostOpenScope;
+
+        if (openScope !== null)
+        {
+            if (source === "manual")
+            {
+                throw new SavepointScopeConflictError(this.connectionName, {
+                    conflict: SavepointScopeConflict.ScopeOpenAtCommit,
+                    openScope: openScope.savepointName,
+                    settledAsRolledBack: false,
+                });
+            }
+
+            const openScopeConflict = new SavepointScopeConflictError(this.connectionName, {
+                conflict: SavepointScopeConflict.ScopeOpenAtCommit,
+                openScope: openScope.savepointName,
+                settledAsRolledBack: true,
+            });
+
+            await this.settleRollback(session, attemptContext, openScopeConflict);
+
+            throw openScopeConflict;
         }
 
         try
@@ -171,15 +226,16 @@ export class TransactionSettler
             // statement queued ahead of it aborted the session after
             // the synchronous guard, and ROLLBACK went in COMMIT's
             // place (the session already holds the honest outcome).
-            // Same rules as the synchronous refusal above: hooks
-            // follow the rollback, and the callback path throws a
-            // retryable cause as ITSELF so a swallowed deadlock
-            // retries. The manual path is past refusing-without-
-            // settling — the transaction IS rolled back — so its
-            // caller hears the aborted error, and a later `rollback()`
-            // is told the outcome honestly.
+            // Same rules as the synchronous refusal above: listeners
+            // and hooks follow the rollback, and the callback path
+            // throws a retryable cause as ITSELF so a swallowed
+            // deadlock retries. The manual path is past refusing-
+            // without-settling — the transaction IS rolled back — so
+            // its caller hears the aborted error, and a later
+            // `rollback()` is told the outcome honestly.
             if (commitFailure instanceof TransactionAbortedError)
             {
+                session.runAllRollbackListeners();
                 await session.pool.release(session.pooledConnection);
                 this.logSettled(session, "rolled back", attemptContext);
 
@@ -198,10 +254,11 @@ export class TransactionSettler
                 throw commitFailure;
             }
 
-            await session.pool.release(session.pooledConnection);
-
-            if (commitFailure instanceof ConnectionLostError)
+            if (commitFailure instanceof ConnectionLostError && session.wasTerminalStatementSent)
             {
+                session.dropRollbackListeners();
+                session.runCommitListeners("commit-lost");
+                await session.pool.release(session.pooledConnection);
                 log().channel("Database").warn(
                     `COMMIT on '${this.connectionName}' was interrupted by connection loss — the outcome is ` +
                     `UNKNOWN: the server may or may not have made the transaction durable; the acknowledgement ` +
@@ -216,6 +273,12 @@ export class TransactionSettler
                 throw commitFailure;
             }
 
+            // Every other COMMIT failure ends rolled back: the server
+            // answered the COMMIT by rolling the transaction back, or
+            // the COMMIT was never sent because the connection was
+            // already gone, taking the transaction with it.
+            session.runAllRollbackListeners();
+            await session.pool.release(session.pooledConnection);
             this.logSettled(session, "rolled back", attemptContext);
 
             if (this.discardsHooksForRetry(attemptContext, commitFailure) === false)
@@ -226,9 +289,11 @@ export class TransactionSettler
             throw commitFailure;
         }
 
+        session.dropRollbackListeners();
+        session.runCommitListeners("committed");
         await session.pool.release(session.pooledConnection);
         this.logSettled(session, "committed", attemptContext);
-        await this.runAfterCommitHooks(session.drainAfterCommitHooks(), session.afterCommitHookFailureMode);
+        await AfterCommitHookRunner.run(session.drainAfterCommitHooks(), session.afterCommitHookFailureMode, this.connectionName);
     }
 
     /**
@@ -250,7 +315,7 @@ export class TransactionSettler
     {
         if (session.isSettled)
         {
-            throw new TransactionSettledError(this.connectionName, session.settledOutcome ?? "rolled back");
+            throw new TransactionSettledError(this.connectionName, session.settledOutcome ?? "rolled back", "handle use");
         }
 
         // Skip the terminal statement only when THIS session is doomed:
@@ -275,6 +340,11 @@ export class TransactionSettler
                 throw rollbackFailure;
             }
 
+            // The transaction still ended rolled back — the session
+            // marked the corpse dead and the server rolls back with it —
+            // so the undo and the compensation hooks keep their claim
+            // to run.
+            session.runAllRollbackListeners();
             await session.pool.release(session.pooledConnection);
             log().channel("Database").warn(
                 `ROLLBACK on '${this.connectionName}' failed — the connection is evicted rather than ` +
@@ -286,9 +356,6 @@ export class TransactionSettler
             );
             this.logSettled(session, "rolled back", attemptContext);
 
-            // The transaction still ended rolled back — the session
-            // marked the corpse dead and the server rolls back with it —
-            // so compensation hooks keep their claim to run.
             if (this.discardsHooksForRetry(attemptContext, rollbackCause) === false)
             {
                 await this.runAfterRollbackHooks(session.drainAfterRollbackHooks());
@@ -302,6 +369,7 @@ export class TransactionSettler
             return;
         }
 
+        session.runAllRollbackListeners();
         await session.pool.release(session.pooledConnection);
         this.logSettled(session, "rolled back", attemptContext);
 
@@ -314,42 +382,13 @@ export class TransactionSettler
     /**
      * A retried attempt's hooks are discarded with its rollback: only
      * the surviving attempt's registrations may ever run, so hooks
-     * never fire twice across attempts.
+     * never fire twice across attempts. Hooks only — the attempt's
+     * rollback listeners always run, because the retry must start from
+     * in-memory state that matches the database.
      */
     private discardsHooksForRetry(attemptContext: AttemptContext, failure: unknown): boolean
     {
         return attemptContext.willRetryOnClass40 && TransactionSettler.isRetryableFailure(failure);
-    }
-
-    private async runAfterCommitHooks(
-        hooks: readonly TransactionHook[],
-        failureMode: AfterCommitHookFailureMode
-    ): Promise<void>
-    {
-        for (const [hookIndex, hook] of hooks.entries())
-        {
-            try
-            {
-                await hook();
-            }
-            catch (hookFailure)
-            {
-                if (failureMode === AfterCommitHookFailureMode.Throw)
-                {
-                    throw new AfterCommitHookError(this.connectionName, hookIndex + 1, { cause: hookFailure });
-                }
-
-                log().channel("Database").error(
-                    `An afterCommit hook (position ${hookIndex + 1}) on '${this.connectionName}' failed — the ` +
-                    `commit stood; remaining hooks continue (afterCommitHookFailure: "log").`,
-                    {
-                        connection: this.connectionName,
-                        hookPosition: hookIndex + 1,
-                        error: hookFailure instanceof Error ? hookFailure.message : String(hookFailure),
-                    }
-                );
-            }
-        }
     }
 
     private async runAfterRollbackHooks(hooks: readonly TransactionHook[]): Promise<void>

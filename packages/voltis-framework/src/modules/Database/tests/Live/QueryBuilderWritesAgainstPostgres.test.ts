@@ -2,10 +2,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 
 import { DB } from "@voltis/modules/Database/DB";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { UnrestrictedWriteError } from "@voltis/modules/Database/Errors/UnrestrictedWriteError";
-import { backendStates, captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { backendStates, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
@@ -41,7 +44,7 @@ import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnec
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "qb_writes" });
 
 const APPLICATION_NAME = "voltis-live-qb-writes";
 const READ_SIDE_APPLICATION_NAME = "voltis-live-qb-writes-read";
@@ -185,7 +188,7 @@ describe("query-builder writes against Postgres", () => {
             await harness.adminExecute("insert into voltis_live_qb_writes_members (email) values ($1)", [BOUND_SENTINEL]);
 
             const { rejection, stillUsable } = await withConnection(async (connection) => ({
-                rejection: await captureRejection(() => connection.insert(members).values({ email: BOUND_SENTINEL }).execute()),
+                rejection: await FailureCapture.rejection(() => connection.insert(members).values({ email: BOUND_SENTINEL }).execute()),
                 stillUsable: await connection.from(members).count(),
             }));
 
@@ -217,7 +220,7 @@ describe("query-builder writes against Postgres", () => {
             await harness.adminExecute("insert into voltis_live_qb_writes_members (email) values ($1)", [BOUND_SENTINEL]);
 
             const { rejection, stillUsable } = await withConnection(async (connection) => ({
-                rejection: await captureRejection(
+                rejection: await FailureCapture.rejection(
                     () => connection.insert(members).values({ email: "orphan@example.com", teamId: 9_999 }).execute()
                 ),
                 stillUsable: await connection.from(members).count(),
@@ -236,7 +239,7 @@ describe("query-builder writes against Postgres", () => {
             await harness.adminExecute("insert into voltis_live_qb_writes_members (email) values ($1)", ["ada@example.com"]);
 
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.update(members).set({ email: null as never }).allowUnrestricted().execute()
                 )
             );
@@ -248,7 +251,7 @@ describe("query-builder writes against Postgres", () => {
 
         liveTest("a where-less update is refused by the BUILDER, before the server is asked to rewrite the table", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.update(members).set({ score: 0 }).execute()
                 )
             );
@@ -441,6 +444,104 @@ describe("query-builder writes against Postgres", () => {
 
             expect(moved).toEqual([{ email: "ada@example.com" }] as never);
             expect(await rowsOf("voltis_live_qb_writes_members")).toHaveLength(1);
+        });
+
+        liveTest("exists() and notExists() over such a select run its write once, its WITH clause lifted to the top, and answer from what it returned", async () => {
+            await harness.adminExecute("insert into voltis_live_qb_writes_members (email, score) values ('ada@example.com', 1), ('grace@example.com', 9)");
+
+            const answers = await withConnection(async (connection) => {
+                const removed = connection.delete(members).where(members.score.lt(2)).returning(members.email).as("removed");
+                const unmatched = connection.delete(members).where(members.score.lt(0)).returning(members.email).as("unmatched");
+
+                return [await connection.with(removed).from(removed).exists(), await connection.with(unmatched).from(unmatched).notExists()];
+            });
+
+            expect(answers).toEqual([true, true]);
+            expect((await rowsOf("voltis_live_qb_writes_members")).map((row) => row["email"])).toEqual(["grace@example.com"]);
+        });
+
+        liveTest("a count() over the whole of such a select, after distinct(), counts what its write returned", async () => {
+            await harness.adminExecute(
+                "insert into voltis_live_qb_writes_members (email, score) values ('ada@example.com', 1), ('alan@example.com', 1), ('grace@example.com', 9)"
+            );
+
+            const distinctScores = await withConnection(async (connection) => {
+                const removed = connection.delete(members).where(members.score.lt(2)).returning(members.score).as("removed");
+
+                return await connection.with(removed).from(removed).distinct().count();
+            });
+
+            // Two rows were removed, both scoring 1: one distinct score.
+            expect(distinctScores).toBe(1);
+            expect(await rowsOf("voltis_live_qb_writes_members")).toHaveLength(1);
+        });
+
+        liveTest("such a select run as a subquery is refused by the BUILDER, so the server never sees what it would refuse", async () => {
+            await harness.adminExecute("insert into voltis_live_qb_writes_members (email, score) values ('ada@example.com', 1)");
+
+            const refusal = await withConnection(async (connection) => {
+                const removed = connection.delete(members).where(members.score.lt(2)).returning(members.email).as("removed");
+
+                return await FailureCapture.rejection(
+                    () => connection.from(connection.with(removed).from(removed).as("outer")).get(),
+                    QueryBuildError
+                );
+            });
+
+            expect(refusal.message).toContain("the named query 'outer' cannot carry a WITH clause that writes");
+            expect(await rowsOf("voltis_live_qb_writes_members")).toHaveLength(1);
+        });
+
+        // A select builder spliced into a template writes its statement
+        // whole, and the builder cannot see where the template puts it:
+        // these cases pin the server's half of what the docs state.
+        liveTest("such a select interpolated as the whole of a tagged template runs its write once, its WITH clause standing at the top", async () => {
+            await harness.adminExecute("insert into voltis_live_qb_writes_members (email, score) values ('ada@example.com', 1), ('grace@example.com', 9)");
+
+            const moved = await withConnection(async (connection) => {
+                const removed = connection.delete(members).where(members.score.lt(2)).returning(members.email).as("removed");
+
+                return await connection.sql`${connection.with(removed).from(removed)}`;
+            });
+
+            expect(moved).toEqual([{ email: "ada@example.com" }] as never);
+            expect((await rowsOf("voltis_live_qb_writes_members")).map((row) => row["email"])).toEqual(["grace@example.com"]);
+        });
+
+        liveTest("such a select nested inside a tagged template is refused by the SERVER as 0A000, and nothing is written", async () => {
+            await harness.adminExecute("insert into voltis_live_qb_writes_members (email, score) values ('ada@example.com', 1)");
+
+            const rejection = await withConnection(async (connection) => {
+                const removed = connection.delete(members).where(members.score.lt(2)).returning(members.email).as("removed");
+
+                return await FailureCapture.rejection(
+                    async () => await connection.sql`select count(*) as moved from (${connection.with(removed).from(removed)}) as moved_rows`,
+                    QueryExecutionError
+                );
+            });
+
+            expect(rejection.sqlState).toBe("0A000");
+            expect(await rowsOf("voltis_live_qb_writes_members")).toHaveLength(1);
+        });
+
+        liveTest("the server's refusal of such a nested select aborts the transaction it runs in, rolling back the work before it", async () => {
+            const rejection = await withConnection(async (connection) => await FailureCapture.rejection(
+                () => connection.transaction(async (transaction) => {
+                    await transaction.insert(members).values({ email: "ada@example.com" }).execute();
+
+                    const removed = transaction.delete(members).where(members.score.lt(2)).returning(members.email).as("removed");
+
+                    await FailureCapture.rejection(
+                        async () => await transaction.sql`select count(*) as moved from (${transaction.with(removed).from(removed)}) as moved_rows`,
+                        QueryExecutionError
+                    );
+                }),
+                TransactionAbortedError
+            ));
+
+            expect(rejection.cause).toBeInstanceOf(QueryExecutionError);
+            expect((rejection.cause as QueryExecutionError).sqlState).toBe("0A000");
+            expect(await rowsOf("voltis_live_qb_writes_members")).toHaveLength(0);
         });
 
         liveTest("such a select runs on the WRITE side of a split connection — the server says which backend ran it", async () => {

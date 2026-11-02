@@ -1,6 +1,10 @@
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
+import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
+import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
+import { SavepointScopeContext } from "@voltis/modules/Database/Transactions/SavepointScopeContext";
+import { SavepointScopeFrame } from "@voltis/modules/Database/Transactions/SavepointScopeFrame";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
@@ -14,9 +18,13 @@ import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSi
 import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
 import type { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
+import type { SavepointScopeWork } from "@voltis/modules/Database/Types/SavepointScopeConflictDetails";
 import type { StatementDescription } from "@voltis/modules/Database/Query/Execution/Types/StatementDescription";
 import type { TransactionBeginModes } from "@voltis/modules/Database/Types/TransactionBeginModes";
 import type { TransactionHook } from "@voltis/modules/Database/Types/TransactionHook";
+import type { TransactionCommitListener, TransactionCommitOutcome } from "@voltis/modules/Database/Types/TransactionCommitListener";
+import type { TransactionRollbackListener } from "@voltis/modules/Database/Types/TransactionRollbackListener";
+import type { TransactionRunner } from "@voltis/modules/Database/Transactions/TransactionRunner";
 import type { TransactionStatementContext } from "@voltis/modules/Database/Types/TransactionStatementContext";
 
 type TransactionSessionDependencies = {
@@ -30,12 +38,32 @@ type TransactionSessionDependencies = {
 
     /** Optional so a hand-built session (the two test bags) annotates nothing; the runner always passes the entry's. */
     readonly annotator?: StatementAnnotator;
+
+    /**
+     * The runner that opened the session, which the unit of work opens
+     * its flush scopes through.
+     */
+    readonly runner: TransactionRunner;
 };
 
-/** The hook-queue lengths at a savepoint scope's entry — see {@link TransactionSession.hookQueueWatermark}. */
-export type SavepointHookWatermark = {
-    readonly afterCommitCount: number;
-    readonly afterRollbackCount: number;
+/**
+ * A hook or rollback listener with the savepoint scope whose work
+ * registered it — `null` at the transaction's top level. A scope's
+ * rollback settles exactly what was registered in it, or in a scope
+ * inside it.
+ */
+type ScopedRegistration<Registered> = {
+    readonly registered: Registered;
+    readonly scope: SavepointScopeFrame | null;
+};
+
+/** How `openSavepointScope()` opens a scope. */
+type OpenSavepointScopeOptions = {
+    /**
+     * Whether work from outside the scope waits until it ends instead of
+     * being refused — true only for the unit of work's flush.
+     */
+    readonly queuesOutsideWork: boolean;
 };
 
 /**
@@ -51,11 +79,17 @@ export type SavepointHookWatermark = {
  * one-at-a-time in arrival order, which is what makes aborted-state
  * tracking race-free under `Promise.all` inside a callback); the
  * aborted and settled states with their typed guards; the savepoint
- * name counter and depth; the hook queues; and the per-statement
- * observability (slow-query reporting with `inTransaction: true`, the
- * warn-once pin-override report). The `TransactionRunner` remains the
- * only composer and sender of BEGIN / COMMIT / ROLLBACK / SAVEPOINT
- * text — this class executes what it is handed.
+ * name counter and the stack of open savepoint scopes, with the rule
+ * that only work from the innermost one may run — work from outside the
+ * unit of work's open flush waits for it instead of being refused; the
+ * hook queues and the rollback-listener journal, each entry tagged
+ * with the scope that registered it, beside the transaction's own
+ * rollback and commit listeners, which no scope tags; and the
+ * per-statement observability (slow-query reporting with
+ * `inTransaction: true`, the warn-once pin-override report). The
+ * `TransactionRunner` remains the only composer and sender of BEGIN /
+ * COMMIT / ROLLBACK / SAVEPOINT text — this class executes what it is
+ * handed.
  */
 export class TransactionSession
 {
@@ -78,6 +112,9 @@ export class TransactionSession
     /** Every statement this session sends — the stream lease's cursor open included — passes through it last. */
     public readonly annotator: StatementAnnotator;
 
+    /** The runner that opened the session. */
+    public readonly runner: TransactionRunner;
+
     private readonly slowQueryThresholdMs: number | null;
 
     private executionQueueTail: Promise<unknown> = Promise.resolve();
@@ -88,11 +125,24 @@ export class TransactionSession
     private streamSlot: StreamSlot | null = null;
     private settledCleanup: (() => void) | null = null;
     private savepointNameCounter = 0;
-    private currentSavepointDepth = 0;
     private executedStatementTotal = 0;
     private hasWarnedPinOverride = false;
-    private readonly afterCommitHooks: TransactionHook[] = [];
-    private readonly afterRollbackHooks: TransactionHook[] = [];
+    private terminalStatementSent = false;
+
+    /**
+     * Innermost last. A scope leaves the stack when it ends, or when it
+     * is abandoned because the scope around it ended first.
+     */
+    private readonly openSavepointScopes: SavepointScopeFrame[] = [];
+    private readonly afterCommitHooks: ScopedRegistration<TransactionHook>[] = [];
+    private readonly afterRollbackHooks: ScopedRegistration<TransactionHook>[] = [];
+    private readonly rollbackListeners: ScopedRegistration<TransactionRollbackListener>[] = [];
+
+    // Transaction-level, never tagged with a scope: these listeners
+    // settle state built across the whole transaction, and only the
+    // transaction's own end runs or drops them.
+    private readonly transactionRollbackListeners: TransactionRollbackListener[] = [];
+    private readonly commitListeners: TransactionCommitListener[] = [];
 
     public constructor(dependencies: TransactionSessionDependencies)
     {
@@ -104,6 +154,7 @@ export class TransactionSession
         this.afterCommitHookFailureMode = dependencies.afterCommitHookFailureMode;
         this.slowQueryThresholdMs = dependencies.slowQueryThresholdMs;
         this.annotator = dependencies.annotator ?? StatementAnnotator.disabled();
+        this.runner = dependencies.runner;
         this.startedAtMonotonicMs = performance.now();
     }
 
@@ -173,7 +224,23 @@ export class TransactionSession
 
     public get savepointDepth(): number
     {
-        return this.currentSavepointDepth;
+        return this.openSavepointScopes.length;
+    }
+
+    /** The outermost savepoint scope still open — `null` when none is. */
+    public get outermostOpenScope(): SavepointScopeFrame | null
+    {
+        return this.openSavepointScopes.at(0) ?? null;
+    }
+
+    /**
+     * True once the terminal statement went to the driver. A COMMIT
+     * that failed with the connection lost is ambiguous only when it
+     * was sent: one never sent cannot have committed anything.
+     */
+    public get wasTerminalStatementSent(): boolean
+    {
+        return this.terminalStatementSent;
     }
 
     /**
@@ -190,7 +257,7 @@ export class TransactionSession
 
         if (this.settlingOutcome !== null)
         {
-            throw new TransactionSettledError(this.connectionName, this.settlingOutcome);
+            throw new TransactionSettledError(this.connectionName, this.settlingOutcome, "handle use");
         }
 
         if (this.abortedCauseError !== null)
@@ -216,6 +283,16 @@ export class TransactionSession
         context: TransactionStatementContext
     ): Promise<DriverQueryResult>
     {
+        const blockingFlushScope = context.guard === "guarded" ? this.flushScopeBlockingCaller() : null;
+
+        if (blockingFlushScope !== null)
+        {
+            // Work beside the unit of work's flush waits for it, then
+            // comes back through this door under the rules as they then
+            // stand.
+            return blockingFlushScope.waitUntilEnded().then(() => this.executeStatement(statement, context));
+        }
+
         this.guardStatement(context.guard);
         this.reportPinOverrideIfAny(context);
 
@@ -272,6 +349,12 @@ export class TransactionSession
             guard: "guarded",
             countsTowardStatementTotal: true,
         };
+        const blockingFlushScope = this.flushScopeBlockingCaller();
+
+        if (blockingFlushScope !== null)
+        {
+            return blockingFlushScope.waitUntilEnded().then(() => this.executeRawStatement(sqlText, options));
+        }
 
         this.guardStatement(context.guard);
         this.reportPinOverrideIfAny(context);
@@ -321,6 +404,7 @@ export class TransactionSession
             throw new TransactionStreamOpenError(this.connectionName);
         }
 
+        this.assertCallerInsideInnermostScope("stream");
         this.streamSlot = new StreamSlot(statementDescription);
 
         return this.streamSlot;
@@ -355,7 +439,7 @@ export class TransactionSession
     {
         if (this.settlingOutcome !== null)
         {
-            throw new TransactionSettledError(this.connectionName, this.settlingOutcome);
+            throw new TransactionSettledError(this.connectionName, this.settlingOutcome, "handle use");
         }
 
         if (this.hasConnectionClassAbortState)
@@ -525,6 +609,13 @@ export class TransactionSession
      * When the REPLACEMENT rollback is what fails, the abort still
      * owns the outcome — the wire failure is warned only, mirroring a
      * caused rollback's wire-failure rule in the settler.
+     *
+     * A COMMIT is never sent on a connection that is already gone — the
+     * driver announced its death, or it was closed — because there is
+     * no server session left to commit: the link records "rolled back"
+     * and rejects with `ConnectionLostError`, and
+     * {@link wasTerminalStatementSent} stays false, so the settler
+     * reports a certain rollback rather than an unknown outcome.
      */
     public settleWith(
         terminalStatement: CompiledStatement | null,
@@ -540,7 +631,7 @@ export class TransactionSession
         // it loudly with the outcome the first call claimed.
         if (this.settlingOutcome !== null)
         {
-            throw new TransactionSettledError(this.connectionName, this.settlingOutcome);
+            throw new TransactionSettledError(this.connectionName, this.settlingOutcome, "handle use");
         }
 
         this.settlingOutcome = requestedOutcome;
@@ -570,12 +661,20 @@ export class TransactionSession
                     this.settlingOutcome = "rolled back";
                 }
 
+                if (requestedOutcome === "committed" && abortDiscoveredInQueue === false && this.isConnectionGone())
+                {
+                    this.settlingOutcome = "rolled back";
+
+                    throw this.connectionGoneBeforeCommitError();
+                }
+
                 const statementToSend = abortDiscoveredInQueue
                     ? rollbackReplacementStatement
                     : terminalStatement;
 
                 try
                 {
+                    this.terminalStatementSent = true;
                     await this.pooledConnection.driverConnection.execute(this.annotator.annotate(statementToSend));
                 }
                 catch (terminalFailure)
@@ -633,24 +732,141 @@ export class TransactionSession
         this.settledCleanup = cleanup;
     }
 
-    public claimNextSavepointName(): string
+    /**
+     * The check an empty `batch()` runs so it refuses exactly as a full
+     * one would: the session must be usable, and the caller must be
+     * inside the innermost open scope — unless that scope is a flush,
+     * which a full batch would wait for rather than be refused by.
+     */
+    public assertMayOpenSavepointScope(): void
     {
+        this.assertUsableForNewWork();
+
+        if (this.flushScopeBlockingCaller() !== null)
+        {
+            return;
+        }
+
+        this.assertCallerInsideInnermostScope("savepoint scope");
+    }
+
+    /**
+     * Whether an open flush scope makes the caller's work wait. A caller
+     * that is not blocked goes on without awaiting anything, so a scope
+     * or a stream opens in the same step it was asked for.
+     */
+    public flushScopeBlocksCaller(): boolean
+    {
+        return this.flushScopeBlockingCaller() !== null;
+    }
+
+    /**
+     * Waits while an open flush scope makes the caller's work wait, so a
+     * stream's first pull and a new savepoint scope take their turn
+     * after it, as a statement does.
+     */
+    public async waitWhileFlushScopeBlocksCaller(): Promise<void>
+    {
+        for (
+            let blockingFlushScope = this.flushScopeBlockingCaller();
+            blockingFlushScope !== null;
+            blockingFlushScope = this.flushScopeBlockingCaller()
+        )
+        {
+            await blockingFlushScope.waitUntilEnded();
+        }
+    }
+
+    /**
+     * Open a savepoint scope as the innermost one and return its frame
+     * with the next savepoint name — monotonic per session, so a refused
+     * scope claims none. The session must be usable and the caller
+     * inside the innermost open scope; a caller beside an open flush
+     * scope waits with {@link waitWhileFlushScopeBlocksCaller} first.
+     * From here until the scope ends, only work from inside it may run;
+     * a scope that queues outside work makes the rest wait instead.
+     */
+    public openSavepointScope(options: OpenSavepointScopeOptions = { queuesOutsideWork: false }): SavepointScopeFrame
+    {
+        this.assertUsableForNewWork();
+        this.assertCallerInsideInnermostScope("savepoint scope");
         this.savepointNameCounter += 1;
 
-        return `voltis_savepoint_${this.savepointNameCounter}`;
+        const scope = new SavepointScopeFrame(
+            `voltis_savepoint_${this.savepointNameCounter}`,
+            this.openSavepointScopes.at(-1) ?? null,
+            options.queuesOutsideWork
+        );
+
+        this.openSavepointScopes.push(scope);
+
+        return scope;
     }
 
-    /** Returns the new depth, for the runner's savepoint log lines. */
-    public enterSavepointScope(): number
+    /**
+     * The scope ended: record how, and take it off the stack. A scope
+     * already abandoned is off the stack and stays abandoned.
+     */
+    public closeSavepointScope(scope: SavepointScopeFrame, ending: "released" | "rolled back"): void
     {
-        this.currentSavepointDepth += 1;
+        scope.end(ending);
 
-        return this.currentSavepointDepth;
+        const position = this.openSavepointScopes.indexOf(scope);
+
+        if (position === -1)
+        {
+            return;
+        }
+
+        // Nothing should still be open above it — the runner abandons
+        // inner scopes before a scope rolls back, and releases only
+        // when none is open — but a scope left on the stack would
+        // refuse every later statement, so the close clears them too.
+        for (const innerScope of this.openSavepointScopes.splice(position).slice(1))
+        {
+            innerScope.end("abandoned");
+        }
     }
 
-    public exitSavepointScope(): void
+    /**
+     * The scope opened directly inside `scope` that is still open —
+     * `null` when none is.
+     */
+    public openScopeInside(scope: SavepointScopeFrame): SavepointScopeFrame | null
     {
-        this.currentSavepointDepth -= 1;
+        const position = this.openSavepointScopes.indexOf(scope);
+
+        if (position === -1)
+        {
+            return null;
+        }
+
+        return this.openSavepointScopes.at(position + 1) ?? null;
+    }
+
+    /**
+     * `scope` is about to roll back, which destroys every savepoint
+     * opened inside it: the scopes still open inside it are abandoned
+     * — off the stack, so their remaining work is refused and their
+     * own exits send nothing. Returns them, outermost first.
+     */
+    public abandonScopesInside(scope: SavepointScopeFrame): readonly SavepointScopeFrame[]
+    {
+        const position = this.openSavepointScopes.indexOf(scope);
+
+        if (position === -1)
+        {
+            return [];
+        }
+
+        const abandonedScopes = this.openSavepointScopes.splice(position + 1);
+
+        for (const abandonedScope of abandonedScopes)
+        {
+            abandonedScope.end("abandoned");
+        }
+
+        return abandonedScopes;
     }
 
     /**
@@ -683,59 +899,187 @@ export class TransactionSession
 
     public queueAfterCommitHook(hook: TransactionHook): void
     {
-        this.assertNotSettledForHookRegistration();
-        this.afterCommitHooks.push(hook);
+        this.assertNotSettledForRegistration();
+        this.afterCommitHooks.push(this.registeredInCallerScope(hook, "hook"));
     }
 
     public queueAfterRollbackHook(hook: TransactionHook): void
     {
-        this.assertNotSettledForHookRegistration();
-        this.afterRollbackHooks.push(hook);
+        this.assertNotSettledForRegistration();
+        this.afterRollbackHooks.push(this.registeredInCallerScope(hook, "hook"));
     }
 
     /** Hand the queue to the settler and clear it — hooks run at most once. */
     public drainAfterCommitHooks(): readonly TransactionHook[]
     {
-        return this.afterCommitHooks.splice(0);
+        return this.afterCommitHooks.splice(0).map((registration) => registration.registered);
     }
 
     public drainAfterRollbackHooks(): readonly TransactionHook[]
     {
-        return this.afterRollbackHooks.splice(0);
+        return this.afterRollbackHooks.splice(0).map((registration) => registration.registered);
     }
 
     /**
-     * The hook-queue lengths at a savepoint scope's entry. Hooks ride
-     * the TRANSACTION, so a scope that rolls back must discard the
-     * hooks queued inside it — side effects for work Postgres just
-     * discarded — exactly as a retried attempt discards its queue.
+     * `scope` rolled back: discard the hooks registered by its work or
+     * by work in a scope inside it — side effects for work Postgres
+     * just discarded, exactly as a retried attempt discards its queue.
+     * Hooks ride the TRANSACTION, so a scope that releases keeps them
+     * for the transaction's own settlement. Returns the discarded
+     * counts for the runner's debug line.
      */
-    public hookQueueWatermark(): SavepointHookWatermark
-    {
-        return {
-            afterCommitCount: this.afterCommitHooks.length,
-            afterRollbackCount: this.afterRollbackHooks.length,
-        };
-    }
-
-    /**
-     * Truncate both queues back to a scope-entry watermark — the
-     * rolled-back scope's own registrations (and those of any inner
-     * scope it swallowed) vanish with the scope's work. Returns the
-     * discarded counts for the runner's debug line.
-     */
-    public discardHooksQueuedSince(watermark: SavepointHookWatermark): {
+    public discardHooksRegisteredIn(scope: SavepointScopeFrame): {
         readonly discardedAfterCommitCount: number;
         readonly discardedAfterRollbackCount: number;
     }
     {
-        const discardedAfterCommitCount = Math.max(0, this.afterCommitHooks.length - watermark.afterCommitCount);
-        const discardedAfterRollbackCount = Math.max(0, this.afterRollbackHooks.length - watermark.afterRollbackCount);
+        return {
+            discardedAfterCommitCount: TransactionSession.removeRegisteredIn(this.afterCommitHooks, scope).length,
+            discardedAfterRollbackCount: TransactionSession.removeRegisteredIn(this.afterRollbackHooks, scope).length,
+        };
+    }
 
-        this.afterCommitHooks.length = watermark.afterCommitCount;
-        this.afterRollbackHooks.length = watermark.afterRollbackCount;
+    /**
+     * Register a listener that undoes in-memory state built on this
+     * transaction's work, tagged with the savepoint scope whose work
+     * registers it. It runs at most once, when a rollback undoes that
+     * work: the rollback of that scope or of one around it, or the
+     * transaction's own, a rollback before a retry included. A
+     * successful COMMIT drops it unrun, and so does a COMMIT whose
+     * answer was lost with the connection. Accepted on an aborted
+     * session, whose rollback is still to come; refused once
+     * settlement has begun, when nothing would ever run it, and from a
+     * scope that has already rolled back, whose rollback has already
+     * run its listeners — so a participant registers before it
+     * changes the state the listener undoes. `work` is what that
+     * refusal names: the unit of work passes `"unit-of-work change"`,
+     * so its message says what the calling code did.
+     */
+    public registerRollbackListener(
+        listener: TransactionRollbackListener,
+        work: Extract<SavepointScopeWork, "rollback listener" | "unit-of-work change"> = "rollback listener"
+    ): void
+    {
+        this.assertNotSettledForRegistration();
+        this.rollbackListeners.push(this.registeredInCallerScope(listener, work));
+    }
 
-        return { discardedAfterCommitCount, discardedAfterRollbackCount };
+    /**
+     * `scope` rolled back: run, newest first, the listeners registered
+     * by its work or by work in a scope inside it — released ones
+     * included — and remove them from the journal. Returns how many
+     * ran.
+     */
+    public runRollbackListenersRegisteredIn(scope: SavepointScopeFrame): number
+    {
+        const scopeListeners = TransactionSession.removeRegisteredIn(this.rollbackListeners, scope);
+
+        this.runRollbackListeners(
+            scopeListeners.map((registration) => registration.registered),
+            `savepoint '${scope.savepointName}'`
+        );
+
+        return scopeListeners.length;
+    }
+
+    /**
+     * Register a listener that undoes in-memory state built across this
+     * transaction's work when the transaction itself rolls back — a
+     * rollback before a retry included. Transaction-level, as a commit
+     * listener is: a savepoint scope's rollback leaves it in place, and
+     * it runs after every listener `registerRollbackListener()` took,
+     * so it meets the state their undos left. A COMMIT drops it unrun,
+     * one whose answer was lost with the connection included. Refused
+     * once settlement has begun, when nothing would ever run it. The
+     * unit of work registers one per transaction it loads objects
+     * inside, to let go of the objects it first loaded there.
+     */
+    public registerTransactionRollbackListener(listener: TransactionRollbackListener): void
+    {
+        this.assertNotSettledForRegistration();
+        this.transactionRollbackListeners.push(listener);
+    }
+
+    /**
+     * The transaction rolled back: run every listener and empty the
+     * journal — the ones tagged with a scope of its work first, newest
+     * first, then the transaction's own, newest first. The commit
+     * listeners are dropped unrun, since the COMMIT they wait for never
+     * comes. Returns how many rollback listeners ran.
+     */
+    public runAllRollbackListeners(): number
+    {
+        const scopedListeners = this.rollbackListeners.splice(0);
+        const transactionListeners = this.transactionRollbackListeners.splice(0);
+
+        this.commitListeners.length = 0;
+        this.runRollbackListeners(scopedListeners.map((registration) => registration.registered), "the transaction");
+        this.runRollbackListeners(transactionListeners, "the transaction");
+
+        return scopedListeners.length + transactionListeners.length;
+    }
+
+    /**
+     * Register a listener that settles in-memory state built across
+     * this transaction's work once its COMMIT is sent — acknowledged,
+     * or lost with the connection — which is when work left inside the
+     * transaction can go nowhere. Transaction-level: a savepoint scope's
+     * rollback leaves it in place, the transaction's own rollback drops
+     * it unrun. Refused once settlement has begun, when nothing would
+     * ever run it. The unit of work registers one per transaction it
+     * stages inside, to drop and report what no commit inside took.
+     */
+    public registerCommitListener(listener: TransactionCommitListener): void
+    {
+        this.assertNotSettledForRegistration();
+        this.commitListeners.push(listener);
+    }
+
+    /**
+     * The COMMIT was sent: run every commit listener, in registration
+     * order, and empty the list. A listener that throws is logged and
+     * the rest still run, as a rollback listener's failure is. Returns
+     * how many ran.
+     */
+    public runCommitListeners(outcome: TransactionCommitOutcome): number
+    {
+        const listeners = this.commitListeners.splice(0);
+
+        for (const listener of listeners)
+        {
+            try
+            {
+                listener(outcome);
+            }
+            catch (listenerFailure)
+            {
+                log().channel("Database").error(
+                    `A commit listener on '${this.connectionName}' failed while settling in-memory state for the ` +
+                    `transaction's COMMIT — the remaining listeners still run; the state it covered may no longer ` +
+                    `match the database.`,
+                    {
+                        connection: this.connectionName,
+                        outcome: outcome,
+                        error: listenerFailure instanceof Error ? listenerFailure.message : String(listenerFailure),
+                    }
+                );
+            }
+        }
+
+        return listeners.length;
+    }
+
+    /**
+     * Empty the journal without running it, the transaction's own
+     * rollback listeners with it, when the work it covers may stand:
+     * COMMIT succeeded, or COMMIT was sent and its answer lost with the
+     * connection, so the outcome is unknown — undoing in-memory state
+     * for work that may have committed would invite a duplicate write.
+     * Returns how many were dropped.
+     */
+    public dropRollbackListeners(): number
+    {
+        return this.rollbackListeners.splice(0).length + this.transactionRollbackListeners.splice(0).length;
     }
 
     /**
@@ -772,14 +1116,17 @@ export class TransactionSession
      * inside the queue link — turning a statement's guard mode into
      * the refusal it earns.
      *
-     * `"guarded"` covers every user, ambient, and scope-entry
-     * statement and defers wholesale to
-     * {@link assertUsableForNewWork}. `"recovery"` is the runner's
-     * savepoint pair (`ROLLBACK TO SAVEPOINT` + `RELEASE`), which has
-     * to be allowed to run against an ABORTED session: that is
-     * precisely the state Postgres accepts it in, and refusing it
+     * `"guarded"` covers every user and ambient statement: it defers
+     * to {@link assertUsableForNewWork}, then refuses work from
+     * outside the innermost open savepoint scope. `"scope-control"`
+     * is a scope's own `SAVEPOINT` and its `RELEASE` on success: the
+     * same usability check and no scope check, because the runner
+     * issues them from the code around the scope. `"recovery"` is the
+     * runner's savepoint pair (`ROLLBACK TO SAVEPOINT` + `RELEASE`),
+     * which has to be allowed to run against an ABORTED session: that
+     * is precisely the state Postgres accepts it in, and refusing it
      * would deny the transaction its only route back to usable. The
-     * SETTLED check survives both modes — once the terminal statement
+     * SETTLED check survives every mode — once the terminal statement
      * is away there is no transaction left to recover into. The
      * connection-class doom needs no check of its own here: the
      * runner's doomed-beyond-recovery test refuses to compose a
@@ -803,13 +1150,18 @@ export class TransactionSession
         {
             if (this.settlingOutcome !== null)
             {
-                throw new TransactionSettledError(this.connectionName, this.settlingOutcome);
+                throw new TransactionSettledError(this.connectionName, this.settlingOutcome, "handle use");
             }
 
             return;
         }
 
         this.assertUsableForNewWork();
+
+        if (guardMode === "guarded")
+        {
+            this.assertCallerInsideInnermostScope("statement");
+        }
     }
 
     /**
@@ -829,10 +1181,156 @@ export class TransactionSession
             throw new TransactionAbortedError(this.connectionName, { cause: this.abortedCauseError });
         }
 
-        if (guardMode === "guarded" && this.abortedCauseError !== null)
+        if (guardMode !== "recovery" && this.abortedCauseError !== null)
         {
             throw new TransactionAbortedError(this.connectionName, { cause: this.abortedCauseError });
         }
+    }
+
+    /**
+     * The open flush scope the caller's work must wait for: the
+     * innermost open scope, when it queues outside work and the work
+     * runs outside it. `null` when nothing makes the caller wait. Read
+     * from the raw frame, so a refusal the caller has coming — work
+     * from a scope that rolled back — is made once it comes back
+     * through the door.
+     */
+    private flushScopeBlockingCaller(): SavepointScopeFrame | null
+    {
+        const innermostOpenScope = this.openSavepointScopes.at(-1) ?? null;
+
+        if (innermostOpenScope === null || innermostOpenScope.queuesOutsideWork === false)
+        {
+            return null;
+        }
+
+        const callerScope = SavepointScopeContext.frameFor(this);
+
+        return callerScope !== null && callerScope.isWithin(innermostOpenScope) ? null : innermostOpenScope;
+    }
+
+    /**
+     * While a savepoint scope is open, only work started inside it may
+     * use the transaction: one savepoint stack, ordered by statement,
+     * cannot hold two scopes side by side. Checked when work is
+     * issued: the queue keeps arrival order, so that is where the work
+     * lands.
+     */
+    private assertCallerInsideInnermostScope(work: SavepointScopeWork): void
+    {
+        const innermostOpenScope = this.openSavepointScopes.at(-1) ?? null;
+        const callerScope = this.resolveCallerScope(work);
+
+        if (innermostOpenScope !== null && callerScope !== innermostOpenScope)
+        {
+            throw new SavepointScopeConflictError(this.connectionName, {
+                conflict: SavepointScopeConflict.OutsideOpenScope,
+                work,
+                openScope: innermostOpenScope.savepointName,
+            });
+        }
+    }
+
+    /**
+     * The open scope the caller's work belongs to — `null` at the
+     * transaction's top level. The caller's scope comes from
+     * `SavepointScopeContext`. A scope that released is transparent:
+     * what it started and did not await carries on in the scope it
+     * returned to. One that rolled back or was abandoned refuses its
+     * stragglers here, so nothing a failed scope started can use the
+     * transaction after it.
+     */
+    private resolveCallerScope(work: SavepointScopeWork): SavepointScopeFrame | null
+    {
+        let callerScope = SavepointScopeContext.frameFor(this);
+
+        while (callerScope !== null && callerScope.state !== "open")
+        {
+            if (callerScope.state === "rolled back" || callerScope.state === "abandoned")
+            {
+                throw new SavepointScopeConflictError(this.connectionName, {
+                    conflict: SavepointScopeConflict.ScopeEnded,
+                    work,
+                    endedScope: callerScope.savepointName,
+                    endedAs: callerScope.state,
+                });
+            }
+
+            callerScope = callerScope.parent;
+        }
+
+        return callerScope;
+    }
+
+    /**
+     * Tag a hook or listener with the scope whose work registers it. A
+     * registration beside an open scope is allowed — it belongs to the
+     * registering scope, not the open one — but a failed scope's
+     * stragglers are refused, as their statements are: its rollback
+     * has already settled what was registered in it.
+     */
+    private registeredInCallerScope<Registered>(
+        registered: Registered,
+        work: SavepointScopeWork
+    ): ScopedRegistration<Registered>
+    {
+        this.resolveCallerScope(work);
+
+        return { registered, scope: SavepointScopeContext.frameFor(this) };
+    }
+
+    /**
+     * Remove, and return in registration order, the entries registered
+     * in `scope` or in a scope inside it.
+     */
+    private static removeRegisteredIn<Registered>(
+        registrations: ScopedRegistration<Registered>[],
+        scope: SavepointScopeFrame
+    ): ScopedRegistration<Registered>[]
+    {
+        const removedRegistrations: ScopedRegistration<Registered>[] = [];
+        const keptRegistrations: ScopedRegistration<Registered>[] = [];
+
+        for (const registration of registrations)
+        {
+            if (registration.scope !== null && registration.scope.isWithin(scope))
+            {
+                removedRegistrations.push(registration);
+            }
+            else
+            {
+                keptRegistrations.push(registration);
+            }
+        }
+
+        registrations.splice(0, registrations.length, ...keptRegistrations);
+
+        return removedRegistrations;
+    }
+
+    /**
+     * Nothing sent now can reach a server session: the driver
+     * announced the connection's death, or it was closed.
+     */
+    private isConnectionGone(): boolean
+    {
+        return this.pooledConnection.hasDriverAnnouncedDeath
+            || this.pooledConnection.state === PooledConnectionState.Closed;
+    }
+
+    private connectionGoneBeforeCommitError(): ConnectionLostError
+    {
+        const deathError = this.pooledConnection.deathError;
+
+        if (deathError instanceof ConnectionLostError)
+        {
+            return deathError;
+        }
+
+        return new ConnectionLostError(
+            `the '${this.connectionName}' transaction session`,
+            "it closed before COMMIT could be sent, so the transaction rolled back"
+        );
     }
 
     /**
@@ -857,6 +1355,37 @@ export class TransactionSession
         }
     }
 
+    /**
+     * Newest first, because a later change may build on an earlier
+     * one. Never throws: a failing listener is logged and the rest
+     * still run, so one participant's failure cannot leave the
+     * others' state built on rolled-back work, and a throw here would
+     * bury the error that caused the rollback.
+     */
+    private runRollbackListeners(listeners: readonly TransactionRollbackListener[], rolledBackScope: string): void
+    {
+        for (const listener of listeners.toReversed())
+        {
+            try
+            {
+                listener();
+            }
+            catch (listenerFailure)
+            {
+                log().channel("Database").error(
+                    `A rollback listener on '${this.connectionName}' failed while undoing in-memory state for ` +
+                    `${rolledBackScope} — the remaining listeners still run; the state it covered may no longer ` +
+                    `match the database.`,
+                    {
+                        connection: this.connectionName,
+                        rolledBackScope,
+                        error: listenerFailure instanceof Error ? listenerFailure.message : String(listenerFailure),
+                    }
+                );
+            }
+        }
+    }
+
     private markConnectionDead(failure: unknown): void
     {
         if (this.pooledConnection.state === PooledConnectionState.Dead)
@@ -874,11 +1403,11 @@ export class TransactionSession
         this.pooledConnection.markDead(deathError);
     }
 
-    private assertNotSettledForHookRegistration(): void
+    private assertNotSettledForRegistration(): void
     {
         if (this.settlingOutcome !== null)
         {
-            throw new TransactionSettledError(this.connectionName, this.settlingOutcome);
+            throw new TransactionSettledError(this.connectionName, this.settlingOutcome, "handle use");
         }
     }
 

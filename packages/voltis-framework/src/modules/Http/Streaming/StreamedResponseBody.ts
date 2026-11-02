@@ -1,5 +1,7 @@
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { ScopeFailureReason, ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
+import { RequestAbortClassifier } from "@voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { EventStreamHeartbeat } from "@voltis/modules/Http/Streaming/EventStreamHeartbeat";
 import { EventStreamWriter } from "@voltis/modules/Http/Streaming/EventStreamWriter";
@@ -98,6 +100,10 @@ export class StreamedResponseBody
     // handler on real traffic; null for hand-built responses armed outside
     // any scope). Re-entered around the producer's lazy start.
     private readonly capturedRequestScopeFrame: RequestScopeFrame | null;
+    // How this engine ended the request — null until one of its terminal
+    // paths does, and for good when the body was discarded and something
+    // else ended the request.
+    private requestOutcome: ScopeOutcome | null;
 
     private constructor(
         broker: RequestAbortBroker,
@@ -113,6 +119,7 @@ export class StreamedResponseBody
         this.pendingPullResolvers = [];
         this.producerStarted = false;
         this.ended = false;
+        this.requestOutcome = null;
         this.capturedRequestScopeFrame = RequestScope.currentFrame();
         this.runUserProducer = buildProducer(this);
         this.readableStream = this.buildReadable();
@@ -241,10 +248,23 @@ export class StreamedResponseBody
      * for streamed responses, and the hook for modules holding
      * per-request resources (e.g. a database session) that must be
      * released when a stream outlives the handler.
+     *
+     * The listener receives how the stream ended the request: completed
+     * on producer completion or an explicit close; failed on a producer
+     * failure (`producer-failed`), a consumer cancellation or a failed
+     * heartbeat (`disconnected`), or the shutdown drain (`shutdown`). A
+     * producer failure after the signal fired reports the abort that
+     * caused it. A release this engine did not make — its body was
+     * discarded (a HEAD answer, a 304, a replaced body) and whoever owns
+     * the replacement ended the request — reports completed: the stream
+     * has no failure of its own to report.
      */
-    public onRequestSettled(settledListener: () => void): void
+    public onRequestSettled(settledListener: (streamOutcome: ScopeOutcome) => void): void
     {
-        this.broker.onRelease(settledListener);
+        this.broker.onRelease(() =>
+        {
+            settledListener(this.requestOutcome ?? { outcome: "completed" });
+        });
     }
 
     /**
@@ -284,7 +304,7 @@ export class StreamedResponseBody
 
         this.markEnded();
         this.controller?.close();
-        this.broker.release();
+        this.releaseRequest({ outcome: "completed" });
     }
 
     /**
@@ -348,7 +368,7 @@ export class StreamedResponseBody
             );
         }
 
-        this.broker.release();
+        this.releaseRequest({ outcome: "failed", reason: "shutdown" });
     }
 
     /**
@@ -379,13 +399,20 @@ export class StreamedResponseBody
             {
                 this.controller.error(enqueueError);
             }
-            catch
+            catch (controllerError)
             {
-                // The controller was already closed or errored — the stream
-                // is finished either way; nothing further to tear down.
+                // Routine: an enqueue that failed usually means the
+                // controller is already terminal.
+                log().channel("HTTP").debug(
+                    "Erroring a response stream after a failed heartbeat found its controller already terminal — nothing further to tear down.",
+                    {
+                        ...this.describeRequestForLog(),
+                        error: controllerError instanceof Error ? controllerError.message : String(controllerError),
+                    }
+                );
             }
 
-            this.broker.release();
+            this.releaseRequest({ outcome: "failed", reason: "disconnected" });
         }
     }
 
@@ -473,7 +500,7 @@ export class StreamedResponseBody
 
         this.markEnded();
         this.controller?.close();
-        this.broker.release();
+        this.releaseRequest({ outcome: "completed" });
     }
 
     private failFromProducer(producerError: unknown): void
@@ -523,12 +550,34 @@ export class StreamedResponseBody
             // terminal chunk, so clients and proxies can detect truncation.
             this.controller?.error(producerError);
         }
-        catch
+        catch (controllerError)
         {
-            // Controller already closed/errored — the stream is finished.
+            log().channel("HTTP").debug(
+                "Erroring a response stream after its producer failed found its controller already terminal — nothing further to tear down.",
+                {
+                    ...this.describeRequestForLog(),
+                    error: controllerError instanceof Error ? controllerError.message : String(controllerError),
+                }
+            );
         }
 
-        this.broker.release();
+        this.releaseRequest({ outcome: "failed", reason: this.producerFailureReason() });
+    }
+
+    /**
+     * Why a producer failure ended the request. A producer that failed
+     * because the signal fired (an upstream fetch it aborted) is the
+     * signal's cause — the client going away, or the shutdown drain —
+     * not a fault of its own.
+     */
+    private producerFailureReason(): ScopeFailureReason
+    {
+        if (this.broker.isAborted === false)
+        {
+            return "producer-failed";
+        }
+
+        return RequestAbortClassifier.abortFailureReason(this.broker.signal);
     }
 
     private handleCancel(reason: unknown): void
@@ -559,6 +608,17 @@ export class StreamedResponseBody
         // Consumer-side cancellation — Bun's guaranteed client disconnect
         // path.
         this.broker.abortForClientDisconnect();
+        this.releaseRequest({ outcome: "failed", reason: "disconnected" });
+    }
+
+    /**
+     * Record how this engine ended the request, then release the broker.
+     * Every terminal path marks the stream ended first, so this runs at
+     * most once per engine.
+     */
+    private releaseRequest(outcome: ScopeOutcome): void
+    {
+        this.requestOutcome = outcome;
         this.broker.release();
     }
 
@@ -608,7 +668,10 @@ export class StreamedResponseBody
         // producer is lazy — the source is unlocked and cancelled directly.
         if (this.relayReader !== null)
         {
-            void this.relayReader.cancel(reason).catch(() => {});
+            void this.relayReader.cancel(reason).catch((cancelError: unknown) =>
+            {
+                this.logRelaySourceCancelFailure(cancelError);
+            });
             return;
         }
 
@@ -616,8 +679,27 @@ export class StreamedResponseBody
         {
             const source = this.relaySource;
             this.relaySource = null;
-            void source.cancel(reason).catch(() => {});
+            void source.cancel(reason).catch((cancelError: unknown) =>
+            {
+                this.logRelaySourceCancelFailure(cancelError);
+            });
         }
+    }
+
+    /**
+     * Cancelling the upstream rejects when it has already errored or when
+     * its own cancel fails; the response stream has ended either way, so
+     * the failure is recorded at debug level rather than raised.
+     */
+    private logRelaySourceCancelFailure(cancelError: unknown): void
+    {
+        log().channel("HTTP").debug(
+            "Cancelling a relayed upstream source failed — the response stream has ended either way.",
+            {
+                ...this.describeRequestForLog(),
+                error: cancelError instanceof Error ? cancelError.message : String(cancelError),
+            }
+        );
     }
 
     private markEnded(): void

@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
+import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { teams } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import {
     CapturingTransport,
     ensureTestLoggerBootstrapped,
@@ -15,6 +15,7 @@ import {
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 import type { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
 
@@ -24,59 +25,26 @@ ensureTestLoggerBootstrapped();
 
 type LifecycleHarness = {
     readonly manager: DatabaseManager;
-    readonly writeConnections: FakeDriverConnection[];
-    readonly readConnections: FakeDriverConnection[];
+    readonly writeConnections: readonly FakeDriverConnection[];
+    readonly readConnections: readonly FakeDriverConnection[];
     writeTexts(): readonly string[];
 };
 
 function buildHarness(databaseConfig?: DatabaseConfigShape): LifecycleHarness
 {
-    const writeConnections: FakeDriverConnection[] = [];
-    const readConnections: FakeDriverConnection[] = [];
-    const driver = new FakeDriver({
-        configureNewConnection: (fakeConnection, target) =>
-        {
-            fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
-
-            if (target.side === "read")
-            {
-                readConnections.push(fakeConnection);
-            }
-            else
-            {
-                writeConnections.push(fakeConnection);
-            }
-        },
+    const database = FakeDatabase.create({
+        ...(databaseConfig === undefined
+            ? { extraConnections: { analytics: { driver: "postgres", host: "analytics.internal", database: "metrics_db", username: "app_user" } } }
+            : { databaseConfig: databaseConfig }),
+        fallbackApplicationName: "fallback-app",
+        defaultResult: { rows: [{ answer: 1 }], affectedCount: 1 },
     });
 
-    const container = createTestServiceContainer();
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(
-        databaseConfig ?? {
-            default: "primary",
-            bootCheck: "off",
-            connections: {
-                primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
-                analytics: { driver: "postgres", host: "analytics.internal", database: "metrics_db", username: "app_user" },
-            },
-        },
-        container,
-        "fallback-app",
-        driver,
-        makePaginationSettings()
-    );
-
     return {
-        manager,
-        writeConnections,
-        readConnections,
-        writeTexts: (): readonly string[] =>
-            writeConnections.flatMap((fakeConnection) => fakeConnection.executedStatements.map((statement) => statement.text)),
+        manager: database.manager,
+        writeConnections: database.connectionsOn("write"),
+        readConnections: database.connectionsOn("read"),
+        writeTexts: (): readonly string[] => database.statements({ side: "write" }).map((statement) => statement.text),
     };
 }
 
@@ -467,6 +435,177 @@ describe("transaction lifecycle over the wired connection", () => {
                 "select composed $1",
                 "commit",
             ]);
+        });
+    });
+
+    // Each verb of the handle runs on the transaction's own connection,
+    // between its BEGIN and its COMMIT, and answers as its twin on the
+    // connection does.
+    describe("the handle's own query verbs", () => {
+        test("select(), selectOne() and scalar() hand back the rows, the first row or null, and the first value, SQL NULL included", async () => {
+            const harness = buildHarness();
+            const connection = harness.manager.connection();
+
+            const reads = await connection.transaction(async (transaction) =>
+            {
+                const fakeConnection = harness.writeConnections[0];
+
+                fakeConnection.scriptResultFor("select orders", { rows: [{ id: 1 }, { id: 2 }], affectedCount: 2, columnNames: ["id"] });
+                fakeConnection.scriptResultFor("select no orders", { rows: [], affectedCount: 0, columnNames: ["id"] });
+                fakeConnection.scriptResultFor("select order total", { rows: [{ total: "2" }], affectedCount: 1, columnNames: ["total"] });
+                fakeConnection.scriptResultFor("select missing note", { rows: [{ note: null }], affectedCount: 1, columnNames: ["note"] });
+
+                return {
+                    rows: await transaction.select("select orders where id > :id", { id: 0 }),
+                    firstRow: await transaction.selectOne("select orders"),
+                    noRow: await transaction.selectOne("select no orders"),
+                    firstValue: await transaction.scalar("select order total"),
+                    nullValue: await transaction.scalar("select missing note"),
+                };
+            });
+
+            expect(reads).toEqual({ rows: [{ id: 1 }, { id: 2 }], firstRow: { id: 1 }, noRow: null, firstValue: "2", nullValue: null });
+            expect(harness.writeTexts()).toEqual([
+                "begin",
+                "select orders where id > $1",
+                "select orders",
+                "select no orders",
+                "select order total",
+                "select missing note",
+                "commit",
+            ]);
+        });
+
+        test("scalar() refuses zero rows and a first column whose name recurs, and the transaction still commits — the statement itself succeeded", async () => {
+            const harness = buildHarness();
+            const connection = harness.manager.connection();
+
+            const refusals = await connection.transaction(async (transaction) =>
+            {
+                const fakeConnection = harness.writeConnections[0];
+
+                fakeConnection.scriptResultFor("select no total", { rows: [], affectedCount: 0, columnNames: ["total"] });
+                fakeConnection.scriptResultFor("select joined ids", { rows: [{ id: 2 }], affectedCount: 1, columnNames: ["id", "code", "id"] });
+
+                return {
+                    empty: await FailureCapture.rejection(() => transaction.scalar("select no total"), EmptyResultError),
+                    ambiguous: await FailureCapture.rejection(() => transaction.scalar("select joined ids"), AmbiguousColumnError),
+                };
+            });
+
+            expect(refusals.empty.message).toContain("select no total");
+            expect(refusals.ambiguous.message).toContain("select joined ids");
+            expect(harness.writeTexts().at(-1)).toBe("commit");
+        });
+
+        test("insert(), update() and delete() hand back the affected count, and 0 for a statement that reports none; statement() hands back the count or null as reported", async () => {
+            const harness = buildHarness();
+            const connection = harness.manager.connection();
+
+            const counts = await connection.transaction(async (transaction) =>
+            {
+                const fakeConnection = harness.writeConnections[0];
+
+                fakeConnection.scriptResultFor("insert two orders", { rows: [], affectedCount: 2 });
+                fakeConnection.scriptResultFor("update uncounted orders", { rows: [], affectedCount: null });
+                fakeConnection.scriptResultFor("delete one order", { rows: [], affectedCount: 1 });
+                fakeConnection.scriptResultFor("create table staged", { rows: [], affectedCount: null });
+                fakeConnection.scriptResultFor("update three orders", { rows: [], affectedCount: 3 });
+
+                return {
+                    inserted: await transaction.insert("insert two orders"),
+                    updatedWithoutCount: await transaction.update("update uncounted orders"),
+                    deleted: await transaction.delete("delete one order"),
+                    statementWithoutCount: await transaction.statement("create table staged (id int)"),
+                    statementCount: await transaction.statement("update three orders"),
+                };
+            });
+
+            expect(counts).toEqual({ inserted: 2, updatedWithoutCount: 0, deleted: 1, statementWithoutCount: null, statementCount: 3 });
+            expect(harness.writeTexts()).toHaveLength(7);
+        });
+
+        test("insertReturning(), updateReturning() and deleteReturning() add RETURNING * when the statement has none, and hand back its rows", async () => {
+            const harness = buildHarness();
+            const connection = harness.manager.connection();
+
+            const returned = await connection.transaction(async (transaction) =>
+            {
+                const fakeConnection = harness.writeConnections[0];
+
+                fakeConnection.scriptResultFor("insert into orders", { rows: [{ id: 7, code: "A1" }], affectedCount: 1, columnNames: ["id", "code"] });
+                fakeConnection.scriptResultFor("update orders", { rows: [{ id: 7 }], affectedCount: 1, columnNames: ["id"] });
+                fakeConnection.scriptResultFor("delete from orders", { rows: [{ id: 7, code: "B2" }], affectedCount: 1, columnNames: ["id", "code"] });
+
+                return {
+                    inserted: await transaction.insertReturning("insert into orders (code) values (:code)", { code: "A1" }),
+                    updated: await transaction.updateReturning("update orders set code = 'B2' returning id"),
+                    deleted: await transaction.deleteReturning("delete from orders where id = 7;"),
+                };
+            });
+
+            expect(returned).toEqual({
+                inserted: [{ id: 7, code: "A1" }],
+                updated: [{ id: 7 }],
+                deleted: [{ id: 7, code: "B2" }],
+            });
+            expect(harness.writeTexts()).toEqual([
+                "begin",
+                "insert into orders (code) values ($1)\nreturning *",
+                "update orders set code = 'B2' returning id",
+                "delete from orders where id = 7\nreturning *",
+                "commit",
+            ]);
+        });
+
+        test("unsafeRaw() sends its text verbatim, outside the parameterised path, on the transaction's connection", async () => {
+            const harness = buildHarness();
+            const connection = harness.manager.connection();
+
+            await connection.transaction(async (transaction) =>
+            {
+                await transaction.unsafeRaw("set local lock_timeout = '1s'; select 1");
+            });
+
+            expect(harness.writeConnections).toHaveLength(1);
+            expect(harness.writeConnections[0].executedRawTexts).toEqual(["set local lock_timeout = '1s'; select 1"]);
+            expect(harness.writeTexts()).toEqual(["begin", "commit"]);
+        });
+
+        test("sql`` with identifier() splices a quoted name and binds the values; consumed after the transaction settles, the query is refused", async () => {
+            const harness = buildHarness();
+            const connection = harness.manager.connection();
+            let lateQuery: PendingQuery | null = null;
+
+            const rows = await connection.transaction(async (transaction) =>
+            {
+                harness.writeConnections[0].scriptResultFor('from "order lines"', { rows: [{ id: 3 }], affectedCount: 1, columnNames: ["id"] });
+                lateQuery = transaction.sql`select id from ${transaction.identifier("order lines")} where id = ${3}`;
+
+                return await transaction.sql`select id from ${transaction.identifier("order lines")} where id = ${3}`;
+            });
+
+            expect(rows).toEqual([{ id: 3 }]);
+            expect(harness.writeTexts()).toEqual(["begin", 'select id from "order lines" where id = $1', "commit"]);
+            expect(harness.writeConnections[0].executedStatements[1]?.parameters).toEqual([3]);
+
+            const lateRefusal = await FailureCapture.rejection(async () => await (lateQuery as PendingQuery | null), TransactionSettledError);
+
+            expect(lateRefusal.settledOutcome).toBe("committed");
+            expect(harness.writeTexts()).toHaveLength(3);
+        });
+
+        test("truncate() runs on the transaction's connection, its options spelt as Postgres's keywords", async () => {
+            const harness = buildHarness();
+            const connection = harness.manager.connection();
+
+            await connection.transaction(async (transaction) =>
+            {
+                await transaction.truncate(teams, { restartIdentity: true, cascade: true }).execute();
+            });
+
+            expect(harness.writeConnections).toHaveLength(1);
+            expect(harness.writeTexts()).toEqual(["begin", 'truncate table "teams" restart identity cascade', "commit"]);
         });
     });
 });

@@ -19,7 +19,12 @@ import { Router } from "voltis/http";
 
 export class CalendarModule extends Module
 {
-    public async boot(container: ServiceContainer): Promise<void>
+    public register(_container: ServiceContainer): void
+    {
+        // No bindings of its own.
+    }
+
+    public override async boot(container: ServiceContainer): Promise<void>
     {
         const router = await container.resolve(Router);
 
@@ -130,7 +135,7 @@ Why the strict rule:
 // ❌ Compile-time error — handler returns a plain object, not HttpResponse.
 router.get("/health", () => ({ status: "ok" }));
 
-// ❌ Runtime error — handler returned nothing (forgot a return).
+// ❌ Compile-time error — handler returns nothing (forgot a return).
 router.get("/health", (context) => {
     context.response.json({ status: "ok" });
 });
@@ -174,14 +179,19 @@ You do not need to register a separate `HEAD` route for every `GET` route. If an
 
 ## Route Handlers
 
-A route handler is a function that receives a `context` object and either returns an `HttpResponse` or returns nothing. See [Route Handler Contract](#route-handler-contract) above for the full semantics.
+A route handler is a function that receives a `context` object and returns `context.response`. See [Route Handler Contract](#route-handler-contract) above for the full semantics.
 
 ```typescript
-router.get("/users/:id", async (context) => {
+// Illustrative — assumes a fetchUser() of your own, and a UserResource that shapes what the response sends
+router.get('/users/:id', async (context) =>
+{
     const user = await fetchUser(context.request.params.id);
-    return context.response.json(user);
+
+    return context.response.json({ data: UserResource.make(user) });
 });
 ```
+
+What a handler sends is best shaped by a [resource](./http/resources.md), which names the fields the response carries, rather than by passing a loaded row or entity to `json()` as it is.
 
 The plain-function handler type is:
 
@@ -218,6 +228,7 @@ TypeScript infers the parameter type automatically from the path literal:
 router.get("/teams/:teamId/members/:memberId", (context) => {
     // context.request.params is typed as { teamId: string; memberId: string }
     const { teamId, memberId } = context.request.params;
+    return context.response.json({ teamId, memberId });
 });
 ```
 
@@ -239,6 +250,7 @@ Multiple optional parameters are allowed as a trailing group:
 // Matches: /users, /users/42, /users/42/edit
 router.get("/users/:id?/:action?", (context) => {
     const { id, action } = context.request.params;
+    return context.response.json({ id: id ?? null, action: action ?? null });
 });
 ```
 
@@ -259,6 +271,7 @@ A parameter can include an inline regular expression constraint. Voltis validate
 // Only matches when :id is a number (e.g. /users/42, not /users/abc)
 router.get("/users/:id(\\d+)", (context) => {
     const { id } = context.request.params;
+    return context.response.json({ id });
 });
 ```
 
@@ -268,6 +281,7 @@ The constraint pattern is written inside parentheses directly after the paramete
 // Matches slugs like /articles/my-post-title
 router.get("/articles/:slug([a-z0-9-]+)", (context) => {
     const { slug } = context.request.params;
+    return context.response.json({ slug });
 });
 ```
 
@@ -283,6 +297,7 @@ The `*` wildcard matches exactly one path segment, regardless of its value. The 
 // Matches /files/report.pdf, /files/image.png — but not /files/a/b
 router.get("/files/*", (context) => {
     const { wildcard } = context.request.params;
+    return context.response.json({ wildcard });
 });
 ```
 
@@ -311,7 +326,8 @@ Captured parameter values — named, wildcard, and greedy alike — are **URL-de
 ```typescript
 // Request: GET /users/Jos%C3%A9
 router.get("/users/:id", (context) => {
-    context.request.params.id; // "José", not "Jos%C3%A9"
+    const id = context.request.params.id; // "José", not "Jos%C3%A9"
+    return context.response.json({ id });
 });
 ```
 
@@ -510,7 +526,7 @@ Generating URLs from these names — `route("users.show", { id })`, signed links
 
 Before the application starts serving requests, all registered routes are compiled into an optimised matching structure. This happens automatically when you call `app.boot()`.
 
-> **Important:** `app.boot()` is asynchronous. Always `await` it before calling `app.run()`. Calling `app.run()` without awaiting `boot()` will start the server before the dependency graph, module bindings, and routes have finished initialising.
+> **Important:** `app.boot()` is asynchronous. Always `await` it before calling `app.run()`. Calling `app.run()` before `boot()` has resolved throws `Cannot run the application before booting it.`
 
 ```typescript
 // Correct — await boot before run
@@ -598,6 +614,7 @@ The automatic response follows a few simple rules:
 A route can declare the media types it is able to produce with `.produces(...)`. When a route declares producible types, the kernel **gates** the request against the client's `Accept` header: if the client's explicit `Accept` matches none of the declared types, the request is rejected with **406 Not Acceptable** before the handler runs.
 
 ```typescript
+// Illustrative — assumes a router and a route handler of your own
 import { MediaType } from "voltis/http";
 
 // JSON-only endpoint. A browser sending `Accept: text/html` gets a 406 and the
@@ -654,6 +671,7 @@ See [Content Negotiation](./http/content-negotiation.md) for the full negotiatio
 The example below uses `app.routes()` for compactness, but the same registration calls work unchanged inside a Module's `boot()` hook (see [Registering Routes](#registering-routes)).
 
 ```typescript
+// Illustrative — assumes route handlers handleUserList, handleUserCreate and handleUserDelete of your own
 import { App } from "voltis/system";
 
 const app = new App({ basePath: import.meta.dir });
@@ -698,7 +716,7 @@ app.routes((router) => {
     });
 });
 
-app.boot();
+await app.boot();
 app.run();
 ```
 

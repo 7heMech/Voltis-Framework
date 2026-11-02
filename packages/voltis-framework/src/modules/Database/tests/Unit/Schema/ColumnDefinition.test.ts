@@ -629,6 +629,25 @@ describe("ColumnDefinition", () => {
         });
     });
 
+    describe("isFilledByDatabase says whether an INSERT that leaves the column out still gives it a value", () => {
+        // The unit of work reads this fact to judge a pending id and a
+        // version column, so a serial() key or version, whose sequence
+        // carries no declared default, must still count as filled.
+        test.each([
+            ["default(1)", true, (): AnyColumnDefinition => integer().default(1)],
+            ["default(now())", true, (): AnyColumnDefinition => timestamptz(3).default(now())],
+            ["identity()", true, (): AnyColumnDefinition => integer().identity()],
+            ["identity({ generation: 'by default' })", true, (): AnyColumnDefinition => integer().identity({ generation: "by default" })],
+            ["generatedAs(thunk)", true, (): AnyColumnDefinition => text().generatedAs(lowerTeamName)],
+            ["serial()", true, (): AnyColumnDefinition => serial()],
+            ["bigserial()", true, (): AnyColumnDefinition => bigserial()],
+            ["a plain integer()", false, (): AnyColumnDefinition => integer()],
+            ["a nullable text(), which an INSERT leaves NULL", false, (): AnyColumnDefinition => text().nullable()],
+        ])("%s derives isFilledByDatabase %s", (_label, expectedIsFilledByDatabase, declare) => {
+            expect(declare().isFilledByDatabase).toBe(expectedIsFilledByDatabase);
+        });
+    });
+
     describe("the declared decode guard", () => {
         test("a BigintColumnDefinition constructed over a non-int8 type refuses the decode — direct construction is the only route, since bigint() and bigserial() always pass int8 or bigserial", () => {
             const error = captureSchemaDefinitionError(() => new BigintColumnDefinition("int4").asNumber());

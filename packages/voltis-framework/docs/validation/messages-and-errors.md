@@ -90,8 +90,8 @@ Each rule exposes its own placeholders via a `placeholders()` method. Common one
 
 | Token            | Where it appears                                                |
 |------------------|-----------------------------------------------------------------|
-| `:min`           | Length / value minimums.                                        |
-| `:max`           | Length / value maximums.                                        |
+| `:min`           | Length / value minimums, and the low end of `integer()`'s safe range, `-9007199254740991`, filled whichever of its checks fails. |
+| `:max`           | Length / value maximums, and the high end of `integer()`'s safe range, `9007199254740991`, filled whichever of its checks fails. |
 | `:size`          | Exact size/length checks.                                       |
 | `:reference`     | Comparison rules — renders as a ref's path, a `Date`'s ISO string, a `RegExp`'s source-and-flags, the `JSON.stringify` form of a plain object or array (truncated at ~80 chars with `…`), or `String(value)` for primitives. Cyclic / `BigInt`-containing values fall back to `[object]`. |
 | `:divisor`       | `multipleOf` rule.                                              |
@@ -142,13 +142,13 @@ public override attributes(): Record<string, string>
 
 ## The 422 response shape
 
-When validation fails inside `request.validate(...)`, the framework throws `ValidationException` with the flat error shape from `ErrorBag.all()`. The `DefaultExceptionHandler` renders it as `422 Unprocessable Entity`:
+When validation fails inside `request.validate(...)`, the framework throws `ValidationException` with the flat error shape from `ErrorBag.all()`. The `DefaultExceptionHandler` renders it as `422 Unprocessable Entity`, with this JSON body for a request that wants JSON, and otherwise an HTML error page listing the same fields and messages ([Negotiated rendering](../core-concepts/exception-handling.md#negotiated-rendering-json-vs-html)):
 
 ```json
 {
     "code": "validation_failed",
-    "message": "The given data was invalid.",
-    "fields": {
+    "message": "422 The given data was invalid.",
+    "errors": {
         "email":      ["The email field is required."],
         "tags.0":     ["Must be at least 2 characters."],
         "tags.1":     ["Must be at least 2 characters."]
@@ -205,7 +205,7 @@ result.errors.first();
 
 `first()` returns one message per field (the first one added). `all()` returns every message per field as an array.
 
-The `all()` shape is what `ValidationException.errors` carries — it's the response body's `fields` map.
+The `all()` shape is what `ValidationException.errors` carries — it's the response body's `errors` map.
 
 ### `nested()` — structured view
 
@@ -379,6 +379,7 @@ The discriminator is the literal `success: true | false` field — TypeScript na
 The validation module exports type-level helpers that mirror the runtime `ErrorBag` shape but with typed keys — useful for cross-side TS sharing (a frontend hook consuming a 422 response) and for typed access on the server when reading the bag directly.
 
 ```typescript
+// Illustrative — assumes a `schema` and a `CreateEventRequest` declared elsewhere
 import type { InferErrors, InferRequestErrors, SchemaErrorPath } from 'voltis/validation';
 
 // From a schema directly:
@@ -437,3 +438,12 @@ public override messages(): Record<string, string>
 ```
 
 This approach gives you full control today without forcing a layer on apps that don't need one. When the first-party layer lands, this pattern will keep working as the manual escape hatch.
+
+---
+
+## Related
+
+- [Rules reference](./rules.md) — each rule's default message and its placeholders.
+- [Cross-field constraints](./cross-field.md) — the `:reference` placeholder, and refinements that report at a field.
+- [Form requests](./form-requests.md) — `messages()` and `attributes()` on a request class.
+- [Schemas and fields](./schemas-and-fields.md) — the fields whose failures the messages describe.

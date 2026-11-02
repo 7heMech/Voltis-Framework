@@ -7,7 +7,8 @@ import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
 import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
-import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { date } from "@voltis/modules/Database/Schema/Helpers/date";
 import { doublePrecision } from "@voltis/modules/Database/Schema/Helpers/doublePrecision";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -45,7 +46,7 @@ import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "qb_scalar_decodes" });
 
 const APPLICATION_NAME = "voltis-live-qb-scalars";
 
@@ -177,7 +178,7 @@ describe("scalar decodes against Postgres", () => {
 
         liveTest("a zone the server does not know is refused by name", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.from(scalars).value(scalars.happenedAt.atZone("Mars/Olympus" as IanaTimeZone).hour())
                 )
             );
@@ -270,7 +271,7 @@ describe("scalar decodes against Postgres", () => {
             // A rounded id is a wrong row, silently. The echo is capped,
             // so a hostile column cannot flood a log line either.
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.from(scalars).where(scalars.id.eq(2)).value(scalars.bigSafe)
                 )
             );
@@ -281,7 +282,7 @@ describe("scalar decodes against Postgres", () => {
 
         liveTest("an increment past the int4 ceiling is refused by the SERVER, not silently wrapped", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.update(scalars).set({ counter: 2_147_483_647 }).where(scalars.id.eq(PROBE_ID)).execute()
                         .then(() => connection.update(scalars).increment(scalars.counter, 1).where(scalars.id.eq(PROBE_ID)).execute())
                 )
@@ -329,7 +330,7 @@ describe("scalar decodes against Postgres", () => {
 
         liveTest("a malformed uuid is refused by the server as invalid input", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.from(keyed).where(keyed.id.eq("not-a-uuid")).count()
                 )
             );

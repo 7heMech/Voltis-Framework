@@ -32,6 +32,15 @@ export class PostgresDialect implements SqlDialect
     public static readonly MAXIMUM_TIMEOUT_SETTING_MS: number = 2_147_483_647;
 
     /**
+     * The protocol's Bind message carries a statement's parameter count
+     * as a 16-bit number. pg writes a larger count masked to 16 bits
+     * rather than refusing it, so the server receives the count wrapped
+     * (65,536 as 0) and refuses the message with 08P01, which the error
+     * translator reads, by its class, as a lost connection.
+     */
+    public static readonly MAXIMUM_BIND_PARAMETERS: number = 65_535;
+
+    /**
      * The keyword text per validated isolation level. The union's
      * values ARE the keywords, so the table looks tautological — its
      * point is fail-closed emission: a value outside the union throws
@@ -44,6 +53,8 @@ export class PostgresDialect implements SqlDialect
     };
 
     public readonly maximumTimeoutSettingMs: number = PostgresDialect.MAXIMUM_TIMEOUT_SETTING_MS;
+
+    public readonly maximumBindParameters: number = PostgresDialect.MAXIMUM_BIND_PARAMETERS;
 
     public parameterPlaceholder(position: number): string
     {

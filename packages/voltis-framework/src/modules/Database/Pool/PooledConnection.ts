@@ -24,6 +24,7 @@ export class PooledConnection
     private idleSinceMonotonicMs: number;
     private handedOutCount = 0;
     private announcedDeathError: DatabaseError | null = null;
+    private driverAnnouncedDeath = false;
 
     public constructor(
         public readonly driverConnection: DriverConnection,
@@ -34,6 +35,7 @@ export class PooledConnection
 
         this.driverConnection.onDeath((deathError) =>
         {
+            this.driverAnnouncedDeath = true;
             this.markDead(deathError);
         });
     }
@@ -49,10 +51,27 @@ export class PooledConnection
         return this.handedOutCount;
     }
 
-    /** The death the driver announced — null while the connection lives. */
+    /**
+     * The error the connection was marked dead with — the death the
+     * driver announced, or the failure the framework evicted it for;
+     * `null` while it lives.
+     */
     public get deathError(): DatabaseError | null
     {
         return this.announcedDeathError;
+    }
+
+    /**
+     * True once the driver announced this connection's death: its
+     * socket or session failed outside a query, so nothing sent on it
+     * can reach the server. A dead state alone does not say that — the
+     * framework also marks a connection dead to force its eviction
+     * when a failure leaves its session in doubt, and that socket may
+     * still work.
+     */
+    public get hasDriverAnnouncedDeath(): boolean
+    {
+        return this.driverAnnouncedDeath;
     }
 
     public ageSeconds(nowMonotonicMs: number): number

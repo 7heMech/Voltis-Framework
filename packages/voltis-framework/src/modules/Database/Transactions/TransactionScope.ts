@@ -47,7 +47,11 @@ export abstract class TransactionScope
     /**
      * Run `callback` with `session` ambient for its connection name.
      * The callback's return value (promise included) passes through
-     * unchanged, and thrown errors propagate unaltered.
+     * unchanged, and thrown errors propagate unaltered. The map keeps
+     * the order the calling code entered its transactions in: a
+     * connection entered again — its earlier transaction settled, as
+     * only then is a new one opened on it — moves to the end with its
+     * new session.
      */
     public static runWithSession<ReturnType>(
         connectionName: string,
@@ -57,9 +61,33 @@ export abstract class TransactionScope
     {
         const extendedMap = new Map(TransactionScope.currentMap());
 
+        extendedMap.delete(connectionName);
         extendedMap.set(connectionName, session);
 
         return TransactionScope.readStorage().run(extendedMap, callback);
+    }
+
+    /**
+     * The session the calling code runs in for a connection name,
+     * settled or not — `null` outside any scope and for other connection
+     * names. Work a transaction started and did not await keeps running
+     * in its session after it settles: a statement such work issues
+     * falls back to pooled work (`activeSessionFor()`), while the unit of
+     * work refuses a change it makes.
+     */
+    public static sessionFor(connectionName: string): TransactionSession | null
+    {
+        return TransactionScope.currentMap().get(connectionName) ?? null;
+    }
+
+    /**
+     * The innermost session the calling code runs in, on any connection,
+     * settled or not — `null` outside every transaction: the one it
+     * entered last.
+     */
+    public static innermostSession(): TransactionSession | null
+    {
+        return [...TransactionScope.currentMap().values()].at(-1) ?? null;
     }
 
     /**
@@ -79,6 +107,19 @@ export abstract class TransactionScope
         }
 
         return ambientSession;
+    }
+
+    /**
+     * The innermost active session the calling code runs in, on any
+     * connection — `null` outside every transaction. A transaction the
+     * calling code enters extends the map with its session last, so the
+     * innermost is the last one still unsettled.
+     */
+    public static innermostActiveSession(): TransactionSession | null
+    {
+        const activeSessions = [...TransactionScope.currentMap().values()].filter((session) => session.isSettled === false);
+
+        return activeSessions.at(-1) ?? null;
     }
 
     public static currentMap(): ReadonlyMap<string, TransactionSession>

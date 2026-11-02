@@ -9,7 +9,8 @@ import type { TableReference } from "@voltis/modules/Database/Schema/TableRefere
  * query, the column's value domain, the connection the table declares,
  * and the conditions the `ignore` and `where` options add.
  * `ignoreValue` is kept beside its condition because it is part of the
- * key identical checks share a query under.
+ * key identical checks share a query under. `includesRetiredRows` is
+ * whether a soft-delete table's retired rows count.
  */
 export type DatabaseCheckTarget = {
     readonly table: TableReference<string, ColumnDefinitions>;
@@ -20,4 +21,5 @@ export type DatabaseCheckTarget = {
     readonly ignoreValue: string | number | bigint | null;
     readonly ignoreCondition: Expression<boolean | null, string, boolean> | null;
     readonly where: Expression<boolean | null, string, boolean> | null;
+    readonly includesRetiredRows: boolean;
 };

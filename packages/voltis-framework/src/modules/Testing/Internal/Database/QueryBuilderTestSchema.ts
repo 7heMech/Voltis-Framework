@@ -10,6 +10,7 @@ import { json } from "@voltis/modules/Database/Schema/Helpers/json";
 import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
 import { numeric } from "@voltis/modules/Database/Schema/Helpers/numeric";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
+import { softDeletes } from "@voltis/modules/Database/Schema/Helpers/softDeletes";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { time } from "@voltis/modules/Database/Schema/Helpers/time";
@@ -34,7 +35,8 @@ import type { GeneratedExpression } from "@voltis/modules/Database/Schema/Types/
  * awkward shapes each have a table of their own: a table with no
  * primary key, one with a composite key, one under the `AsIs` naming
  * rule, one under a schema (whose encrypted column derives a
- * schema-qualified purpose), and one keyed by a defaulted uuid.
+ * schema-qualified purpose), one keyed by a defaulted uuid, and three
+ * declaring the `softDeletes` option.
  */
 
 /** The plan enum, declared once so every suite compares against the same type identity and value order. */
@@ -151,3 +153,28 @@ export const articles = table("articles", {
     score: integer().default(0),
     ...timestamps(),
 });
+
+/**
+ * The read filter's tables, each declaring the `softDeletes` option:
+ * `authors` and their `books`, both keyed, and `reviews` of a book,
+ * with no primary key — the shape `onlyTrashed()` refuses where a join
+ * can fill it with nulls.
+ */
+export const authors = table("authors", {
+    id: serial().primaryKey(),
+    name: text(),
+    ...softDeletes(),
+}, { softDeletes: true });
+
+export const books = table("books", {
+    id: serial().primaryKey(),
+    authorId: integer("author_id"),
+    title: text(),
+    ...softDeletes(),
+}, { softDeletes: true });
+
+export const reviews = table("reviews", {
+    bookId: integer("book_id"),
+    body: text(),
+    ...softDeletes(),
+}, { softDeletes: true });

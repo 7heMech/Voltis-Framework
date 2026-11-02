@@ -7,7 +7,7 @@ export type ServerProbeResult =
  * `server:start` checklist's "does it actually answer?" line and
  * `server:status`'s live probe. Any HTTP status counts as responding:
  * the probe proves the listener serves requests, not that a given
- * route exists (a fresh app's `/` may well 404).
+ * route exists (an app need not serve `/`).
  */
 export class ServerHttpProbe
 {

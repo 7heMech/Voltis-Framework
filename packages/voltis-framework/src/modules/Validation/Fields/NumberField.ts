@@ -106,6 +106,13 @@ export class NumberField<IsOptional extends boolean = false, IsNullable extends 
         return this;
     }
 
+    /**
+     * The value must be a safe integer, from -9007199254740991 to
+     * 9007199254740991. Past that range a number has already lost
+     * integer precision — 9007199254740993 arrives as 9007199254740992 —
+     * so an integer there is refused with a message naming the range,
+     * which `:min` and `:max` carry into a custom message.
+     */
     public integer(): this
     {
         this.pushRule(new IntegerRule());

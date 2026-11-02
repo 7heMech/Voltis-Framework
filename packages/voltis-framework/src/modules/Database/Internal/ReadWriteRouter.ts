@@ -20,19 +20,23 @@ export type ResolvedRequestState = {
  *      tagged templates — which are never parsed to guess intent) go
  *      to the write side.
  *   3. Read-natured operations go to the read side when one exists —
- *      unless this invocation has already routed a write-natured
+ *      unless this request has already routed a write-natured
  *      operation to this connection's write side (tagged templates
  *      count: unparsed, every one is recorded as a potential write),
  *      in which case sticky keeps reads on the write side so
  *      replication lag cannot lose the caller's own writes.
  *
  * Sticky is AMBIENT, via the hybrid singleton pattern: this router is
- * process-wide (pools honestly are), and per-invocation state lives
- * only in the request scope's instance store — `DatabaseRequestState`
- * is resolved through the active frame's store per call, so
- * concurrent requests can never see each other's flags and the
- * router's own fields carry zero per-request state. No live frame, no
- * read side, or `sticky: false` → the whole mechanism is a no-op.
+ * process-wide (pools honestly are), and per-request state lives only
+ * in request scopes' instance stores — `DatabaseRequestState` is
+ * resolved through a frame's store per call, so concurrent requests
+ * can never see each other's flags and the router's own fields carry
+ * zero per-request state. The flags are the request's, read from and
+ * written to the state of its outermost live frame: a command an HTTP
+ * handler calls in-process sees the handler's flags, and its own
+ * writes keep the handler's later reads on the write side. No live
+ * frame, no read side, or `sticky: false` → the whole mechanism is a
+ * no-op.
  */
 export class ReadWriteRouter
 {
@@ -74,9 +78,9 @@ export class ReadWriteRouter
             return ConnectionSide.Write;
         }
 
-        const resolved = await this.resolveRequestState();
+        const stickyState = await this.resolveStickyState();
 
-        if (resolved !== null && resolved.state.hasStickyWrite(this.connectionName))
+        if (stickyState !== null && stickyState.hasStickyWrite(this.connectionName))
         {
             return ConnectionSide.Write;
         }
@@ -93,51 +97,59 @@ export class ReadWriteRouter
             return;
         }
 
-        const resolved = await this.resolveRequestState();
+        const stickyState = await this.resolveStickyState();
 
-        if (resolved !== null)
+        if (stickyState !== null)
         {
-            resolved.state.flagStickyWrite(this.connectionName);
+            stickyState.flagStickyWrite(this.connectionName);
         }
     }
 
     /**
-     * The per-invocation state, or null outside a LIVE request scope.
-     * Resolution goes through the frame's own instance store — the
-     * request-scoped registration memoises there, so every resolution
-     * within one invocation returns the same instance and nothing
-     * lands on this singleton.
+     * This invocation's own state, or null outside a LIVE request scope:
+     * the state of the current frame, through the frame's own instance
+     * store — the request-scoped registration memoises there, so every
+     * resolution within one invocation returns the same instance and
+     * nothing lands on this singleton.
      *
-     * Public because sticky is not its only reader: a stream's pooled
-     * lease registers with the same per-invocation state so an
-     * abandoned stream is closed when the request settles, and both
-     * must reach it by exactly this route. The store comes back beside
-     * the state because a registration needs it, as
-     * `registerOpenManualTransaction(handle, store)` does.
+     * Public because a stream's pooled lease registers with it, so an
+     * abandoned stream is closed when the invocation that opened it
+     * settles — a command called in-process included, at its own end.
+     * The store comes back beside the state because a registration needs
+     * it, as `registerOpenManualTransaction(handle, store)` does.
      */
     public async resolveRequestState(): Promise<ResolvedRequestState | null>
     {
         // No LIVE scope: either this call is outside any request or
         // command invocation, or it is a continuation that outlived its
         // request's settlement. Either way there is no per-invocation
-        // store to hold sticky, so the caller treats sticky as off.
-        if (RequestScope.hasActiveFrame() === false)
+        // store to register with, so the caller arms nothing.
+        const [currentLiveFrame] = RequestScope.liveFrameChain();
+
+        if (currentLiveFrame === undefined)
         {
             return null;
         }
 
-        const activeFrame = RequestScope.currentFrame();
-
-        // `hasActiveFrame()` already proved a frame is present, so this
-        // narrows `currentFrame()`'s nullable return rather than
-        // describing a second way to be scopeless.
-        if (activeFrame === null)
-        {
-            return null;
-        }
-
-        const store = activeFrame.requestScopedInstanceStore;
+        const store = currentLiveFrame.requestScopedInstanceStore;
 
         return { state: await this.container.resolve(DatabaseRequestState, store), store };
+    }
+
+    /**
+     * The state that holds the request's sticky flags: the state of the
+     * outermost live frame, so a command called in-process shares its
+     * caller's. Null outside a live scope, where sticky is off.
+     */
+    private async resolveStickyState(): Promise<DatabaseRequestState | null>
+    {
+        const outermostLiveFrame = RequestScope.outermostLiveFrame();
+
+        if (outermostLiveFrame === null)
+        {
+            return null;
+        }
+
+        return await this.container.resolve(DatabaseRequestState, outermostLiveFrame.requestScopedInstanceStore);
     }
 }

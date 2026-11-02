@@ -2,6 +2,7 @@ import { Client, types as pgTypeRegistry } from "pg";
 import type { ClientConfig, CustomTypesConfig, QueryConfig } from "pg";
 import Cursor from "pg-cursor";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
 import { PgCursorAdapter } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgCursorAdapter";
 import { PgTypeParsers } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgTypeParsers";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
@@ -579,6 +580,9 @@ export class PgClientAdapter implements DriverConnection
                             return pinnedParser;
                         }
 
+                        const delegatedParser = fallbackGetTypeParser(oid, format);
+                        let decode = delegatedParser;
+
                         // json[] / jsonb[] delegate their array parsing
                         // to pg, whose per-element JSON.parse knows
                         // nothing of pollution vectors — sanitise the
@@ -587,10 +591,12 @@ export class PgClientAdapter implements DriverConnection
                         // scalar json / jsonb parsers.
                         if (PgTypeParsers.JSON_ARRAY_OIDS.has(oid))
                         {
-                            const delegatedParser = fallbackGetTypeParser(oid, format);
+                            // 1009 = text[]: the same array text, its
+                            // elements read as the JSON text they hold.
+                            const elementTextParser = fallbackGetTypeParser(1009, format);
 
-                            return (rawValue: string) =>
-                                PgTypeParsers.sanitiseParsedJson(delegatedParser(rawValue));
+                            decode = (rawValue: string) =>
+                                PgTypeParsers.sanitiseDelegatedJsonArray(rawValue, delegatedParser, elementTextParser);
                         }
 
                         // Temporal arrays delegate the same way — pg's
@@ -602,11 +608,24 @@ export class PgClientAdapter implements DriverConnection
                         // contract.
                         if (PgTypeParsers.TEMPORAL_ARRAY_OIDS.has(oid))
                         {
-                            const delegatedParser = fallbackGetTypeParser(oid, format);
-
-                            return (rawValue: string) =>
+                            decode = (rawValue: string) =>
                                 PgTypeParsers.convertTemporalArrayValue(oid, delegatedParser(rawValue));
                         }
+
+                        // pg's array parser drops an array's bounds, so
+                        // the text of one with explicit bounds is kept
+                        // beside the array it decodes to.
+                        return (rawValue: string) =>
+                        {
+                            const decodedValue = decode(rawValue);
+
+                            if (Array.isArray(decodedValue) && PgTypeParsers.hasExplicitArrayBounds(rawValue))
+                            {
+                                DecodedServerText.record(decodedValue, rawValue);
+                            }
+
+                            return decodedValue;
+                        };
                     }
 
                     return fallbackGetTypeParser(oid, format);

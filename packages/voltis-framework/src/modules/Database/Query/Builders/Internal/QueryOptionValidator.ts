@@ -75,7 +75,10 @@ export class QueryOptionValidator
     {
         if (typeof value !== "boolean")
         {
-            throw new QueryBuildError(`${optionName} takes a boolean — received ${typeof value}; test a value's presence with whenPresent() / whenAbsent()`);
+            // `typeof null` is "object", so null is named as itself.
+            const receivedKind = value === null ? "null" : typeof value;
+
+            throw new QueryBuildError(`${optionName} takes a boolean — received ${receivedKind}; test a value's presence with whenPresent() / whenAbsent()`);
         }
 
         return value;

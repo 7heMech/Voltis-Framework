@@ -32,6 +32,20 @@ function jsonRequest(payload: unknown, contentType: string = "application/json")
     }));
 }
 
+/**
+ * A JSON request whose body text is sent exactly as written: for a
+ * number `JSON.stringify` cannot write, such as 9007199254740993,
+ * which a script holds only as its rounded neighbour.
+ */
+function jsonTextRequest(bodyText: string): HttpRequest
+{
+    return testRequest(new Request("https://voltis.test/items", {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    bodyText,
+    }));
+}
+
 function urlencodedRequest(body: string): HttpRequest
 {
     return testRequest(new Request("https://voltis.test/items", {
@@ -598,6 +612,33 @@ describe("BodyInputs", () => {
         });
 
         describe("failure paths — pinned by error message, not just `.ok === false`", () => {
+            test("Regression: a JSON body's 9007199254740993 parses to 2^53, which .integer() refuses with its safe-range message — never handed on as that neighbouring id", async () => {
+                // The JSON path hands the parsed number to the field
+                // untouched, and the parse has already rounded the
+                // client's 9007199254740993 to 9007199254740992,
+                // another id. The integer rule's safe-integer check
+                // is what refuses it.
+                const request = jsonTextRequest('{"id": 9007199254740993}');
+
+                expect(await request.body.get("id")).toBe(2 ** 53);
+
+                let caught: unknown = null;
+                try
+                {
+                    await request.body.as("id", v.number().integer());
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(ValidationException);
+                if (caught instanceof ValidationException)
+                {
+                    expect(caught.errors.id).toEqual(["Must be an integer between -9007199254740991 and 9007199254740991."]);
+                }
+            });
+
             test("non-numeric JSON value rejected by the NumberField type check, not by any later rule", async () => {
                 // The JSON path's type-check pin. A string `"abc"`
                 // in a JSON field declared as a number must fail

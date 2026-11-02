@@ -19,11 +19,16 @@ import { join, relative, sep } from "node:path";
  * trade off — which is why this is a scan rather than a review habit.
  *
  * The scan is framework-wide because the accident is: it costs one
- * paste anywhere. Fixture trees are excluded — a committed binary
- * asset under `fixtures/` is a deliberate, browsable thing.
+ * paste anywhere. It reads the module tree under `src/modules/`, its
+ * tests included, and the feature tier under `tests/Feature/`. Fixture
+ * trees are excluded — a committed binary asset under `fixtures/` is a
+ * deliberate, browsable thing.
  */
 
+const PACKAGE_ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
 const MODULES_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+const FEATURE_ROOT = fileURLToPath(new URL("../../../../../tests/Feature/", import.meta.url));
+const SCAN_ROOTS: readonly string[] = [MODULES_ROOT, FEATURE_ROOT];
 
 /**
  * Every C0 control except tab, newline and carriage return, plus DEL
@@ -62,13 +67,19 @@ function collectScannableFiles(directory: string): readonly string[]
     return files;
 }
 
+/** Every file the scan reads, under each of its roots. */
+function scannedFiles(): readonly string[]
+{
+    return SCAN_ROOTS.flatMap((scanRoot) => collectScannableFiles(scanRoot));
+}
+
 function filesCarryingRawControlBytes(): readonly string[]
 {
     const offenders: string[] = [];
 
-    for (const filePath of collectScannableFiles(MODULES_ROOT))
+    for (const filePath of scannedFiles())
     {
-        const readablePath = relative(MODULES_ROOT, filePath).split(sep).join("/");
+        const readablePath = relative(PACKAGE_ROOT, filePath).split(sep).join("/");
 
         readFileSync(filePath, "utf-8").split("\n").forEach((line, lineIndex) =>
         {
@@ -86,6 +97,18 @@ describe("no source file carries a raw control byte", () => {
     test("the scan reaches the whole module tree", () => {
         // Without this, a wrong root would report a clean tree forever.
         expect(collectScannableFiles(MODULES_ROOT).length).toBeGreaterThan(500);
+    });
+
+    test("the scan reaches the feature tier, its suites and their support, and leaves its fixture trees out", () => {
+        const featureFiles = scannedFiles()
+            .map((filePath) => relative(PACKAGE_ROOT, filePath).split(sep).join("/"))
+            .filter((filePath) => filePath.startsWith("tests/Feature/"));
+
+        expect(featureFiles).toEqual(expect.arrayContaining([
+            "tests/Feature/Http/UnitOfWorkRequestEnd.feature.test.ts",
+            "tests/Feature/Support/LogFileReader.ts",
+        ]));
+        expect(featureFiles.some((filePath) => filePath.includes("/fixtures/"))).toBe(false);
     });
 
     test("the pattern catches the bytes it is for, and passes the ones text is made of", () => {

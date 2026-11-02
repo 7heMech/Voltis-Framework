@@ -121,10 +121,11 @@ export class ShippingServiceProvider extends ServiceProvider
 
 Voltis builds a type-dependency map from the TypeScript AST at boot time. Concrete classes — including custom rules and their constructor dependencies (`PostcodeDirectory`, etc.) — are auto-resolved from that map without an explicit binding. `container.bind(...)` is reserved for **interface → concrete** mappings, where the framework can't otherwise tell which implementation an interface name should resolve to.
 
-If a rule constructor-injects an INTERFACE (e.g. `PostcodeDirectoryInterface`), bind that interface to its concrete elsewhere in the module's `register()`:
+If a rule constructor-injects an interface (e.g. `PostcodeDirectoryInterface`, a contract in the module's `Application/Contracts/`), bind that interface to its implementation in the same service provider's `register()`, which is where a module binds its contracts (see [Module structure](../architecture/module-structure.md)):
 
 ```typescript
-public override register(container: ServiceContainer): void
+// Illustrative — the register() of ShippingServiceProvider, above
+public register(container: ServiceContainer): void
 {
     container.bind('PostcodeDirectoryInterface', PostcodeDirectory);
 }
@@ -266,7 +267,7 @@ a service the rule takes in its constructor.
 State that outlives one use belongs in a **service the rule takes**, never on the rule class:
 
 - **Shared, process-wide state** — a postcode directory, an API client — goes in a singleton service the rule takes in its constructor.
-- **Per-request state** — the current user, the request's unit of work — goes in a request-scoped service. A rule reaches it in one of three ways:
+- **Per-request state** — the current user, say — goes in a request-scoped service. A rule reaches it in one of three ways:
   - **Constructor injection.** When validation runs inside a request, or a console command, the rule resolves against that request's store, so a request-scoped service its constructor takes is the request's own instance — the same one the controller and middleware see.
   - **A [request-scoped facade](../core-concepts/facades-and-helpers.md#request-scoped-facades) read inside `validate()`.** Validation runs inside the request's scope, so the read returns the current request's instance.
   - **A rule parameter**, when the caller already holds the value: `.rule('ownedBy', { ownerId })`.
@@ -311,6 +312,7 @@ If you're running validation outside an HTTP request (e.g. in a console command 
 A complete example: register a postcode rule, use it in a Form Request.
 
 ```typescript
+// Illustrative — four files in brief, each under its path, with their imports left out; this.shipments is a service of your own
 // modules/Shipping/Infrastructure/Validation/Rules/PostcodeRule.ts
 export class PostcodeRule implements ValidationRule<string>
 {

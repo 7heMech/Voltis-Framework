@@ -89,8 +89,13 @@ This is the heart of boot. It runs in a fixed order:
    fully-merged-tree work.
 8. **Userland modules' `register()`** — interface → concrete bindings.
 9. **Validate the dependency graph** — `StructuralGraphValidator` walks the
-   graph and rejects missing bindings, circular dependencies, and unresolvable
-   primitives **at boot, not at first request**.
+   graph below every class binding (`bind()`, `transient()`, `singleton()`,
+   `requestScoped()`) and rejects missing bindings, circular dependencies, and
+   unresolvable primitives there **at boot, not at first request**. A factory
+   binding is not walked: its factory builds the instance itself. A dependency
+   missing below a class no binding reaches — a controller, a command —
+   surfaces when that class is first resolved (see
+   [Dependency injection](../architecture/dependency-injection.md#why-this-design)).
 10. **Register middleware groups and aliases** contributed by modules.
 11. **Userland modules' `boot()`** — where modules register their routes.
 12. **Compile the routes** into the matcher structures the runtime uses.

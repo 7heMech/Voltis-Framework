@@ -1,6 +1,8 @@
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { ScopeOutcome } from "@voltis/modules/Container/Types/ScopeOutcome";
 
 export type TestRequestScopeOptions = {
     /** Stands in for the channel context; defaults to an empty object. */
@@ -12,6 +14,13 @@ export type TestRequestScopeOptions = {
      * fresh store per call.
      */
     readonly store?: RequestScopedInstanceStore;
+
+    /**
+     * The frame this one is opened in, as part of one request, as an
+     * in-process command's frame names its caller's; defaults to `null`,
+     * a frame that starts a request of its own.
+     */
+    readonly parentFrame?: RequestScopeFrame | null;
 };
 
 /**
@@ -32,7 +41,51 @@ export function runInTestRequestScope<ReturnType>(
             requestScopedInstanceStore: options.store ?? new RequestScopedInstanceStore(),
             channel: RequestScopeChannel.TEST,
             channelContext: options.channelContext ?? {},
+            parentFrame: options.parentFrame ?? null,
         },
         callback
     );
+}
+
+/**
+ * A test body that runs as code of one request runs: each call opens a
+ * fresh `RequestScopeChannel.TEST` frame around `body`, so the objects
+ * the ORM hands out inside it are usable there, since such an object is
+ * usable only in its own request. For a test that builds units of work
+ * by hand over the frame's store, read through
+ * `RequestScope.requireFrame()`.
+ */
+export function inTestRequestScope<ArgumentTypes extends unknown[], ResultType>(
+    body: (...args: ArgumentTypes) => ResultType
+): (...args: ArgumentTypes) => ResultType
+{
+    return (...args) => runInTestRequestScope(() => body(...args));
+}
+
+/**
+ * Runs `work` in a `RequestScopeChannel.TEST` frame over a store of its
+ * own, then ends the scope as a kernel ends a request: the store is
+ * disposed with the `outcome` the test states, so its disposal
+ * listeners — the unit of work's request-end report, the database's
+ * leak nets — run as they do when a request ends that way. The store is
+ * disposed with that outcome whether `work` returns or throws, and a
+ * throw then propagates. The store is handed to `work` for a test that
+ * resolves through it.
+ */
+export async function runInEndingTestRequestScope<ResultType>(
+    work: (store: RequestScopedInstanceStore) => Promise<ResultType> | ResultType,
+    outcome: ScopeOutcome = { outcome: "completed" },
+    options: Omit<TestRequestScopeOptions, "store"> = {}
+): Promise<ResultType>
+{
+    const store = new RequestScopedInstanceStore();
+
+    try
+    {
+        return await runInTestRequestScope(async () => await work(store), { ...options, store });
+    }
+    finally
+    {
+        store.dispose(outcome);
+    }
 }

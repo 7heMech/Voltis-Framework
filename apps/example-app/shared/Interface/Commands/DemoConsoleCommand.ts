@@ -16,6 +16,8 @@ import { ConsoleCommand } from './ConsoleCommand';
  */
 export class DemoConsoleCommand extends ConsoleCommand
 {
+    public static override readonly displayName: string = 'DemoConsoleCommand';
+
     public static readonly signature = defineSignature('demo:console');
 
     public static readonly description =

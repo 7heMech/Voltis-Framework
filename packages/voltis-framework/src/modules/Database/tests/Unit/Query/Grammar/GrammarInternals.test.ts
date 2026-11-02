@@ -100,6 +100,15 @@ describe("NodeEquality", () => {
         expect(NodeEquality.equal(null, undefined)).toBe(false);
         expect(NodeEquality.equal(1, "1")).toBe(false);
     });
+
+    test("a hidden key never stands in for a visible one, whichever side asks", () => {
+        // Regression: the key check counted both sides' visible keys, then
+        // asked only whether the right side owned each of the left's,
+        // hidden or not, so this pair matched one way round only.
+        const hidingA = Object.defineProperty({ b: 2 } as Record<string, unknown>, "a", { value: 1, enumerable: false });
+
+        expect([NodeEquality.equal({ a: 1 }, hidingA), NodeEquality.equal(hidingA, { a: 1 })]).toEqual([false, false]);
+    });
 });
 
 describe("StatementEmission", () => {

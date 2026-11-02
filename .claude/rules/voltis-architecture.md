@@ -5,7 +5,7 @@ Voltis is built as a modular TypeScript framework.
 ## Core structure
 - All framework source code lives under `src/modules`
 - Each framework concern belongs to its own module
-- Examples of modules: `Http`, `Database`, `Config`, `Security`, `Server`, `System`, `Utilities`
+- Examples of modules: `Http`, `Database`, `Config`, `Domain`, `Application`, `Security`, `Server`, `System`, `Utilities`
 - Do not place unrelated framework concerns into the wrong module
 - Prefer extending an existing module before creating a new one, unless the concern is clearly separate
 
@@ -21,6 +21,8 @@ Voltis is built as a modular TypeScript framework.
 - `Server` contains concrete server management and server runtime responsibilities
 - `Config` contains configuration loading and config access patterns
 - `Database` contains database abstractions, migrations, and persistence-related concerns
+- `Domain` contains the domain layer's pure bases (`Entity`, `AggregateRoot`, `ValueObject`, `DomainEvent`, `Identity`), exported via `voltis/domain`: no IO, and nothing from the persistence layer
+- `Application` contains the application layer's bases, `Service` (application services) and `Handler` (action and query handlers), exported via `voltis/application`: constructor-free classes whose protected `commit()`, `transactional()`, `discard()`, `afterCommit()` and `clear()` reach the calling scope's unit of work through `UnitOfWorkGateway`, as `Controller`, `Middleware` and `Command` do (a command called in-process has a scope, and so a unit of work, of its own, while belonging to its caller's request when called from inside one — its caller's objects stay readable in it, but one the caller's unit of work tracks is staged only there — unless it declares `runsInRequestScope = false`, which runs it outside any scope). It also exports the types application code is written against, `TransactionalOptions` and `AggregateRepositoryContract` (which a module's repository contract in `Application/Contracts/` extends): both are declared by the Database module and re-exported type-only, since Database cannot import Application. It is the application LAYER, not the System module's `Application` class, which boots the app
 - `Security` contains hashing, encryption, and security-specific utilities
 - `Utilities` contains userland-facing, module-agnostic value primitives (`Result`, `ByteSize`), exported via `voltis/utilities` — see the section below
 
@@ -53,9 +55,10 @@ Rules that follow:
 
 ## Using the Config module when adding new modules
 
-The Config module is fully built and must be used when new modules or features introduce tuneable values:
+The Config module is fully built and must be used when new modules or features introduce tuneable values. Voltis has two kinds of module, and they declare their settings in different places:
 
-- Any module with user-facing settings should read them from the config tree via `config('moduleName.*')` at runtime.
+- **A framework module** (`<Name>FrameworkModule`, extending `FrameworkModule`) has `register()`, `boot()` and `shutdown()` hooks, and no `config()` hook. Its settings live in the app's own `config/<namespace>.ts` file (`config/database.ts`), which every app must have, so a missing file fails the boot. A default for an optional setting is a named constant applied where the value is read (`DEFAULT_TRACKED_OBJECT_WARNING_THRESHOLD`), never a literal inside a class's logic, and the shipped `config/*.ts` files write each default out, so an app sees every setting it can change.
+- **A userland module** (`modules/<Name>/<Name>Module.ts`, extending `Module` from `voltis/system`) may declare a `config()` hook, which returns its defaults under the module's own namespace for the framework to merge into the config tree (`CalendarModule`, over `modules/Calendar/config/calendar.ts`).
+- Either kind reads its settings at runtime through `config('namespace.*')`.
 - Declare new env vars in `env.schema.ts` as `optional: true` (for module-specific vars) or with a `default` (for framework-wide vars).
-- Module defaults belong in the module's `config()` hook, not hardcoded in classes.
 - Never reach for `process.env` or `Bun.env` directly anywhere in the framework.

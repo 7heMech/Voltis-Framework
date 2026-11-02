@@ -44,13 +44,16 @@ Almost always, "change the input" means *deriving a new value* from it — never
 The primary pattern for anything you will persist or act on. `request.validate(...)` runs your Form Request schema and hands back a fresh, typed, **mutable** object — so you tweak it, add fields, and forward it wherever you like, without ever touching the frozen input:
 
 ```typescript
-// Illustrative — assumes a `CreateUserRequest` Form Request and an injected users repository.
-const data = await context.request.validate(CreateUserRequest);
-data.createdBy = currentUser.id;        // a fresh object you own — tweak freely
-await this.users.create(data);
+// Illustrative — PostController's store action, over the Blog module's StorePostRequest and PostRepository
+const input = await context.request.validate(StorePostRequest);
+input.slug = input.slug.toLowerCase();      // a fresh object you own — tweak freely
+
+const post = this.posts.make(input);        // a new row from the validated fields
+this.posts.stage(post);
+await this.commit();
 ```
 
-Validating first is also what keeps you clear of **mass assignment**: you act on a schema-checked object, never the raw request blob. Reach for this by default — the frozen input is never in your way, because you work with the validated result. See [Form Requests](../../validation/form-requests.md).
+Validating first is also what keeps you clear of **mass assignment**: you act on a schema-checked object holding only the fields the schema declares, never the raw request blob. The schema is the allow-list here: `make(input)` passes on every field it declares, so declare only the fields a client may set. Reach for this by default — the frozen input is never in your way, because you work with the validated result. See [Form Requests](../../validation/form-requests.md), and [Table repositories — Mass assignment](../../database/orm/table-repositories.md#mass-assignment) for what a new row takes.
 
 ### A one-off tweak in a handler → a local variable
 

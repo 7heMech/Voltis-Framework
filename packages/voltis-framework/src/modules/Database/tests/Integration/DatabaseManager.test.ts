@@ -1,15 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { DatabaseClosedError } from "@voltis/modules/Database/Errors/DatabaseClosedError";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
 import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
 import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import {
@@ -19,6 +15,8 @@ import {
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { BootCheckReport } from "@voltis/modules/Database/Types/BootCheckReport";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import type { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 
@@ -70,8 +68,8 @@ const SPLIT_ENTRY_CONFIG: DatabaseConfigShape = {
 type ManagerHarness = {
     readonly manager: DatabaseManager;
     readonly driver: FakeDriver;
-    readonly readConnections: FakeDriverConnection[];
-    readonly writeConnections: FakeDriverConnection[];
+    readonly readConnections: readonly FakeDriverConnection[];
+    readonly writeConnections: readonly FakeDriverConnection[];
 };
 
 function buildManagerHarness(
@@ -79,34 +77,18 @@ function buildManagerHarness(
     options: { executeLatencyMs?: number } = {}
 ): ManagerHarness
 {
-    const readConnections: FakeDriverConnection[] = [];
-    const writeConnections: FakeDriverConnection[] = [];
-
-    const driver = new FakeDriver({
+    const database = FakeDatabase.create({
+        databaseConfig: databaseConfig,
+        fallbackApplicationName: "fallback-app",
         connectionOptions: { executeLatencyMs: options.executeLatencyMs ?? 0 },
-        configureNewConnection: (connection, target) =>
-        {
-            if (target.side === "read")
-            {
-                readConnections.push(connection);
-            }
-            else
-            {
-                writeConnections.push(connection);
-            }
-        },
     });
 
-    const container = createTestServiceContainer();
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(databaseConfig, container, "fallback-app", driver, makePaginationSettings());
-
-    return { manager, driver, readConnections, writeConnections };
+    return {
+        manager: database.manager,
+        driver: database.driver,
+        readConnections: database.connectionsOn("read"),
+        writeConnections: database.connectionsOn("write"),
+    };
 }
 
 async function databaseRecords(): Promise<readonly LogRecord[]>

@@ -18,6 +18,8 @@ import { ValidationException } from 'voltis/validation';
  */
 export class ValidationExceptionHandler extends HttpExceptionHandler
 {
+    public static readonly displayName: string = 'ValidationExceptionHandler';
+
     public override report(error: unknown, _context: Context): ExceptionReport
     {
         // 4xx validation errors are client-input issues — log at info so

@@ -84,32 +84,18 @@ A `LinkedPage` holds its two links as plain strings and nothing else. A `LinkedO
 
 ## `through(mapper)`
 
-Every page maps its rows into a new page with identical meta and links — a resource shape, a projection, a redaction — without touching the paginator's facts:
+Every page maps its rows into a new page with identical meta and links — a projection, a redaction — without touching the paginator's facts:
 
 ```typescript
-// modules/Users/Interface/Resources/UserResource.ts
-// Illustrative — a resource over the users row shape
-import type { Instant } from 'voltis/datetime';
-
-type UserRow = { readonly id: number; readonly email: string; readonly plan: 'free' | 'pro'; readonly createdAt: Instant };
-
-export class UserResource
-{
-    public static from(user: UserRow): object
-    {
-        return { id: user.id, email: user.email, plan: user.plan, joinedAt: user.createdAt };
-    }
-}
-```
-
-```typescript
-// Illustrative — `page` is a LinkedPage<UserRow>
-const shaped = page.through(UserResource.from);
-// → a LinkedPage<object>: the same size, cursors and links; only the rows changed
+// Illustrative — `page` is a LinkedPage of rows from the users table in Declaring tables
+const shaped = page.through((user) => ({ id: user.id, plan: user.plan, joinedAt: user.createdAt }));
+// → a LinkedPage of { id, plan, joinedAt }: the same size, cursors and links; only the rows changed
 return context.response.json(shaped);
 ```
 
 `through()` is synchronous and maps in order with the index, exactly as `Array.prototype.map` does — an async mapper yields promises as items, so map first and await elsewhere. The original page is untouched. A `LinkedOffsetPage` keeps its URL builder through `through()`, so `url(n)` still works on the mapped page.
+
+To shape the rows through a [resource](../core-concepts/http/resources.md), call the resource's `page()`: `UserResource.page(page)` maps every row through the page's own `through()`, so the result is the same kind of page with its envelope unchanged. Never pass the resource's `make` to `through()`: `page.through(UserResource.make)` detaches `make` from its class, and throws [`ResourceInvocationError`](../core-concepts/http/resources.md#resourceinvocationerror) at the first row. The types do not catch it, and an empty page hides the mistake until rows arrive.
 
 ---
 
@@ -210,6 +196,7 @@ Every type above is exported from `voltis/pagination`: the field, meta, envelope
 ## Related
 
 - [The JSON envelope](./json-envelope.md) — what `toJSON()` writes, key by key, for a client.
+- [Resources](../core-concepts/http/resources.md) — `page()`, which maps a page's rows through a resource and keeps its kind, meta and links.
 - [Paginating requests](./paginating-requests.md) — the request forms that build linked pages, and `withLinks()` for a page of your own.
 - [Links and URLs](./links-and-urls.md) — how `links`, `url(n)` and `urlRange()` are formed.
 - [Errors — `PageInvariantError`](./errors.md#pageinvarianterror) — the constructor refusals, with their messages.

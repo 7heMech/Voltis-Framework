@@ -54,6 +54,7 @@ Each level includes everything below it. Under `--quiet`, every verb is suppress
 To make your own command respect the level, gate individual lines with `WriteOptions.verbosity` — the line emits only at that level and above. `Verbosity` is exported from `voltis/console`:
 
 ```ts
+// Illustrative — inside a command's handle()
 import { Verbosity } from 'voltis/console';
 
 this.io.line('Resolving manifest...', { verbosity: Verbosity.Verbose });        // shown from -v
@@ -73,14 +74,14 @@ this.io.verbosity;       // the Verbosity value itself
 
 ## Colour
 
-Output is styled through a palette that honours the ANSI mode — `auto` (detect a TTY), `always`, or `never` — resolved from [`config/console.ts`](./configuration.md) and overridable per run with `--ansi` / `--no-ansi`. In `auto` mode the environment is honoured too: a terminal with the [`NO_COLOR` convention](https://github.com/jcs/no_color) set (any non-empty value) or one that cannot render colour (`TERM=dumb`) gets plain output, exactly as if `--no-ansi` had been passed. The explicit `--ansi` flag and a configured `always` outrank that veto. For custom styling, the palette itself is exposed:
+Output is styled through a palette that honours the ANSI mode — `auto` (detect a TTY), `always`, or `never` — resolved from [`config/console.ts`](./configuration.md) when the command runs on the booted application (`auto` otherwise) and overridable per run with `--ansi` / `--no-ansi`. In `auto` mode the environment is honoured too: a terminal with the [`NO_COLOR` convention](https://github.com/jcs/no_color) set (any non-empty value) or one that cannot render colour (`TERM=dumb`) gets plain output, exactly as if `--no-ansi` had been passed. The explicit `--ansi` flag and a configured `always` outrank that veto. For custom styling, the palette itself is exposed:
 
 ```ts
 this.io.line(this.io.styles.success('manually styled'));
 this.io.ansiEnabled;     // whether styling is active this run
 ```
 
-With colour off (or piped output) every verb degrades to plain text — no stray escape codes.
+With colour off — which in `auto` mode includes piped output — every verb degrades to plain text, with no stray escape codes. A forced `--ansi` or `always` keeps them, piped or not.
 
 ## Tables and boxes
 
@@ -111,7 +112,7 @@ const spinner = await this.io.spinner('Contacting provider');
 spinner.update('Negotiating');
 spinner.succeed('Connected');        // or spinner.fail(...) / spinner.stop()
 
-// ...or wrapped around a unit of work (resolves/fails automatically, rethrows):
+// ...or wrapped around a piece of work (resolves/fails automatically, rethrows):
 const result = await this.io.spin('Importing', () => this.importer.run());
 
 // Progress bar
@@ -141,7 +142,7 @@ One case is deliberately **not** silent: a library that is *installed but broken
 
 ## The banner
 
-`io.banner()` renders the big-letter framework banner shown on bare `voltis` / `voltis list`. It is suppressed under `--quiet`, disabled via [`console.banner`](./configuration.md), and skipped entirely when the lazily-loaded `figlet` is unavailable — decoration never fails an invocation.
+`io.banner()` renders the big-letter framework banner shown on bare `voltis` / `voltis list`. It is suppressed under `--quiet` and skipped entirely when the lazily-loaded `figlet` is unavailable — decoration never fails an invocation. [`console.banner`](./configuration.md) decides only whether the command listing shows it, on the booted application; a command that calls `io.banner()` itself always gets it.
 
 ---
 

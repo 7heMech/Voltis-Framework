@@ -17,6 +17,7 @@ import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/Parse
 import { defineSignature, type AnyCommandSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
 import { CommandValidation } from "@voltis/modules/Console/Validation/CommandValidation";
+import { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import { CapturedConsoleStreams } from "@voltis/modules/Testing/Internal/Console/CapturedConsoleStreams";
@@ -32,13 +33,14 @@ import { v } from "@voltis/modules/Validation/Helpers/v";
 /**
  * A per-test invocation world: one captured `ConsoleIo`, one `Input`,
  * one `CommandContext` (bootless by default — `application: null`,
- * no container), and an `invoke` that fills in every invoker option
- * with overridable defaults.
+ * no container), one outcome recorder, and an `invoke` that fills in
+ * every invoker option with overridable defaults.
  */
 type InvocationHarness = {
     readonly input: Input;
     readonly io: ConsoleIo;
     readonly context: CommandContext;
+    readonly scopeOutcomeRecorder: ScopeOutcomeRecorder;
     readonly stdout: () => string;
     readonly stderr: () => string;
     readonly invoke: (
@@ -65,11 +67,13 @@ function createInvocationHarness(values: ParsedArgumentValues = {}): InvocationH
         signalTrapRegistry: new SignalTrapRegistry(),
     });
     const invoker = new ConsoleCommandInvoker();
+    const scopeOutcomeRecorder = new ScopeOutcomeRecorder();
 
     return {
         input: input,
         io: io,
         context: context,
+        scopeOutcomeRecorder: scopeOutcomeRecorder,
         stdout: () => captured.stdout(),
         stderr: () => captured.stderr(),
         invoke: (commandClass, overrides) => invoker.invoke({
@@ -79,6 +83,7 @@ function createInvocationHarness(values: ParsedArgumentValues = {}): InvocationH
             context: context,
             serviceContainer: null,
             requestScopedInstanceStore: null,
+            scopeOutcomeRecorder: scopeOutcomeRecorder,
             ...overrides,
         }),
     };
@@ -640,7 +645,7 @@ describe("ConsoleCommandInvoker", () => {
     });
 
     describe("per-command exception handler choreography", () => {
-        test("a handler whose render() returns an exit code claims the outcome — report() runs first, then render(), both seeing the original error", async () => {
+        test("a handler whose render() returns an exit code claims the outcome — report() runs first, then render(), both seeing the original error, and the scope is recorded as failed because the command threw", async () => {
             const harness = createInvocationHarness();
             const originalError = new Error("report generation exploded");
             const handlerEvents: string[] = [];
@@ -685,9 +690,13 @@ describe("ConsoleCommandInvoker", () => {
             expect(handlerEvents).toEqual(["report", "render"]);
             expect(seenErrors[0]).toBe(originalError);
             expect(seenErrors[1]).toBe(originalError);
+
+            // The kernel never sees a throw the handler rendered, so the
+            // invoker is the one place that can record it.
+            expect(harness.scopeOutcomeRecorder.outcome).toEqual({ outcome: "failed", reason: "threw" });
         });
 
-        test("render() returning 0 still claims the outcome — zero is a valid handler exit code, not a pass-through", async () => {
+        test("render() returning 0 still claims the outcome — zero is a valid handler exit code, not a pass-through, and the scope still failed because the command threw", async () => {
             const harness = createInvocationHarness();
 
             class ZeroClaimingHandler extends ConsoleExceptionHandler
@@ -718,6 +727,7 @@ describe("ConsoleCommandInvoker", () => {
             }
 
             expect(await harness.invoke(RecoverableCommand, createContainerBackedOverrides())).toBe(0);
+            expect(harness.scopeOutcomeRecorder.outcome).toEqual({ outcome: "failed", reason: "threw" });
         });
 
         test("render() returning null escalates the original error wrapped in AlreadyReportedError — reported once, rendered by a later layer", async () => {
@@ -759,6 +769,10 @@ describe("ConsoleCommandInvoker", () => {
 
             expect(outcome.thrown).toBeInstanceOf(AlreadyReportedError);
             expect((outcome.thrown as AlreadyReportedError).original).toBe(originalError);
+
+            // The escalated throw reaches the kernel, whose catch records
+            // it; the invoker records only the throws it rendered.
+            expect(harness.scopeOutcomeRecorder.outcome).toEqual({ outcome: "completed" });
         });
 
         test("a render() crash after a successful report() escalates the ORIGINAL error wrapped in AlreadyReportedError — the handler's own crash never replaces it", async () => {

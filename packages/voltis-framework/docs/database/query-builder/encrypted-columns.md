@@ -329,6 +329,8 @@ catch (error)
 
 Inside a stream, the failure lands on the pull that assembled the cell: that `next()` rejects with `ColumnDecryptionError`, the stream closes, and the rows it had already handed out stay handed out. The connection is probed before it goes back to the pool — a decryption failure is the client's, not the socket's. `ColumnDecryptionError` extends `DatabaseError` like the rest of the [error family](../errors.md#columndecryptionerror), so a handler mapping catches it as it catches any of them.
 
+A unit-of-work commit reads the rows its INSERTs return the same way. A returned cell that does not decrypt — a trigger or a rule that rewrote the stored token, say — fails an INSERT the commit ran on its own with [`CommitIntegrityError`](../errors.md#commitintegrityerror) (`rolledBack: false`) instead, carrying `ColumnDecryptionError` as its `cause`, since that INSERT has stood; inside a transaction the INSERT rolls back and `ColumnDecryptionError` propagates as itself.
+
 ---
 
 ## Inspection shows plaintext

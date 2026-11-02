@@ -1,26 +1,28 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
+import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { TransactionAbortedError } from "@voltis/modules/Database/Errors/TransactionAbortedError";
+import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { db } from "@voltis/modules/Database/Helpers/db";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { ensureTestLoggerBootstrapped, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import { waitForValue, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import { resetGlobalDatabaseManager, setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseTransaction } from "@voltis/modules/Database/Transactions/DatabaseTransaction";
 import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
 
 /**
@@ -29,7 +31,9 @@ import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverCo
  * constraint violation, `SET LOCAL` scoping on a pooled session, the
  * server enforcing read-only and lock/idle timeouts, a real deadlock
  * and a real SSI write-skew with `retries` recovering, a backend
- * killed mid-transaction, and hooks firing over a real commit.
+ * killed mid-transaction, and hooks firing over a real commit; and the
+ * savepoint-scope order with its rollback listeners, which must undo
+ * in-memory state exactly as the server undid the work.
  *
  * Runs only under the open gate (`bun run test:database:live`); under
  * `test:all` every case skips and the hooks return before any socket.
@@ -38,7 +42,7 @@ import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverCo
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "transactions" });
 
 /**
  * The declared table the unique-violation case writes through, so the
@@ -76,35 +80,11 @@ async function withLiveConnection<ReturnType>(
     entryOverrides: Partial<DatabaseConnectionConfig> = {}
 ): Promise<ReturnType>
 {
-    const container = createTestServiceContainer();
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
+    return withLiveManager(
+        harness,
+        { applicationName: applicationName, withEncryption: false, connectionOverrides: entryOverrides },
+        work
     );
-
-    const manager = new DatabaseManager(
-        {
-            default: "primary",
-            bootCheck: "off",
-            connections: {
-                primary: harness.connectionConfigEntry({ applicationName, ...entryOverrides }),
-            },
-        },
-        container,
-        "voltis-live-tests",
-        new PostgresDriver(),
-        makePaginationSettings()
-    );
-
-    try
-    {
-        return await work(manager.connection(), manager);
-    }
-    finally
-    {
-        await manager.shutdown();
-    }
 }
 
 /** A raw driver session for the rival side of lock choreography. */
@@ -118,32 +98,30 @@ async function rivalExecute(rival: DriverConnection, sqlText: string, parameters
     await rival.execute({ text: sqlText, parameters });
 }
 
-/** How many of an application's backends are currently blocked on a lock. */
-async function lockWaiterCount(applicationName: string): Promise<number>
+/** The margin past `deadlock_timeout` that leaves the deadlock check itself time to finish. */
+const DEADLOCK_CHECK_MARGIN_MS = 250;
+
+/** The server's `deadlock_timeout`, in milliseconds. */
+async function deadlockTimeoutMs(): Promise<number>
 {
     const result = await harness.adminExecute(
-        "select count(*) as waiting_count from pg_stat_activity where application_name = $1 and wait_event_type = 'Lock'",
-        [applicationName]
+        "select (extract(epoch from current_setting('deadlock_timeout')::interval) * 1000)::int as timeout_ms"
     );
 
-    return Number(result.rows[0]?.["waiting_count"]);
+    return Number(result.rows[0]?.["timeout_ms"]);
 }
 
-async function waitUntil(hasHappened: () => boolean | Promise<boolean>, description: string): Promise<void>
+/** How long the application's backend has been blocked on a lock, in milliseconds, or `null` while it is not. */
+async function lockWaitMsOf(applicationName: string): Promise<number | null>
 {
-    const deadline = performance.now() + 5_000;
+    const result = await harness.adminExecute(
+        "select (extract(epoch from clock_timestamp() - query_start) * 1000)::int as waited_ms from pg_stat_activity "
+        + "where application_name = $1 and wait_event_type = 'Lock'",
+        [applicationName]
+    );
+    const waitedMs = result.rows[0]?.["waited_ms"];
 
-    while (performance.now() < deadline)
-    {
-        if (await hasHappened())
-        {
-            return;
-        }
-
-        await Bun.sleep(10);
-    }
-
-    throw new Error(`Timed out waiting until ${description}.`);
+    return typeof waitedMs === "number" ? waitedMs : null;
 }
 
 beforeAll(async () => {
@@ -214,7 +192,7 @@ describe("transactions against voltis_test", () => {
                 expect((observedFailure as Error).message).toBe("discard the DDL");
             });
 
-            const tableLookup = await harness.adminExecute("select to_regclass('public.voltis_live_trx_ddl') as table_oid");
+            const tableLookup = await harness.adminExecute("select to_regclass($1) as table_oid", [`${harness.schemaName}.voltis_live_trx_ddl`]);
             expect(tableLookup.rows[0]?.["table_oid"]).toBeNull();
         });
 
@@ -692,6 +670,7 @@ describe("transactions against voltis_test", () => {
                 "insert into voltis_live_trx_deadlock values (1, 'nobody'), (2, 'nobody');"
             );
             const rival = await openRivalSession("voltis-live-trx-deadlock-rival");
+            const deadlockCheckMs = await deadlockTimeoutMs();
 
             try
             {
@@ -700,24 +679,18 @@ describe("transactions against voltis_test", () => {
 
                 let attemptCount = 0;
                 let firstAttemptFailure: unknown = null;
-                // Once the victim is observed blocked on row 1, the
-                // rival grabs row 2 — closing the cycle. The victim
-                // started waiting first, so ITS deadlock_timeout fires
-                // first and it becomes the 40P01 victim; its abort
-                // releases row 2, the rival completes and commits, and
-                // the victim's retry runs against a free table.
-                const rivalSecondLock = (async (): Promise<"resolved"> =>
-                {
-                    await waitUntil(
-                        async () => (await lockWaiterCount("voltis-live-trx-deadlock")) === 1,
-                        "the victim is blocked on the rival's row"
-                    );
-                    await rivalExecute(rival, "update voltis_live_trx_deadlock set holder = 'rival' where id = 2");
-                    await rivalExecute(rival, "commit");
+                const rivalWork: { secondLock: Promise<"resolved"> | null } = { secondLock: null };
 
-                    return "resolved";
-                })();
-
+                // Postgres checks a lock wait for a deadlock once,
+                // deadlock_timeout after the wait begins, and aborts the
+                // waiter whose check finds the cycle. So the rival blocks
+                // first, on row 2, and the case waits until that one
+                // check has passed and found no cycle; only then does the
+                // framework's statement close the cycle by reaching for
+                // row 1, and its own check, a deadlock_timeout later, is
+                // the one that finds it. Its abort releases row 2, the
+                // rival takes it and commits, and the retry runs once the
+                // rival is done.
                 let victimOutcome: unknown = null;
                 try
                 {
@@ -727,6 +700,24 @@ describe("transactions against voltis_test", () => {
                         {
                             attemptCount += 1;
                             await transaction.update("update voltis_live_trx_deadlock set holder = 'victim' where id = 2");
+
+                            if (attemptCount === 1)
+                            {
+                                rivalWork.secondLock = (async (): Promise<"resolved"> =>
+                                {
+                                    await rivalExecute(rival, "update voltis_live_trx_deadlock set holder = 'rival' where id = 2");
+                                    await rivalExecute(rival, "commit");
+
+                                    return "resolved";
+                                })();
+
+                                await waitForValue(
+                                    () => lockWaitMsOf("voltis-live-trx-deadlock-rival"),
+                                    (waitedMs) => waitedMs !== null && waitedMs > deadlockCheckMs + DEADLOCK_CHECK_MARGIN_MS,
+                                    "the rival has waited past its one deadlock check",
+                                    10_000
+                                );
+                            }
 
                             try
                             {
@@ -752,10 +743,12 @@ describe("transactions against voltis_test", () => {
                 // Observe the rival's outcome BEFORE judging the victim,
                 // so a failed run never leaves the floating rival
                 // promise unhandled.
-                const rivalOutcome = await rivalSecondLock.then(
-                    (resolvedValue) => resolvedValue,
-                    (rejection: unknown) => rejection
-                );
+                const rivalOutcome = rivalWork.secondLock === null
+                    ? "the rival never reached for row 2"
+                    : await rivalWork.secondLock.then(
+                        (resolvedValue) => resolvedValue,
+                        (rejection: unknown) => rejection
+                    );
 
                 expect(victimOutcome).toBeNull();
                 expect(rivalOutcome).toBe("resolved");
@@ -1008,5 +1001,303 @@ describe("transactions against voltis_test", () => {
                 expect(rowsSeenByHook).toBe(1);
             });
         });
+    });
+
+    describe("savepoint scopes run one at a time, and rollback listeners follow the server", () => {
+        /** An object whose id comes from INSERT … RETURNING — the shape a rollback listener exists to keep honest. */
+        type TrackedRow = { readonly code: string; id: number | null };
+
+        /** Insert `row`, adopt its id, and register the listener that clears it if the insert is undone. */
+        async function insertTracked(
+            transaction: DatabaseTransaction,
+            tableName: string,
+            row: TrackedRow,
+            events: string[] = []
+        ): Promise<void>
+        {
+            const [insertedRow] = await transaction.insertReturning(`insert into ${tableName} (code) values ($1) returning id`, [row.code]);
+
+            row.id = Number(insertedRow?.["id"]);
+
+            const session = TransactionScope.activeSessionFor("primary");
+
+            if (session === null)
+            {
+                throw new Error("expected an active transaction on 'primary'");
+            }
+
+            session.registerRollbackListener(() =>
+            {
+                events.push(`undo ${row.code}`);
+                row.id = null;
+            });
+        }
+
+        /** The ids the server holds for these codes, read by the admin connection — `null` for a code it does not hold. */
+        async function storedIds(tableName: string, codes: readonly string[]): Promise<Record<string, number | null>>
+        {
+            const result = await harness.adminExecute(`select code, id from ${tableName} where code = any($1)`, [codes]);
+            const idsByCode: Record<string, number | null> = Object.fromEntries(codes.map((code) => [code, null]));
+
+            for (const row of result.rows)
+            {
+                idsByCode[String(row["code"])] = Number(row["id"]);
+            }
+
+            return idsByCode;
+        }
+
+        async function failureOf(work: Promise<unknown>): Promise<unknown>
+        {
+            try
+            {
+                await work;
+
+                return null;
+            }
+            catch (thrown)
+            {
+                return thrown;
+            }
+        }
+
+        liveTest("two nested transaction() calls under Promise.all are refused before the second opens — the transaction is not lost to 3B001", async () => {
+            // Regression: both savepoints opened, the first scope's
+            // RELEASE destroyed the second's savepoint at the server,
+            // and the second's own RELEASE failed with 3B001 — the
+            // whole transaction lost although neither scope failed.
+            await harness.adminExecuteRaw("create table voltis_live_scope_siblings (id serial primary key, code text not null)");
+
+            await withLiveConnection("voltis-live-scope-siblings", async (connection) =>
+            {
+                const failure = await failureOf(connection.transaction(async () =>
+                {
+                    await Promise.all([
+                        connection.transaction(async (transaction) =>
+                        {
+                            await transaction.insert("insert into voltis_live_scope_siblings (code) values ($1)", ["left"]);
+                        }),
+                        connection.transaction(async (transaction) =>
+                        {
+                            await transaction.insert("insert into voltis_live_scope_siblings (code) values ($1)", ["right"]);
+                        }),
+                    ]);
+                }));
+
+                expect(failure).toBeInstanceOf(SavepointScopeConflictError);
+                expect((failure as SavepointScopeConflictError).conflict).toBe(SavepointScopeConflict.OutsideOpenScope);
+
+                // Awaited one at a time, the same pair commits.
+                await connection.transaction(async () =>
+                {
+                    for (const code of ["left", "right"])
+                    {
+                        await connection.transaction(async (transaction) =>
+                        {
+                            await transaction.insert("insert into voltis_live_scope_siblings (code) values ($1)", [code]);
+                        });
+                    }
+                });
+            });
+
+            const storedCodes = await harness.adminExecute("select code from voltis_live_scope_siblings order by id");
+            expect(storedCodes.rows).toEqual([{ code: "left" }, { code: "right" }]);
+        }, 10_000);
+
+        liveTest("a sibling's insert beside an open scope is refused instead of being undone with the scope behind its caller's back", async () => {
+            // Regression: the sibling's insert ran inside the open
+            // savepoint, so the scope's rollback took it too while the
+            // sibling's caller had already been told it succeeded.
+            await harness.adminExecuteRaw("create table voltis_live_scope_beside (id serial primary key, code text not null)");
+
+            let siblingFailure: unknown = null;
+
+            await withLiveConnection("voltis-live-scope-beside", async (connection) =>
+            {
+                await connection.transaction(async (transaction) =>
+                {
+                    let openScope: () => void = () => undefined;
+                    const scopeIsOpen = new Promise<void>((resolve) =>
+                    {
+                        openScope = resolve;
+                    });
+
+                    await Promise.all([
+                        failureOf(transaction.savepoint(async () =>
+                        {
+                            await transaction.insert("insert into voltis_live_scope_beside (code) values ($1)", ["scope"]);
+                            openScope();
+                            await Bun.sleep(50);
+                            throw new Error("the scope fails");
+                        })),
+                        (async () =>
+                        {
+                            await scopeIsOpen;
+                            siblingFailure = await failureOf(transaction.insert("insert into voltis_live_scope_beside (code) values ($1)", ["sibling"]));
+                        })(),
+                    ]);
+                });
+            });
+
+            expect(siblingFailure).toBeInstanceOf(SavepointScopeConflictError);
+
+            const storedCodes = await harness.adminExecute("select code from voltis_live_scope_beside");
+            expect(storedCodes.rows).toEqual([]);
+        }, 10_000);
+
+        liveTest("rollback listeners undo exactly what the server undid — a real 23505 in a scope clears the scope's id, the outer row and id stand", async () => {
+            await harness.adminExecuteRaw("create table voltis_live_scope_undo (id serial primary key, code text not null unique)");
+
+            const outerRow: TrackedRow = { code: "outer", id: null };
+            const scopeRow: TrackedRow = { code: "scope", id: null };
+
+            await withLiveConnection("voltis-live-scope-undo", async (connection) =>
+            {
+                await connection.transaction(async (transaction) =>
+                {
+                    await insertTracked(transaction, "voltis_live_scope_undo", outerRow);
+
+                    const scopeFailure = await failureOf(transaction.savepoint(async () =>
+                    {
+                        await insertTracked(transaction, "voltis_live_scope_undo", scopeRow);
+                        await transaction.insert("insert into voltis_live_scope_undo (code) values ($1)", ["outer"]);
+                    }));
+
+                    expect(scopeFailure).toBeInstanceOf(UniqueViolationError);
+                });
+            });
+
+            expect(scopeRow.id).toBeNull();
+            expect(await storedIds("voltis_live_scope_undo", ["outer", "scope"])).toEqual({ outer: outerRow.id, scope: null });
+        }, 10_000);
+
+        liveTest("a session the server ended before COMMIT settles rolled back — COMMIT is never sent, listeners and afterRollback hooks run, nothing is reported ambiguous", async () => {
+            // Regression: COMMIT went to the dead socket and its failure
+            // was reported as the unknown outcome, so the listeners were
+            // dropped and the id outlived a row that never committed.
+            await harness.adminExecuteRaw("create table voltis_live_scope_idle (id serial primary key, code text not null)");
+
+            const capturedLogs = installCapturingLogger();
+            const row: TrackedRow = { code: "idle", id: null };
+            const events: string[] = [];
+            let failure: unknown = null;
+
+            try
+            {
+                await withLiveConnection("voltis-live-scope-idle", async (connection) =>
+                {
+                    failure = await failureOf(connection.transaction(async (transaction) =>
+                    {
+                        await insertTracked(transaction, "voltis_live_scope_idle", row, events);
+                        transaction.afterRollback(() =>
+                        {
+                            events.push("afterRollback");
+                        });
+
+                        // Idle past the allowance: the server ends the
+                        // session, and the transaction with it.
+                        await Bun.sleep(900);
+                    }, { idleInTransactionTimeoutMs: 300 }));
+                });
+                await log().flush();
+
+                expect(failure).toBeInstanceOf(ConnectionLostError);
+                expect(events).toEqual(["undo idle", "afterRollback"]);
+                expect(row.id).toBeNull();
+                expect(capturedLogs.transport.records().some((record) => record.message.includes("outcome is UNKNOWN"))).toBe(false);
+            }
+            finally
+            {
+                capturedLogs.restore();
+            }
+
+            expect(await storedIds("voltis_live_scope_idle", ["idle"])).toEqual({ idle: null });
+        }, 10_000);
+
+        liveTest("a COMMIT whose answer is lost mid-flight stays unknown — the listeners are dropped and the id stays, the fail-loud direction", async () => {
+            // A deferred constraint trigger that ends its own backend
+            // makes the COMMIT itself lose its connection. Whatever the
+            // server did, the client cannot know, so undoing the id
+            // could make a later commit write the row twice.
+            await harness.adminExecuteRaw(
+                "create table voltis_live_scope_lost (id serial primary key, code text not null); " +
+                "create function voltis_live_scope_end_own_backend() returns trigger language plpgsql as " +
+                "$$ begin perform pg_terminate_backend(pg_backend_pid()); return null; end $$; " +
+                "create constraint trigger voltis_live_scope_end_at_commit after insert on voltis_live_scope_lost " +
+                "deferrable initially deferred for each row execute function voltis_live_scope_end_own_backend();"
+            );
+
+            const row: TrackedRow = { code: "lost", id: null };
+            const events: string[] = [];
+            let failure: unknown = null;
+
+            await withLiveConnection("voltis-live-scope-lost", async (connection) =>
+            {
+                failure = await failureOf(connection.transaction(async (transaction) =>
+                {
+                    await insertTracked(transaction, "voltis_live_scope_lost", row, events);
+                    transaction.afterCommit(() =>
+                    {
+                        events.push("afterCommit");
+                    });
+                    transaction.afterRollback(() =>
+                    {
+                        events.push("afterRollback");
+                    });
+                }));
+            });
+
+            expect(failure).toBeInstanceOf(ConnectionLostError);
+            expect(events).toEqual([]);
+            expect(row.id).not.toBeNull();
+        }, 10_000);
+
+        liveTest("listeners undo a serialisation-failure attempt before the retry — only the surviving attempt's row and id stand", async () => {
+            await harness.adminExecuteRaw(
+                "create table voltis_live_scope_ssi (id int primary key, on_duty boolean); " +
+                "insert into voltis_live_scope_ssi values (1, true), (2, true); " +
+                "create table voltis_live_scope_ssi_audit (id serial primary key, code text not null);"
+            );
+            const rival = await openRivalSession("voltis-live-scope-ssi-rival");
+            const attemptRows: TrackedRow[] = [];
+            const events: string[] = [];
+
+            try
+            {
+                await rivalExecute(rival, "begin isolation level serializable");
+                await rivalExecute(rival, "select on_duty from voltis_live_scope_ssi where id = 2");
+                await rivalExecute(rival, "update voltis_live_scope_ssi set on_duty = false where id = 1");
+
+                await withLiveConnection("voltis-live-scope-ssi", async (connection) =>
+                {
+                    await connection.transaction(async (transaction) =>
+                    {
+                        const row: TrackedRow = { code: `attempt ${attemptRows.length + 1}`, id: null };
+
+                        attemptRows.push(row);
+                        events.push(`${row.code} starts`);
+                        await insertTracked(transaction, "voltis_live_scope_ssi_audit", row, events);
+                        await transaction.select("select on_duty from voltis_live_scope_ssi where id = 1");
+                        await transaction.update("update voltis_live_scope_ssi set on_duty = false where id = 2");
+
+                        if (attemptRows.length === 1)
+                        {
+                            await rivalExecute(rival, "commit");
+                        }
+                    }, { isolation: "serializable", retries: 1 });
+                });
+            }
+            finally
+            {
+                await rival.close();
+            }
+
+            expect(events).toEqual(["attempt 1 starts", "undo attempt 1", "attempt 2 starts"]);
+            expect(attemptRows.map((row) => row.id === null)).toEqual([true, false]);
+            expect(await storedIds("voltis_live_scope_ssi_audit", ["attempt 1", "attempt 2"])).toEqual({
+                "attempt 1": null,
+                "attempt 2": attemptRows[1]?.id ?? null,
+            });
+        }, 10_000);
     });
 });

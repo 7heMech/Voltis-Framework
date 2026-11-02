@@ -624,7 +624,7 @@ describe("PooledStreamLease", () => {
 
             await runInTestRequestScope(
                 async () => {
-                    await store.dispose();
+                    await store.dispose({ outcome: "completed" });
                     await lease.acquire(streamStub());
                 },
                 { store }

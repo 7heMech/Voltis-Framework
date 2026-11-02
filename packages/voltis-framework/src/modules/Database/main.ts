@@ -17,6 +17,39 @@ export { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 // that would otherwise be silent no-ops. Config-load phase only.
 export { DatabaseSsl } from "@voltis/modules/Database/Config/DatabaseSsl";
 
+// Repositories — a table repository hands out the table's rows, an
+// aggregate repository its aggregate roots with the parts they own; both
+// are tracked by the request's unit of work. App code extends them
+// through the shared bases, staging with stage() / remove() and writing
+// with commit(). parts() / ownsMany() / ownsOne() declare an aggregate's
+// parts, and duplicateOf() turns a unique violation into the app's error.
+// copyOf() copies a row, or anything read off one, into plain data no
+// request owns, to hand on to a cache or past the end of the request.
+// A module's repository contract, in its Application/Contracts/, extends
+// AggregateRepositoryContract from voltis/application, which every
+// AggregateRepository implements.
+export { AggregateRepository } from "@voltis/modules/Database/Orm/Repositories/AggregateRepository";
+export { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
+export { parts } from "@voltis/modules/Database/Orm/Helpers/parts";
+export { ownsMany } from "@voltis/modules/Database/Orm/Helpers/ownsMany";
+export { ownsOne } from "@voltis/modules/Database/Orm/Helpers/ownsOne";
+export { duplicateOf } from "@voltis/modules/Database/Orm/Helpers/duplicateOf";
+export { copyOf } from "@voltis/modules/Database/Orm/Helpers/copyOf";
+export { relations } from "@voltis/modules/Database/Orm/Helpers/relations";
+export { belongsTo } from "@voltis/modules/Database/Orm/Helpers/belongsTo";
+export { hasOne } from "@voltis/modules/Database/Orm/Helpers/hasOne";
+export { hasMany } from "@voltis/modules/Database/Orm/Helpers/hasMany";
+export { belongsToMany } from "@voltis/modules/Database/Orm/Helpers/belongsToMany";
+export type { RepositoryQuery } from "@voltis/modules/Database/Orm/Repositories/RepositoryQuery";
+export type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
+export type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
+export type { NewRow } from "@voltis/modules/Database/Orm/Types/NewRow";
+export type { RepositoryKey } from "@voltis/modules/Database/Orm/Types/RepositoryKey";
+export type { FindOrFailOptions } from "@voltis/modules/Database/Orm/Types/FindOrFailOptions";
+export type { HandleLoads } from "@voltis/modules/Database/Orm/Types/HandleLoads";
+export type { RelationHandleFrom } from "@voltis/modules/Database/Orm/Types/RelationHandleFrom";
+export type { WithRelations } from "@voltis/modules/Database/Orm/Types/WithRelations";
+
 // Errors — `DatabaseError` is the family base; catching it via a
 // single `{ exceptions: [DatabaseError], handler: ... }` mapping on
 // `HttpKernel` covers every database failure mode.
@@ -55,12 +88,34 @@ export { LockOutsideTransactionError } from "@voltis/modules/Database/Errors/Loc
 export { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
 export { LockNotAvailableError } from "@voltis/modules/Database/Errors/LockNotAvailableError";
 export { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
+export { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
 export { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
 export { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
 export { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
 export { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamIdleTimeoutError";
 export { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
 export { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
+
+// Unit-of-work and repository errors — refusals that name tables,
+// columns and statement text, never a value an object holds.
+export { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
+export { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
+export { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
+export { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
+export { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
+export { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
+export { RowNotPersistedError } from "@voltis/modules/Database/Errors/RowNotPersistedError";
+export { UncopyableEntityError } from "@voltis/modules/Database/Errors/UncopyableEntityError";
+export { ImmutableColumnChangedError } from "@voltis/modules/Database/Errors/ImmutableColumnChangedError";
+export { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
+export { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";
+export { CommitInReadOnlyTransactionError } from "@voltis/modules/Database/Errors/CommitInReadOnlyTransactionError";
+export { ManualTransactionOpenError } from "@voltis/modules/Database/Errors/ManualTransactionOpenError";
+export { WriteOrderCycleError } from "@voltis/modules/Database/Errors/WriteOrderCycleError";
+export { CommitIntegrityError } from "@voltis/modules/Database/Errors/CommitIntegrityError";
+export { RelationIntegrityError } from "@voltis/modules/Database/Errors/RelationIntegrityError";
+export { UpsertRaceError } from "@voltis/modules/Database/Errors/UpsertRaceError";
+export { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
 
 // `as const` unions — the value reference and the type alias share
 // one name, so a single import binds both.
@@ -244,6 +299,17 @@ export type { BootCheckFailureReason } from "@voltis/modules/Database/Errors/Dat
 export type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/DatabaseShutdownReport";
 export type { DatabaseQueryFailureCode } from "@voltis/modules/Database/Types/DatabaseQueryFailureCode";
 export type { DatabaseQueryBuildCode } from "@voltis/modules/Database/Types/DatabaseQueryBuildCode";
+export type { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
+export type { DatabaseRecordNotFoundCode } from "@voltis/modules/Database/Types/DatabaseRecordNotFoundCode";
+export type { EntityNotFoundOperation } from "@voltis/modules/Database/Types/EntityNotFoundOperation";
+export type { UnitOfWorkOperation } from "@voltis/modules/Database/Types/UnitOfWorkOperation";
+export type { UpsertOperation } from "@voltis/modules/Database/Types/UpsertOperation";
+export type { UnitOfWorkUnavailableReason } from "@voltis/modules/Database/Types/UnitOfWorkUnavailableReason";
+export type { UntrackedRowReason } from "@voltis/modules/Database/Types/UntrackedRowReason";
+export type { StaleEntityReason } from "@voltis/modules/Database/Types/StaleEntityReason";
+export type { RequestOwnedObjectReason } from "@voltis/modules/Database/Types/RequestOwnedObjectReason";
+export type { ImmutableColumnKind } from "@voltis/modules/Database/Types/ImmutableColumnKind";
+export type { CommitSpansConnectionsReason } from "@voltis/modules/Database/Types/CommitSpansConnectionsDetails";
 
 // Config shape — used for type annotations in `config/database.ts`
 export type {
@@ -258,6 +324,7 @@ export type {
     DatabaseTransactionsConfig,
     DatabaseAnnotationsConfig,
     DatabaseStreamingConfig,
+    DatabaseOrmConfig,
 } from "@voltis/modules/Database/Config/DatabaseConfig";
 
 // The query builder's type-only surface — userland names what

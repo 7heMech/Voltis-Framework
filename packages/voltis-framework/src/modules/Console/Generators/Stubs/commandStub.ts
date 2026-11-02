@@ -13,6 +13,8 @@ import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';
 
 export class {{ className }} extends ConsoleCommand
 {
+    public static override readonly displayName: string = '{{ className }}';
+
     public static readonly signature = defineSignature('{{ commandName }}')
         .argument('name', { description: 'Describe this argument' });
 

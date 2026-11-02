@@ -44,6 +44,8 @@ const proposed = await db().from(incoming).get();
 - `query.as('name')` is a named query: used on its own it inlines as a subquery, inside `with()` it is a CTE — see [Named queries as sources](./composing-queries.md#named-queries-as-sources).
 - `from()` exists on `db()`, on `DB`, on a named connection and on a transaction handle (`trx.from(users)`); the entry points are compared on [Where a query runs](./index.md#where-a-query-runs).
 
+A table declared with the `softDeletes` option is read without its retired rows: the builder adds the filter itself — `"posts"."deleted_at" is null` for the Blog's `posts` table, declared on [Soft deletes — The option](./soft-deletes.md#the-option) — for each such table a statement reads, at every terminal, and `withTrashed()` and `onlyTrashed()` change that for one query. How the filter sits in joins, subqueries and set operations is on [Soft deletes](./soft-deletes.md) too.
+
 ---
 
 ## What comes back
@@ -354,7 +356,7 @@ const anyPro = await pros.exists();                // → boolean
 const noFree = await db().from(users).where(users.plan.eq('free')).notExists();   // → boolean
 ```
 
-- **`first()` types absence as `null`**; **`firstOrFail()`** throws `RecordNotFoundError` — a mechanism error carrying the compiled `sql`, and the 404 mapping is a userland handler's decision. A read that may legitimately match nothing belongs on `first()`.
+- **`first()` types absence as `null`**; **`firstOrFail()`** throws `RecordNotFoundError` — a mechanism error carrying the compiled `sql`, which the framework's default exception handler answers with a generic `404 Not Found` at the HTTP boundary, never echoing the statement. A read that may legitimately match nothing belongs on `first()`.
 - **`value(expression)`** takes the expression as its argument (there is no `select(x).value()`), derives from `limit 1` exactly as `first()` does, and returns the one cell under the expression's declared decode. Zero rows is `EmptyResultError`; a SQL `NULL` is a value and comes back as `null`. It is the builder's twin of the raw `scalar()`.
 - **`pluck(expression)`** takes the expression the same way and returns one value per row.
 - **`count(expression?)`** emits `select count(*)` over the query — inline when the count is a plain filter over the sources (the projection, ordering and windows are dropped), and as a `count(*)` over the whole query as a derived table when `distinct`, grouping, `having`, `limit` / `offset`, a lock or a set operation change what one row is. `count(expression)` counts the rows where the expression is not `NULL`, and is accepted only where the inline form applies; on a query that must be wrapped it is refused when the statement compiles: `count(expression) needs a query without distinct, grouping, having, limits, locks or set operations — those are counted as a whole with count()`. The result is decoded to `number` under the safe-integer guard — a count past the ceiling fails loud with [`UnrepresentableNumericValueError`](../errors.md#unrepresentablenumericvalueerror) rather than rounding. The `count()` helper, for a count inside a select list, is contrasted on [Aggregates and window functions](./aggregates-and-windows.md#terminal-count-and-expression-count).
@@ -432,3 +434,4 @@ Outside a transaction, a stream resolves its side and acquires its connection at
 - [Pagination](./pagination.md) — `paginate()` and `paginateByOffset()`: how an ordering becomes a keyset, and protected cursors.
 - [Streaming](./streaming.md) — `stream()`: what a server-side cursor holds, and when to reach for `chunk()` instead.
 - [Read/write splitting — How queries route](../read-write-splitting.md#how-queries-route) — the full priority order behind *Where a read runs*.
+- [Soft deletes](./soft-deletes.md) — the filter every read of a table with the `softDeletes` option carries, and `withTrashed()` / `onlyTrashed()`.

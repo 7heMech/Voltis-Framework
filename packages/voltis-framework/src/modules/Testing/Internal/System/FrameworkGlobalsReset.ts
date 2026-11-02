@@ -1,5 +1,6 @@
 import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 import { resetGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { resetGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
 import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
 import { resetGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
@@ -13,11 +14,11 @@ import { resetGlobalValidationConfig } from "@voltis/modules/Validation/Internal
 
 /**
  * Reset every framework global a real `Application` boot mutates — the
- * config tree, logger, hash / encryption / database managers, clock,
- * validation registries, the global Application, and compiled-artefact
- * state —
- * returning the process to a clean slate. Safe to call when nothing was
- * set: every reset is a no-op against an empty slot.
+ * config tree, logger, hash / encryption / database managers, the unit
+ * of work, clock, validation registries, the global Application, and
+ * compiled-artefact state — returning the process to a clean slate.
+ * Safe to call when nothing was set: every reset is a no-op against an
+ * empty slot.
  *
  * This is the ONE definition of the boot-isolation sweep. Both the
  * feature-test harness and any module-local test that runs a full boot
@@ -36,6 +37,9 @@ export function resetFrameworkGlobals(): void
     resetGlobalHashManager();
     resetGlobalEncryptionManager();
     resetGlobalDatabaseManager();
+    // Also resets the Domain module's entity-ownership seam, which the
+    // engine accessor binds with the engine.
+    resetGlobalUnitOfWorkEngine();
     resetBoundClock();
     resetGlobalRuleRegistry();
     resetGlobalNamedRuleResolver();

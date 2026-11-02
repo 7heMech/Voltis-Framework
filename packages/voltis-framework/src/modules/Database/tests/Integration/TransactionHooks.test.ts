@@ -1,14 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { AfterCommitHookError } from "@voltis/modules/Database/Errors/AfterCommitHookError";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import {
     CapturingTransport,
     ensureTestLoggerBootstrapped,
@@ -16,6 +12,7 @@ import {
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
@@ -24,43 +21,18 @@ ensureTestLoggerBootstrapped();
 type HooksHarness = {
     readonly manager: DatabaseManager;
     readonly connection: DatabaseConnection;
-    readonly openedConnections: FakeDriverConnection[];
+    readonly openedConnections: readonly FakeDriverConnection[];
 };
 
 function buildHarness(transactionsConfig?: DatabaseConfigShape["transactions"]): HooksHarness
 {
-    const openedConnections: FakeDriverConnection[] = [];
-    const driver = new FakeDriver({
-        configureNewConnection: (fakeConnection) =>
-        {
-            fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
-            openedConnections.push(fakeConnection);
-        },
+    const database = FakeDatabase.create({
+        ...(transactionsConfig === undefined ? {} : { databaseConfig: { transactions: transactionsConfig } }),
+        fallbackApplicationName: "fallback-app",
+        defaultResult: { rows: [{ answer: 1 }], affectedCount: 1 },
     });
 
-    const container = createTestServiceContainer();
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(
-        {
-            default: "primary",
-            bootCheck: "off",
-            ...(transactionsConfig === undefined ? {} : { transactions: transactionsConfig }),
-            connections: {
-                primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
-            },
-        },
-        container,
-        "fallback-app",
-        driver,
-        makePaginationSettings()
-    );
-
-    return { manager, connection: manager.connection(), openedConnections };
+    return { manager: database.manager, connection: database.manager.connection(), openedConnections: database.connections };
 }
 
 let restoreLogger: (() => void) | null = null;

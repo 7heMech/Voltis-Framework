@@ -143,6 +143,7 @@ When the group key is expanded at compile time, each reference (bare class or bo
 Middleware classes can declare dependencies in their constructor. The framework resolves them automatically from the service container when a request is dispatched.
 
 ```typescript
+// Illustrative — assumes a RateLimiterService of your own
 import { Middleware } from 'voltis/http';
 import type { Context, HttpResponse, MiddlewareNext } from 'voltis/http';
 
@@ -198,38 +199,38 @@ See [Service Container](./service-container.md) for full details on bindings and
 
 Middleware is a full participant in the [request scope](./facades-and-helpers.md#the-request-scope): resolution runs against the current request's per-request instance store, on both the global and route-level stacks. A constructor-injected **request-scoped** dependency is therefore the *same instance* the route handler, the exception layers, and any request-scoped facade observe within that request — and a fresh one on the next request.
 
+The example app's `CalendarVisit` is such a service: one instance, carrying one visit token, per request. `CalendarModule.register()` registers it with `container.requestScoped(CalendarVisit, CalendarVisit)`, and a middleware can take it in its constructor:
+
 ```typescript
-// Illustrative — a per-request unit of work shared across the whole
-// request. Registered request-scoped in a module's register() hook:
-//
-//   container.requestScoped(UnitOfWork, UnitOfWork);
-//
+// modules/Calendar/Interface/Middleware/VisitTokenMiddleware.ts
 import { Middleware } from 'voltis/http';
 import type { Context, HttpResponse, MiddlewareNext } from 'voltis/http';
-import { UnitOfWork } from '@modules/Billing/Application/Services/UnitOfWork';
+import { CalendarVisit } from '@modules/Calendar/Application/Services/CalendarVisit';
 
-export class TrackChangesMiddleware extends Middleware
+export class VisitTokenMiddleware extends Middleware
 {
-    public constructor(private readonly unitOfWork: UnitOfWork)
+    public constructor(private readonly visit: CalendarVisit)
     {
         super();
     }
 
-    public override async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    public override async handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        // The SAME UnitOfWork the controller and any facade read resolve
-        // in this request — writes recorded here are visible downstream.
-        this.unitOfWork.beginTracking(context.request.path);
+        const response = await next();
 
-        return next();
+        // The same CalendarVisit the controller and the Visit facade
+        // resolve in this request, so the header carries their token.
+        return response.setHeader('X-Visit-Token', this.visit.token());
     }
 }
 ```
 
-Two rules keep this correct:
+These rules keep it correct:
 
 - **Leave the middleware class itself unregistered (the default), or transient.** An unregistered middleware constructs per dispatch, so each request's construction receives that request's instances. A middleware registered as a `singleton` is constructed once, so it would pin its *first* request's request-scoped dependencies for every request after — the cross-request leak the scope exists to prevent. The container refuses it: boot validation fails with `CaptiveDependencyError`, and a dispatch that reaches the construction anyway fails with `CaptiveResolutionError`. See [Singletons and Request-Scoped Services](./service-container.md#singletons-and-request-scoped-services).
-- **Request-scoped facades work in `handle()` too.** Middleware runs inside the request's scope, so `await Visit.current()` (or a helper twin) resolves the same per-request instance as constructor injection — the natural path when a middleware only occasionally needs the service. Advanced glue can read the frame itself via `RequestScope.currentFrame()`; see [Facades & Helpers](./facades-and-helpers.md#request-scoped-facades).
+- **Request-scoped facades work in `handle()` too.** Middleware runs inside the request's scope, so `await Visit.current()` (or a helper twin) resolves the same per-request instance as constructor injection — the natural path when a middleware only occasionally needs the service. Advanced glue can read the frame itself via `RequestScope.currentFrame()`; see [The frame API](./facades-and-helpers.md#the-frame-api).
+
+The request's [unit of work](../database/orm/unit-of-work.md) is not a service of this kind. The framework gives every request its own, and no app registers one: middleware reaches it through the commit methods it inherits from `Middleware` ([Middleware — Committing from Middleware](./middleware.md#committing-from-middleware)).
 
 ---
 
@@ -290,3 +291,4 @@ ThrottleMiddleware.with(60, '1m')
 - [Middleware](./middleware.md) — the pipeline itself: global, route, and group registration, exclusions, and the onion model.
 - [Service Container](./service-container.md) — bindings, the three lifetimes, and factory registrations behind constructor injection.
 - [Facades & Helpers — request-scoped facades](./facades-and-helpers.md#request-scoped-facades) — the ambient access path middleware shares one request scope with.
+- [The unit of work](../database/orm/unit-of-work.md) — the per-request state the framework keeps itself, reached through the commit methods rather than injection.

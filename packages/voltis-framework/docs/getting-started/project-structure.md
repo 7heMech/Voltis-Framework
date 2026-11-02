@@ -1,0 +1,232 @@
+# Project structure
+
+A Voltis app is a folder of feature modules, a `shared/` folder of what those modules have in common, and a thin layer of bootstrap and configuration around them. Each feature — a blog, orders, a calendar — lives in one folder under `modules/`, with everything it owns inside: its domain classes, its use cases, its tables and repositories, its controllers and routes. The framework finds each module at boot, so adding a feature never means editing a central list.
+
+This page walks the top level of an app and what a new app starts with. How one module is organised inside — its layers, and which may import which — is on [Module structure](../architecture/module-structure.md).
+
+```
+my-app/
+  main.ts               ← the entry point
+  bootstrap/            ← creates the app and its per-channel kernels
+  config/               ← the framework's settings, one file per area
+  env.schema.ts         ← the environment variables the app reads, typed and validated
+  modules/              ← one folder per feature
+  shared/               ← the bases, wiring and tables the modules share
+  storage/              ← files the app writes at run time, such as logs
+  package.json
+  tsconfig.json
+  .env.example
+```
+
+---
+
+## The top level
+
+| Path | Holds |
+|---|---|
+| `main.ts` | The single entry for every channel: `bun main.ts` serves HTTP, and `bun main.ts <command>` runs a console command. It creates the app and hands control to it; nothing else belongs here. |
+| `bootstrap/App.ts` | Creates the `App` and gives it one kernel per channel. Routes are not wired here: each module registers its own. |
+| `bootstrap/HttpKernel.ts` | The HTTP channel's declarations: global middleware, the input transforms run on every request body, and the app-wide exception handler mappings ([Exception handling](../core-concepts/exception-handling.md)). |
+| `bootstrap/ConsoleKernel.ts` | The console channel's declarations: commands from outside the scanned folders, console exception handlers and command aliases ([Console](../console/index.md)). |
+| `bootstrap/JobKernel.ts` | A placeholder for the job channel. The Job runtime is *Not yet implemented*. |
+| `config/` | The framework's settings, one file per area — `app.ts`, `cors.ts`, `database.ts`, `http.ts`, `logging.ts` and the rest — each exporting its settings ([Configuration](../config/index.md)). |
+| `env.schema.ts` | Every environment variable the app relies on, declared with its type, and validated at boot ([Environment variables](../config/env.md)). |
+| `modules/` | The feature modules, one folder each ([below](#modules--one-folder-per-feature)). |
+| `shared/` | What the modules share: the base classes they extend, app-wide middleware, the shared module, and tables no single module owns ([below](#shared--what-the-modules-share)). |
+| `storage/` | Files the app writes while it runs. The shipped logging settings write `storage/logs/app.log`; the folder is created, and checked to be writable, when the app boots. Running the server also records the running instance under `storage/framework/`. The template's `.gitignore` ignores the folder's contents. |
+
+**Every file in `config/` is part of the app.** Each file is read at boot by the module that owns it, and a missing one fails the boot with that module's `*ConfigMissingError` rather than starting half-configured. Keep every file the template ships, even for a feature you do not use yet ([Config and env in production](../deployment/config-and-env-in-production.md)).
+
+**Configuration is read through `config()`, never from the environment directly.** `env()` reads a validated variable, and only inside `env.schema.ts` and `config/*.ts`; everywhere else reads the resulting value with `config('database.default')`. Nothing in an app reads `process.env` or `Bun.env`.
+
+---
+
+## `modules/` — one folder per feature
+
+A module is a folder under `modules/` holding exactly one `*Module.ts`, named after the folder by convention, whose class extends `Module` from `voltis/system`:
+
+```
+modules/
+  Blog/
+    BlogModule.ts       ← discovered at boot
+    …
+  Orders/
+    OrdersModule.ts     ← discovered at boot
+    Domain/
+    Application/
+    Infrastructure/
+    Interface/
+```
+
+The framework discovers every module at boot and calls its `register()` hook, then every module's `boot()` hook, where a module registers its routes. [Modules](../core-concepts/modules.md) covers the class, its hooks and the discovery rules.
+
+Inside, a module keeps its code in layer folders:
+
+- **`Domain/`** — the business rules: entities, aggregate roots, value objects, domain events and domain exceptions ([The domain model](../core-concepts/domain-model.md)).
+- **`Application/`** — the use cases: actions and queries with their handlers, application services, contracts and DTOs ([The application layer](../core-concepts/application-layer.md)).
+- **`Infrastructure/`** — the technology: table declarations, repositories, read models, adapters, and the service provider that binds the module's contracts.
+- **`Interface/`** — the ways in: controllers, routes, requests, resources, console commands, middleware and facades.
+
+A module uses only the folders it needs. A module that reads and writes a few tables can do without domain classes altogether, as the Blog module does; one with real business rules, such as Orders, fills every layer. What goes where, and the rules between the layers, are on [Module structure](../architecture/module-structure.md).
+
+**Some folders are read by the framework itself**, so a file outside them is not found:
+
+- console commands are discovered under `modules/<Name>/Interface/Commands/` and `shared/Interface/Commands/` ([Commands](../console/commands.md));
+- `bun voltis schema:validate` checks the table declarations under `modules/<Name>/Infrastructure/Persistence/Schema/` and `shared/Infrastructure/Persistence/Schema/` ([Validating schemas](../database/schema/validating-schemas.md));
+- the generators write each kind of file into its folder ([Generators](../console/generators.md)).
+
+---
+
+## `shared/` — what the modules share
+
+`shared/` holds what belongs to no single module:
+
+```
+shared/
+  SharedModule.ts                 ← the shared module, discovered like a feature module
+  Domain/
+    Entity.ts  AggregateRoot.ts  ValueObject.ts  DomainEvent.ts
+  Application/
+    Handlers/Handler.ts
+    Services/Service.ts
+    Jobs/Job.ts
+  Infrastructure/
+    Persistence/
+      TableRepository.ts  AggregateRepository.ts
+      Schema/                     ← tables no single module owns
+  Interface/
+    Commands/ConsoleCommand.ts
+    Middleware/                   ← app-wide middleware: WebMiddleware, ApiMiddleware, AuthMiddleware
+```
+
+### The shared bases
+
+A class of each kind below extends the app's own base, never the framework's directly. Each base but `Job` is an empty subclass of its framework class, so a convention every class of that kind should share — a helper method, a default — has one home in the app. Other classes — modules, controllers, middleware, form requests, resources, exceptions and service providers — extend the framework's classes directly.
+
+| Base | Extends | What extends it |
+|---|---|---|
+| `shared/Domain/Entity.ts` | `Entity` from `voltis/domain` | an entity, such as an order line |
+| `shared/Domain/AggregateRoot.ts` | `AggregateRoot` from `voltis/domain` | an aggregate root, such as an order |
+| `shared/Domain/ValueObject.ts` | `ValueObject` from `voltis/domain` | a value object, such as a SKU or an amount of money |
+| `shared/Domain/DomainEvent.ts` | `DomainEvent` from `voltis/domain` | a domain event, such as `OrderPlaced` |
+| `shared/Application/Handlers/Handler.ts` | `Handler` from `voltis/application` | an action or query handler |
+| `shared/Application/Services/Service.ts` | `Service` from `voltis/application` | an application service |
+| `shared/Infrastructure/Persistence/TableRepository.ts` | `TableRepository` from `voltis/database` | a repository that hands out a table's rows ([Table repositories](../database/orm/table-repositories.md)) |
+| `shared/Infrastructure/Persistence/AggregateRepository.ts` | `AggregateRepository` from `voltis/database` | a repository that maps rows to aggregate roots ([Aggregate repositories](../database/orm/aggregate-repositories.md)) |
+| `shared/Interface/Commands/ConsoleCommand.ts` | `Command` from `voltis/console` | a console command |
+| `shared/Application/Jobs/Job.ts` | nothing yet | a queued job, once the Job runtime exists (*Not yet implemented*) |
+
+The repository bases take the same type parameters as the framework's and pass them on: `TableRepository<TableType, RowType>`, whose row type defaults to the table's writable row, and `AggregateRepository<TableType, RootType, PartsType>`, whose parts default to none. A class imports its base through the `@shared/*` alias:
+
+```typescript
+// Illustrative — a table repository at its smallest, over the shared base
+import { TableRepository } from '@shared/Infrastructure/Persistence/TableRepository';
+import { posts } from '@modules/Blog/Infrastructure/Persistence/Schema/PostsTable';
+
+export class PostRepository extends TableRepository<typeof posts>
+{
+    protected readonly table = posts;
+}
+```
+
+**The shared `AggregateRoot` does not extend the shared `Entity`.** Both extend the framework's classes directly, so a method added to `shared/Domain/Entity.ts` does not reach aggregate roots. Add anything every root should share to `shared/Domain/AggregateRoot.ts` as well.
+
+### What else lives in `shared/`
+
+- **`SharedModule.ts`** is a module like any other, discovered at boot. The template's registers the app-wide middleware groups; its `register()` is also where an app binds its app-wide contracts.
+- **`Interface/Middleware/`** holds middleware every module uses ([Middleware groups](../core-concepts/middleware-groups.md)).
+- **`Infrastructure/Persistence/Schema/`** holds the table declarations no single module owns. A table that belongs to one module is declared in that module.
+- **Optional folders** an app creates when it needs them: `shared/Interface/Exceptions/` for app-wide exception handlers, `shared/Interface/Facades/` for app-wide facades, and `shared/Application/Contracts/` with `shared/Infrastructure/Services/` for a thin contract several modules depend on ([Module structure — App-wide contracts](../architecture/module-structure.md#app-wide-contracts)).
+
+**`shared/` never holds an aggregate.** `shared/Domain/AggregateRoot.ts` is the class a root extends, not a root: every aggregate root, and its repository, belongs to the module whose rules it carries ([Module structure — Aggregates belong to a module](../architecture/module-structure.md#aggregates-belong-to-a-module)).
+
+---
+
+## What a new app starts with
+
+A new app is created from the template in `packages/create-voltis/template/`. Beside the bootstrap files, the `config/` files and the shared bases above, it ships one module, `Welcome`, in the shape every module takes:
+
+```
+modules/
+  Welcome/
+    WelcomeModule.ts
+    Domain/
+      Events/README.md              ← placeholder note
+    Application/
+      Jobs/README.md                ← placeholder note
+    Infrastructure/
+      .gitkeep
+    Interface/
+      Controllers/WelcomeController.ts
+      Routes/welcome.routes.ts
+```
+
+Its `boot()` registers one route, `GET /`, named `welcome`, and its `register()` binds nothing, since the controller has no dependencies. A new app does not boot without an `APP_KEY`, so its first run is:
+
+```bash
+bun install
+cp .env.example .env
+bun voltis key:generate     # writes APP_KEY into .env
+bun voltis serve
+```
+
+Then `/` answers with a JSON body ([Key management](../console/key-management.md)):
+
+```
+{"message":"Welcome to Voltis."}
+```
+
+- **`Interface/`** holds the route and the controller: the only layer a module that answers one request needs.
+- **`Domain/Events/README.md` and `Application/Jobs/README.md`** are placeholder notes. Domain events go in `Domain/Events/`, but dispatching them once their changes commit is *Not yet implemented*; queued work goes in `Application/Jobs/`, once the Job runtime exists (*Not yet implemented*).
+- **`Infrastructure/`** is empty, holding only a `.gitkeep`.
+
+The module is a starting point, not a feature: build your first module beside it, then delete it. A module of your own starts with its folder and its `<Name>Module.ts`, written by hand, since no generator writes a module (`create:module` is *Not yet implemented*). The generators then fill it in, such as `bun voltis create:controller PostController --module=Blog` or `bun voltis create:table Posts --module=Blog`: each refuses a `--module` that is not a folder under `modules/`, and with no `--module` it targets the only module there is, or, run interactively, asks which one. The [Generators](../console/generators.md) page lists every file they write.
+
+The `shared/` bases ship empty, and so does `shared/Infrastructure/Persistence/Schema/`. A new app has no `shared/Application/Contracts/` or `shared/Infrastructure/Services/`: an app adds them with its first app-wide contract.
+
+---
+
+## Import aliases
+
+An app's code imports through these paths: `voltis/*` from the installed `voltis` package, and the `@` aliases its `tsconfig.json` maps:
+
+| Import | Resolves to | Used for |
+|---|---|---|
+| `voltis/*` | the framework's public API, one path per module: `voltis/http`, `voltis/database`, `voltis/domain`, `voltis/application`, `voltis/system`, … | every framework class and helper |
+| `@modules/*` | `modules/*` | one module's file from another layer or another module: `@modules/Orders/Domain/Entities/Order` |
+| `@shared/*` | `shared/*` | the shared bases and app-wide wiring: `@shared/Application/Handlers/Handler` |
+| `@config/*` | `config/*` | the config files |
+| `@bootstrap/*` | `bootstrap/*` | the bootstrap files |
+| `@app/*` | the app's root | anything else at the root |
+
+A relative path is used only between files in one directory (`./PlaceOrderAction`). The `@voltis/*` alias is the framework's own, for its internal code; an app never uses it.
+
+---
+
+## The example app
+
+The repository's `apps/example-app/` is a populated app in the same structure, and the reference for how a real one looks:
+
+- **`modules/Calendar/`** fills every layer: an aggregate root with value objects, an action and a query with their handlers, contracts with their read model and service provider, a console command, middleware, facades and resources. Its writes go through an aggregate repository.
+- **`modules/DatabaseDemo/`** reads and writes through a table repository injected straight into its controller, with a relation and resources.
+- **`shared/`** carries the same bases as a new app, with app-wide exception handlers in `shared/Interface/Exceptions/`.
+
+---
+
+## What to watch
+
+- **A file outside the folders the framework reads is not discovered.** A command outside `Interface/Commands/` is not discovered, and runs only when listed in the `commands` field of `bootstrap/ConsoleKernel.ts`; a table declared outside `Infrastructure/Persistence/Schema/` is typed and usable but never checked by `schema:validate`.
+- **A module's `*Module.ts` sits directly inside its folder, and there is one per folder.** A second one fails the boot, as does a module file that exports no class extending `Module`; one placed deeper, such as `modules/Blog/Admin/AdminModule.ts`, is not discovered at all ([Modules](../core-concepts/modules.md)).
+- **A method added to the shared `Entity` does not reach aggregate roots.** Add it to the shared `AggregateRoot` too.
+- **A missing `config/*.ts` file stops the boot.** Deploy the whole folder.
+
+---
+
+## Related
+
+- [Module structure](../architecture/module-structure.md) — the layers inside a module, which may import which, and where contracts live and are bound.
+- [Modules](../core-concepts/modules.md) — the `Module` class, its hooks, discovery and service providers.
+- [Configuration](../config/index.md) — `env.schema.ts`, the `config/*.ts` files, `env()` and `config()`.
+- [Generators](../console/generators.md) — the `create:*` commands, and which folder each writes into.
+- [ORM](../database/orm/index.md) — the table and aggregate repositories the shared persistence bases are for.
+- [Production builds](../deployment/production-builds.md) — `bun voltis build --minify`, and the bundled `dist/main.compiled.js` it writes.

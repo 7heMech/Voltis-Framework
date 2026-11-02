@@ -8,6 +8,8 @@ export const controllerStub: string = `import { Context, Controller, HttpRespons
 
 export class {{ className }}Definition extends Controller
 {
+    public static readonly displayName: string = '{{ className }}';
+
     public async index(context: Context): Promise<HttpResponse>
     {
         // TODO: implement the action.

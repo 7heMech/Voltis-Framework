@@ -9,6 +9,7 @@ import { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection
 import { ProgrammedConnectionFactory } from "@voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
 import { TransactionScope } from "@voltis/modules/Database/Transactions/TransactionScope";
 import { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
+import { TransactionRunnerTestFactory } from "@voltis/modules/Testing/Internal/Database/TransactionRunnerTestFactory";
 import type { DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
 
 const POOL_CONFIG_ENTRY: DatabaseConnectionConfig = {
@@ -45,6 +46,7 @@ function buildSession(connectionName: string): TransactionSession
         },
         afterCommitHookFailureMode: AfterCommitHookFailureMode.Log,
         slowQueryThresholdMs: null,
+        runner: TransactionRunnerTestFactory.forWritePool(connectionName, pool),
     });
 }
 
@@ -153,6 +155,86 @@ describe("TransactionScope", () => {
                 await new Promise((resolve) => setTimeout(resolve, 1));
 
                 expect(TransactionScope.activeSessionFor("primary")).toBe(primarySession);
+            });
+        });
+    });
+
+    describe("the sessions the calling code runs in, settled or not", () => {
+        test("sessionFor() keeps a settled session the calling code still runs in, which activeSessionFor() no longer returns", async () => {
+            const primarySession = buildSession("primary");
+
+            await TransactionScope.runWithSession("primary", primarySession, async () =>
+            {
+                await primarySession.settleWith(null, "committed");
+
+                expect(TransactionScope.sessionFor("primary")).toBe(primarySession);
+                expect(TransactionScope.activeSessionFor("primary")).toBe(null);
+                expect(TransactionScope.sessionFor("analytics")).toBe(null);
+            });
+
+            expect(TransactionScope.sessionFor("primary")).toBe(null);
+        });
+
+        test("innermostSession() is the session entered last, settled or not, where innermostActiveSession() skips a settled one", async () => {
+            const primarySession = buildSession("primary");
+            const analyticsSession = buildSession("analytics");
+
+            expect(TransactionScope.innermostSession()).toBe(null);
+
+            await TransactionScope.runWithSession("primary", primarySession, async () =>
+            {
+                await TransactionScope.runWithSession("analytics", analyticsSession, async () =>
+                {
+                    await analyticsSession.settleWith(null, "rolled back");
+
+                    expect(TransactionScope.innermostSession()).toBe(analyticsSession);
+                    expect(TransactionScope.innermostActiveSession()).toBe(primarySession);
+                });
+            });
+        });
+
+        test("a connection entered again, once its transaction has settled, moves to the end with its new session, so it is the innermost", async () => {
+            const firstPrimarySession = buildSession("primary");
+            const analyticsSession = buildSession("analytics");
+            const secondPrimarySession = buildSession("primary");
+
+            await TransactionScope.runWithSession("primary", firstPrimarySession, async () =>
+            {
+                await TransactionScope.runWithSession("analytics", analyticsSession, async () =>
+                {
+                    await analyticsSession.settleWith(null, "committed");
+                    await firstPrimarySession.settleWith(null, "committed");
+
+                    TransactionScope.runWithSession("primary", secondPrimarySession, () =>
+                    {
+                        expect([...TransactionScope.currentMap().keys()]).toEqual(["analytics", "primary"]);
+                        expect(TransactionScope.sessionFor("primary")).toBe(secondPrimarySession);
+                        expect(TransactionScope.innermostSession()).toBe(secondPrimarySession);
+                    });
+                });
+            });
+        });
+
+        // Regression: a map keeps a key's first position when the key is
+        // set again, so a connection entered again stayed ahead of the
+        // transaction it was entered inside, which then read as innermost.
+        test("a connection entered again inside a live transaction on another one moves to the end, so it is the innermost live session, not the transaction it was entered inside", async () => {
+            const firstPrimarySession = buildSession("primary");
+            const analyticsSession = buildSession("analytics");
+            const secondPrimarySession = buildSession("primary");
+
+            await TransactionScope.runWithSession("primary", firstPrimarySession, async () =>
+            {
+                await firstPrimarySession.settleWith(null, "committed");
+
+                await TransactionScope.runWithSession("analytics", analyticsSession, async () =>
+                {
+                    TransactionScope.runWithSession("primary", secondPrimarySession, () =>
+                    {
+                        expect([...TransactionScope.currentMap().keys()]).toEqual(["analytics", "primary"]);
+                        expect(TransactionScope.innermostActiveSession()).toBe(secondPrimarySession);
+                    });
+                });
             });
         });
     });

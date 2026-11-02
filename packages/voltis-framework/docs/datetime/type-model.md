@@ -179,7 +179,8 @@ Use `ZonedDateTime` when a specific moment must preserve its origin zone for dis
 `Duration` is the only type that's not a point in time. It's a length, expressed in any combination of years, months, weeks, days, hours, minutes, seconds, and milliseconds.
 
 ```typescript
-import { Duration, Instant } from 'voltis/datetime';
+// Illustrative — assumes startInZone, a ZonedDateTime
+import { Clock, Duration, Instant } from 'voltis/datetime';
 
 const fiveMinutes = Duration.ofMinutes(5);
 const oneDay      = Duration.ofDays(1);
@@ -211,7 +212,7 @@ For interop with code that still uses `Date`, the module exposes two escape hatc
 - `Instant.fromDate(date)` — construct an `Instant` from a native `Date` instance.
 - `instant.toDate()` — produce a native `Date` carrying the underlying epoch instant.
 
-These are explicitly *escape hatches* — userland should reach for them at the boundary of legacy code, not as a general pattern. Inside Voltis itself, no module touches `Date` directly except the DateTime module's internal adapter, where it's fundamental to the platform integration.
+These are explicitly *escape hatches* — userland should reach for them at the boundary of legacy code, not as a general pattern. The framework's own time values are the DateTime types: a `timestamptz`, `timestamp`, `date` or `time` column reads back as an `Instant`, `LocalDateTime`, `LocalDate` or `LocalTime`, never a `Date`, though a `Date` is still accepted where a query takes a value, for interop (see [Database — Values and types](../database/values-and-types.md)).
 
 ---
 
@@ -243,7 +244,7 @@ Two `LocalTime` values plus a set of weekdays. The actual local opening moment f
 
 ---
 
-## See also
+## Related
 
 - [Clock and testing](./clock-and-testing.md) — for `Clock.now()` / `Clock.today()` / `Clock.zonedNow()`
 - [Durations](./durations.md) — for the structural-fields vs total-time distinction

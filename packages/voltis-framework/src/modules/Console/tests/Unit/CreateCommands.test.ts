@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
@@ -15,6 +15,8 @@ import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/Cont
 import { FacadeCreateCommand } from "@voltis/modules/Console/Generators/FacadeCreateCommand";
 import type { Generator } from "@voltis/modules/Console/Generators/Generator";
 import { MiddlewareCreateCommand } from "@voltis/modules/Console/Generators/MiddlewareCreateCommand";
+import { RepositoryCreateCommand } from "@voltis/modules/Console/Generators/RepositoryCreateCommand";
+import { ResourceCreateCommand } from "@voltis/modules/Console/Generators/ResourceCreateCommand";
 import { RequestCreateCommand } from "@voltis/modules/Console/Generators/RequestCreateCommand";
 import { TableCreateCommand } from "@voltis/modules/Console/Generators/TableCreateCommand";
 import { Input } from "@voltis/modules/Console/Input/Input";
@@ -26,10 +28,14 @@ import * as consoleBarrel from "@voltis/modules/Console/main";
 import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
 import type { AnyCommandSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 import { ArgumentKind } from "@voltis/modules/Console/Signature/SignatureDefinitions";
+import { TemporaryDiskCasing } from "@voltis/modules/Testing/Internal/Fixtures/TemporaryDiskCasing";
 import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
 import { GeneratedStubTypeChecker } from "@voltis/modules/Testing/Internal/TypeScript/GeneratedStubTypeChecker";
 
 const slowTest = test.skipIf(slowTestsEnabled() === false);
+
+// Two files whose names differ only in case can sit side by side on a case-sensitive disk only.
+const caseSensitiveDiskTest = test.skipIf(TemporaryDiskCasing.matchesNamesCaseInsensitively());
 
 type GeneratorClass = (new () => Generator) & { readonly signature: AnyCommandSignature };
 
@@ -324,6 +330,9 @@ describe("create:* generator commands", () => {
             const generated = await readGeneratedFile("modules/Billing/Interface/Commands/SendEmailsCommand.ts");
 
             expect(generated).toContain("export class SendEmailsCommand extends ConsoleCommand");
+            // The framework names a command in its messages through its own
+            // displayName, which a minified build keeps when it renames the class.
+            expect(generated).toContain("    public static override readonly displayName: string = 'SendEmailsCommand';");
             expect(generated).toContain("import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';");
             expect(generated).toContain("import { defineSignature, type Input } from 'voltis/console';");
             expect(generated).toContain("defineSignature('billing:send-emails')");
@@ -365,6 +374,9 @@ describe("create:* generator commands", () => {
 
             expect(generated).toContain("import { Context, Controller, HttpResponse, bindController } from 'voltis/http';");
             expect(generated).toContain("export class LinkControllerDefinition extends Controller");
+            // Named in messages as the bound reference routes use, never the
+            // definition class's own name.
+            expect(generated).toContain("    public static readonly displayName: string = 'LinkController';");
             expect(generated).toContain("export const LinkController = bindController(LinkControllerDefinition);");
             expectParsesAsTypeScript(generated);
 
@@ -641,7 +653,7 @@ describe("create:* generator commands", () => {
                         kind: ArgumentKind.Single,
                         required: true,
                         defaultValue: null,
-                        description: "The table name in any case (users, CalendarEvents, calendar-events)",
+                        description: "The table name in any separator style (users, CalendarEvents, calendar-events)",
                     },
                 ]);
             });
@@ -704,6 +716,9 @@ describe("create:* generator commands", () => {
             expect(generated).toContain("    id: idPrimaryKey(),");
             expect(generated).toContain("    // TODO: declare the table's columns.");
             expect(generated).toContain("    ...timestamps(),");
+            // The timestamps() pair is stamped by every write only once the
+            // table's option says so, and the stub says so.
+            expect(generated).toContain("}, { timestamps: true });");
             // Every token the stub carries is rendered; the base's
             // `className` token is simply unused by this stub — the
             // renderer refuses only MISSING tokens, never surplus ones —
@@ -731,7 +746,7 @@ describe("create:* generator commands", () => {
         });
 
         test.each(["CalendarEvents", "calendar-events"])(
-            "a multi-word name in any case (%j) writes CalendarEventsTable.ts declaring calendarEvents over the snake_case 'calendar_events'",
+            "a multi-word name in any separator style (%j) writes CalendarEventsTable.ts declaring calendarEvents over the snake_case 'calendar_events'",
             async (rawName) => {
                 await shapeAsVoltisApp(["Billing"]);
 
@@ -771,6 +786,7 @@ describe("create:* generator commands", () => {
             expect(generated).toContain("export const auditLog = table('audit_log', {");
             expect(generated).toContain("    id: uuidPrimaryKey(),");
             expect(generated).toContain("    ...timestamps(),");
+            expect(generated).toContain("}, { timestamps: true });");
             // `uuidPrimaryKey` ends in the letters `idPrimaryKey`, so the
             // absence of the identity helper is a whole-word check.
             expect(generated).not.toMatch(/\bidPrimaryKey\b/);
@@ -995,6 +1011,1340 @@ describe("create:* generator commands", () => {
             expect(error.message).toContain("Available modules: Bil[31ming.");
             expect(error.message).not.toContain("\x1b");
         });
+    });
+
+    describe("create:repository", () => {
+        const persistenceDirectory = "modules/Billing/Infrastructure/Persistence";
+
+        describe("command metadata and signature", () => {
+            test("carries an explicit displayName and the one-line description the command list renders", () => {
+                expect(RepositoryCreateCommand.displayName).toBe("RepositoryCreateCommand");
+                expect(RepositoryCreateCommand.description).toBe("Generate a table or aggregate repository under Infrastructure/Persistence/.");
+            });
+
+            test("the signature is create:repository with one required name argument", () => {
+                expect(RepositoryCreateCommand.signature.commandName).toBe("create:repository");
+                expect(RepositoryCreateCommand.signature.argumentDefinitions).toEqual([
+                    {
+                        name: "name",
+                        kind: ArgumentKind.Single,
+                        required: true,
+                        defaultValue: null,
+                        description: "The repository name in any separator style (Tag, TagRepository, calendar-event)",
+                    },
+                ]);
+            });
+
+            test("the signature declares the valued --module and --table options with the -m and -t shortcuts and the shared, aggregate and force flags — in that order, nothing else", () => {
+                expect(RepositoryCreateCommand.signature.optionDefinitions).toEqual([
+                    {
+                        name: "module",
+                        shortcut: "m",
+                        takesValue: true,
+                        array: false,
+                        required: false,
+                        defaultValue: null,
+                        description: "Target module (prompted when omitted)",
+                    },
+                    {
+                        name: "table",
+                        shortcut: "t",
+                        takesValue: true,
+                        array: false,
+                        required: false,
+                        defaultValue: null,
+                        description: "The table it persists, as create:table was given it (tags, CalendarEvents)",
+                    },
+                    {
+                        name: "shared",
+                        shortcut: null,
+                        takesValue: false,
+                        array: false,
+                        required: false,
+                        defaultValue: null,
+                        description: "Target shared/Infrastructure/Persistence/ instead of a module",
+                    },
+                    {
+                        name: "aggregate",
+                        shortcut: null,
+                        takesValue: false,
+                        array: false,
+                        required: false,
+                        defaultValue: null,
+                        description: "Generate an aggregate repository, mapping rows to the root named after it",
+                    },
+                    {
+                        name: "force",
+                        shortcut: null,
+                        takesValue: false,
+                        array: false,
+                        required: false,
+                        defaultValue: null,
+                        description: "Overwrite the file if it already exists",
+                    },
+                ]);
+            });
+        });
+
+        test("with --table, writes <Name>Repository.ts into the module's Infrastructure/Persistence/ over the shared TableRepository base, importing the table's declaration from Schema/", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(
+                RepositoryCreateCommand,
+                { name: "calendar-event", module: "Billing", table: "calendar-events" },
+                io
+            );
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile(`${persistenceDirectory}/CalendarEventRepository.ts`);
+
+            expect(generated).toContain("import { TableRepository } from '@shared/Infrastructure/Persistence/TableRepository';");
+            expect(generated).toContain(
+                "import { calendarEvents } from '@modules/Billing/Infrastructure/Persistence/Schema/CalendarEventsTable';"
+            );
+            expect(generated).toContain(" * The calendar_events table's repository: it finds the table's rows as");
+            expect(generated).toContain("export class CalendarEventRepository extends TableRepository<typeof calendarEvents>");
+            expect(generated).toContain("    public static override readonly displayName: string = 'CalendarEventRepository';");
+            expect(generated).toContain("    protected readonly table = calendarEvents;");
+            // The promotion steps name the same declaration the class does.
+            expect(generated).toContain(" *   1. extend AggregateRepository<typeof calendarEvents, Root> from");
+            expect(generated).not.toContain("TODO");
+            expect(generated).not.toContain("{{");
+            expectParsesAsTypeScript(generated);
+
+            expect(io.startedTaskTitles).toEqual([
+                "Creating directories",
+                `Writing ${persistenceDirectory}/CalendarEventRepository.ts`,
+            ]);
+            expect(io.successLines).toEqual([`Repository created: ${persistenceDirectory}/CalendarEventRepository.ts`]);
+        });
+
+        test.each([
+            ["calendar-events", "CalendarEventsTable", "calendarEvents"],
+            ["calendar_events", "CalendarEventsTable", "calendarEvents"],
+            ["HTTPLog", "HTTPLogTable", "httpLog"],
+            ["UsersTable", "UsersTable", "users"],
+        ])(
+            "--table %j imports the very file and const create:table writes for that name — %s exporting %s",
+            async (rawTableName, tableFileName, exportName) => {
+                // The two generators name a declaration by one rule, so a
+                // repository given the name its table was created with
+                // imports that declaration exactly as it was written.
+                await shapeAsVoltisApp(["Billing"]);
+
+                expect(await runGenerator(TableCreateCommand, { name: rawTableName, module: "Billing" })).toBe(0);
+                expect(await runGenerator(RepositoryCreateCommand, { name: "entry", module: "Billing", table: rawTableName })).toBe(0);
+
+                const declaration = await readGeneratedFile(`${persistenceDirectory}/Schema/${tableFileName}.ts`);
+                const repository = await readGeneratedFile(`${persistenceDirectory}/EntryRepository.ts`);
+
+                expect(declaration).toContain(`export const ${exportName} = table(`);
+                expect(repository).toContain(
+                    `import { ${exportName} } from '@modules/Billing/Infrastructure/Persistence/Schema/${tableFileName}';`
+                );
+                expect(repository).toContain(`export class EntryRepository extends TableRepository<typeof ${exportName}>`);
+            }
+        );
+
+        test("without --table, the stub names a placeholder table under a TODO to import it, and imports nothing but the base", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            expect(await runGenerator(RepositoryCreateCommand, { name: "tag", module: "Billing" })).toBe(0);
+
+            const generated = await readGeneratedFile(`${persistenceDirectory}/TagRepository.ts`);
+
+            expect(generated).toContain("import { TableRepository } from '@shared/Infrastructure/Persistence/TableRepository';");
+            expect(generated).toContain("// TODO: import the table this repository persists from its declaration");
+            expect(generated).toContain("// with --table=<table name>, which writes both.");
+            expect(generated).toContain(" * A table repository: it finds the table's rows as tracked objects, and");
+            expect(generated).toContain("export class TagRepository extends TableRepository<typeof table>");
+            expect(generated).toContain("    protected readonly table = table;");
+            // The table's import is what the TODO asks for, so the base's
+            // is the file's only import line.
+            expect(generated.match(/^import /gm)).toHaveLength(1);
+            expect(generated).not.toContain("{{");
+            expectParsesAsTypeScript(generated);
+        });
+
+        test("the next steps are instructions, not runnable commands — with --table over a declaration that exists, injecting the repository and committing what it stages", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            expect(await runGenerator(TableCreateCommand, { name: "calendar-events", module: "Billing" })).toBe(0);
+            const io = new FakeConsoleIo();
+
+            await runGenerator(RepositoryCreateCommand, { name: "calendar-event", module: "Billing", table: "calendar-events" }, io);
+
+            expect(io.commandHintLeads).toEqual(["Next steps:"]);
+            expect(io.commandHints).toEqual([
+                "Inject it where its rows are read or written: constructor(private readonly repository: CalendarEventRepository)",
+                "Stage what changes with stage() or remove(), then write it with this.commit()",
+            ]);
+        });
+
+        test("--table over a declaration that does not exist yet leads the next steps with the create:table command that writes it", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            await runGenerator(RepositoryCreateCommand, { name: "calendar-event", module: "Billing", table: "calendar-events" }, io);
+
+            expect(io.commandHintLeads).toEqual(["Next steps:"]);
+            expect(io.commandHints).toEqual([
+                "Create the declaration it imports, which does not exist yet: bun voltis create:table CalendarEvents -m Billing",
+                "Inject it where its rows are read or written: constructor(private readonly repository: CalendarEventRepository)",
+                "Stage what changes with stage() or remove(), then write it with this.commit()",
+            ]);
+        });
+
+        test("--shared with a --table value cased differently from the shared tree's declaration is refused before anything is written, naming the shared file and the casing to pass", async () => {
+            await shapeAsVoltisApp([]);
+            expect(await runGenerator(TableCreateCommand, { name: "posts", shared: true })).toBe(0);
+            const io = new FakeConsoleIo();
+
+            const error = await runGeneratorExpectingError(
+                RepositoryCreateCommand,
+                { name: "post", shared: true, table: "POSTS" },
+                CommandFailedError,
+                io
+            );
+
+            expect(error.exitCode).toBe(1);
+            expect(error.message).toBe(
+                "A declaration already exists as 'shared/Infrastructure/Persistence/Schema/PostsTable.ts', " +
+                "but --table=POSTS names POSTSTable.ts, a different file on a case-sensitive disk. " +
+                "Pass --table=Posts to import the existing declaration."
+            );
+            expect(io.startedTaskTitles).toEqual([]);
+            expect(existsSync(joinPath(tempBasePath, "shared/Infrastructure/Persistence/PostRepository.ts"))).toBe(false);
+        });
+
+        test("--shared over a missing declaration prints the create:table command for the shared tree", async () => {
+            await shapeAsVoltisApp([]);
+            const io = new FakeConsoleIo();
+
+            await runGenerator(RepositoryCreateCommand, { name: "audit-entry", shared: true, table: "audit-log" }, io);
+
+            expect(io.commandHints[0]).toBe(
+                "Create the declaration it imports, which does not exist yet: bun voltis create:table AuditLog --shared"
+            );
+        });
+
+        test("without --table, the next steps lead with importing the table the generated file's TODO names", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            await runGenerator(RepositoryCreateCommand, { name: "tag", module: "Billing" }, io);
+
+            expect(io.commandHintLeads).toEqual(["Next steps:"]);
+            expect(io.commandHints).toEqual([
+                "Import the table it persists, where the generated file's TODO says",
+                "Inject it where its rows are read or written: constructor(private readonly repository: TagRepository)",
+                "Stage what changes with stage() or remove(), then write it with this.commit()",
+            ]);
+        });
+
+        test("--shared targets shared/Infrastructure/Persistence/ and imports the table from the shared Schema/ — even in an app with no modules", async () => {
+            await shapeAsVoltisApp([]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(
+                RepositoryCreateCommand,
+                { name: "audit-entry", shared: true, table: "audit-log" },
+                io
+            );
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("shared/Infrastructure/Persistence/AuditEntryRepository.ts");
+
+            expect(generated).toContain("import { auditLog } from '@shared/Infrastructure/Persistence/Schema/AuditLogTable';");
+            expect(generated).not.toContain("@modules/");
+            expectParsesAsTypeScript(generated);
+            expect(io.successLines).toEqual(["Repository created: shared/Infrastructure/Persistence/AuditEntryRepository.ts"]);
+        });
+
+        test("with exactly one module and no --module, the repository lands in it and imports the table from that module's Schema/", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            expect(await runGenerator(RepositoryCreateCommand, { name: "tag", table: "tags" }, io)).toBe(0);
+
+            expect(io.commentLines).toContain("Targeting the only module: Billing");
+            expect(await readGeneratedFile(`${persistenceDirectory}/TagRepository.ts`)).toContain(
+                "import { tags } from '@modules/Billing/Infrastructure/Persistence/Schema/TagsTable';"
+            );
+        });
+
+        test("a module directory containing a single quote is escaped in the import specifier, so the emitted import still parses", async () => {
+            // Directory names are only membership-checked, never shaped —
+            // a quote in one must not end the specifier's literal early.
+            await shapeAsVoltisApp(["O'Brien"]);
+
+            expect(await runGenerator(RepositoryCreateCommand, { name: "tag", module: "O'Brien", table: "tags" })).toBe(0);
+
+            const generated = await readGeneratedFile("modules/O'Brien/Infrastructure/Persistence/TagRepository.ts");
+
+            expect(generated).toContain("import { tags } from '@modules/O\\'Brien/Infrastructure/Persistence/Schema/TagsTable';");
+            expectParsesAsTypeScript(generated);
+        });
+
+        test.each(["TagRepository", "tag_repository", "tag-repository"])(
+            "a name already carrying the Repository suffix (%j) is not doubled — the file is TagRepository.ts",
+            async (rawName) => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                expect(await runGenerator(RepositoryCreateCommand, { name: rawName, module: "Billing", table: "tags" })).toBe(0);
+
+                const generated = await readGeneratedFile(`${persistenceDirectory}/TagRepository.ts`);
+
+                expect(generated).toContain("export class TagRepository extends TableRepository<typeof tags>");
+                expect(generated).not.toContain("TagRepositoryRepository");
+            }
+        );
+
+        test.each([
+            ["TableRepository", "TableRepository"],
+            ["table", "TableRepository"],
+            ["AggregateRepository", "AggregateRepository"],
+            ["aggregate", "AggregateRepository"],
+        ])(
+            "a name that would make the class a shared repository base (%j → %s) is refused by InvalidGeneratorNameError before any task starts",
+            async (rawName, refusedClassName) => {
+                await shapeAsVoltisApp(["Billing"]);
+                const io = new FakeConsoleIo();
+
+                const error = await runGeneratorExpectingError(
+                    RepositoryCreateCommand,
+                    { name: rawName, module: "Billing" },
+                    InvalidGeneratorNameError,
+                    io
+                );
+
+                expect(error.code).toBe("invalid-generator-name");
+                expect(error.message).toContain(`'${rawName}' would name the class ${refusedClassName}, a base every repository extends.`);
+                expect(error.message).toContain("Name the repository after what it persists (e.g. 'Tag' becomes TagRepository).");
+                expect(io.startedTaskTitles).toEqual([]);
+                expect(directoryExists("modules/Billing/Infrastructure")).toBe(false);
+            }
+        );
+
+        test("--shared --force cannot replace the app's shared TableRepository base — the name is refused before the write, and the base survives byte for byte", async () => {
+            await shapeAsVoltisApp([]);
+            const sharedBasePath = "shared/Infrastructure/Persistence/TableRepository.ts";
+            const sharedBase = "// the app's shared base — must survive\n";
+            await writeFixtureFile(joinPath(tempBasePath, sharedBasePath), sharedBase);
+            const io = new FakeConsoleIo();
+
+            await runGeneratorExpectingError(
+                RepositoryCreateCommand,
+                { name: "table-repository", shared: true, force: true },
+                InvalidGeneratorNameError,
+                io
+            );
+
+            expect(io.startedTaskTitles).toEqual([]);
+            expect(await readGeneratedFile(sharedBasePath)).toBe(sharedBase);
+        });
+
+        test.each(["repository", "Repository"])(
+            "the bare artefact word (%j) is refused by the base suffix guard — nothing remains once the suffix is applied",
+            async (rawName) => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                const error = await runGeneratorExpectingError(
+                    RepositoryCreateCommand,
+                    { name: rawName, module: "Billing" },
+                    InvalidGeneratorNameError
+                );
+
+                expect(error.message).toContain(
+                    `'${rawName}' names only the artefact type — nothing remains once the 'Repository' suffix is applied.`
+                );
+                expect(error.message).not.toContain("a base every repository extends");
+            }
+        );
+
+        describe("--aggregate", () => {
+            const rootsDirectory = "modules/Billing/Domain/Entities";
+
+            test("writes an AggregateRepository over the table, mapping rows to the root named after the repository, imported from the module's Domain/Entities/", async () => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                expect(await runGenerator(
+                    RepositoryCreateCommand,
+                    { name: "calendar-event", module: "Billing", table: "calendar-events", aggregate: true }
+                )).toBe(0);
+
+                const generated = await readGeneratedFile(`${persistenceDirectory}/CalendarEventRepository.ts`);
+
+                expect(generated).toContain(
+                    "import { AggregateRepository } from '@shared/Infrastructure/Persistence/AggregateRepository';"
+                );
+                expect(generated).toContain(
+                    "import { calendarEvents } from '@modules/Billing/Infrastructure/Persistence/Schema/CalendarEventsTable';"
+                );
+                expect(generated).toContain("import type { CalendarEvent } from '@modules/Billing/Domain/Entities/CalendarEvent';");
+                expect(generated).toContain("import type { InferInsert, InferRow } from 'voltis/database';");
+                expect(generated).toContain(" * The calendar_events table's aggregate repository: it finds the table's");
+                expect(generated).toContain(" * rows as CalendarEvent roots, mapped by toDomain() and back by toRow(),");
+                expect(generated).toContain(
+                    "export class CalendarEventRepository extends AggregateRepository<typeof calendarEvents, CalendarEvent>"
+                );
+                expect(generated).toContain("    public static override readonly displayName: string = 'CalendarEventRepository';");
+                expect(generated).toContain("    protected readonly table = calendarEvents;");
+                expect(generated).toContain("    protected toDomain(_row: InferRow<typeof calendarEvents>): CalendarEvent");
+                expect(generated).toContain("    protected toRow(_root: CalendarEvent): InferInsert<typeof calendarEvents>");
+                expect(generated).toContain("        // TODO: rebuild the root from its row, through its reconstitute() factory.");
+                expect(generated).toContain("        // TODO: return the root's fields under the row's property names.");
+                // A table repository's base is not imported beside it.
+                expect(generated).not.toContain("TableRepository");
+                expect(generated).not.toContain("{{");
+                expectParsesAsTypeScript(generated);
+            });
+
+            test("without --table, the aggregate stub names the placeholder table under the same TODO, and still imports its root", async () => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                expect(await runGenerator(RepositoryCreateCommand, { name: "order", module: "Billing", aggregate: true })).toBe(0);
+
+                const generated = await readGeneratedFile(`${persistenceDirectory}/OrderRepository.ts`);
+
+                expect(generated).toContain("import type { Order } from '@modules/Billing/Domain/Entities/Order';");
+                expect(generated).toContain("// TODO: import the table this repository persists from its declaration");
+                expect(generated).toContain(" * An aggregate repository: it finds the table's rows as Order");
+                expect(generated).toContain("export class OrderRepository extends AggregateRepository<typeof table, Order>");
+                expect(generated).toContain("    protected readonly table = table;");
+                expect(generated.match(/^import /gm)).toHaveLength(3);
+                expect(generated).not.toContain("{{");
+                expectParsesAsTypeScript(generated);
+            });
+
+            test("the --aggregate check is a strict boolean — the string 'true' writes a table repository", async () => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                expect(await runGenerator(RepositoryCreateCommand, { name: "tag", module: "Billing", table: "tags", aggregate: "true" })).toBe(0);
+
+                const generated = await readGeneratedFile(`${persistenceDirectory}/TagRepository.ts`);
+
+                expect(generated).toContain("export class TagRepository extends TableRepository<typeof tags>");
+                expect(generated).not.toContain("import { AggregateRepository }");
+            });
+
+            test("with the declaration and the root both present, the next steps are the mapping, then the contract its handlers inject — declared in Application/Contracts/, bound and injected — and committing", async () => {
+                await shapeAsVoltisApp(["Billing"]);
+                expect(await runGenerator(TableCreateCommand, { name: "orders", module: "Billing" })).toBe(0);
+                await writeFixtureFile(joinPath(tempBasePath, `${rootsDirectory}/Order.ts`), "export class Order {}\n");
+                const io = new FakeConsoleIo();
+
+                await runGenerator(RepositoryCreateCommand, { name: "order", module: "Billing", table: "orders", aggregate: true }, io);
+
+                expect(io.commandHintLeads).toEqual(["Next steps:"]);
+                expect(io.commandHints).toEqual([
+                    "Map each row to its root and back in toDomain() and toRow(), where the generated file's TODOs say",
+                    "Declare the contract its handlers inject, which does not exist yet: modules/Billing/Application/Contracts/OrderRepositoryInterface.ts, " +
+                        "where OrderRepositoryInterface extends AggregateRepositoryContract<Order> from 'voltis/application', and OrderRepository implements it",
+                    "Bind the contract to the repository in the module's service provider: container.bind('OrderRepositoryInterface', OrderRepository)",
+                    "Inject the contract where its roots are loaded and changed: constructor(private readonly repository: OrderRepositoryInterface)",
+                    "Stage what changes with stage() or remove(), then write it with this.commit()",
+                ]);
+            });
+
+            test("with the contract present too, the next steps skip declaring it, and still bind it and inject it rather than the repository class", async () => {
+                await shapeAsVoltisApp(["Billing"]);
+                expect(await runGenerator(TableCreateCommand, { name: "orders", module: "Billing" })).toBe(0);
+                await writeFixtureFile(joinPath(tempBasePath, `${rootsDirectory}/Order.ts`), "export class Order {}\n");
+                await writeFixtureFile(
+                    joinPath(tempBasePath, "modules/Billing/Application/Contracts/OrderRepositoryInterface.ts"),
+                    "export interface OrderRepositoryInterface {}\n"
+                );
+                const io = new FakeConsoleIo();
+
+                await runGenerator(RepositoryCreateCommand, { name: "order", module: "Billing", table: "orders", aggregate: true }, io);
+
+                expect(io.commandHints).toEqual([
+                    "Map each row to its root and back in toDomain() and toRow(), where the generated file's TODOs say",
+                    "Bind the contract to the repository in the module's service provider: container.bind('OrderRepositoryInterface', OrderRepository)",
+                    "Inject the contract where its roots are loaded and changed: constructor(private readonly repository: OrderRepositoryInterface)",
+                    "Stage what changes with stage() or remove(), then write it with this.commit()",
+                ]);
+            });
+
+            test("with neither present, the next steps lead with creating the declaration, then the root, before the mapping", async () => {
+                await shapeAsVoltisApp(["Billing"]);
+                const io = new FakeConsoleIo();
+
+                await runGenerator(RepositoryCreateCommand, { name: "order", module: "Billing", table: "orders", aggregate: true }, io);
+
+                expect(io.commandHints).toEqual([
+                    "Create the declaration it imports, which does not exist yet: bun voltis create:table Orders -m Billing",
+                    "Create the root it maps rows to, which does not exist yet: modules/Billing/Domain/Entities/Order.ts, " +
+                        "where Order extends AggregateRoot from '@shared/Domain/AggregateRoot'",
+                    "Map each row to its root and back in toDomain() and toRow(), where the generated file's TODOs say",
+                    "Declare the contract its handlers inject, which does not exist yet: modules/Billing/Application/Contracts/OrderRepositoryInterface.ts, " +
+                        "where OrderRepositoryInterface extends AggregateRepositoryContract<Order> from 'voltis/application', and OrderRepository implements it",
+                    "Bind the contract to the repository in the module's service provider: container.bind('OrderRepositoryInterface', OrderRepository)",
+                    "Inject the contract where its roots are loaded and changed: constructor(private readonly repository: OrderRepositoryInterface)",
+                    "Stage what changes with stage() or remove(), then write it with this.commit()",
+                ]);
+            });
+
+            describe("a repository name cased differently from an existing root's or contract's file", () => {
+                // 'ORDER' keeps its casing after its first letter, so the root is
+                // ORDER, in ORDER.ts, and the contract ORDERRepositoryInterface.
+                // Regression: a disk that matches names case-insensitively finds
+                // Order.ts for ORDER.ts by path, and the root's import, or the
+                // step that creates the missing file, then breaks on a
+                // case-sensitive disk or clashes with the file that is there.
+                const contractsDirectory = "modules/Billing/Application/Contracts";
+
+                async function shapeBillingWithOrdersTable(): Promise<void>
+                {
+                    await shapeAsVoltisApp(["Billing"]);
+                    expect(await runGenerator(TableCreateCommand, { name: "orders", module: "Billing" })).toBe(0);
+                }
+
+                test("an existing root is refused before anything is written, naming the file and the name to pass", async () => {
+                    await shapeBillingWithOrdersTable();
+                    await writeFixtureFile(joinPath(tempBasePath, `${rootsDirectory}/Order.ts`), "export class Order {}\n");
+                    await writeFixtureFile(
+                        joinPath(tempBasePath, `${contractsDirectory}/OrderRepositoryInterface.ts`),
+                        "export interface OrderRepositoryInterface {}\n"
+                    );
+                    const io = new FakeConsoleIo();
+
+                    const error = await runGeneratorExpectingError(
+                        RepositoryCreateCommand,
+                        { name: "ORDER", module: "Billing", table: "orders", aggregate: true },
+                        CommandFailedError,
+                        io
+                    );
+
+                    expect(error.exitCode).toBe(1);
+                    expect(error.message).toBe(
+                        "A root already exists as 'modules/Billing/Domain/Entities/Order.ts', " +
+                        "but ORDERRepository maps the root ORDER, in ORDER.ts, a different file on a case-sensitive disk. " +
+                        "Name the repository Order to map the existing root."
+                    );
+                    expect(io.startedTaskTitles).toEqual([]);
+                    expect(io.successLines).toEqual([]);
+                    expect(io.commandHints).toEqual([]);
+                    expect(existsSync(joinPath(tempBasePath, `${persistenceDirectory}/ORDERRepository.ts`))).toBe(false);
+
+                    // The name it asks for maps the root that is there.
+                    expect(await runGenerator(
+                        RepositoryCreateCommand,
+                        { name: "Order", module: "Billing", table: "orders", aggregate: true },
+                        io
+                    )).toBe(0);
+                    expect(await readGeneratedFile(`${persistenceDirectory}/OrderRepository.ts`)).toContain(
+                        "import type { Order } from '@modules/Billing/Domain/Entities/Order';"
+                    );
+                });
+
+                test("an existing contract is refused before anything is written, naming the file and the name to pass", async () => {
+                    await shapeBillingWithOrdersTable();
+                    await writeFixtureFile(joinPath(tempBasePath, `${rootsDirectory}/ORDER.ts`), "export class ORDER {}\n");
+                    await writeFixtureFile(
+                        joinPath(tempBasePath, `${contractsDirectory}/OrderRepositoryInterface.ts`),
+                        "export interface OrderRepositoryInterface {}\n"
+                    );
+                    const io = new FakeConsoleIo();
+
+                    const error = await runGeneratorExpectingError(
+                        RepositoryCreateCommand,
+                        { name: "ORDER", module: "Billing", table: "orders", aggregate: true },
+                        CommandFailedError,
+                        io
+                    );
+
+                    expect(error.exitCode).toBe(1);
+                    expect(error.message).toBe(
+                        "A contract already exists as 'modules/Billing/Application/Contracts/OrderRepositoryInterface.ts', " +
+                        "but ORDERRepository has the contract ORDERRepositoryInterface, in ORDERRepositoryInterface.ts, " +
+                        "a different file on a case-sensitive disk. Name the repository Order to use the existing contract."
+                    );
+                    expect(io.startedTaskTitles).toEqual([]);
+                    expect(io.successLines).toEqual([]);
+                    expect(io.commandHints).toEqual([]);
+                    expect(existsSync(joinPath(tempBasePath, `${persistenceDirectory}/ORDERRepository.ts`))).toBe(false);
+                });
+
+                test.each(["order", "oRDER"])(
+                    "a root whose name no repository name gives (%s.ts) is refused without a name to pass, since none would map it",
+                    async (existingRootName) => {
+                        await shapeBillingWithOrdersTable();
+                        await writeFixtureFile(joinPath(tempBasePath, `${rootsDirectory}/${existingRootName}.ts`), "export class Root {}\n");
+
+                        const error = await runGeneratorExpectingError(
+                            RepositoryCreateCommand,
+                            { name: "ORDER", module: "Billing", table: "orders", aggregate: true },
+                            CommandFailedError
+                        );
+
+                        expect(error.message).toBe(
+                            `A root already exists as 'modules/Billing/Domain/Entities/${existingRootName}.ts', ` +
+                            "but ORDERRepository maps the root ORDER, in ORDER.ts, a different file on a case-sensitive disk."
+                        );
+                    }
+                );
+
+                test("a root whose name holds a letter only case-folding makes an ASCII one (a Kelvin sign for k) is refused without a name to pass", async () => {
+                    // U+212A lower-cases to "k", so Bac\u212Aup.ts differs from Backup.ts in case
+                    // alone, though no repository name derives a file name from it.
+                    await shapeAsVoltisApp(["Billing"]);
+                    await writeFixtureFile(joinPath(tempBasePath, `${rootsDirectory}/Bac\u212Aup.ts`), "export class Root {}\n");
+
+                    const error = await runGeneratorExpectingError(
+                        RepositoryCreateCommand,
+                        { name: "backup", module: "Billing", aggregate: true },
+                        CommandFailedError
+                    );
+
+                    expect(error.message).toBe(
+                        "A root already exists as 'modules/Billing/Domain/Entities/Bac\u212Aup.ts', " +
+                        "but BackupRepository maps the root Backup, in Backup.ts, a different file on a case-sensitive disk."
+                    );
+                });
+
+                test("a contract whose name no repository name gives (a lower-case suffix) is refused without a name to pass", async () => {
+                    await shapeBillingWithOrdersTable();
+                    await writeFixtureFile(joinPath(tempBasePath, `${rootsDirectory}/ORDER.ts`), "export class ORDER {}\n");
+                    await writeFixtureFile(
+                        joinPath(tempBasePath, `${contractsDirectory}/ORDERRepositoryinterface.ts`),
+                        "export interface ORDERRepositoryinterface {}\n"
+                    );
+
+                    const error = await runGeneratorExpectingError(
+                        RepositoryCreateCommand,
+                        { name: "ORDER", module: "Billing", table: "orders", aggregate: true },
+                        CommandFailedError
+                    );
+
+                    expect(error.message).toBe(
+                        "A contract already exists as 'modules/Billing/Application/Contracts/ORDERRepositoryinterface.ts', " +
+                        "but ORDERRepository has the contract ORDERRepositoryInterface, in ORDERRepositoryInterface.ts, " +
+                        "a different file on a case-sensitive disk."
+                    );
+                });
+
+                test("a module directory holding control characters is sanitised in the root's refusal, as it is wherever the output names the module", async () => {
+                    const hostileModuleName = "Bil\x1B[31mling";
+                    await shapeAsVoltisApp([hostileModuleName]);
+                    await writeFixtureFile(
+                        joinPath(tempBasePath, "modules", hostileModuleName, "Domain/Entities/Order.ts"),
+                        "export class Order {}\n"
+                    );
+
+                    const error = await runGeneratorExpectingError(
+                        RepositoryCreateCommand,
+                        { name: "ORDER", module: hostileModuleName, aggregate: true },
+                        CommandFailedError
+                    );
+
+                    expect(error.message).toContain("A root already exists as 'modules/Bil[31mling/Domain/Entities/Order.ts', ");
+                    expect(error.message).not.toContain("\x1B");
+                });
+
+                test("a module directory holding control characters is sanitised in the contract's refusal too", async () => {
+                    const hostileModuleName = "Bil\x1B[31mling";
+                    await shapeAsVoltisApp([hostileModuleName]);
+                    await writeFixtureFile(
+                        joinPath(tempBasePath, "modules", hostileModuleName, "Domain/Entities/ORDER.ts"),
+                        "export class ORDER {}\n"
+                    );
+                    await writeFixtureFile(
+                        joinPath(tempBasePath, "modules", hostileModuleName, "Application/Contracts/OrderRepositoryInterface.ts"),
+                        "export interface OrderRepositoryInterface {}\n"
+                    );
+
+                    const error = await runGeneratorExpectingError(
+                        RepositoryCreateCommand,
+                        { name: "ORDER", module: hostileModuleName, aggregate: true },
+                        CommandFailedError
+                    );
+
+                    expect(error.message).toContain(
+                        "A contract already exists as 'modules/Bil[31mling/Application/Contracts/OrderRepositoryInterface.ts', "
+                    );
+                    expect(error.message).not.toContain("\x1B");
+                });
+
+                test("the checks are --aggregate's: a table repository named ORDER ignores a root and a contract cased otherwise", async () => {
+                    await shapeBillingWithOrdersTable();
+                    await writeFixtureFile(joinPath(tempBasePath, `${rootsDirectory}/Order.ts`), "export class Order {}\n");
+                    await writeFixtureFile(
+                        joinPath(tempBasePath, `${contractsDirectory}/OrderRepositoryInterface.ts`),
+                        "export interface OrderRepositoryInterface {}\n"
+                    );
+
+                    expect(await runGenerator(RepositoryCreateCommand, { name: "ORDER", module: "Billing", table: "orders" })).toBe(0);
+                });
+
+                caseSensitiveDiskTest("a root and a contract under exactly the names given are found when other files differ from them only in case: neither refused nor given a step", async () => {
+                    await shapeBillingWithOrdersTable();
+
+                    for (const rootAndContractName of ["Order", "ORDER"])
+                    {
+                        await writeFixtureFile(joinPath(tempBasePath, `${rootsDirectory}/${rootAndContractName}.ts`), "export class Root {}\n");
+                        await writeFixtureFile(
+                            joinPath(tempBasePath, `${contractsDirectory}/${rootAndContractName}RepositoryInterface.ts`),
+                            "export interface Contract {}\n"
+                        );
+                    }
+
+                    const io = new FakeConsoleIo();
+
+                    expect(await runGenerator(
+                        RepositoryCreateCommand,
+                        { name: "ORDER", module: "Billing", table: "orders", aggregate: true },
+                        io
+                    )).toBe(0);
+
+                    expect(io.commandHints.some((commandHint) => commandHint.includes("does not exist yet"))).toBe(false);
+                });
+            });
+
+            test("without --table, the next steps lead with importing the table, then creating the missing root", async () => {
+                await shapeAsVoltisApp(["Billing"]);
+                const io = new FakeConsoleIo();
+
+                await runGenerator(RepositoryCreateCommand, { name: "order", module: "Billing", aggregate: true }, io);
+
+                expect(io.commandHints.slice(0, 3)).toEqual([
+                    "Import the table it persists, where the generated file's TODO says",
+                    "Create the root it maps rows to, which does not exist yet: modules/Billing/Domain/Entities/Order.ts, " +
+                        "where Order extends AggregateRoot from '@shared/Domain/AggregateRoot'",
+                    "Map each row to its root and back in toDomain() and toRow(), where the generated file's TODOs say",
+                ]);
+            });
+
+            test("--aggregate with --shared is refused before anything is written — the shared tree holds no roots for the stub to import", async () => {
+                await shapeAsVoltisApp([]);
+                const io = new FakeConsoleIo();
+
+                const error = await runGeneratorExpectingError(
+                    RepositoryCreateCommand,
+                    { name: "audit-entry", shared: true, table: "audit-log", aggregate: true },
+                    CommandFailedError,
+                    io
+                );
+
+                expect(error.exitCode).toBe(1);
+                expect(error.message).toBe(
+                    "--aggregate cannot be combined with --shared: an aggregate root lives in a module's Domain/Entities/, " +
+                    "and the shared tree holds none. Generate the repository in the module that owns its root, with --module=<Name>."
+                );
+                expect(io.startedTaskTitles).toEqual([]);
+                expect(directoryExists("shared/Infrastructure")).toBe(false);
+            });
+
+            test.each([
+                ["infer-row", "InferRow"],
+                ["InferInsert", "InferInsert"],
+                ["AggregateRepositoryRepository", "AggregateRepository"],
+            ])(
+                "a name whose root would collide with the stub's own imports (%j maps %s) is refused before the module prompt",
+                async (rawName, refusedRootName) => {
+                    await shapeAsVoltisApp(["Billing", "Crm"]);
+                    const io = new FakeConsoleIo();
+                    io.interactive = true;
+                    io.suggestAnswer = "Billing";
+
+                    const error = await runGeneratorExpectingError(
+                        RepositoryCreateCommand,
+                        { name: rawName, aggregate: true },
+                        InvalidGeneratorNameError,
+                        io
+                    );
+
+                    expect(error.message).toBe(
+                        `Cannot derive a class name from '${rawName}'. ` +
+                        `With --aggregate it would map the root ${refusedRootName}, a name the generated file already imports. ` +
+                        "Name the repository after the root it maps (e.g. 'Order' becomes OrderRepository over Order)."
+                    );
+                    expect(io.suggestCalls).toEqual([]);
+                    expect(io.startedTaskTitles).toEqual([]);
+                }
+            );
+
+            test("the root refusal is --aggregate's alone — a table repository imports none of those names, so infer-row is accepted without it", async () => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                expect(await runGenerator(RepositoryCreateCommand, { name: "infer-row", module: "Billing", table: "tags" })).toBe(0);
+                expect(await readGeneratedFile(`${persistenceDirectory}/InferRowRepository.ts`)).toContain(
+                    "export class InferRowRepository extends TableRepository<typeof tags>"
+                );
+            });
+
+            test("a module directory containing a single quote is escaped in the root's import specifier too", async () => {
+                await shapeAsVoltisApp(["O'Brien"]);
+
+                expect(await runGenerator(RepositoryCreateCommand, { name: "tag", module: "O'Brien", table: "tags", aggregate: true })).toBe(0);
+
+                const generated = await readGeneratedFile("modules/O'Brien/Infrastructure/Persistence/TagRepository.ts");
+
+                expect(generated).toContain("import type { Tag } from '@modules/O\\'Brien/Domain/Entities/Tag';");
+                expectParsesAsTypeScript(generated);
+            });
+        });
+
+        test("an existing <Name>Repository.ts without --force throws GeneratorTargetExistsError naming the path and leaves the file untouched", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const existingContents = "// hand-written repository — must survive\n";
+            const targetRelativePath = `${persistenceDirectory}/TagRepository.ts`;
+            await writeFixtureFile(joinPath(tempBasePath, targetRelativePath), existingContents);
+
+            const error = await runGeneratorExpectingError(
+                RepositoryCreateCommand,
+                { name: "tag", module: "Billing", table: "tags" },
+                GeneratorTargetExistsError
+            );
+
+            expect(error.targetPath).toBe(targetRelativePath);
+            expect(await readGeneratedFile(targetRelativePath)).toBe(existingContents);
+        });
+
+        test("--force rewrites an existing <Name>Repository.ts with the freshly rendered stub", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const targetRelativePath = `${persistenceDirectory}/TagRepository.ts`;
+            await writeFixtureFile(joinPath(tempBasePath, targetRelativePath), "// stale contents\n");
+
+            expect(await runGenerator(RepositoryCreateCommand, { name: "tag", module: "Billing", table: "tags", force: true })).toBe(0);
+
+            const generated = await readGeneratedFile(targetRelativePath);
+
+            expect(generated).not.toContain("stale contents");
+            expect(generated).toContain("export class TagRepository extends TableRepository<typeof tags>");
+        });
+    });
+
+    describe("create:resource", () => {
+        const resourcesDirectory = "modules/Billing/Interface/Resources";
+
+        describe("command metadata and signature", () => {
+            test("carries an explicit displayName and the one-line description the command list renders", () => {
+                expect(ResourceCreateCommand.displayName).toBe("ResourceCreateCommand");
+                expect(ResourceCreateCommand.description).toBe("Generate an API resource under Interface/Resources/.");
+            });
+
+            test("the signature is create:resource with one required name argument", () => {
+                expect(ResourceCreateCommand.signature.commandName).toBe("create:resource");
+                expect(ResourceCreateCommand.signature.argumentDefinitions).toEqual([
+                    {
+                        name: "name",
+                        kind: ArgumentKind.Single,
+                        required: true,
+                        defaultValue: null,
+                        description: "The resource name in any separator style (CalendarEvent, CalendarEventResource, calendar-event)",
+                    },
+                ]);
+            });
+
+            test("the signature declares the valued --module and --table options with the -m and -t shortcuts and the force flag — in that order, nothing else; a resource is a module's, like a controller", () => {
+                expect(ResourceCreateCommand.signature.optionDefinitions).toEqual([
+                    {
+                        name: "module",
+                        shortcut: "m",
+                        takesValue: true,
+                        array: false,
+                        required: false,
+                        defaultValue: null,
+                        description: "Target module (prompted when omitted)",
+                    },
+                    {
+                        name: "table",
+                        shortcut: "t",
+                        takesValue: true,
+                        array: false,
+                        required: false,
+                        defaultValue: null,
+                        description: "The table whose rows it shapes, as create:table was given it (tags, CalendarEvents)",
+                    },
+                    {
+                        name: "force",
+                        shortcut: null,
+                        takesValue: false,
+                        array: false,
+                        required: false,
+                        defaultValue: null,
+                        description: "Overwrite the file if it already exists",
+                    },
+                ]);
+            });
+        });
+
+        test("with --table, writes <Name>Resource.ts into the module's Interface/Resources/, typing its input as the table's row", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(
+                ResourceCreateCommand,
+                { name: "calendar-event", module: "Billing", table: "calendar-events" },
+                io
+            );
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile(`${resourcesDirectory}/CalendarEventResource.ts`);
+
+            expect(generated).toContain("import { Resource } from 'voltis/http';");
+            expect(generated).toContain("import type { InferRow } from 'voltis/database';");
+            expect(generated).toContain(
+                "import type { calendarEvents } from '@modules/Billing/Infrastructure/Persistence/Schema/CalendarEventsTable';"
+            );
+            expect(generated).toContain("/** A calendar_events row, as the query builder and the table's repository hand it back. */");
+            expect(generated).toContain("type CalendarEventRow = InferRow<typeof calendarEvents>;");
+            expect(generated).toContain(" * The calendar_events table's rows as a response carries them: toJson()");
+            expect(generated).toContain("export class CalendarEventResource extends Resource<CalendarEventRow>");
+            expect(generated).toContain("    public static readonly displayName: string = 'CalendarEventResource';");
+            expect(generated).toContain("    public toJson(row: CalendarEventRow)");
+            expect(generated).toContain("            // TODO: name each field a response carries, e.g. id: row.id.");
+            expect(generated).not.toContain("{{");
+            expectParsesAsTypeScript(generated);
+
+            expect(io.startedTaskTitles).toEqual(["Creating directories", `Writing ${resourcesDirectory}/CalendarEventResource.ts`]);
+            expect(io.successLines).toEqual([`Resource created: ${resourcesDirectory}/CalendarEventResource.ts`]);
+        });
+
+        test("without --table, its input is a placeholder alias over object named after the resource, under a TODO to replace it — and it compiles as written", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            expect(await runGenerator(ResourceCreateCommand, { name: "calendar-event", module: "Billing" })).toBe(0);
+
+            const generated = await readGeneratedFile(`${resourcesDirectory}/CalendarEventResource.ts`);
+
+            expect(generated).toContain("// TODO: replace this alias with the type the resource shapes — a DTO, a");
+            expect(generated).toContain("type CalendarEvent = object;");
+            expect(generated).toContain(" * CalendarEvent values as a response carries them: toJson() builds a");
+            expect(generated).toContain("export class CalendarEventResource extends Resource<CalendarEvent>");
+            expect(generated).toContain("    public toJson(input: CalendarEvent)");
+            expect(generated.match(/^import /gm)).toHaveLength(1);
+            expect(generated).not.toContain("{{");
+            expectParsesAsTypeScript(generated);
+        });
+
+        test("--table imports the very file and const create:table writes for that name, an acronym-led one included", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            expect(await runGenerator(TableCreateCommand, { name: "HTTPLog", module: "Billing" })).toBe(0);
+            expect(await runGenerator(ResourceCreateCommand, { name: "log-entry", module: "Billing", table: "HTTPLog" })).toBe(0);
+
+            expect(await readGeneratedFile("modules/Billing/Infrastructure/Persistence/Schema/HTTPLogTable.ts")).toContain(
+                "export const httpLog = table("
+            );
+            expect(await readGeneratedFile(`${resourcesDirectory}/LogEntryResource.ts`)).toContain(
+                "import type { httpLog } from '@modules/Billing/Infrastructure/Persistence/Schema/HTTPLogTable';"
+            );
+        });
+
+        test("the next steps over a declaration that exists: naming the fields, then returning it from a controller", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            expect(await runGenerator(TableCreateCommand, { name: "calendar-events", module: "Billing" })).toBe(0);
+            const io = new FakeConsoleIo();
+
+            await runGenerator(ResourceCreateCommand, { name: "calendar-event", module: "Billing", table: "calendar-events" }, io);
+
+            expect(io.commandHintLeads).toEqual(["Next steps:"]);
+            expect(io.commandHints).toEqual([
+                "Name the fields a response carries in toJson(), where the generated file's TODO says",
+                "Return it from a controller: context.response.json(CalendarEventResource.make(value)), " +
+                    "or CalendarEventResource.collection(values) for a list",
+            ]);
+        });
+
+        test("--table over a declaration that does not exist yet leads the next steps with the create:table command that writes it", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            await runGenerator(ResourceCreateCommand, { name: "calendar-event", module: "Billing", table: "calendar-events" }, io);
+
+            expect(io.commandHints[0]).toBe(
+                "Create the declaration it shapes, which does not exist yet: bun voltis create:table CalendarEvents -m Billing"
+            );
+            expect(io.commandHints).toHaveLength(3);
+        });
+
+        test("without --table, the next steps lead with replacing the placeholder alias", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            await runGenerator(ResourceCreateCommand, { name: "calendar-event", module: "Billing" }, io);
+
+            expect(io.commandHints).toEqual([
+                "Replace the CalendarEvent TODO alias with the type it shapes",
+                "Name the fields a response carries in toJson(), where the generated file's TODO says",
+                "Return it from a controller: context.response.json(CalendarEventResource.make(value)), " +
+                    "or CalendarEventResource.collection(values) for a list",
+            ]);
+        });
+
+        test.each(["CalendarEventResource", "calendar_event_resource"])(
+            "a name already carrying the Resource suffix (%j) is not doubled — the file is CalendarEventResource.ts",
+            async (rawName) => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                expect(await runGenerator(ResourceCreateCommand, { name: rawName, module: "Billing" })).toBe(0);
+
+                const generated = await readGeneratedFile(`${resourcesDirectory}/CalendarEventResource.ts`);
+
+                expect(generated).toContain("export class CalendarEventResource extends Resource<CalendarEvent>");
+                expect(generated).not.toContain("ResourceResource");
+            }
+        );
+
+        test.each([
+            ["infer", { table: "tags" }, "InferRow"],
+            ["resource-resource", {}, "Resource"],
+        ] as ReadonlyArray<readonly [string, ParsedArgumentValues, string]>)(
+            "a name whose input alias would collide with the stub's own imports (%j, its input %s) is refused before the module prompt",
+            async (rawName, extraValues, refusedInputType) => {
+                await shapeAsVoltisApp(["Billing", "Crm"]);
+                const io = new FakeConsoleIo();
+                io.interactive = true;
+                io.suggestAnswer = "Billing";
+
+                const error = await runGeneratorExpectingError(
+                    ResourceCreateCommand,
+                    { name: rawName, ...extraValues },
+                    InvalidGeneratorNameError,
+                    io
+                );
+
+                expect(error.message).toBe(
+                    `Cannot derive a class name from '${rawName}'. ` +
+                    `The resource's input would be named ${refusedInputType}, a name the generated file already imports. ` +
+                    "Name the resource after what it shapes (e.g. 'CalendarEvent' becomes CalendarEventResource)."
+                );
+                expect(io.suggestCalls).toEqual([]);
+                expect(io.startedTaskTitles).toEqual([]);
+            }
+        );
+
+        test("the input-alias refusal follows the alias the stub writes — 'infer' without --table names its input Infer, which collides with nothing", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            expect(await runGenerator(ResourceCreateCommand, { name: "infer", module: "Billing" })).toBe(0);
+            expect(await readGeneratedFile(`${resourcesDirectory}/InferResource.ts`)).toContain("type Infer = object;");
+        });
+
+        test.each(["resource", "Resource"])(
+            "the bare artefact word (%j) is refused by the base suffix guard — nothing remains once the suffix is applied",
+            async (rawName) => {
+                await shapeAsVoltisApp(["Billing"]);
+
+                const error = await runGeneratorExpectingError(
+                    ResourceCreateCommand,
+                    { name: rawName, module: "Billing" },
+                    InvalidGeneratorNameError
+                );
+
+                expect(error.message).toContain(
+                    `'${rawName}' names only the artefact type — nothing remains once the 'Resource' suffix is applied.`
+                );
+            }
+        );
+
+        test("a module directory containing a single quote is escaped in the table's import specifier, so the emitted import still parses", async () => {
+            await shapeAsVoltisApp(["O'Brien"]);
+
+            expect(await runGenerator(ResourceCreateCommand, { name: "tag", module: "O'Brien", table: "tags" })).toBe(0);
+
+            const generated = await readGeneratedFile("modules/O'Brien/Interface/Resources/TagResource.ts");
+
+            expect(generated).toContain("import type { tags } from '@modules/O\\'Brien/Infrastructure/Persistence/Schema/TagsTable';");
+            expectParsesAsTypeScript(generated);
+        });
+    });
+
+    describe("--table, as create:repository and create:resource share it", () => {
+        // The option's own rules — the names, every refusal message, the
+        // shell quoting — are NamedTableDeclaration's, pinned in its unit
+        // test; these cases pin each generator's wiring to them.
+        const tableOptionGuidance =
+            "--table takes the name of one table as create:table was given it: letters, digits, dashes or underscores, " +
+            "starting with a letter, and more than the word 'table' itself (e.g. --table=tags or --table=calendar-events).";
+
+        /** Each generator taking --table, and where its `entry` file lands in Billing. */
+        const tableGenerators: ReadonlyArray<readonly [string, GeneratorClass, string]> = [
+            ["create:repository", RepositoryCreateCommand, "modules/Billing/Infrastructure/Persistence/EntryRepository.ts"],
+            ["create:resource", ResourceCreateCommand, "modules/Billing/Interface/Resources/EntryResource.ts"],
+        ];
+
+        const printedCommandCases = tableGenerators.flatMap(([label, generatorClass, targetPath]) =>
+            ["calendar events", "HTTPLog"].map((rawTableName) => [label, generatorClass, targetPath, rawTableName] as const)
+        );
+
+        test.each(tableGenerators)(
+            "%s refuses a --table whose declaration create:table would refuse, before the module prompt",
+            async (_label, generatorClass) => {
+                // Several modules and no --module: the generator would ask
+                // which module, so an empty prompt record proves the
+                // refusal comes first.
+                await shapeAsVoltisApp(["Billing", "Crm"]);
+                const io = new FakeConsoleIo();
+                io.interactive = true;
+                io.suggestAnswer = "Billing";
+
+                const error = await runGeneratorExpectingError(generatorClass, { name: "entry", table: "class" }, InvalidGeneratorNameError, io);
+
+                expect(error.message).toContain("--table 'class' names a table create:table would refuse");
+                expect(io.suggestCalls).toEqual([]);
+                expect(io.startedTaskTitles).toEqual([]);
+            }
+        );
+
+        test.each(tableGenerators)(
+            "%s refuses a --table value that names no table, before the module prompt",
+            async (_label, generatorClass) => {
+                await shapeAsVoltisApp(["Billing", "Crm"]);
+                const io = new FakeConsoleIo();
+                io.interactive = true;
+                io.suggestAnswer = "Billing";
+
+                const error = await runGeneratorExpectingError(generatorClass, { name: "entry", table: "2fast" }, InvalidGeneratorNameError, io);
+
+                expect(error.message).toBe(`Cannot derive a class name from '2fast'. ${tableOptionGuidance}`);
+                expect(io.suggestCalls).toEqual([]);
+            }
+        );
+
+        test.each(tableGenerators)(
+            "%s imports a table only the shared tree declares, with no create:table step — never a second declaration in the module",
+            async (_label, generatorClass, targetPath) => {
+                await shapeAsVoltisApp(["Billing"]);
+                expect(await runGenerator(TableCreateCommand, { name: "audit-log", shared: true })).toBe(0);
+                const io = new FakeConsoleIo();
+
+                expect(await runGenerator(generatorClass, { name: "entry", module: "Billing", table: "audit-log" }, io)).toBe(0);
+
+                expect(await readGeneratedFile(targetPath)).toMatch(
+                    /import (type )?\{ auditLog \} from '@shared\/Infrastructure\/Persistence\/Schema\/AuditLogTable';/
+                );
+                expect(io.commandHints.some((commandHint) => commandHint.includes("create:table"))).toBe(false);
+            }
+        );
+
+        test.each(tableGenerators)(
+            "%s imports the module's own declaration when the shared tree declares the table too",
+            async (_label, generatorClass, targetPath) => {
+                await shapeAsVoltisApp(["Billing"]);
+                expect(await runGenerator(TableCreateCommand, { name: "tags", module: "Billing" })).toBe(0);
+                expect(await runGenerator(TableCreateCommand, { name: "tags", shared: true })).toBe(0);
+
+                expect(await runGenerator(generatorClass, { name: "entry", module: "Billing", table: "tags" })).toBe(0);
+
+                expect(await readGeneratedFile(targetPath)).toMatch(
+                    /import (type )?\{ tags \} from '@modules\/Billing\/Infrastructure\/Persistence\/Schema\/TagsTable';/
+                );
+            }
+        );
+
+        describe("a --table value cased differently from an existing declaration's file", () => {
+            // create:table's naming keeps a value's casing after each word's
+            // first letter, so --table=POSTS names POSTSTable.ts, never
+            // PostsTable.ts. Regression: a disk that matches names
+            // case-insensitively, as macOS's does by default, finds PostsTable.ts
+            // for it by path, and the import written for POSTSTable.ts then
+            // fails on a case-sensitive disk, while the printed create:table
+            // step either clashes with PostsTable.ts or declares the same table
+            // a second time. The generators refuse the run instead.
+            const moduleDeclarationRefusal =
+                "A declaration already exists as 'modules/Billing/Infrastructure/Persistence/Schema/PostsTable.ts', " +
+                "but --table=POSTS names POSTSTable.ts, a different file on a case-sensitive disk. " +
+                "Pass --table=Posts to import the existing declaration.";
+
+            test.each(tableGenerators)(
+                "%s refuses a --table cased differently from the module's declaration before anything is written, naming the file and the casing to pass",
+                async (_label, generatorClass, targetPath) => {
+                    await shapeAsVoltisApp(["Billing"]);
+                    expect(await runGenerator(TableCreateCommand, { name: "posts", module: "Billing" })).toBe(0);
+                    const io = new FakeConsoleIo();
+
+                    const error = await runGeneratorExpectingError(
+                        generatorClass,
+                        { name: "entry", module: "Billing", table: "POSTS" },
+                        CommandFailedError,
+                        io
+                    );
+
+                    expect(error.exitCode).toBe(1);
+                    expect(error.message).toBe(moduleDeclarationRefusal);
+                    expect(io.startedTaskTitles).toEqual([]);
+                    expect(io.successLines).toEqual([]);
+                    expect(io.commandHints).toEqual([]);
+                    expect(existsSync(joinPath(tempBasePath, targetPath))).toBe(false);
+                }
+            );
+
+            test.each(tableGenerators)(
+                "%s accepts the casing the refusal names: --table=Posts imports PostsTable.ts, with no create:table step",
+                async (_label, generatorClass, targetPath) => {
+                    await shapeAsVoltisApp(["Billing"]);
+                    expect(await runGenerator(TableCreateCommand, { name: "posts", module: "Billing" })).toBe(0);
+                    const io = new FakeConsoleIo();
+
+                    expect(await runGenerator(generatorClass, { name: "entry", module: "Billing", table: "Posts" }, io)).toBe(0);
+
+                    expect(await readGeneratedFile(targetPath)).toMatch(
+                        /import (type )?\{ posts \} from '@modules\/Billing\/Infrastructure\/Persistence\/Schema\/PostsTable';/
+                    );
+                    expect(io.commandHints.some((commandHint) => commandHint.includes("create:table"))).toBe(false);
+                }
+            );
+
+            test.each(tableGenerators)(
+                "%s is not talked past the refusal by --force, which overwrites the generated file and has no say over a declaration it imports",
+                async (_label, generatorClass, targetPath) => {
+                    await shapeAsVoltisApp(["Billing"]);
+                    expect(await runGenerator(TableCreateCommand, { name: "posts", module: "Billing" })).toBe(0);
+                    const io = new FakeConsoleIo();
+
+                    const error = await runGeneratorExpectingError(
+                        generatorClass,
+                        { name: "entry", module: "Billing", table: "POSTS", force: true },
+                        CommandFailedError,
+                        io
+                    );
+
+                    expect(error.message).toBe(moduleDeclarationRefusal);
+                    expect(io.startedTaskTitles).toEqual([]);
+                    expect(existsSync(joinPath(tempBasePath, targetPath))).toBe(false);
+                }
+            );
+
+            test.each(tableGenerators)(
+                "%s refuses a --table cased differently from a declaration only the shared tree holds, naming the shared file — never a second declaration in the module",
+                async (_label, generatorClass, targetPath) => {
+                    await shapeAsVoltisApp(["Billing"]);
+                    expect(await runGenerator(TableCreateCommand, { name: "posts", shared: true })).toBe(0);
+                    const io = new FakeConsoleIo();
+
+                    const error = await runGeneratorExpectingError(
+                        generatorClass,
+                        { name: "entry", module: "Billing", table: "POSTS" },
+                        CommandFailedError,
+                        io
+                    );
+
+                    expect(error.message).toBe(
+                        "A declaration already exists as 'shared/Infrastructure/Persistence/Schema/PostsTable.ts', " +
+                        "but --table=POSTS names POSTSTable.ts, a different file on a case-sensitive disk. " +
+                        "Pass --table=Posts to import the existing declaration."
+                    );
+                    expect(io.startedTaskTitles).toEqual([]);
+                    expect(existsSync(joinPath(tempBasePath, targetPath))).toBe(false);
+                    expect(directoryExists("modules/Billing/Infrastructure/Persistence/Schema")).toBe(false);
+                }
+            );
+
+            test.each(tableGenerators)(
+                "%s looks in the module the prompt picked, after the pick: the picked module's file cased otherwise refuses the run",
+                async (_label, generatorClass, targetPath) => {
+                    await shapeAsVoltisApp(["Billing", "Crm"]);
+                    expect(await runGenerator(TableCreateCommand, { name: "posts", module: "Crm" })).toBe(0);
+                    const io = new FakeConsoleIo();
+                    io.interactive = true;
+                    io.suggestAnswer = "Crm";
+
+                    const error = await runGeneratorExpectingError(
+                        generatorClass,
+                        { name: "entry", table: "POSTS" },
+                        CommandFailedError,
+                        io
+                    );
+
+                    expect(error.message).toBe(
+                        "A declaration already exists as 'modules/Crm/Infrastructure/Persistence/Schema/PostsTable.ts', " +
+                        "but --table=POSTS names POSTSTable.ts, a different file on a case-sensitive disk. " +
+                        "Pass --table=Posts to import the existing declaration."
+                    );
+                    expect(io.suggestCalls).toHaveLength(1);
+                    expect(io.startedTaskTitles).toEqual([]);
+                    expect(existsSync(joinPath(tempBasePath, targetPath.replace("Billing", "Crm")))).toBe(false);
+                }
+            );
+
+            test.each(tableGenerators)(
+                "%s does not count another module's file cased otherwise: the prompt's pick of the module that holds none writes the file, and the next steps create the declaration it imports",
+                async (_label, generatorClass, targetPath) => {
+                    await shapeAsVoltisApp(["Billing", "Crm"]);
+                    expect(await runGenerator(TableCreateCommand, { name: "posts", module: "Crm" })).toBe(0);
+                    const io = new FakeConsoleIo();
+                    io.interactive = true;
+                    io.suggestAnswer = "Billing";
+
+                    expect(await runGenerator(generatorClass, { name: "entry", table: "POSTS" }, io)).toBe(0);
+
+                    expect(await readGeneratedFile(targetPath)).toMatch(
+                        /import (type )?\{ posts \} from '@modules\/Billing\/Infrastructure\/Persistence\/Schema\/POSTSTable';/
+                    );
+                    expect(io.commandHints[0]).toEndWith(", which does not exist yet: bun voltis create:table POSTS -m Billing");
+                }
+            );
+
+            for (const [label, generatorClass, targetPath] of tableGenerators)
+            {
+                caseSensitiveDiskTest(
+                    `${label} finds the declaration under exactly the --table name when another file differs from it only in case: neither refused nor given a create:table step`,
+                    async () => {
+                        await shapeAsVoltisApp(["Billing"]);
+                        expect(await runGenerator(TableCreateCommand, { name: "posts", module: "Billing" })).toBe(0);
+                        expect(await runGenerator(TableCreateCommand, { name: "POSTS", module: "Billing" })).toBe(0);
+                        const io = new FakeConsoleIo();
+
+                        expect(await runGenerator(generatorClass, { name: "entry", module: "Billing", table: "POSTS" }, io)).toBe(0);
+
+                        expect(await readGeneratedFile(targetPath)).toMatch(
+                            /import (type )?\{ posts \} from '@modules\/Billing\/Infrastructure\/Persistence\/Schema\/POSTSTable';/
+                        );
+                        expect(io.commandHints.some((commandHint) => commandHint.includes("create:table"))).toBe(false);
+                    }
+                );
+            }
+        });
+
+        test.each(tableGenerators)(
+            "for %s, another module's declaration is not the one the stub imports — the step names the target module's",
+            async (_label, generatorClass) => {
+                await shapeAsVoltisApp(["Billing", "Crm"]);
+                expect(await runGenerator(TableCreateCommand, { name: "tags", module: "Crm" })).toBe(0);
+                const io = new FakeConsoleIo();
+
+                await runGenerator(generatorClass, { name: "entry", module: "Billing", table: "tags" }, io);
+
+                expect(io.commandHints[0]).toEndWith(": bun voltis create:table Tags -m Billing");
+            }
+        );
+
+        test.each(printedCommandCases)(
+            "%s: running the printed create:table command for --table %j writes the very file the stub imports",
+            async (_label, generatorClass, targetPath, rawTableName) => {
+                // The command names the table as its declaration's file does,
+                // so it reproduces that file whatever spelling --table took —
+                // a space included, which a pasted command would split.
+                await shapeAsVoltisApp(["Billing"]);
+                const io = new FakeConsoleIo();
+
+                await runGenerator(generatorClass, { name: "entry", module: "Billing", table: rawTableName }, io);
+
+                const printedCommand = /: bun voltis create:table (\S+) -m Billing$/.exec(io.commandHints[0] ?? "");
+
+                expect(printedCommand).not.toBeNull();
+                expect(await runGenerator(TableCreateCommand, { name: printedCommand?.[1], module: "Billing" })).toBe(0);
+
+                const importedFile = /from '@modules\/Billing\/Infrastructure\/Persistence\/Schema\/(\w+)';/.exec(
+                    await readGeneratedFile(targetPath)
+                )?.[1];
+
+                expect(importedFile).toBeDefined();
+                // Read from the listing, never looked up by path: a disk that
+                // matches names case-insensitively would find a file whose
+                // name differs from the import in case.
+                expect(readdirSync(joinPath(tempBasePath, "modules/Billing/Infrastructure/Persistence/Schema"))).toContain(
+                    `${importedFile}.ts`
+                );
+            }
+        );
     });
 
     describe("target collisions", () => {
@@ -1370,10 +2720,16 @@ describe("create:* generator commands", () => {
         // import actually existing on `voltis/container`; for the table
         // stubs, `idPrimaryKey()` / `uuidPrimaryKey()` and `...timestamps()`
         // spreading into `table()`'s column map, every import actually
-        // existing on `voltis/database`. One real `tsc` run over a rendered
-        // stub per family pins all of it: break any of those contracts and
-        // this case shows the compiler's own diagnostics. Slow-gated for
-        // its real-compiler wall clock; CI's `:slow` suites always run it.
+        // existing on `voltis/database`; for the repository stubs, the
+        // import of a generated declaration through `@modules/*` or
+        // `@shared/*`, and each class satisfying the template's real shared
+        // `TableRepository` or `AggregateRepository` base over a root that
+        // extends its real `AggregateRoot`; for the resource stubs, a table's
+        // row or the placeholder alias satisfying `voltis/http`'s `Resource`,
+        // with both kinds of row going into `make()`. One real `tsc` run over a rendered stub
+        // per family pins all of it: break any of those contracts and this
+        // case shows the compiler's own diagnostics. Slow-gated for its
+        // real-compiler wall clock; CI's `:slow` suites always run it.
         slowTest("every stub family compiles clean under the userland compiler settings", async () => {
             await shapeAsVoltisApp(["Billing"]);
 
@@ -1385,9 +2741,70 @@ describe("create:* generator commands", () => {
             ] as const;
 
             const tableVariants = [
-                { values: { name: "users", module: "Billing" }, file: "UsersTable.ts" },
-                { values: { name: "audit-log", module: "Billing", uuid: true }, file: "AuditLogTable.ts" },
+                { values: { name: "users", module: "Billing" }, path: "modules/Billing/Infrastructure/Persistence/Schema/UsersTable.ts" },
+                {
+                    values: { name: "audit-log", module: "Billing", uuid: true },
+                    path: "modules/Billing/Infrastructure/Persistence/Schema/AuditLogTable.ts",
+                },
+                { values: { name: "audit-log", shared: true }, path: "shared/Infrastructure/Persistence/Schema/AuditLogTable.ts" },
             ] as const;
+
+            // Each imports a declaration generated above.
+            const repositoryVariants = [
+                { values: { name: "user", module: "Billing", table: "users" }, path: "modules/Billing/Infrastructure/Persistence/UserRepository.ts" },
+                {
+                    values: { name: "audit-entry", module: "Billing", table: "audit-log" },
+                    path: "modules/Billing/Infrastructure/Persistence/AuditEntryRepository.ts",
+                },
+                {
+                    values: { name: "audit-entry", shared: true, table: "audit-log" },
+                    path: "shared/Infrastructure/Persistence/AuditEntryRepository.ts",
+                },
+            ] as const;
+
+            const aggregateRepositoryVariants = [
+                {
+                    values: { name: "member", module: "Billing", table: "members", aggregate: true },
+                    path: "modules/Billing/Infrastructure/Persistence/MemberRepository.ts",
+                },
+            ] as const;
+
+            const resourceVariants = [
+                { values: { name: "member", module: "Billing", table: "members" }, path: "modules/Billing/Interface/Resources/MemberResource.ts" },
+                { values: { name: "invoice", module: "Billing" }, path: "modules/Billing/Interface/Resources/InvoiceResource.ts" },
+            ] as const;
+
+            const placeholderRepositoryPath = "modules/Billing/Infrastructure/Persistence/TagRepository.ts";
+            const placeholderAggregateRepositoryPath = "modules/Billing/Infrastructure/Persistence/AccountRepository.ts";
+
+            // The bases the repository stubs extend, as the template ships them.
+            const templateSharedPaths = [
+                "shared/Domain/AggregateRoot.ts",
+                "shared/Infrastructure/Persistence/AggregateRepository.ts",
+                "shared/Infrastructure/Persistence/TableRepository.ts",
+            ] as const;
+
+            // Files an app writes by hand: the roots the aggregate stubs
+            // import, and a table whose insert shape has a required column,
+            // so the stub's toRow() is checked against a shape a number
+            // cannot fill.
+            const handWrittenSourcesByPath: Record<string, string> = {
+                "modules/Billing/Infrastructure/Persistence/Schema/MembersTable.ts":
+                    "import { idPrimaryKey, table, varchar } from 'voltis/database';\n\n" +
+                    "export const members = table('members', {\n    id: idPrimaryKey(),\n    email: varchar(255),\n});\n",
+                "modules/Billing/Domain/Entities/Member.ts":
+                    "import { AggregateRoot } from '@shared/Domain/AggregateRoot';\n\nexport class Member extends AggregateRoot<number>\n{\n}\n",
+                "modules/Billing/Domain/Entities/Account.ts":
+                    "import { AggregateRoot } from '@shared/Domain/AggregateRoot';\n\nexport class Account extends AggregateRoot<number>\n{\n}\n",
+                // A repository's tracked row and the query builder's row both go
+                // into a --table resource, as its stub's comment says.
+                "modules/Billing/Interface/Resources/memberResourceUsage.ts":
+                    "import type { InferRow, MutableRow } from 'voltis/database';\n" +
+                    "import type { members } from '@modules/Billing/Infrastructure/Persistence/Schema/MembersTable';\n" +
+                    "import { MemberResource } from '@modules/Billing/Interface/Resources/MemberResource';\n\n" +
+                    "export const fromRepository = (row: MutableRow<typeof members>) => MemberResource.make(row);\n" +
+                    "export const fromBuilder = (row: InferRow<typeof members>) => MemberResource.make(row);\n",
+            };
 
             const stubFilesByRelativePath: Record<string, string> = {};
 
@@ -1403,13 +2820,66 @@ describe("create:* generator commands", () => {
             {
                 expect(await runGenerator(TableCreateCommand, tableVariant.values)).toBe(0);
 
-                const relativePath = `modules/Billing/Infrastructure/Persistence/Schema/${tableVariant.file}`;
-                stubFilesByRelativePath[relativePath] = await readGeneratedFile(relativePath);
+                stubFilesByRelativePath[tableVariant.path] = await readGeneratedFile(tableVariant.path);
             }
 
-            // Both families ride one compiler run: the map carries every
-            // rendered stub, so a regression in either surface fails here.
-            expect(Object.keys(stubFilesByRelativePath)).toHaveLength(facadeVariants.length + tableVariants.length);
+            for (const repositoryVariant of repositoryVariants)
+            {
+                expect(await runGenerator(RepositoryCreateCommand, repositoryVariant.values)).toBe(0);
+
+                stubFilesByRelativePath[repositoryVariant.path] = await readGeneratedFile(repositoryVariant.path);
+            }
+
+            for (const resourceVariant of resourceVariants)
+            {
+                expect(await runGenerator(ResourceCreateCommand, resourceVariant.values)).toBe(0);
+
+                stubFilesByRelativePath[resourceVariant.path] = await readGeneratedFile(resourceVariant.path);
+            }
+
+            for (const aggregateRepositoryVariant of aggregateRepositoryVariants)
+            {
+                expect(await runGenerator(RepositoryCreateCommand, aggregateRepositoryVariant.values)).toBe(0);
+
+                stubFilesByRelativePath[aggregateRepositoryVariant.path] = await readGeneratedFile(aggregateRepositoryVariant.path);
+            }
+
+            // The stubs without --table, their TODO done the shortest way —
+            // the import bound to the placeholder's own name — so the
+            // import is pinned as the only thing each lacks.
+            const placeholderTableImport =
+                "import { users as table } from '@modules/Billing/Infrastructure/Persistence/Schema/UsersTable';\n";
+
+            expect(await runGenerator(RepositoryCreateCommand, { name: "tag", module: "Billing" })).toBe(0);
+            expect(await runGenerator(RepositoryCreateCommand, { name: "account", module: "Billing", aggregate: true })).toBe(0);
+
+            for (const placeholderPath of [placeholderRepositoryPath, placeholderAggregateRepositoryPath])
+            {
+                stubFilesByRelativePath[placeholderPath] = placeholderTableImport + await readGeneratedFile(placeholderPath);
+            }
+
+            for (const templateSharedPath of templateSharedPaths)
+            {
+                stubFilesByRelativePath[templateSharedPath] = await readFile(
+                    new URL(`../../../../../../create-voltis/template/${templateSharedPath}`, import.meta.url),
+                    "utf-8"
+                );
+            }
+
+            Object.assign(stubFilesByRelativePath, handWrittenSourcesByPath);
+
+            // Every family rides one compiler run: the map carries every
+            // rendered stub, so a regression in any surface fails here.
+            expect(Object.keys(stubFilesByRelativePath)).toHaveLength(
+                facadeVariants.length +
+                tableVariants.length +
+                repositoryVariants.length +
+                aggregateRepositoryVariants.length +
+                resourceVariants.length +
+                [placeholderRepositoryPath, placeholderAggregateRepositoryPath].length +
+                templateSharedPaths.length +
+                Object.keys(handWrittenSourcesByPath).length
+            );
 
             const checkResult = await new GeneratedStubTypeChecker().check(stubFilesByRelativePath);
 

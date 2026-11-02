@@ -1,19 +1,17 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { AmbiguousColumnError } from "@voltis/modules/Database/Errors/AmbiguousColumnError";
-import { Application } from "@voltis/modules/System/Application";
 import { DB } from "@voltis/modules/Database/DB";
 import { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
 import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
+import { LiveApp } from "@voltis/modules/Testing/Internal/Database/LiveApp";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { db } from "@voltis/modules/Database/Helpers/db";
 import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
-import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
+import { backendCount, waitUntil } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 
@@ -31,26 +29,9 @@ import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/Databa
  */
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
-
-const composer = new FixtureComposer({
-    fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
-    temporaryDirectoryPrefix: "voltis-database-live-app-",
-});
-
-// Every application a test booted, so the afterEach can guarantee a
-// settled shutdown (pools drained, signal state clean) even when a
-// test fails midway.
-const applicationsAwaitingTeardown = new Set<Application>();
+const harness = new LiveDatabaseHarness({ fileTag: "wiring" });
 
 const APPLICATION_NAME_SQL = "select current_setting('application_name') as executed_on";
-
-function databaseConfigSource(databaseConfig: DatabaseConfigShape): string
-{
-    return "// Composed over `live-app` as `config/database.ts` (generated from the live harness coordinates).\n"
-        + "import type { DatabaseConfigShape } from \"@voltis/modules/Database/Config/DatabaseConfig\";\n\n"
-        + `export const databaseConfig: DatabaseConfigShape = ${JSON.stringify(databaseConfig, null, 4)};\n`;
-}
 
 function singleEntryConfig(options: {
     applicationName: string;
@@ -83,53 +64,6 @@ function splitEntryConfig(readApplicationName: string, writeApplicationName: str
     };
 }
 
-async function bootComposedApplication(databaseConfig: DatabaseConfigShape): Promise<Application>
-{
-    const composedRoot = await composer.compose("live-app", {
-        "config/database.ts": { inlineSource: databaseConfigSource(databaseConfig) },
-    });
-
-    const application = new Application({ basePath: composedRoot });
-    applicationsAwaitingTeardown.add(application);
-
-    // Phase 1 of the logger bootstrap is console-only; silence it so
-    // each boot's pre-config narrative stays out of the runner output.
-    // applyLoggerConfig() re-levels from the fixture's own config (the
-    // null transport) as soon as configuration loads.
-    getGlobalLogger().setLevel(LogLevel.SILENT);
-
-    await application.boot();
-
-    return application;
-}
-
-async function backendCountFor(applicationName: string): Promise<number>
-{
-    const result = await harness.adminExecute(
-        "select count(*) as session_count from pg_stat_activity where application_name = $1",
-        [applicationName]
-    );
-
-    return Number(result.rows[0]?.["session_count"]);
-}
-
-async function waitUntil(hasHappened: () => boolean | Promise<boolean>, description: string): Promise<void>
-{
-    const deadline = performance.now() + 3_000;
-
-    while (performance.now() < deadline)
-    {
-        if (await hasHappened())
-        {
-            return;
-        }
-
-        await Bun.sleep(10);
-    }
-
-    throw new Error(`Timed out waiting until ${description}.`);
-}
-
 beforeAll(async () => {
     if (liveDatabaseTestsEnabled() === false)
     {
@@ -144,39 +78,13 @@ afterAll(async () => {
 });
 
 describe("boot-wired database lifecycle against voltis_test", () => {
-    beforeEach(() => {
-        resetFrameworkGlobals();
-    });
-
-    // Hook registration order is teardown order: settle every booted
-    // application FIRST (its pools hold sockets and its recorder holds
-    // files inside the composed root), remove composed roots second,
-    // and sweep the process globals last.
-    afterEach(async () => {
-        const pendingTeardowns = [...applicationsAwaitingTeardown].map(
-            (application) => application.shutdown()
-        );
-
-        applicationsAwaitingTeardown.clear();
-
-        // Deliberately not swallowed: a teardown that rejects means a
-        // test left an application in a state it did not account for.
-        await Promise.all(pendingTeardowns);
-    });
-
-    afterEach(async () => {
-        await FixtureComposer.removeAll();
-    });
-
-    afterEach(() => {
-        resetFrameworkGlobals();
-    });
+    LiveApp.installTeardown();
 
     describe("the boot check against the live server", () => {
         liveTest("a boot under bootCheck 'warn' reaches voltis_test and records a checked report carrying the server's own version", async () => {
-            const application = await bootComposedApplication(
+            const application = await LiveApp.boot(await LiveApp.compose(
                 singleEntryConfig({ applicationName: "voltis-live-wiring-boot", bootCheck: "warn" })
-            );
+            ));
 
             const manager = await application.container.resolve(DatabaseManager);
             const report = manager.bootCheckReport();
@@ -197,7 +105,7 @@ describe("boot-wired database lifecycle against voltis_test", () => {
 
     describe("the boot-wired query surface", () => {
         liveTest("db() and DB round-trip real rows — DDL, insertReturning, selectOne, tagged sql and scalar over one live table", async () => {
-            await bootComposedApplication(singleEntryConfig({ applicationName: "voltis-live-wiring-verbs" }));
+            await LiveApp.boot(await LiveApp.compose(singleEntryConfig({ applicationName: "voltis-live-wiring-verbs" })));
 
             await DB.statement(
                 "create table voltis_live_wiring (id bigint generated always as identity primary key, note text not null)"
@@ -224,7 +132,7 @@ describe("boot-wired database lifecycle against voltis_test", () => {
         });
 
         liveTest("a CTE-wrapped write returns its rows — the outer append applies even when the CTE body has its own returning", async () => {
-            await bootComposedApplication(singleEntryConfig({ applicationName: "voltis-live-wiring-cte" }));
+            await LiveApp.boot(await LiveApp.compose(singleEntryConfig({ applicationName: "voltis-live-wiring-cte" })));
 
             await DB.statement("create table voltis_live_cte_source (id int primary key, note text not null)");
             await DB.statement("create table voltis_live_cte_target (id int primary key, note text not null)");
@@ -254,7 +162,7 @@ describe("boot-wired database lifecycle against voltis_test", () => {
             // append rule keyed on the token alone, this statement
             // reached the server as `… select * from ins\nreturning *`
             // and failed with 42601 instead of returning its rows.
-            await bootComposedApplication(singleEntryConfig({ applicationName: "voltis-live-wiring-cte-readback" }));
+            await LiveApp.boot(await LiveApp.compose(singleEntryConfig({ applicationName: "voltis-live-wiring-cte-readback" })));
 
             await DB.statement("create table voltis_live_cte_readback (id int primary key, note text not null)");
 
@@ -275,7 +183,7 @@ describe("boot-wired database lifecycle against voltis_test", () => {
         });
 
         liveTest("a duplicated FIRST column is refused live — and row reads surface the documented last-occurrence collapse", async () => {
-            await bootComposedApplication(singleEntryConfig({ applicationName: "voltis-live-wiring-ambiguous" }));
+            await LiveApp.boot(await LiveApp.compose(singleEntryConfig({ applicationName: "voltis-live-wiring-ambiguous" })));
 
             const scalarRejection = await DB.scalar("select 1 as id, 2 as id").then(
                 () => null,
@@ -302,9 +210,9 @@ describe("boot-wired database lifecycle against voltis_test", () => {
         });
 
         liveTest("the facade, the helper and container injection all surface the SAME manager and default connection", async () => {
-            const application = await bootComposedApplication(
+            const application = await LiveApp.boot(await LiveApp.compose(
                 singleEntryConfig({ applicationName: "voltis-live-wiring-identity" })
-            );
+            ));
 
             const resolvedManager = await application.container.resolve(DatabaseManager);
             const resolvedConnection = await application.container.resolve(DatabaseConnection);
@@ -318,9 +226,9 @@ describe("boot-wired database lifecycle against voltis_test", () => {
 
     describe("split read/write pools over one server", () => {
         liveTest("verbs route by side and pins override — the server names the pool that ran each query", async () => {
-            await bootComposedApplication(
+            await LiveApp.boot(await LiveApp.compose(
                 splitEntryConfig("voltis-live-routing-read", "voltis-live-routing-write")
-            );
+            ));
 
             // Frameless read verbs ride the read pool; pins override
             // the verb's nature in both directions.
@@ -345,9 +253,9 @@ describe("boot-wired database lifecycle against voltis_test", () => {
         });
 
         liveTest("sticky read-your-writes holds within one frame, resets for the next, and never applies framelessly", async () => {
-            await bootComposedApplication(
+            await LiveApp.boot(await LiveApp.compose(
                 splitEntryConfig("voltis-live-sticky-read", "voltis-live-sticky-write")
-            );
+            ));
 
             await DB.statement("create table voltis_live_sticky (note text not null)");
 
@@ -379,9 +287,9 @@ describe("boot-wired database lifecycle against voltis_test", () => {
     describe("observability through the booted logger", () => {
         liveTest("a slow live query logs exactly one redacted Database-channel warning", async () => {
             const sentinelValue = "LIVE-SENTINEL-SECRET-TOKEN";
-            await bootComposedApplication(
+            await LiveApp.boot(await LiveApp.compose(
                 singleEntryConfig({ applicationName: "voltis-live-slow-query", slowQueryMs: 1 })
-            );
+            ));
 
             // The fixture's logging config uses the null transport;
             // swapping the BOOTED logger's transports for a capturing
@@ -408,16 +316,16 @@ describe("boot-wired database lifecycle against voltis_test", () => {
 
     describe("shutdown", () => {
         liveTest("Application.shutdown() drains both sides' pools and the server sees every session go", async () => {
-            const application = await bootComposedApplication(
+            const application = await LiveApp.boot(await LiveApp.compose(
                 splitEntryConfig("voltis-live-drain-read", "voltis-live-drain-write")
-            );
+            ));
 
             // Warm one physical connection per side, then confirm the
             // server holds exactly those two sessions.
             expect(await db().scalar(APPLICATION_NAME_SQL)).toBe("voltis-live-drain-read");
             expect(await db().write.scalar(APPLICATION_NAME_SQL)).toBe("voltis-live-drain-write");
-            expect(await backendCountFor("voltis-live-drain-read")).toBe(1);
-            expect(await backendCountFor("voltis-live-drain-write")).toBe(1);
+            expect(await backendCount(harness, "voltis-live-drain-read")).toBe(1);
+            expect(await backendCount(harness, "voltis-live-drain-write")).toBe(1);
 
             const manager = await application.container.resolve(DatabaseManager);
             await application.shutdown();
@@ -429,8 +337,8 @@ describe("boot-wired database lifecycle against voltis_test", () => {
             });
 
             await waitUntil(
-                async () => await backendCountFor("voltis-live-drain-read") === 0
-                    && await backendCountFor("voltis-live-drain-write") === 0,
+                async () => await backendCount(harness, "voltis-live-drain-read") === 0
+                    && await backendCount(harness, "voltis-live-drain-write") === 0,
                 "the server drops both drained pools' sessions"
             );
         });

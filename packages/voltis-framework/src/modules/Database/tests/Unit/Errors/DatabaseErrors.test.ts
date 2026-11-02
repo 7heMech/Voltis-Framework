@@ -11,6 +11,24 @@ import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionL
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
 import { LockStrength } from "@voltis/modules/Database/Types/LockStrength";
+import { CommitInReadOnlyTransactionError } from "@voltis/modules/Database/Errors/CommitInReadOnlyTransactionError";
+import { CommitIntegrityError } from "@voltis/modules/Database/Errors/CommitIntegrityError";
+import { CommitSpansConnectionsError } from "@voltis/modules/Database/Errors/CommitSpansConnectionsError";
+import { CrossRequestEntityError } from "@voltis/modules/Database/Errors/CrossRequestEntityError";
+import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
+import { ImmutableColumnChangedError } from "@voltis/modules/Database/Errors/ImmutableColumnChangedError";
+import { ManualTransactionOpenError } from "@voltis/modules/Database/Errors/ManualTransactionOpenError";
+import { RelationIntegrityError } from "@voltis/modules/Database/Errors/RelationIntegrityError";
+import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/RequestOwnedObjectError";
+import { RowNotPersistedError } from "@voltis/modules/Database/Errors/RowNotPersistedError";
+import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
+import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
+import { UncopyableEntityError } from "@voltis/modules/Database/Errors/UncopyableEntityError";
+import { UnitOfWorkUnavailableError } from "@voltis/modules/Database/Errors/UnitOfWorkUnavailableError";
+import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
+import { UpsertRaceError } from "@voltis/modules/Database/Errors/UpsertRaceError";
+import { WriteOrderCycleError } from "@voltis/modules/Database/Errors/WriteOrderCycleError";
 import { DatabaseBootCheckFailedError } from "@voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
 import { DatabaseConfigMissingError } from "@voltis/modules/Database/Errors/DatabaseConfigMissingError";
@@ -38,6 +56,8 @@ import { TransactionAbortedError } from "@voltis/modules/Database/Errors/Transac
 import { TransactionOptionsInvalidError } from "@voltis/modules/Database/Errors/TransactionOptionsInvalidError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
+import { SavepointScopeConflict } from "@voltis/modules/Database/Types/SavepointScopeConflict";
+import { SavepointScopeConflictError } from "@voltis/modules/Database/Errors/SavepointScopeConflictError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
 import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
@@ -89,6 +109,26 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         construct: (options) => new ColumnDecryptionError("patients.journal", options),
     },
     {
+        className: "CommitIntegrityError",
+        errorClass: CommitIntegrityError,
+        expectedCode: "database-commit-integrity",
+        construct: (options) =>
+            new CommitIntegrityError("orders", "expected 2 rows back from the INSERT, received 1", true, options),
+    },
+    {
+        className: "CommitSpansConnectionsError",
+        errorClass: CommitSpansConnectionsError,
+        expectedCode: "database-commit-spans-connections",
+        construct: (options) =>
+            new CommitSpansConnectionsError({ reason: "staged-writes", connectionNames: ["primary", "analytics"] }, options),
+    },
+    {
+        className: "CommitInReadOnlyTransactionError",
+        errorClass: CommitInReadOnlyTransactionError,
+        expectedCode: "database-commit-in-read-only-transaction",
+        construct: (options) => new CommitInReadOnlyTransactionError("primary", ConnectionSide.Read, options),
+    },
+    {
         className: "ConnectionAcquireTimeoutError",
         errorClass: ConnectionAcquireTimeoutError,
         expectedCode: "database-acquire-timeout",
@@ -106,6 +146,12 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: ConnectionLostError,
         expectedCode: "database-connection-lost",
         construct: (options) => new ConnectionLostError(REDACTED_TARGET, "terminated", options),
+    },
+    {
+        className: "CrossRequestEntityError",
+        errorClass: CrossRequestEntityError,
+        expectedCode: "database-cross-request-entity",
+        construct: (options) => new CrossRequestEntityError("orders", "Order", options),
     },
     {
         className: "CursorDirectionError",
@@ -157,6 +203,25 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         construct: (options) => new EmptyResultError("select id from users", options),
     },
     {
+        className: "EntityNotFoundError",
+        errorClass: EntityNotFoundError,
+        expectedCode: "database-entity-not-found",
+        construct: (options) =>
+            new EntityNotFoundError("findOrFail()", "users", "select \"users\".\"id\" as \"c0\" from \"users\" where \"users\".\"id\" = $1 limit 1", options),
+    },
+    {
+        className: "ImmutableColumnChangedError",
+        errorClass: ImmutableColumnChangedError,
+        expectedCode: "database-immutable-column-changed",
+        construct: (options) => new ImmutableColumnChangedError("users", null, "id", "primary-key", false, options),
+    },
+    {
+        className: "ManualTransactionOpenError",
+        errorClass: ManualTransactionOpenError,
+        expectedCode: "database-manual-transaction-open",
+        construct: (options) => new ManualTransactionOpenError("primary", options),
+    },
+    {
         className: "PoolClosedError",
         errorClass: PoolClosedError,
         expectedCode: "database-pool-closed",
@@ -191,6 +256,31 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
             ),
     },
     {
+        className: "RelationIntegrityError",
+        errorClass: RelationIntegrityError,
+        expectedCode: "database-relation-integrity",
+        construct: (options) => new RelationIntegrityError("author", "posts", "users", options),
+    },
+    {
+        className: "RepositoryDefinitionError",
+        errorClass: RepositoryDefinitionError,
+        expectedCode: "database-repository-definition-invalid",
+        construct: (options) =>
+            new RepositoryDefinitionError("PostRepository", "the relation 'author' found no foreign key from 'posts' to 'users'", options),
+    },
+    {
+        className: "RequestOwnedObjectError",
+        errorClass: RequestOwnedObjectError,
+        expectedCode: "database-request-owned-object",
+        construct: (options) => new RequestOwnedObjectError("other-request", "orders", "Order", options),
+    },
+    {
+        className: "RowNotPersistedError",
+        errorClass: RowNotPersistedError,
+        expectedCode: "database-row-not-persisted",
+        construct: (options) => new RowNotPersistedError("users", options),
+    },
+    {
         className: "SerializationFailureError",
         errorClass: SerializationFailureError,
         expectedCode: "database-serialization-failure",
@@ -200,6 +290,18 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
                 { sqlState: "40001", sql: "update stock set quantity = quantity - $1 where sku = $2", parameterCount: 2 },
                 options
             ),
+    },
+    {
+        className: "StagedWritesPendingError",
+        errorClass: StagedWritesPendingError,
+        expectedCode: "database-staged-writes-pending",
+        construct: (options) => new StagedWritesPendingError(3, options),
+    },
+    {
+        className: "StaleEntityError",
+        errorClass: StaleEntityError,
+        expectedCode: "database-stale-entity",
+        construct: (options) => new StaleEntityError("update-affected-no-row", "orders", "Order", true, options),
     },
     {
         className: "UniqueViolationError",
@@ -232,7 +334,7 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         className: "TransactionSettledError",
         errorClass: TransactionSettledError,
         expectedCode: "database-transaction-settled",
-        construct: (options) => new TransactionSettledError("primary", "committed", options),
+        construct: (options) => new TransactionSettledError("primary", "committed", "handle use", options),
     },
     {
         className: "TransactionOptionsInvalidError",
@@ -249,6 +351,18 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: AfterCommitHookError,
         expectedCode: "database-after-commit-hook-failed",
         construct: (options) => new AfterCommitHookError("primary", 1, options),
+    },
+    {
+        className: "UncopyableEntityError",
+        errorClass: UncopyableEntityError,
+        expectedCode: "database-uncopyable-entity",
+        construct: (options) => new UncopyableEntityError("Order", options),
+    },
+    {
+        className: "UnitOfWorkUnavailableError",
+        errorClass: UnitOfWorkUnavailableError,
+        expectedCode: "database-unit-of-work-unavailable",
+        construct: (options) => new UnitOfWorkUnavailableError("no-scope", "stage()", options),
     },
     {
         className: "UnknownConnectionError",
@@ -298,6 +412,17 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         construct: (options) => new RecordNotFoundError("select id from users where id = $1", options),
     },
     {
+        className: "SavepointScopeConflictError",
+        errorClass: SavepointScopeConflictError,
+        expectedCode: "database-savepoint-scope-conflict",
+        construct: (options) =>
+            new SavepointScopeConflictError(
+                "primary",
+                { conflict: SavepointScopeConflict.OutsideOpenScope, work: "statement", openScope: "voltis_savepoint_1" },
+                options
+            ),
+    },
+    {
         className: "SchemaDefinitionError",
         errorClass: SchemaDefinitionError,
         expectedCode: "database-schema-definition-invalid",
@@ -343,6 +468,24 @@ const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
         errorClass: UnrestrictedWriteError,
         expectedCode: "database-unrestricted-write-refused",
         construct: (options) => new UnrestrictedWriteError("delete", "users", options),
+    },
+    {
+        className: "UntrackedRowError",
+        errorClass: UntrackedRowError,
+        expectedCode: "database-untracked-row",
+        construct: (options) => new UntrackedRowError("carries-generated-key", "users", null, options),
+    },
+    {
+        className: "UpsertRaceError",
+        errorClass: UpsertRaceError,
+        expectedCode: "database-upsert-race",
+        construct: (options) => new UpsertRaceError("firstOrCreate()", "tags", options),
+    },
+    {
+        className: "WriteOrderCycleError",
+        errorClass: WriteOrderCycleError,
+        expectedCode: "database-write-order-cycle",
+        construct: (options) => new WriteOrderCycleError(["authors", "books"], options),
     },
 ];
 
@@ -532,7 +675,7 @@ describe("Database module errors", () => {
             );
 
             expect(error.message).toContain("on an unsupported server: the server is PostgreSQL 17.13");
-            expect(error.message).toContain("aborts under every 'database.bootCheck' mode");
+            expect(error.message).toContain("aborts under every 'database.bootCheck' mode that runs the check, \"warn\" and \"require\" alike");
             expect(error.message).toContain("upgrade the server");
 
             // The unreachable arm's remedy must NOT appear here: relaxing
@@ -590,11 +733,12 @@ describe("Database module errors", () => {
     });
 
     describe("DatabaseNotConfiguredError — using the database from the declared no-database state", () => {
-        test("the message names the null default and the fix", () => {
+        test("the message names the null default, the fix, and the ORM's uses of the default connection beside db() and DB", () => {
             const error = new DatabaseNotConfiguredError();
 
             expect(error.message).toContain("'database.default' is null");
             expect(error.message).toContain("database.connections");
+            expect(error.message).toContain("db(), DB, an injected DatabaseConnection, or a repository, commit() or transactional()");
         });
     });
 
@@ -621,6 +765,20 @@ describe("Database module errors", () => {
             expect(error.message).toContain("its name 'id' recurs in the projection");
             expect(error.message).toContain("the first column's cell is unrecoverable");
             expect(error.message).toContain("Alias the columns distinctly");
+        });
+    });
+
+    describe("CommitInReadOnlyTransactionError — a commit with writes inside a read-only transaction", () => {
+        test.each([ConnectionSide.Read, ConnectionSide.Write])("names the connection and the %s side the transaction runs on, says the server refuses its writes to the application's tables, and gives both ways out, the second never through db().read", (side) => {
+            const error = new CommitInReadOnlyTransactionError("analytics", side);
+
+            expect([error.connectionName, error.side]).toEqual(["analytics", side]);
+            expect(error.message).toBe(
+                `commit() ran inside a read-only transaction on the ${side} side of connection 'analytics', where the ` +
+                "server refuses writes to the application's tables, so the commit sent nothing. Stage and commit the " +
+                "writes outside the read-only transaction, or in a read-write transaction (not one opened through " +
+                "db().read)."
+            );
         });
     });
 
@@ -813,18 +971,68 @@ describe("Database module errors", () => {
 
     describe("TransactionSettledError — a spent handle names how it settled", () => {
         test("a committed handle reads 'it committed'", () => {
-            const error = new TransactionSettledError("primary", "committed");
+            const error = new TransactionSettledError("primary", "committed", "handle use");
 
             expect(error.settledOutcome).toBe("committed");
+            expect(error.work).toBe("handle use");
             expect(error.message).toContain("has already settled — it committed.");
             expect(error.message).toContain("single-use");
         });
 
         test("a rolled-back handle reads 'it rolled back'", () => {
-            const error = new TransactionSettledError("primary", "rolled back");
+            const error = new TransactionSettledError("primary", "rolled back", "handle use");
 
             expect(error.settledOutcome).toBe("rolled back");
             expect(error.message).toContain("has already settled — it rolled back.");
+        });
+    });
+
+    describe("TransactionSettledError — a change to the unit of work from work the transaction left running names that change", () => {
+        test("the message names the change, the connection and how the transaction settled, and says why it is refused and what to do", () => {
+            const error = new TransactionSettledError("primary", "committed", "unit-of-work change");
+
+            expect([error.work, error.settledOutcome, error.connectionName, error.code]).toEqual([
+                "unit-of-work change",
+                "committed",
+                "primary",
+                "database-transaction-settled",
+            ]);
+            expect(error.message).toBe(
+                "An object was staged, removed, restored or unstaged, the staged writes committed or discarded, or an " +
+                "after-commit callback queued, by work the transaction on connection 'primary' started and did not " +
+                "await, after that transaction had settled — it committed. Work a transaction starts and does not " +
+                "await cannot change the unit of work once the transaction has settled: a commit, from that work or a " +
+                "later one, would write what is staged, and run what is queued, outside the transaction. Await " +
+                "everything the transaction's work starts before the work returns."
+            );
+        });
+
+        test("after a rollback it reads 'it rolled back', and never speaks of a handle", () => {
+            const error = new TransactionSettledError("archive", "rolled back", "unit-of-work change");
+
+            expect(error.message).toContain("the transaction on connection 'archive' started and did not await");
+            expect(error.message).toContain("after that transaction had settled — it rolled back.");
+            expect(error.message).not.toContain("handle");
+        });
+    });
+
+    describe("TransactionSettledError — rows read inside a transaction that settled before they came back name that read", () => {
+        test("the message names the connection and how the transaction settled, says why the rows are not tracked, and speaks of no handle", () => {
+            const error = new TransactionSettledError("primary", "rolled back", "tracked read");
+
+            expect([error.work, error.settledOutcome, error.connectionName, error.code]).toEqual([
+                "tracked read",
+                "rolled back",
+                "primary",
+                "database-transaction-settled",
+            ]);
+            expect(error.message).toBe(
+                "The rows of a repository read or an upsert came back, after the transaction on connection 'primary' " +
+                "had settled — it rolled back — from a read it started and did not await. The read ran inside the " +
+                "transaction, so the rows show what the transaction had changed, which a rollback undoes; they are " +
+                "not tracked. Await everything the transaction's work starts before the work returns."
+            );
+            expect(error.message).not.toContain("handle");
         });
     });
 
@@ -850,9 +1058,25 @@ describe("Database module errors", () => {
 
             expect(error.connectionName).toBe("primary");
             expect(error.hookPosition).toBe(2);
-            expect(error.message).toContain("the transaction had already COMMITTED");
+            expect(error.message).toContain("The transaction had already COMMITTED");
             expect(error.message).toContain("(position 2)");
-            expect(error.message).toContain('"log" mode reports hook failures');
+            expect(error.message).toContain('"log" mode logs a failed hook at error level and still runs the rest');
+        });
+
+        test("names what did not run as the hooks registered after the failing one, never the hooks after the commit", () => {
+            const error = new AfterCommitHookError("primary", 2);
+
+            expect(error.message).toContain("The hooks registered after this one were not run.");
+            expect(error.message).not.toContain("after it were not run");
+        });
+
+        test("after a commit() with nothing to write, says the callback ran and that only those queued after it were skipped", () => {
+            const error = new AfterCommitHookError(null, 1);
+
+            expect(error.connectionName).toBe(null);
+            expect(error.message).toContain("It ran after a commit() that had nothing to write, so no data was at stake.");
+            expect(error.message).toContain("The callbacks queued after this one were not run.");
+            expect(error.message).toContain('"log" mode logs a failed callback at error level and still runs the rest');
         });
     });
     describe("CursorDirectionError — a cursor handed to the wrong side of the walk", () => {
@@ -871,6 +1095,76 @@ describe("Database module errors", () => {
             expect(error.givenAs).toBe("after");
             expect(error.mintedAs).toBe("before");
             expect(error.message).toBe("The query cannot be built: the cursor given to after was minted as a previousCursor — pass it as before");
+        });
+    });
+    describe("UntrackedRowError — value-of-another-object names the table asked for and what the value belongs to", () => {
+        test("says the value is part of the object it was read off, and how to store its values as a row instead", () => {
+            const error = new UntrackedRowError("value-of-another-object", "essays", null);
+
+            expect([error.reason, error.tableName, error.entityName, error.otherTableName]).toEqual(["value-of-another-object", "essays", null, null]);
+            expect(error.message).toBe(
+                "The unit of work cannot take a value read off an object it handed out — a jsonb document or a list " +
+                "cell of a row, a collection an entity holds — through a repository of table 'essays': the value " +
+                "belongs to the object it was read off and is written with it, never as a row or an entity of its " +
+                "own. To store its values as a new row, pass them to make(); to change the value, change the object " +
+                "it was read off, and stage that."
+            );
+        });
+    });
+
+    describe("UntrackedRowError — other-table names the table asked for and the object's own", () => {
+        test("carries the object's table as a field, and the message names the object by it and the repository by the table asked for", () => {
+            const error = new UntrackedRowError("other-table", "posts", null, { otherTableName: "users" });
+
+            expect([error.reason, error.tableName, error.otherTableName, error.entityName]).toEqual(["other-table", "posts", "users", null]);
+            expect(error.message).toBe(
+                "The unit of work cannot take a row of table 'users' through a repository of table 'posts': an object is " +
+                "written, handed back by persisted(), or given relations by load(), only through a repository of the " +
+                "table it belongs to — the one this request loaded it from, or staged or made it for."
+            );
+        });
+
+        test("names an entity by its class and its own table", () => {
+            const error = new UntrackedRowError("other-table", "customers", "Order", { otherTableName: "orders" });
+
+            expect(error.message).toContain("cannot take an entity of class 'Order' (table 'orders') through a repository of table 'customers'");
+        });
+
+        test("when the object's table and the table asked for share a name, the message says the repository is of another declaration of it", () => {
+            const error = new UntrackedRowError("other-table", "essays", null, { otherTableName: "essays" });
+
+            expect(error.message).toContain("cannot take a row of table 'essays' through a repository of another declaration of table 'essays': ");
+        });
+
+        test("constructed without the object's table, it names the object without one and still names the table asked for", () => {
+            const error = new UntrackedRowError("other-table", "posts", null);
+
+            expect(error.otherTableName).toBeNull();
+            expect(error.message).toContain("The unit of work cannot take an object through a repository of table 'posts'");
+        });
+
+        test.each([
+            "not-request-owned",
+            "value-of-another-object",
+            "carries-generated-key",
+            "tracked-elsewhere",
+            "part-owned-elsewhere",
+            "primary-key-collision",
+            "not-tracked",
+            "deleted-by-commit",
+            "row-written-twice",
+        ] as const)("a %s refusal concerns the table asked for alone, so it keeps no other table given to it, and names none", (reason) => {
+            const error = new UntrackedRowError(reason, "posts", null, { otherTableName: "users" });
+
+            expect(error.otherTableName).toBeNull();
+            expect(error.message).toContain("posts");
+            expect(error.message).not.toContain("users");
+        });
+
+        test("keeps a cause given beside the object's table", () => {
+            const cause = new Error("the originating failure");
+
+            expect(new UntrackedRowError("other-table", "posts", null, { cause: cause, otherTableName: "users" }).cause).toBe(cause);
         });
     });
 });

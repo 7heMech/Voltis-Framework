@@ -14,7 +14,7 @@ This page covers `response.etag(...)`, the `response.isNotModified(...)` / `resp
 - `response.cacheControl(directives)` — set `Cache-Control` from a [`CacheControl`](#cache-control--responsecachecontrol) builder; `response.noStore()` is the shortcut for the common "never store this" case.
 - `response.isNotModified(request)` — a pure predicate: does the client's cached copy match this response's validators (so a `304` is allowed)? Pass `{ convertToNotModified: true }` to also rewrite the response into a `304` in the same call.
 - `response.notModified()` — rewrite the response into a `304 Not Modified` (clears the body, strips representation headers, keeps validators).
-- These are **manual primitives**. The framework does not yet auto-generate ETags or auto-handle conditional requests in a middleware — that is [deferred](#whats-not-in-the-framework-yet).
+- These are **manual primitives**. The framework does not yet auto-generate ETags or auto-handle conditional requests in a middleware — that is [not yet implemented](#whats-not-in-the-framework-yet).
 
 ---
 
@@ -23,9 +23,13 @@ This page covers `response.etag(...)`, the `response.isNotModified(...)` / `resp
 An entity-tag (`ETag`) is an opaque **validator** for a specific version of a representation (RFC 9110 §8.8.3). It is *not* required to be a hash — it can be anything that changes when the resource changes: a content hash, a database row version, an `updatedAt` timestamp, a revision id. You choose the value; Voltis validates it, wraps it in quotes, and compares it.
 
 ```typescript
-// Illustrative — assumes an Article entity with a versionHash field.
-context.response.json(article).etag(article.versionHash);
+// Illustrative — in PostController, with a post loaded through the Blog module's PostRepository
+context.response
+    .json({ data: { id: post.id, title: post.title, body: post.body } })
+    .etag(this.posts.versionOf(post));   // ETag: "4"
 ```
+
+On a table with the `versionColumn` option, `versionOf()` hands out the row's version as a string. A commit's save of the row moves it on, and so does a query-builder UPDATE, unless it says `withoutVersioning()` or sets the version column itself; raw SQL runs as written and leaves the version where it was ([Optimistic locking — Versions over HTTP](../../database/orm/optimistic-locking.md#versions-over-http--etag-and-if-match)). A validator must change whenever the representation does, so the version suits a response built from the row's own columns, as long as every write that changes them moves it on.
 
 Pass the **bare** opaque value — the surrounding quotes are part of the wire format and are added for you, so `etag("v1")` emits `ETag: "v1"`. A strong validator is the default; pass `{ weak: true }` for a weak validator (`W/"v1"`), appropriate when two representations are semantically equivalent but not byte-for-byte identical:
 
@@ -36,7 +40,7 @@ context.response.json(feed).etag(feedHash, { weak: true });
 
 A value containing characters that would break the `"..."` wire syntax (a double quote, a control character, DEL) throws [`InvalidEntityTagError`](#errors) at the call site rather than emitting a corrupt header.
 
-> Voltis does not hash the response body to produce an ETag for you — you supply the validator. Automatic body-hash ETags are [deferred](#whats-not-in-the-framework-yet); supplying a cheap validator you already have (a version column, `updatedAt`) is both faster and the common case.
+> Voltis does not hash the response body to produce an ETag for you — you supply the validator. Automatic body-hash ETags are [not yet implemented](#whats-not-in-the-framework-yet); supplying a cheap validator you already have (a version column, `updatedAt`) is both faster and the common case.
 
 ### Streamed responses
 
@@ -53,14 +57,18 @@ A client that already holds a cached copy revalidates by sending `If-None-Match`
 Set your validators, then ask `isNotModified()`:
 
 ```typescript
-// Illustrative — assumes an Article entity with a versionHash field.
-import { type Context, type HttpResponse } from "voltis/http";
+// Illustrative — PostController's show action, over the Blog module's PostRepository
+import { type Context, type HttpResponse } from 'voltis/http';
+import { v } from 'voltis/validation';
 
 public async show(context: Context): Promise<HttpResponse>
 {
-    const article = await this.articles.find(context.request.params.id);
+    const id = await context.request.paramAs('id', v.number().integer().positive());
+    const post = await this.posts.findOrFail(id);
 
-    context.response.json(article).etag(article.versionHash);
+    context.response
+        .json({ data: { id: post.id, title: post.title, body: post.body } })
+        .etag(this.posts.versionOf(post));
 
     if (context.response.isNotModified(context.request))
     {
@@ -74,8 +82,10 @@ public async show(context: Context): Promise<HttpResponse>
 `isNotModified(request)` is a **pure predicate by default** — it answers the question and changes nothing, so you apply the `304` yourself with `notModified()`. If you prefer a single call that both checks and applies, pass `{ convertToNotModified: true }`:
 
 ```typescript
-// Illustrative — same Article assumption.
-context.response.json(article).etag(article.versionHash);
+// Illustrative — the same post, inside the same action.
+context.response
+    .json({ data: { id: post.id, title: post.title, body: post.body } })
+    .etag(this.posts.versionOf(post));
 
 // Rewrites the response into a 304 in place when the client's copy is fresh;
 // leaves the full 200 response untouched otherwise.
@@ -113,6 +123,7 @@ return context.response;
 `Cache-Control` (RFC 9111) is the modern way to state caching policy. Build a directive set with the immutable `CacheControl` builder and pass it to `response.cacheControl(...)`:
 
 ```typescript
+// Illustrative — a controller action; assetManifest is your own
 import { CacheControl, type Context, type HttpResponse } from "voltis/http";
 
 public async asset(context: Context): Promise<HttpResponse>
@@ -182,9 +193,9 @@ These are programmer errors — they signal a bad value passed at the call site 
 
 ## What's not in the framework yet
 
-- **Automatic ETag generation** — a kernel-level middleware that hashes the response body, injects the `ETag`, and short-circuits matching `If-None-Match` requests to a `304` automatically. Deferred; the manual `etag()` / `isNotModified()` / `notModified()` primitives on this page are the building blocks it will use. It can only ever apply to buffered bodies — a streamed body does not exist when headers commit (see [Streamed responses](#streamed-responses)).
-- **Write preconditions (`If-Match` / `If-Unmodified-Since` → `412 Precondition Failed`)** — optimistic concurrency control for unsafe writes ("only apply my update if the resource still matches the version I last saw"). Deferred. The same `EntityTag` machinery (including strong comparison) is already in place for it.
-- **An application cache store** — a general-purpose key-value `Cache` with drivers (in-memory, file, Redis) and TTLs. A separate module, unrelated to the HTTP cache-response headers on this page. Deferred.
+- **Automatic ETag generation** — a kernel-level middleware that hashes the response body, injects the `ETag`, and short-circuits matching `If-None-Match` requests to a `304` automatically. *Not yet implemented*; the manual `etag()` / `isNotModified()` / `notModified()` primitives on this page are the building blocks it will use. It can only ever apply to buffered bodies — a streamed body does not exist when headers commit (see [Streamed responses](#streamed-responses)).
+- **Write preconditions (`If-Match` / `If-Unmodified-Since` → `412 Precondition Failed`)** — the framework evaluating an unsafe write's precondition headers itself ("only apply my update if the resource still matches the version I last saw"). *Not yet implemented*. The same `EntityTag` machinery (including strong comparison) is already in place for it. Optimistic locking itself ships in the database layer: a table's `versionColumn` option makes a commit's save require the version it loaded, and `versionOf()` / `expectVersion()` carry a version across requests through an `ETag` and an `If-Match` you compare by hand, a stale one answered with `409 Conflict` rather than `412` — see [Optimistic locking — Versions over HTTP](../../database/orm/optimistic-locking.md#versions-over-http--etag-and-if-match).
+- **An application cache store** — a general-purpose key-value `Cache` with drivers (in-memory, file, Redis) and TTLs. A separate module, unrelated to the HTTP cache-response headers on this page. *Not yet implemented*.
 
 ---
 
@@ -196,3 +207,4 @@ These are programmer errors — they signal a bad value passed at the call site 
 - [HTTP-date headers](../../datetime/http-dates.md) — the RFC 7231 parser/emitter on `Instant` that backs `Last-Modified` and `If-Modified-Since`, with the strict-validation rationale.
 - [CORS](./cors.md) — sets `Vary`, which `notModified()` deliberately preserves on a `304`.
 - [Production builds](../../deployment/production-builds.md) — the minification rules; `CacheControl` and `EntityTag` are minification-safe value types.
+- [Optimistic locking](../../database/orm/optimistic-locking.md) — a row's version as the validator for unsafe writes: `versionOf()` into an `ETag`, `expectVersion()` against the `If-Match` that comes back.

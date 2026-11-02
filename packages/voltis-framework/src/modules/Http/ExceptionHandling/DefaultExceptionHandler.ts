@@ -1,3 +1,5 @@
+import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
+import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
 import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
 import type { Context } from "@voltis/modules/Http/Context";
 import { ErrorPageRenderer } from "@voltis/modules/Http/ExceptionHandling/ErrorPageRenderer";
@@ -38,6 +40,17 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
         // broken clock can't fill production logs by hitting any
         // endpoint that reads a date header.
         if (error instanceof InvalidHttpDateError)
+        {
+            return;
+        }
+
+        // `RecordNotFoundError` (and `EntityNotFoundError`, its subclass)
+        // and `StaleEntityError` live in the database module (channel-
+        // agnostic). At the HTTP boundary they are the 404 and the 409
+        // `render()` answers with — a lookup that found nothing, a save
+        // that met a row someone else changed — so their logging is
+        // suppressed like every other 4xx.
+        if (error instanceof RecordNotFoundError || error instanceof StaleEntityError)
         {
             return;
         }
@@ -120,6 +133,29 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             // for peer input — the input is malformed, not the
             // server.
             this.renderNegotiated(context, HttpStatus.BAD_REQUEST, error.code, this.prefixStatus(HttpStatus.BAD_REQUEST, error.message));
+            return;
+        }
+
+        if (error instanceof RecordNotFoundError)
+        {
+            // A lookup that found nothing — a repository's `findOrFail()`,
+            // or a builder's `firstOrFail()` — is the resource the request
+            // named not existing. The error lives in the database module,
+            // and the HTTP layer owns its translation to 404 Not Found, as
+            // for the date header above. The body is the generic one an
+            // unmatched route gets: the error's message carries the
+            // statement text, which never reaches a client.
+            this.renderNotFound(context);
+            return;
+        }
+
+        if (error instanceof StaleEntityError)
+        {
+            // A save that met a row someone else changed or deleted since
+            // this request loaded it, or a version the caller saw that no
+            // longer stands: 409 Conflict, with a generic body, since the
+            // message names the table.
+            this.renderNegotiated(context, HttpStatus.CONFLICT, "conflict", "409 Conflict");
             return;
         }
 

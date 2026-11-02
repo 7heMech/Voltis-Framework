@@ -26,5 +26,8 @@ export abstract class JobKernelDefinition extends KernelDefinition
     public override register(_application: Application): void
     {
         // TODO: wire job-channel concerns once the Job runtime module exists.
+        // Each job runs in a scope of its own from `container.runInScope()`,
+        // which ends it with the job's outcome; the runtime adds queues,
+        // retries and failure records around it.
     }
 }

@@ -147,7 +147,7 @@ describe("DatabaseRequestState", () => {
             const leakedTransaction = stubOpenTransaction({ connectionName: "primary" });
 
             requestState.registerOpenManualTransaction(leakedTransaction, store);
-            store.dispose();
+            store.dispose({ outcome: "completed" });
             await log().flush();
 
             expect(leakedTransaction.rollbackCallCount).toBe(1);
@@ -168,7 +168,7 @@ describe("DatabaseRequestState", () => {
             const settledTransaction = stubOpenTransaction({ isSettled: true });
 
             requestState.registerOpenManualTransaction(settledTransaction, store);
-            store.dispose();
+            store.dispose({ outcome: "completed" });
             await log().flush();
 
             expect(settledTransaction.rollbackCallCount).toBe(0);
@@ -183,7 +183,7 @@ describe("DatabaseRequestState", () => {
 
             requestState.registerOpenManualTransaction(settledTransaction, store);
             requestState.clearSettledManualTransaction(settledTransaction);
-            store.dispose();
+            store.dispose({ outcome: "completed" });
             await log().flush();
 
             expect(settledTransaction.rollbackCallCount).toBe(0);
@@ -199,7 +199,7 @@ describe("DatabaseRequestState", () => {
 
             requestState.registerOpenManualTransaction(firstLeak, store);
             requestState.registerOpenManualTransaction(secondLeak, store);
-            store.dispose();
+            store.dispose({ outcome: "completed" });
             await log().flush();
 
             expect(firstLeak.rollbackCallCount).toBe(1);
@@ -233,7 +233,7 @@ describe("DatabaseRequestState", () => {
             requestState.registerOpenManualTransaction(brokenLeak, store);
             requestState.registerOpenManualTransaction(healthyLeak, store);
 
-            expect(() => store.dispose()).not.toThrow();
+            expect(() => store.dispose({ outcome: "completed" })).not.toThrow();
             await log().flush();
 
             // The healthy handle behind the broken one was still swept…
@@ -248,7 +248,7 @@ describe("DatabaseRequestState", () => {
 
             // …and the registry emptied regardless: a second disposal
             // sweep has nothing left to trip over.
-            expect(() => store.dispose()).not.toThrow();
+            expect(() => store.dispose({ outcome: "completed" })).not.toThrow();
         });
 
         test("a rollback that itself fails is caught and logged — never an unhandled rejection masking the sweep", async () => {
@@ -262,7 +262,7 @@ describe("DatabaseRequestState", () => {
 
             requestState.registerOpenManualTransaction(stubbornLeak, store);
 
-            expect(() => store.dispose()).not.toThrow();
+            expect(() => store.dispose({ outcome: "completed" })).not.toThrow();
 
             // The rollback is fire-and-forget; its catch needs a turn of
             // the loop before the failure warning exists to read.
@@ -272,6 +272,31 @@ describe("DatabaseRequestState", () => {
             const sweepWarnings = databaseWarnings(capturedLogs);
             expect(sweepWarnings.some((message) => message.includes("still open when its request settled"))).toBe(true);
             expect(sweepWarnings.some((message) => message.includes("failed"))).toBe(true);
+        });
+    });
+
+    describe("hasOpenManualTransactionOn — the handle the unit of work refuses to commit beside", () => {
+        test("an open handle on the connection counts, and one on another connection does not", () => {
+            const requestState = new DatabaseRequestState();
+
+            requestState.registerOpenManualTransaction(stubOpenTransaction({ connectionName: "primary" }), new RequestScopedInstanceStore());
+
+            expect(requestState.hasOpenManualTransactionOn("primary")).toBe(true);
+            expect(requestState.hasOpenManualTransactionOn("analytics")).toBe(false);
+        });
+
+        test("a handle whose commit() or rollback() is still running no longer counts, though its registration is not yet cleared", () => {
+            const requestState = new DatabaseRequestState();
+            const settlingTransaction = stubOpenTransaction({ connectionName: "primary" });
+
+            requestState.registerOpenManualTransaction(settlingTransaction, new RequestScopedInstanceStore());
+
+            // A handle reads as settled from the moment commit() or
+            // rollback() is called; its registration is cleared only when
+            // that call finishes, after the COMMIT or ROLLBACK round trip.
+            settlingTransaction.isSettled = true;
+
+            expect(requestState.hasOpenManualTransactionOn("primary")).toBe(false);
         });
     });
 
@@ -336,7 +361,7 @@ describe("DatabaseRequestState", () => {
             const leakedStream = stubOpenStream({ connectionName: "primary" });
 
             requestState.registerOpenStream(leakedStream, store);
-            store.dispose();
+            store.dispose({ outcome: "completed" });
             await log().flush();
 
             expect(leakedStream.closeCallCount).toBe(1);
@@ -360,7 +385,7 @@ describe("DatabaseRequestState", () => {
             const finishedStream = stubOpenStream({ isOpen: false });
 
             requestState.registerOpenStream(finishedStream, store);
-            store.dispose();
+            store.dispose({ outcome: "completed" });
             await log().flush();
 
             expect(finishedStream.closeCallCount).toBe(0);
@@ -375,7 +400,7 @@ describe("DatabaseRequestState", () => {
 
             requestState.registerOpenStream(stream, store);
             requestState.clearClosedStream(stream);
-            store.dispose();
+            store.dispose({ outcome: "completed" });
             await log().flush();
 
             expect(stream.closeCallCount).toBe(0);
@@ -394,7 +419,7 @@ describe("DatabaseRequestState", () => {
 
             requestState.registerOpenStream(failingStream, store);
             requestState.registerOpenStream(laterStream, store);
-            store.dispose();
+            store.dispose({ outcome: "completed" });
             await log().flush();
 
             expect(laterStream.closeCallCount).toBe(1);
@@ -412,8 +437,8 @@ describe("DatabaseRequestState", () => {
 
             requestState.registerOpenStream(leakedStream, store);
             requestState.registerOpenManualTransaction(leakedTransaction, store);
-            store.dispose();
-            store.dispose();
+            store.dispose({ outcome: "completed" });
+            store.dispose({ outcome: "completed" });
             await log().flush();
 
             expect(leakedStream.closeCallCount).toBe(1);

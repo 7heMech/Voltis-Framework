@@ -17,6 +17,9 @@ import { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/In
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
 import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
+import { EntityNotFoundError } from "@voltis/modules/Database/Errors/EntityNotFoundError";
+import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
+import { StaleEntityError } from "@voltis/modules/Database/Errors/StaleEntityError";
 import {
     installCapturingLogger,
     ensureTestLoggerBootstrapped,
@@ -508,6 +511,75 @@ describe("DefaultExceptionHandler", () => {
                 expect(Object.keys(body).sort()).toEqual(["code", "message"]);
             });
         });
+
+        // The database module's not-found and stale errors are channel-
+        // agnostic, like `ValidationException`; the HTTP boundary owns
+        // their statuses. Their messages name a table and carry the
+        // statement text, so the bodies are generic — the path-unique
+        // signal for each branch is its code, which the 500 fallback would
+        // replace with `internal_server_error`.
+        describe("the database module's not-found and stale errors map to 404 and 409 with generic bodies", () => {
+            const statementText = 'select "users"."id" from "users" where "users"."id" = $1 limit 1';
+
+            test("RecordNotFoundError renders the generic 404 an unmatched route gets — its statement text never reaches the body", async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createContext("/users/7");
+
+                handler.render(new RecordNotFoundError(statementText), context);
+
+                const body = await readResponseBody(context);
+                expect(context.response.status).toBe(HttpStatus.NOT_FOUND);
+                expect(body).toEqual({ code: "not_found", message: "404 Not Found" });
+                expect(JSON.stringify(body)).not.toContain("users");
+            });
+
+            test("EntityNotFoundError, a repository's findOrFail(), takes the same 404 through its base class", async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createContext("/users/7");
+
+                handler.render(new EntityNotFoundError("findOrFail()", "users", statementText), context);
+
+                const body = await readResponseBody(context);
+                expect(context.response.status).toBe(HttpStatus.NOT_FOUND);
+                expect(body).toEqual({ code: "not_found", message: "404 Not Found" });
+            });
+
+            test("StaleEntityError renders a generic 409 Conflict — the table it names never reaches the body", async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createContext("/users/7", "PUT");
+
+                handler.render(new StaleEntityError("update-affected-no-row", "users", null, true), context);
+
+                const body = await readResponseBody(context);
+                expect(context.response.status).toBe(HttpStatus.CONFLICT);
+                expect(body).toEqual({ code: "conflict", message: "409 Conflict" });
+                expect(JSON.stringify(body)).not.toContain("users");
+            });
+
+            test("StaleEntityError on an unversioned table (the row was deleted since it was loaded) is the same 409", async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createContext("/users/7", "PUT");
+
+                handler.render(new StaleEntityError("update-affected-no-row", "users", null, false), context);
+
+                expect(context.response.status).toBe(HttpStatus.CONFLICT);
+            });
+
+            test("a browser gets the 404 and 409 as negotiated HTML pages, with no statement text", async () => {
+                const handler = new DefaultExceptionHandler();
+                const notFoundContext = createBrowserContext("/users/7");
+                const conflictContext = createBrowserContext("/users/7", "PUT");
+
+                handler.render(new RecordNotFoundError(statementText), notFoundContext);
+                handler.render(new StaleEntityError("expected-version-mismatch", "users", null, true), conflictContext);
+
+                expect(notFoundContext.response.status).toBe(HttpStatus.NOT_FOUND);
+                expect(responseContentType(notFoundContext)).toBe("text/html; charset=utf-8");
+                expect(await readResponseHtml(notFoundContext)).not.toContain("select");
+                expect(conflictContext.response.status).toBe(HttpStatus.CONFLICT);
+                expect(await readResponseHtml(conflictContext)).not.toContain("users");
+            });
+        });
     });
 
     describe("report()", () => {
@@ -561,6 +633,37 @@ describe("DefaultExceptionHandler", () => {
 
                 const errorRecords = transport.records().filter((r) => r.level === LogLevel.ERROR);
                 expect(errorRecords).toHaveLength(0);
+            }
+            finally
+            {
+                restore();
+            }
+        });
+
+        test("does not log the database module's not-found and stale errors, the 404 and 409 render() answers with", async () => {
+            ensureTestLoggerBootstrapped();
+            const { transport, restore } = installCapturingLogger();
+
+            try
+            {
+                const handler = new DefaultExceptionHandler();
+                const context = createContext("/test");
+                const statementText = 'select "users"."id" from "users" limit 1';
+
+                handler.report(new RecordNotFoundError(statementText), context);
+                handler.report(new EntityNotFoundError("firstOrFail()", "users", statementText), context);
+                handler.report(new StaleEntityError("expected-version-mismatch", "users", null, true), context);
+                await log().flush();
+
+                expect(transport.records().filter((r) => r.level === LogLevel.ERROR)).toHaveLength(0);
+
+                // The sentinel: the same handler still logs a plain error,
+                // so the silence above is the dedicated branch, not a
+                // logger that captures nothing.
+                handler.report(new Error("an unmapped failure"), context);
+                await log().flush();
+
+                expect(transport.records().filter((r) => r.level === LogLevel.ERROR)).toHaveLength(1);
             }
             finally
             {

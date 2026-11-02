@@ -5,6 +5,7 @@ import { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
 import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
 import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
+import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
 import { PgTypeParsers } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgTypeParsers";
 import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
 
@@ -344,4 +345,74 @@ describe("PgTypeParsers", () => {
             expect((failure as UnrepresentableTemporalValueError).postgresTypeName).toBe("timestamptz[]");
         });
     });
+
+    describe("values decoded short of what the server stores keep the server's text", () => {
+        // The documents a strip leaves equal are two jsonb values, and
+        // can be two rows' keys.
+        test.each([
+            ["an own __proto__ key on jsonb (3802)", 3802, '{"scope": "safe", "__proto__": {"role": "admin"}}'],
+            ["a constructor key whose value owns prototype, on jsonb (3802)", 3802, '{"scope": "safe", "constructor": {"prototype": {}}}'],
+            ["a stripped key inside a nested document", 3802, '{"scope": {"__proto__": {"role": "admin"}}}'],
+            ["a stripped key inside a top-level JSON array", 3802, '[{"__proto__": {"role": "admin"}}]'],
+            ["an own __proto__ key on json (114)", 114, '{"scope": "safe", "__proto__": {"role": "admin"}}'],
+        ])("%s records the text beside the stripped value", (_reason, oid, serverText) => {
+            const parsed = parsePinned(oid, serverText);
+
+            expect(Object.hasOwn(JSON.parse(JSON.stringify(parsed)) as object, "__proto__")).toBe(false);
+            expect(DecodedServerText.serverTextOf(parsed)).toBe(serverText);
+        });
+
+        test.each([
+            ["a number past a double's precision", '{"n": 12345678901234567890}'],
+            // jsonb writes a number out in full, never with an exponent.
+            ["a number past a double's range, as jsonb writes it", `{"n": 1${"0".repeat(400)}}`],
+        ])("%s on jsonb (3802) records the text beside the decoded document", (_reason, serverText) => {
+            expect(DecodedServerText.serverTextOf(parsePinned(3802, serverText))).toBe(serverText);
+        });
+
+        test.each([
+            ["a document with no key to strip", '{"scope": "safe"}'],
+            ["a long number a JavaScript number holds", '{"n": 12345678901234567000}'],
+            ["a long number inside a string", '{"code": "12345678901234567890"}'],
+            ["an innocent constructor key", '{"scope": "safe", "constructor": "Account"}'],
+            ["the names inside string values, not as keys", '{"note": "__proto__ and constructor are words here"}'],
+            ["a standalone prototype key", '{"prototype": {"role": "admin"}}'],
+        ])("%s records nothing", (_reason, serverText) => {
+            expect(DecodedServerText.serverTextOf(parsePinned(3802, serverText))).toBe(null);
+        });
+
+        test("a delegated JSON array parse records the array's text when an element was stripped, and nothing otherwise", () => {
+            const delegatedParse = (rawValue: string): unknown => (JSON.parse(rawValue) as string[]).map((element) => JSON.parse(element) as unknown);
+            const strippedText = JSON.stringify(['{"__proto__": {"role": "admin"}}', '{"scope": "safe"}']);
+            const innocentText = JSON.stringify(['{"constructor": "Account"}']);
+
+            const elementTexts = (rawValue: string): unknown => JSON.parse(rawValue) as unknown;
+            const stripped = PgTypeParsers.sanitiseDelegatedJsonArray(strippedText, delegatedParse, elementTexts);
+            const innocent = PgTypeParsers.sanitiseDelegatedJsonArray(innocentText, delegatedParse, elementTexts);
+
+            const inexactText = JSON.stringify(['{"n": 12345678901234567890}']);
+            const exactText = JSON.stringify(['{"n": 12345678901234567000}']);
+
+            expect(DecodedServerText.serverTextOf(PgTypeParsers.sanitiseDelegatedJsonArray(inexactText, delegatedParse, elementTexts))).toBe(inexactText);
+            expect(DecodedServerText.serverTextOf(PgTypeParsers.sanitiseDelegatedJsonArray(exactText, delegatedParse, elementTexts))).toBe(null);
+            expect(stripped).toEqual([{}, { scope: "safe" }]);
+            expect(DecodedServerText.serverTextOf(stripped)).toBe(strippedText);
+            expect(DecodedServerText.serverTextOf(innocent)).toBe(null);
+        });
+
+        test.each([
+            ["a lower bound of 0", "[0:0]={owner}", true],
+            ["a negative lower bound", "[-2:-1]={a,b}", true],
+            ["one bound per dimension", "[0:0][1:2]={{a,b}}", true],
+            ["a second dimension's bound alone", "[1:1][3:4]={{a,b}}", true],
+            ["an array with the default bounds", "{owner}", false],
+            ["a JSON array, which starts with a bracket but names no dimensions", "[1,2]", false],
+            ["a geometric value that starts with a bracket", "[(1,2),(3,4)]", false],
+            ["a bound with no equals sign after it", "[0:0]", false],
+            ["a dimension written with spaces", "[0 : 0]={owner}", false],
+        ])("%s: explicit array bounds is %p", (_reason, serverText, hasBounds) => {
+            expect(PgTypeParsers.hasExplicitArrayBounds(serverText)).toBe(hasBounds);
+        });
+    });
 });
+

@@ -2,9 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 
 import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
 import { UnrepresentableNumericValueError } from "@voltis/modules/Database/Errors/UnrepresentableNumericValueError";
-import { backendStates, captureRejection, waitUntil, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { backendStates, waitUntil, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
 import { count } from "@voltis/modules/Database/Query/Helpers/count";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -37,7 +39,7 @@ import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnec
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "qb_doc_writes" });
 
 const APPLICATION_NAME = "voltis-live-qb-documented-writes";
 const RIVAL_APPLICATION_NAME = "voltis-live-qb-documented-writes-rival";
@@ -154,7 +156,7 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
             // The refusal aborts the transaction, so it propagates out of
             // the callback (rolling the transaction back) and is caught here.
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.transaction(
                         async (transaction) => await transaction.from(events).groupBy(events.value).select(events.value, count().as("n")).lockForUpdate().get()
                     )
@@ -166,7 +168,7 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
 
         liveTest("a row lock beside a window function is refused the same way", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.transaction(
                         async (transaction) => await transaction.from(events).select(events.id, rowNumber().over({ orderBy: [events.id.asc()] }).as("n")).lockForUpdate().get()
                     )
@@ -190,7 +192,7 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
 
         liveTest("`of` naming an OUTER query's table inside a correlated subquery compiles, and the server refuses it as 42P01", async () => {
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.transaction(async (transaction) => {
                         const matching = transaction.from(events)
                             .where(events.id.eq(accounts.id))
@@ -232,7 +234,7 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
             `);
 
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.merge(accounts)
                         .using(incoming, accounts.email.eq(incoming.email))
                         .whenMatched().thenUpdate({ score: 200 })
@@ -253,7 +255,7 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
             `);
 
             const rejection = await withConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.merge(accounts)
                         .using(incoming, accounts.email.eq(incoming.email))
                         .whenMatched().thenUpdate({ score: incoming.score })
@@ -282,7 +284,7 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
 
         liveTest("the arbiter is inferred over EXACTLY the listed columns — a subset of a composite unique index is refused as 42P10", async () => {
             const { partial, whole } = await withConnection(async (connection) => ({
-                partial: await captureRejection(
+                partial: await FailureCapture.rejection(
                     () => connection.insert(accounts).values({ email: "ada@example.com", teamId: 1 }).onConflict(accounts.email).doNothing().execute()
                 ),
                 whole: await connection.insert(accounts).values({ email: "ada@example.com", teamId: 1 }).onConflict(accounts.email, accounts.teamId).doNothing().execute(),
@@ -369,25 +371,40 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
     });
 
     describe("chunking.md — every batch is its own statement", () => {
-        liveTest("a data-modifying CTE inside with() runs once per BATCH, not once per walk", async () => {
-            await harness.adminExecuteRaw("delete from voltis_live_qb_docs_events where id > 5");
-
-            const batches = await withConnection(async (connection) => {
+        // Regression: every batch sent the whole statement, so a write in
+        // the query's with clause ran once per batch — as many times as
+        // the data made batches.
+        liveTest("a data-modifying CTE inside with() is refused by chunk(), before any SQL — every batch would run it again", async () => {
+            const refusal = await withConnection(async (connection) => {
                 const stamp = connection.insert(audit).values({ note: "batch" }).returning(audit.id).as("stamp");
-                let seen = 0;
 
-                await connection.with(stamp).from(events).chunk(2, async (batch): Promise<void> => {
-                    seen += batch.length;
-                });
-
-                return seen;
+                return await FailureCapture.rejection(async () =>
+                    await connection.with(stamp).from(events).chunk(2, async (): Promise<void> => undefined)
+                );
             });
 
-            // Five rows in batches of two, two and one: the short third
-            // batch ends the walk, so three statements ran and each
-            // one performed the insert the CTE carries.
-            expect(batches).toBe(5);
-            expect(await rowsOf("voltis_live_qb_docs_audit")).toHaveLength(3);
+            expect(refusal).toBeInstanceOf(QueryBuildError);
+            expect((refusal as Error).message).toContain("chunk() runs the query once per batch");
+            expect(await rowsOf("voltis_live_qb_docs_audit")).toHaveLength(0);
+        });
+
+        liveTest("stream() — the way the refusal names — runs that CTE once, however many round trips the rows take", async () => {
+            const pulledIds = await withConnection(async (connection) => {
+                const stamp = connection.insert(audit).values({ note: "stream" }).returning(audit.id).as("stamp");
+                const ids: number[] = [];
+
+                for await (const row of connection.with(stamp).from(events).orderBy(events.id.asc()).stream({ batchSize: 2 }))
+                {
+                    ids.push(row.id);
+                }
+
+                return ids;
+            });
+
+            // Six rows read two at a time: three round trips over one
+            // cursor, one statement, one insert.
+            expect(pulledIds).toEqual([1, 2, 3, 4, 5, 6]);
+            expect(await rowsOf("voltis_live_qb_docs_audit")).toHaveLength(1);
         });
 
         liveTest("rows removed BEHIND the cursor shift nothing ahead, and a row removed before its batch is simply not there", async () => {
@@ -419,8 +436,8 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
             const missingColumn = table("voltis_live_qb_docs_events", { id: serial().primaryKey(), nope: integer() });
 
             const { tableRejection, columnRejection } = await withConnection(async (connection) => ({
-                tableRejection: await captureRejection(() => connection.from(missingTable).get()),
-                columnRejection: await captureRejection(() => connection.from(missingColumn).select(missingColumn.nope).get()),
+                tableRejection: await FailureCapture.rejection(() => connection.from(missingTable).get()),
+                columnRejection: await FailureCapture.rejection(() => connection.from(missingColumn).select(missingColumn.nope).get()),
             }));
 
             expect(sqlStateOf(tableRejection)).toBe("42P01");
@@ -444,9 +461,9 @@ describe("documented PostgreSQL write, lock, cursor and declaration semantics ag
             const decoded = table("voltis_live_qb_docs_audit", { id: serial().primaryKey(), note: bigint().asNumber() });
             const sealed = table("voltis_live_qb_docs_audit", { id: serial().primaryKey(), note: text().encrypted() });
 
-            const decodeRejection = await withConnection(async (connection) => await captureRejection(() => connection.from(decoded).select(decoded.note).first()));
+            const decodeRejection = await withConnection(async (connection) => await FailureCapture.rejection(() => connection.from(decoded).select(decoded.note).first()));
             const decryptRejection = await withConnection(
-                async (connection) => await captureRejection(() => connection.from(sealed).select(sealed.note).first()),
+                async (connection) => await FailureCapture.rejection(() => connection.from(sealed).select(sealed.note).first()),
                 { withEncryption: true }
             );
 

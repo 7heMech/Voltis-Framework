@@ -26,7 +26,7 @@ export class NodeEquality
             const rightKeys = Object.keys(right);
 
             return leftKeys.length === rightKeys.length
-                && leftKeys.every((key) => Object.hasOwn(right, key) && NodeEquality.equal(left[key], right[key]));
+                && leftKeys.every((key) => rightKeys.includes(key) && NodeEquality.equal(left[key], right[key]));
         }
 
         return false;

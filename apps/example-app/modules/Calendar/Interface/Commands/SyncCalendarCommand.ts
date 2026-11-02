@@ -8,6 +8,8 @@ import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';
 // from its static signature — no registration anywhere.
 export class SyncCalendarCommand extends ConsoleCommand
 {
+    public static override readonly displayName: string = 'SyncCalendarCommand';
+
     public static readonly signature = defineSignature('calendar:sync')
         .argument('provider', { default: 'google', description: 'Calendar provider to sync from' })
         .flag('dry-run', { description: 'Report what would sync without writing anything' });
@@ -34,7 +36,7 @@ export class SyncCalendarCommand extends ConsoleCommand
         {
             this.io.comment('Dry run — no events will be written.');
             // The injected domain service is showcased here; real conflict
-            // checking arrives once CalendarEvent carries comparable dates.
+            // checking arrives once CalendarEventConflictChecker is implemented.
             this.io.comment(
                 `Conflict checker resolved via DI: ${this.conflictChecker instanceof CalendarEventConflictChecker}`
             );

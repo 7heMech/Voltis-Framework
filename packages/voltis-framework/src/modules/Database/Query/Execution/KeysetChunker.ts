@@ -1,5 +1,6 @@
 import { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
+import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { KeysetJoinShape } from "@voltis/modules/Database/Query/Execution/Internal/KeysetJoinShape";
 import { KeysetPredicate } from "@voltis/modules/Database/Query/Execution/Internal/KeysetPredicate";
@@ -48,10 +49,12 @@ type FetchedBatch = {
  * into the same table; the default open boundary picks up rows
  * appearing beyond the cursor as it goes.
  *
- * Refused at build time: a set operation or a `distinct` (neither has
- * a stable per-row key to walk), an ordering, limit or offset the walk
- * owns itself, a first source that is not a declared table with a
- * primary key, a `by` tuple that does not end in that primary key, an
+ * Refused at build time: a `with` clause that writes (every batch
+ * sends the whole statement again, so the write would run once per
+ * batch), a set operation or a `distinct` (neither has a stable
+ * per-row key to walk), an ordering, limit or offset the walk owns
+ * itself, a first source that is not a declared table with a primary
+ * key, a `by` tuple that does not end in that primary key, an
  * encrypted key, any key that can be NULL, and a join shape the walk
  * cannot key (`KeysetJoinShape`).
  */
@@ -68,6 +71,7 @@ export class KeysetChunker
         this.context = context;
         this.size = size;
         this.boundary = options.boundary;
+        this.requireReadOnlyQuery();
         this.visibleItems = KeysetProjection.visibleItems(context, "chunk()");
         this.keys = this.resolveKeys(options.by);
     }
@@ -170,7 +174,7 @@ export class KeysetChunker
             limit: this.size,
             offset: null,
         };
-        const compiled = this.context.dependencies.services.grammar.compile(batchNode);
+        const compiled = this.context.dependencies.services.grammar.compile(batchNode, { statementTime: this.context.dependencies.services.statementClock() });
         const result = await this.context.dependencies.target.execute(compiled.statement, StatementNature.of(this.context.node));
         const rows = await this.context.dependencies.services.assembler.assemble(result, compiled.projection);
         const lastDriverRow = result.rows.at(-1);
@@ -191,11 +195,31 @@ export class KeysetChunker
             limit: 1,
             offset: null,
         };
-        const compiled = this.context.dependencies.services.grammar.compile(boundaryNode);
+        const compiled = this.context.dependencies.services.grammar.compile(boundaryNode, { statementTime: this.context.dependencies.services.statementClock() });
         const result = await this.context.dependencies.target.execute(compiled.statement, StatementNature.of(this.context.node));
         const boundaryRow = result.rows.at(0);
 
         return boundaryRow === undefined ? null : KeysetProjection.keyCellsOf(boundaryRow, compiled);
+    }
+
+    /**
+     * Refuses a query whose `with` clause writes: every batch — and a
+     * fixed boundary's first read — sends the whole statement, so the
+     * write would run once per statement rather than once. `stream()`
+     * sends it once, through one cursor, so it is the way to read such a
+     * query in pieces.
+     */
+    private requireReadOnlyQuery(): void
+    {
+        if (StatementNature.of(this.context.node) === ConnectionSide.Write)
+        {
+            throw new QueryBuildError(
+                "chunk() runs the query once per batch, so the write in its with clause would run again with every " +
+                "batch — stream() runs it once and hands its rows over in pieces; or run the write on its own " +
+                "first, with execute() or returning(), and chunk a query that only reads; or, for a write in " +
+                "every batch, make it in chunk()'s callback"
+            );
+        }
     }
 
     /** The walk's key tuple ascending — every key passed the never-null judgement, so the items say so. */

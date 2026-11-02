@@ -16,6 +16,7 @@ import { TransactionAbortedError } from "@voltis/modules/Database/Errors/Transac
 import { TransactionSession } from "@voltis/modules/Database/Transactions/TransactionSession";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { TransactionStreamOpenError } from "@voltis/modules/Database/Errors/TransactionStreamOpenError";
+import { TransactionRunnerTestFactory } from "@voltis/modules/Testing/Internal/Database/TransactionRunnerTestFactory";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
@@ -60,15 +61,16 @@ function buildHarness(): SessionHarness
 
     fakeConnection.scriptDefaultResult({ rows: [{ id: 1 }, { id: 2 }], affectedCount: null });
 
+    const pool = new ConnectionPool(
+        "session-stream-unit",
+        ConnectionSide.Write,
+        ConnectionSideConfigMerger.resolvePoolConfig(POOL_CONFIG_ENTRY, ConnectionSide.Write),
+        new ProgrammedConnectionFactory().factory,
+        (): void => undefined
+    );
     const session = new TransactionSession({
         connectionName: "session-stream-unit",
-        pool: new ConnectionPool(
-            "session-stream-unit",
-            ConnectionSide.Write,
-            ConnectionSideConfigMerger.resolvePoolConfig(POOL_CONFIG_ENTRY, ConnectionSide.Write),
-            new ProgrammedConnectionFactory().factory,
-            (): void => undefined
-        ),
+        pool: pool,
         pooledConnection: new PooledConnection(fakeConnection, 0),
         side: ConnectionSide.Write,
         beginModes: {
@@ -81,6 +83,7 @@ function buildHarness(): SessionHarness
         },
         afterCommitHookFailureMode: AfterCommitHookFailureMode.Log,
         slowQueryThresholdMs: null,
+        runner: TransactionRunnerTestFactory.forWritePool("session-stream-unit", pool),
     });
 
     return {

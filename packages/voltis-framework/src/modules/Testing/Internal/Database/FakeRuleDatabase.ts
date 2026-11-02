@@ -1,17 +1,9 @@
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import {
-    resetGlobalDatabaseManager,
-    setGlobalDatabaseManager,
-} from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
-import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
-import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
-import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import type { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import type { RecordedStatement } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
+import type { ScriptableQueryResult } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 
 export type FakeRuleDatabaseOptions = {
     /** Gives the `primary` connection a replica, so a test can see which side a check reads. */
@@ -21,26 +13,10 @@ export type FakeRuleDatabaseOptions = {
     readonly defaultConnection?: string | null;
 };
 
-/** One statement a fake connection ran, with the connection and side it ran on. */
-export type RecordedStatement = {
-    readonly connectionName: string;
-    readonly side: ConnectionSide;
-    readonly connectionNumber: number;
-    readonly text: string;
-    readonly parameters: readonly unknown[];
-};
-
-/** A fake connection with the name and side it was opened for — never the resolved target, which carries the password. */
-type OpenedConnection = {
-    readonly connection: FakeDriverConnection;
-    readonly connectionName: string;
-    readonly side: ConnectionSide;
-};
-
 /**
- * A fake-driver `DatabaseManager` bound to the global slot, for the
- * suites that run the database validation rules: the rules reach the
- * database through `db()`, which reads that slot.
+ * The validation rules' layer over `FakeDatabase`: a fake-driver
+ * manager bound to the global slot, since the rules reach the database
+ * through `db()`, which reads that slot.
  *
  * It declares the `primary` connection (optionally with a replica) and
  * an `analytics` connection, and answers every `select exists (…)`
@@ -48,7 +24,7 @@ type OpenedConnection = {
  * first bound value — the value being checked — is held finds a row.
  * It evaluates no other condition, so `ignore` and `where` are pinned
  * here by the statement they add, and by the live tier for what the
- * database makes of it.
+ * database makes of it. Every other statement answers no rows.
  */
 export class FakeRuleDatabase
 {
@@ -57,36 +33,29 @@ export class FakeRuleDatabase
     public readonly driver: FakeDriver;
     public readonly manager: DatabaseManager;
 
+    private readonly database: FakeDatabase;
     private readonly heldValues: Set<unknown> = new Set();
-    private readonly openedConnections: OpenedConnection[] = [];
     private checkFailure: Error | null = null;
 
     private constructor(options: FakeRuleDatabaseOptions)
     {
-        this.driver = new FakeDriver({
-            configureNewConnection: (connection, target) =>
-            {
-                connection.scriptDefaultResult({ rows: [], affectedCount: 0, columnNames: [] });
-                connection.scriptComputedResultFor(FakeRuleDatabase.CHECK_FRAGMENT, (statement) => this.answerCheck(statement));
-                this.openedConnections.push({ connection, connectionName: target.connectionName, side: target.side });
+        this.database = FakeDatabase.bind({
+            ...(options.withReadReplica === undefined ? {} : { withReadReplica: options.withReadReplica }),
+            ...(options.defaultConnection === undefined ? {} : { defaultConnection: options.defaultConnection }),
+            extraConnections: {
+                analytics: {
+                    driver: "postgres",
+                    host: "analytics.internal",
+                    database: "analytics_db",
+                    username: "app_user",
+                },
             },
+            fallbackApplicationName: "voltis-rule-tests",
+            defaultResult: { rows: [], affectedCount: 0, columnNames: [] },
         });
-
-        const container = createTestServiceContainer();
-
-        container.registerFrameworkRequestScopedFactory(
-            DatabaseRequestState,
-            () => new DatabaseRequestState(),
-            "DatabaseRequestState"
-        );
-
-        this.manager = new DatabaseManager(
-            FakeRuleDatabase.buildConfig(options),
-            container,
-            "voltis-rule-tests",
-            this.driver,
-            makePaginationSettings()
-        );
+        this.database.answerUnmatchedStatementsWith((statement) => this.answerCheck(statement));
+        this.driver = this.database.driver;
+        this.manager = this.database.manager;
     }
 
     /**
@@ -96,20 +65,13 @@ export class FakeRuleDatabase
      */
     public static bind(options: FakeRuleDatabaseOptions = {}): FakeRuleDatabase
     {
-        ensureTestLoggerBootstrapped();
-
-        const database = new FakeRuleDatabase(options);
-
-        setGlobalDatabaseManager(database.manager);
-
-        return database;
+        return new FakeRuleDatabase(options);
     }
 
     /** Shuts the manager down, idempotently, and clears the global slot. */
     public async release(): Promise<void>
     {
-        await this.manager.shutdown();
-        resetGlobalDatabaseManager();
+        await this.database.release();
     }
 
     /** The values the fake's tables hold: a check of one of them finds a row. */
@@ -134,9 +96,7 @@ export class FakeRuleDatabase
     /** Every statement run on any connection, grouped by connection in the order they opened. */
     public statements(): readonly RecordedStatement[]
     {
-        return this.openedConnections.flatMap((opened, connectionIndex) =>
-            opened.connection.executedStatements.map((statement) => FakeRuleDatabase.record(statement, opened, connectionIndex + 1))
-        );
+        return this.database.statements();
     }
 
     /** The check queries alone — every statement carrying `select exists (`. */
@@ -145,47 +105,22 @@ export class FakeRuleDatabase
         return this.statements().filter((statement) => statement.text.includes(FakeRuleDatabase.CHECK_FRAGMENT));
     }
 
-    private answerCheck(statement: CompiledStatement): { rows: { exists: boolean }[]; affectedCount: number; columnNames: string[] }
+    /**
+     * A check's answer from the held values; any other statement is
+     * left to the default, no rows.
+     */
+    private answerCheck(statement: CompiledStatement): ScriptableQueryResult | null
     {
+        if (statement.text.includes(FakeRuleDatabase.CHECK_FRAGMENT) === false)
+        {
+            return null;
+        }
+
         if (this.checkFailure !== null)
         {
             throw this.checkFailure;
         }
 
         return { rows: [{ exists: this.heldValues.has(statement.parameters.at(0)) }], affectedCount: 1, columnNames: ["exists"] };
-    }
-
-    private static record(statement: CompiledStatement, opened: OpenedConnection, connectionNumber: number): RecordedStatement
-    {
-        return {
-            connectionName: opened.connectionName,
-            side: opened.side,
-            connectionNumber,
-            text: statement.text,
-            parameters: statement.parameters,
-        };
-    }
-
-    private static buildConfig(options: FakeRuleDatabaseOptions): DatabaseConfigShape
-    {
-        return {
-            default: options.defaultConnection === undefined ? "primary" : options.defaultConnection,
-            bootCheck: "off",
-            connections: {
-                primary: {
-                    driver: "postgres",
-                    host: "primary.internal",
-                    database: "app_db",
-                    username: "app_user",
-                    ...(options.withReadReplica === true ? { read: { host: "replica.internal" } } : {}),
-                },
-                analytics: {
-                    driver: "postgres",
-                    host: "analytics.internal",
-                    database: "analytics_db",
-                    username: "app_user",
-                },
-            },
-        };
     }
 }

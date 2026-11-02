@@ -106,12 +106,13 @@ A filled `size` or `page` outside its domain is the ordinary `ValidationExceptio
 
 | Request | `errors` |
 |---|---|
-| `?size=0`, `?size=101` (ceiling `100`), `?size=1e21` | `{ "size": ["Must be between 1 and 100."] }` |
+| `?size=0`, `?size=101` (ceiling `100`) | `{ "size": ["Must be between 1 and 100."] }` |
+| `?size=1e21` | `{ "size": ["Must be an integer between -9007199254740991 and 9007199254740991.", "Must be between 1 and 100."] }` |
 | `?size=1.5` | `{ "size": ["Must be an integer."] }` |
 | `?size=abc`, `?size=NaN` | `{ "size": ["The size field must be a number."] }` |
 | `?page=0`, `?page=-1` | `{ "page": ["Must be between 1 and 450359962737049."] }` — the ceiling at a size of `20` |
 
-Rules accumulate: `?size=Infinity` earns both `Must be an integer.` and the range message. A renamed parameter is humanised in its message — `?pageSize=abc` reads `The page size field must be a number.`
+Rules accumulate: `?size=Infinity` earns both `Must be an integer.` and the range message, and `?size=1e21`, an integer past the safe range, earns both the safe-range message and the range message, as `?page=1e21` does on `page` ([Rules — `NumberField`](../validation/rules.md#numberfield)). A renamed parameter is humanised in its message — `?pageSize=abc` reads `The page size field must be a number.`
 
 Both cursors at once is a `422` too, keyed on the `before` parameter:
 
@@ -174,16 +175,31 @@ Each name must be a non-empty string, distinct from the others, and never `__pro
 
 ## A controller
 
-The request form fits a controller action as it fits a route closure — read, run, write:
+The request form fits a controller action as it fits a route closure — read, run, write. A [resource](../core-concepts/http/resources.md) shapes each row of the page:
 
 ```typescript
-// modules/Users/Interface/Controllers/UserController.ts
-// Illustrative — assumes a `users` table declared with table(), and a UserResource shaping each row
-import type { Context, HttpResponse } from 'voltis/http';
-import { Controller } from 'voltis/http';
-import { db } from 'voltis/database';
+// modules/Accounts/Interface/Resources/UserResource.ts
+import type { InferRow } from 'voltis/database';
+import { Resource } from 'voltis/http';
+import type { users } from '@modules/Accounts/Infrastructure/Persistence/Schema/UsersTable';
 
-export class UserController extends Controller
+export class UserResource extends Resource<InferRow<typeof users>>
+{
+    public toJson(user: InferRow<typeof users>)
+    {
+        return { id: user.id, email: user.email, plan: user.plan, joinedAt: user.createdAt };
+    }
+}
+```
+
+```typescript
+// modules/Accounts/Interface/Controllers/UserController.ts
+import { db } from 'voltis/database';
+import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
+import { users } from '@modules/Accounts/Infrastructure/Persistence/Schema/UsersTable';
+import { UserResource } from '@modules/Accounts/Interface/Resources/UserResource';
+
+export class UserControllerDefinition extends Controller
 {
     public async index(context: Context): Promise<HttpResponse>
     {
@@ -192,12 +208,14 @@ export class UserController extends Controller
             .orderBy(users.createdAt.desc())
             .paginate(context.request, { defaultSize: 25, maxSize: 100 });
 
-        return context.response.json(page.through(UserResource.from));
+        return context.response.json(UserResource.page(page));
     }
 }
+
+export const UserController = bindController(UserControllerDefinition);
 ```
 
-`through()` maps the rows on their way out and keeps the meta and links exactly as the paginator built them — see [Page objects — `through()`](./page-objects.md#throughmapper).
+`UserResource.page(page)` maps the rows through the page's own `through()` on their way out, and keeps the meta and links exactly as the paginator built them — see [Resources](../core-concepts/http/resources.md) and [Page objects — `through()`](./page-objects.md#throughmapper).
 
 ---
 
@@ -281,6 +299,7 @@ export class ReportController extends Controller
 - [The JSON envelope](./json-envelope.md) — exactly what `response.json(page)` writes for each form, for the client that consumes it.
 - [Links and URLs](./links-and-urls.md) — how the links are built from the request, the `links` options, and `url(n)` / `urlRange()`.
 - [Page objects](./page-objects.md) — the classes the request forms resolve to, their facts, and `through()`.
+- [Resources](../core-concepts/http/resources.md) — `UserResource.page(page)`, the resource's way to shape a page and keep its envelope.
 - [Configuration](./configuration.md) — `defaultSize`, `maxSize`, `maxLinkWindow` and `cursor` in `config/pagination.ts`.
 - [Errors](./errors.md) — `InvalidCursorException`, the `422` shape, and the `PaginationOptionError` refusals.
 - [Query builder — Pagination](../database/query-builder/pagination.md) — the walk under both forms, and the options form's own refusals.

@@ -1,0 +1,143 @@
+/** How long a probe waits for its targets to be collected. */
+type GarbageCollectionProbeOptions = {
+    /**
+     * The longest the probe waits, in milliseconds, a non-negative safe
+     * integer: long enough for a compilation in progress to end. Ten
+     * seconds unless given.
+     */
+    readonly withinMs?: number;
+};
+
+/** How often a probe repeats the work it asks about, and how long it waits. */
+type RepeatedRunOptions = GarbageCollectionProbeOptions & {
+    /** How many times the work runs, a safe integer of at least two. Five unless given. */
+    readonly runs?: number;
+};
+
+/**
+ * Whether objects can be garbage-collected, for a test proving that
+ * nothing keeps them once their owner has let them go. The test holds
+ * each object only through a `WeakRef`, and the probe forces full
+ * collections, each on a fresh turn of the event loop, until every
+ * target is gone or the window has passed.
+ *
+ * The runtime itself keeps recently used objects alive for a while
+ * after the code that used them has let them go, though nothing in the
+ * application refers to them:
+ * - Bun's collector scans the stack conservatively, so the pointers the
+ *   most recent work left in stack slots and registers keep its objects
+ *   alive until later work of the same shape writes over them. A
+ *   request's objects can outlive it this way, while those of an
+ *   earlier request, followed by others, are collected at once;
+ * - the JIT compiles hot code on background threads, and a compilation
+ *   in progress keeps alive the values it has seen until it ends. JSC
+ *   pauses its compiler threads for every collection, so collections
+ *   forced back to back can keep a compilation, and its hold, from
+ *   ending: the probe waits longer and longer between them, from a few
+ *   milliseconds to a quarter of a second.
+ *
+ * So a test proves something is collectable by repeating the work and
+ * asking about every run but the last, through `earlierRunsStillHeld()`:
+ * a leak holds every run's objects, and fails whatever the runtime
+ * holds. What no collection can tell from the runtime's own holds is an
+ * application keeping only its most recent work's objects.
+ *
+ * Each read of a `WeakRef` happens in a frame of its own, so it leaves
+ * no pointer to a target behind in its caller.
+ */
+export class GarbageCollectionProbe
+{
+    public static readonly displayName: string = "GarbageCollectionProbe";
+
+    private static readonly DEFAULT_WINDOW_MS: number = 10_000;
+    private static readonly DEFAULT_RUNS: number = 5;
+    private static readonly FIRST_INTERVAL_MS: number = 5;
+    private static readonly LONGEST_INTERVAL_MS: number = 250;
+
+    /**
+     * Runs `runOnce` the given number of times, one run after another,
+     * each handing back a weak reference to an object it let go of, and
+     * gives the runs, counted from zero, whose object was still held when
+     * the window closed — empty at the first attempt that finds them all
+     * gone. The last run is never asked about, since the runtime may
+     * still hold what the most recent work touched.
+     */
+    public static async earlierRunsStillHeld(
+        runOnce: (run: number) => Promise<WeakRef<object>> | WeakRef<object>,
+        options: RepeatedRunOptions = {}
+    ): Promise<readonly number[]>
+    {
+        const runs = options.runs ?? GarbageCollectionProbe.DEFAULT_RUNS;
+
+        if (Number.isSafeInteger(runs) === false || runs < 2)
+        {
+            throw new Error(`The probe repeats its work a safe integer of at least two times, not ${String(runs)}.`);
+        }
+
+        GarbageCollectionProbe.requireWindow(options);
+
+        const references: WeakRef<object>[] = [];
+
+        for (let run = 0; run < runs; run += 1)
+        {
+            references.push(await runOnce(run));
+        }
+
+        return await GarbageCollectionProbe.stillHeld(references.slice(0, -1), options);
+    }
+
+    /**
+     * The positions in `references` whose targets are still held once
+     * the window has closed, a full collection forced on each attempt:
+     * empty at the first attempt that finds every target gone. One
+     * attempt is always made, so a window of zero asks once.
+     */
+    public static async stillHeld(references: readonly WeakRef<object>[], options: GarbageCollectionProbeOptions = {}): Promise<readonly number[]>
+    {
+        const windowMs = GarbageCollectionProbe.requireWindow(options);
+        const deadline = performance.now() + windowMs;
+        let intervalMs = GarbageCollectionProbe.FIRST_INTERVAL_MS;
+        let heldPositions: readonly number[];
+
+        do
+        {
+            await GarbageCollectionProbe.nextTurn(intervalMs);
+            Bun.gc(true);
+
+            heldPositions = GarbageCollectionProbe.heldPositionsOf(references);
+
+            if (heldPositions.length === 0)
+            {
+                return heldPositions;
+            }
+
+            intervalMs = Math.min(intervalMs * 2, GarbageCollectionProbe.LONGEST_INTERVAL_MS);
+        }
+        while (performance.now() < deadline);
+
+        return heldPositions;
+    }
+
+    private static requireWindow(options: GarbageCollectionProbeOptions): number
+    {
+        const windowMs = options.withinMs ?? GarbageCollectionProbe.DEFAULT_WINDOW_MS;
+
+        if (Number.isSafeInteger(windowMs) === false || windowMs < 0)
+        {
+            throw new Error(`The probe's window is a non-negative safe integer of milliseconds, not ${String(windowMs)}.`);
+        }
+
+        return windowMs;
+    }
+
+    /** Read in a frame of its own, which is gone once it returns, with whatever pointers the reads left. */
+    private static heldPositionsOf(references: readonly WeakRef<object>[]): readonly number[]
+    {
+        return references.flatMap((reference, position) => reference.deref() === undefined ? [] : [position]);
+    }
+
+    private static nextTurn(milliseconds: number): Promise<void>
+    {
+        return new Promise((resolve) => setTimeout(resolve, milliseconds));
+    }
+}

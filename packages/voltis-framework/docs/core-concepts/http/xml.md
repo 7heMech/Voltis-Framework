@@ -103,11 +103,17 @@ The parsed shape follows the same conventions as the serialiser: attributes appe
 This is deliberate and matches `request.json()`'s contract of handing you the data and leaving typing to you. Eager coercion is *lossy* on untrusted input (leading zeros, large integers, values like `1e3`), so Voltis never does it. Run the parsed object through the validation layer to get typed, checked values — the same `v.*` vocabulary you use everywhere else:
 
 ```typescript
+// Illustrative — inside the store() action above
 import { v } from "voltis/validation";
 
-const body = await context.request.xml();
-const quantity = await v.number().integer().min(1).validate(/* ... */);
+const body = await context.request.xml<{ order: { quantity: string } }>();
+const { quantity } = await v.validate(
+    { quantity: Number(body.order.quantity) },
+    { quantity: v.number().integer().min(1) },
+);
 ```
+
+`v.number()` checks a value that is already a number and converts no string, so the conversion is yours to choose. `Number("3")` is `3`, and a string that is not numeric at all becomes `NaN`, which `v.number()` rejects. `Number()` also reads an empty or blank string as `0` and accepts forms such as `"0x10"` and `"1e3"`, so the checks you chain (`integer()`, `min(1)`) decide what passes. A failed check throws `ValidationException`, which the HTTP layer answers with a 422.
 
 ### The parsed document is read-only — and already trimmed
 
@@ -158,11 +164,16 @@ await context.request.xml();
 Because `response.xml()` and `request.xml()` are ordinary response/request methods, they slot straight into [`respondTo`](./content-negotiation.md#responding-in-multiple-formats-respondto) — the `xml` branch typically just serialises an object:
 
 ```typescript
+// Illustrative — assumes a loaded order and an OrderResource that shapes it
+const order = OrderResource.make(loadedOrder);
+
 return await context.respondTo({
-    json: () => context.response.json(order),
+    json: () => context.response.json({ data: order }),
     xml:  () => context.response.xml({ order }),
 });
 ```
+
+The order is shaped once, by a [resource](./resources.md), so both branches send the same fields: the plain object the resource's `toJson()` builds, rather than the loaded object with every column it holds.
 
 A client sending `Accept: application/xml`, `Accept: text/xml`, or any `+xml` suffix gets the XML branch — the `xml` branch accepts both XML spellings, exactly matching `request.acceptsXml()`. An `Accept: application/json` client gets JSON; a client that accepts neither receives an automatic `406`. (Whichever spelling is negotiated, `response.xml()` emits the canonical `application/xml`.)
 

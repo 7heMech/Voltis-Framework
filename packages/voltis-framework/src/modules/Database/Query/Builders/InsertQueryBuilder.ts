@@ -1,6 +1,7 @@
 import { ColumnFamily } from "@voltis/modules/Database/Schema/Types/ColumnFamily";
 import { Expression } from "@voltis/modules/Database/Query/Expressions/Expression";
 import { InsertColumnsStep } from "@voltis/modules/Database/Query/Builders/InsertColumnsStep";
+import { ManagedColumnAssembler } from "@voltis/modules/Database/Query/Builders/Internal/ManagedColumnAssembler";
 import { OnConflictArmBuilder } from "@voltis/modules/Database/Query/Builders/OnConflictArmBuilder";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { ReturningQuery } from "@voltis/modules/Database/Query/Builders/ReturningQuery";
@@ -12,6 +13,7 @@ import type { CompiledQuery } from "@voltis/modules/Database/Query/Execution/Typ
 import type { DuplicateKeyGuard } from "@voltis/modules/Database/Query/Builders/Types/SelectQueryGuards";
 import type { InsertStatementNode, SelectStatementNode, SetOperationNode, StatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
 import type { InsertValues } from "@voltis/modules/Database/Query/Builders/Types/WriteValues";
+import type { ManagedWriteMode } from "@voltis/modules/Database/Query/Builders/Types/ManagedWriteMode";
 import type { OnConflictNode } from "@voltis/modules/Database/Query/Ast/WriteNode";
 import type { QueryBuilderDependencies } from "@voltis/modules/Database/Query/Builders/Types/QueryBuilderDependencies";
 import type { SourceFamilies } from "@voltis/modules/Database/Query/Builders/Types/QueryState";
@@ -21,6 +23,7 @@ import type { WithNode } from "@voltis/modules/Database/Query/Ast/SourceNode";
 type InsertShape = {
     readonly node: InsertStatementNode;
     readonly referencedAliases: readonly string[];
+    readonly managedWriteMode: ManagedWriteMode;
 };
 
 /**
@@ -31,20 +34,51 @@ type InsertShape = {
  * arms, and `returning()` switches to the read terminals typed like a
  * select over the table. Write-natured: routed to the primary and
  * flagging sticky, exactly like the raw verb.
+ *
+ * On a table with the `timestamps` option every row of values is
+ * stamped with both times — a time a row sets itself is kept — and an
+ * upsert's update arm with the update time; on one with the
+ * `versionColumn` option the arm moves the version on. The rows of an
+ * insert from a select are not stamped: they take the columns'
+ * defaults, though its upsert arm is stamped as any other.
+ * `withoutTimestamps()` and `withoutVersioning()` turn either off.
  */
 export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBuilder
 {
-    public readonly node: InsertStatementNode;
+    /** The statement as this builder's calls wrote it — what every clause method derives from. */
+    private readonly rawNode: InsertStatementNode;
 
     private readonly target: Target;
     private readonly referencedAliases: readonly string[];
+    private readonly managedWriteMode: ManagedWriteMode;
+    private assembledNode: InsertStatementNode | null = null;
 
     public constructor(dependencies: QueryBuilderDependencies, target: Target, shape: InsertShape)
     {
         super(dependencies);
         this.target = target;
-        this.node = shape.node;
+        this.rawNode = shape.node;
         this.referencedAliases = shape.referencedAliases;
+        this.managedWriteMode = shape.managedWriteMode;
+    }
+
+    /** The statement as it runs: the one written, with the columns its table declares writes manage. */
+    public get node(): InsertStatementNode
+    {
+        this.assembledNode ??= ManagedColumnAssembler.assembleInsert(this.rawNode, this.target, this.managedWriteMode);
+
+        return this.assembledNode;
+    }
+
+    /**
+     * The statement as its calls wrote it, before the table's managed
+     * columns are added — the upsert arm builder's, which judges the
+     * columns it may take from `excluded` against what the caller wrote,
+     * so `doUpdateFromExcluded()` never rewrites a row's creation time.
+     */
+    public get writtenStatement(): InsertStatementNode
+    {
+        return this.rawNode;
     }
 
     /**
@@ -70,6 +104,7 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
                 returning: null,
             },
             referencedAliases: [],
+            managedWriteMode: ManagedColumnAssembler.DEFAULT_MODE,
         });
     }
 
@@ -77,7 +112,11 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
      * One row or many, typed by `$insert`: every column that appears in
      * any row is bound for every row, with `default` where a row omits
      * it — one statement, one round trip. Serial and defaulted columns
-     * are optional and come back through `returning()`.
+     * are optional and come back through `returning()`. A statement
+     * binding more than the 65,535 parameters one statement can carry —
+     * its rows' cells and every other value it binds — is refused with
+     * `QueryBuildError` as it compiles, at its terminal or `toSql()`,
+     * before any SQL.
      */
     public values(
         rows: InsertValues<Target["$definitions"], never> | readonly InsertValues<Target["$definitions"], never>[]
@@ -88,8 +127,9 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
         const bound = WriteValueBinder.insertRows(this.target, Array.isArray(rows) ? rows : [rows], "values()");
 
         return this.derive({
-            node: { ...this.node, columns: bound.columnNames, rows: bound.rows },
+            node: { ...this.rawNode, columns: bound.columnNames, rows: bound.rows },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, bound.referencedAliases),
+            managedWriteMode: this.managedWriteMode,
         });
     }
 
@@ -128,8 +168,9 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
         this.requireWritableColumns(columnNames);
 
         return this.derive({
-            node: { ...this.node, columns: columnNames, select },
+            node: { ...this.rawNode, columns: columnNames, select },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, selectFreeAliases),
+            managedWriteMode: this.managedWriteMode,
         });
     }
 
@@ -179,14 +220,46 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
     /** The continuation of an `on conflict` arm — the arm builder's, not userland's. */
     public withOnConflict(onConflict: OnConflictNode, referencedAliases: readonly string[]): InsertQueryBuilder<Target>
     {
-        if (this.node.onConflict !== null)
+        if (this.rawNode.onConflict !== null)
         {
             throw new QueryBuildError("an insert takes one on conflict clause");
         }
 
         return this.derive({
-            node: { ...this.node, onConflict },
+            node: { ...this.rawNode, onConflict },
             referencedAliases: Expression.mergeAliases(this.referencedAliases, referencedAliases),
+            managedWriteMode: this.managedWriteMode,
+        });
+    }
+
+    /**
+     * Leaves the table's timestamps as they are, for this insert and its
+     * upsert arm: nothing is stamped but what the values and the arm
+     * write themselves, so a new row's times take the columns' defaults
+     * and a conflicting row's update time stays as it is. Nothing changes
+     * on a table without the `timestamps` option.
+     */
+    public withoutTimestamps(): InsertQueryBuilder<Target>
+    {
+        return this.derive({
+            node: this.rawNode,
+            referencedAliases: this.referencedAliases,
+            managedWriteMode: { ...this.managedWriteMode, timestamps: "never" },
+        });
+    }
+
+    /**
+     * Leaves the version as it is in this insert's upsert arm, which would
+     * otherwise move it on; an INSERT itself leaves it to the column's
+     * default either way. Nothing changes on a table without the
+     * `versionColumn` option.
+     */
+    public withoutVersioning(): InsertQueryBuilder<Target>
+    {
+        return this.derive({
+            node: this.rawNode,
+            referencedAliases: this.referencedAliases,
+            managedWriteMode: { ...this.managedWriteMode, versioning: "skip" },
         });
     }
 
@@ -216,7 +289,7 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
 
     protected override compile(): CompiledQuery
     {
-        return this.dependencies.services.grammar.compile(this.node);
+        return this.dependencies.services.grammar.compile(this.node, this.compileOptions());
     }
 
     protected override statementNode(): StatementNode
@@ -231,7 +304,7 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
 
     private requireSource(): void
     {
-        if (this.node.rows === null && this.node.select === null)
+        if (this.rawNode.rows === null && this.rawNode.select === null)
         {
             throw new QueryBuildError("an insert needs values(...) or columns(...).from(select) before it can run");
         }
@@ -239,7 +312,7 @@ export class InsertQueryBuilder<Target extends WriteTarget> extends StatementBui
 
     private requireNoSource(verb: string): void
     {
-        if (this.node.rows !== null || this.node.select !== null)
+        if (this.rawNode.rows !== null || this.rawNode.select !== null)
         {
             throw new QueryBuildError(`${verb} — the insert already has its rows; pass every row in one values() call`);
         }

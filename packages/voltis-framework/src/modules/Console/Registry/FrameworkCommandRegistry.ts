@@ -14,6 +14,8 @@ import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/Cont
 import { FacadeCreateCommand } from "@voltis/modules/Console/Generators/FacadeCreateCommand";
 import { MiddlewareCreateCommand } from "@voltis/modules/Console/Generators/MiddlewareCreateCommand";
 import { RequestCreateCommand } from "@voltis/modules/Console/Generators/RequestCreateCommand";
+import { RepositoryCreateCommand } from "@voltis/modules/Console/Generators/RepositoryCreateCommand";
+import { ResourceCreateCommand } from "@voltis/modules/Console/Generators/ResourceCreateCommand";
 import { TableCreateCommand } from "@voltis/modules/Console/Generators/TableCreateCommand";
 import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
@@ -157,6 +159,16 @@ export class FrameworkCommandRegistry
                 tier: FrameworkCommandTier.Bootless,
                 commandClass: TableCreateCommand,
                 create: () => new TableCreateCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: RepositoryCreateCommand,
+                create: () => new RepositoryCreateCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: ResourceCreateCommand,
+                create: () => new ResourceCreateCommand(),
             },
             // Bootless by design: it imports the app's schema files with no
             // config tree, no `.env` and no bound facades, and reports a file

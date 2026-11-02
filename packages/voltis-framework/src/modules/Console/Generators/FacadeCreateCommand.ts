@@ -135,17 +135,7 @@ export class FacadeCreateCommand extends Generator
             return "shared";
         }
 
-        return this.escapeForSingleQuotedLiteral(targetModuleName);
-    }
-
-    /** Escapes backslashes, single quotes, and line breaks so the emitted single-quoted literal always parses. */
-    private escapeForSingleQuotedLiteral(rawValue: string): string
-    {
-        return rawValue
-            .replace(/\\/g, "\\\\")
-            .replace(/'/g, "\\'")
-            .replace(/\n/g, "\\n")
-            .replace(/\r/g, "\\r");
+        return Generator.escapeForSingleQuotedLiteral(targetModuleName);
     }
 
     /**

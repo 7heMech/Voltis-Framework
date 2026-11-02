@@ -11,7 +11,8 @@ A declaration is checked when its file is imported, so a wrong one fails at modu
 - **A declaration is an immutable value.** Every modifier returns a new declaration and leaves its receiver as it was, so one column or enum declaration is safe to share between tables.
 - **A wrong declaration is refused at import.** The declaration checks run inside `table()`, the column builders and the constraint helpers, and throw `SchemaDefinitionError` naming the problem.
 - **Rows carry property names.** You write `createdAt`; the builder resolves it to the column `created_at` once, at declaration, and the column name appears only in the emitted SQL.
-- **Facts are recorded, never applied.** A default, a key, a constraint, an index, a comment, an identity or a generation expression is recorded on the declaration; the database carries the real thing, and must match it.
+- **Facts are recorded; the database applies them.** A default, a key, a constraint, an index, a comment, an identity or a generation expression is recorded on the declaration; the database carries the real thing, and must match it. The framework reads what it records — the ORM's relations follow the foreign keys, a commit orders its writes by them, and duplicate translations and upserts match by the unique keys — and fills a defaulted column in the app only where it writes the value itself: the times a table's `timestamps` option names, and the UUIDv7 a table repository's `make()` gives a defaulted one-column `uuid` key ([Column types — shared modifiers](./columns.md#shared-modifiers)).
+- **Table options opt a table into behaviour.** The `softDeletes`, `timestamps` and `versionColumn` options, given in `table()`'s third argument, are declared once and honoured by the query builder and the ORM: the soft-delete filter on reads, the creation and update times stamped on writes, and the version UPDATEs move — [Declaring tables — declaring a table](./declaring-tables.md#declaring-a-table) has each option's exact reach.
 - **Checks across declarations are a command.** Whether a foreign key's target is another table's key, or one table is declared twice, is a question no single `table()` call can answer — `schema:validate` answers it.
 - **One `<Name>Table.ts` per table.** Declarations live in a module's `Infrastructure/Persistence/Schema/` directory, one file per table, each exporting a camelCase reference named after its table.
 - **Keys are 64-bit by default.** `idPrimaryKey()` is a new table's key, and `foreignId()` is the column that references one.
@@ -111,32 +112,38 @@ const members = await db().from(users)
 ## How declarations fit the framework
 
 - **The query builder** types every query from the declarations: each column carries the operators of its family, and each row arrives in the declared shape. See [Query builder](../query-builder/index.md).
-- **Repositories** map a table's row to and from a domain entity. The app's own base, `shared/Infrastructure/Persistence/Repository.ts`, is `abstract class Repository<EntityType, RowType>`: it declares a `table` reference and the `toDomain` / `toRow` pair, and a concrete repository fills them in over the row the declaration infers. The framework's own repository base, with `findById`, `save`, `delete` and `all`, is *coming soon* with the ORM.
+- **Repositories** read and write a table's rows through the ORM. A concrete repository extends one of the app's two shared bases in `shared/Infrastructure/Persistence/`, each over the framework's own from `voltis/database`, and names the declaration it persists in its `table` field. A `TableRepository` hands back the table's rows as tracked objects in the declared shape, and an `AggregateRepository` maps each row to a domain aggregate root and back, through `toDomain()` and `toRow()`; `bun voltis create:repository` scaffolds either, with `--aggregate` for the second. Both tiers, the unit of work they commit through, and relations and owned parts are taught in the [ORM](../orm/index.md) section.
 
   ```typescript
-  // Illustrative — assumes a User entity with a reconstitute() factory, and the users table above
-  import { Repository } from '@shared/Infrastructure/Persistence/Repository';
-  import type { InferRow } from 'voltis/database';
+  // Illustrative — assumes a User aggregate root with a reconstitute() factory, and the tables above
+  import { AggregateRepository } from '@shared/Infrastructure/Persistence/AggregateRepository';
+  import { TableRepository } from '@shared/Infrastructure/Persistence/TableRepository';
+  import type { InferInsert, InferRow } from 'voltis/database';
 
-  type UserRow = InferRow<typeof users>;
+  // A team is read and written as its row.
+  export class TeamRepository extends TableRepository<typeof teams>
+  {
+      protected readonly table = teams;
+  }
 
-  export class UserRepository extends Repository<User, UserRow>
+  // A user is read as a User, and written back as its row.
+  export class UserRepository extends AggregateRepository<typeof users, User>
   {
       protected readonly table = users;
 
-      protected toDomain(row: UserRow): User
+      protected toDomain(row: InferRow<typeof users>): User
       {
           return User.reconstitute(row.id, row.email, row.plan);
       }
 
-      protected toRow(user: User): UserRow
+      protected toRow(user: User): InferInsert<typeof users>
       {
-          // … the entity's fields, back under the row's property names
+          // … the root's fields, back under the row's property names
       }
   }
   ```
 
-- **The domain model** is not the row. Entities and value objects under `Domain/` are the model, and a row is never a hand-written class — see [Modules — domain model, rows and tables](../../core-concepts/modules.md#domain-model-rows-and-tables).
+- **The domain model** is not the row. Entities and value objects under `Domain/` are the model, and a row is never a hand-written class — see [The domain model — the domain model, rows and tables](../../core-concepts/domain-model.md#the-domain-model-rows-and-tables).
 - **Errors.** A declaration refusal is `SchemaDefinitionError`, a member of the `DatabaseError` family ([Errors](../errors.md#schemadefinitionerror)). `schema:validate` reports its findings on the terminal and exits `1`; it never throws into your app.
 
 ---
@@ -168,7 +175,7 @@ Also under consideration for the schema — ideas, not commitments:
 
 ## Further reading
 
-The example app's `DatabaseDemo` module (`apps/example-app/modules/DatabaseDemo/`) declares its tables with factories — `declareDemoTeams()` and `declareDemoUsers()` under `Infrastructure/Persistence/Schema/` — so the routes and the `db:query-demo` command each run over their own physical copy. Each declaration sits beside the bootstrap DDL it stands for, and `demoUsers.teamId` is a real foreign key to the teams table. The Calendar module's `CalendarEventRepository` extends the app's repository base over `InferRow<typeof calendarEvents>`.
+The example app's `DatabaseDemo` module (`apps/example-app/modules/DatabaseDemo/`) declares its tables with factories — `declareDemoTeams()` and `declareDemoUsers()` under `Infrastructure/Persistence/Schema/` — so the routes and the `db:query-demo` command each run over their own physical copy. Each declaration sits beside the bootstrap DDL it stands for, and `demoUsers.teamId` is a real foreign key to the teams table. Its tier-1 repository, `DemoUserRepository`, extends the shared `TableRepository<typeof demoUsers>` with a `belongsTo()` relation to the teams table. The Calendar module's `CalendarEventRepository` is a tier-2 one: it extends the shared `AggregateRepository<typeof calendarEvents, CalendarEvent>`, mapping each row of its `calendar_events` table to a `CalendarEvent` and back.
 
 ---
 
@@ -176,10 +183,10 @@ The example app's `DatabaseDemo` module (`apps/example-app/modules/DatabaseDemo/
 
 **Declaring**
 
-- [Declaring tables](./declaring-tables.md) — `table()` and its settings, keeping the database in step, column naming, the `$` metadata, the three row shapes, aliases, typed values lists and every declaration check.
+- [Declaring tables](./declaring-tables.md) — `table()` and its options, keeping the database in step, column naming, the `$` metadata and the table's type marks, the three row shapes, aliases, typed values lists and every declaration check.
 - [Column types](./columns.md) — every column helper by family with its cell type, the shared modifiers, arrays, the numeric decodes, text and collations, enums, temporal kinds and the timestamp helpers, JSON, vectors and full-text.
-- [Keys and relations](./keys-and-relations.md) — primary keys and why keys are 64-bit, the key helpers, foreign keys with their actions and deferrability, composite and self-referencing keys, and what a foreign key may reference.
-- [Constraints and indexes](./constraints-and-indexes.md) — `unique()`, `index()` and `comment()` on a column, the table-level `index()`, `unique()` and `check()` declarations, and how they are named.
+- [Keys and relations](./keys-and-relations.md) — primary keys and why keys are 64-bit, the key helpers, foreign keys with their actions and deferrability, composite and self-referencing keys, what a foreign key may reference, and the relations that follow foreign keys.
+- [Constraints and indexes](./constraints-and-indexes.md) — `unique()`, `index()` and `comment()` on a column, the table-level `index()`, `unique()` and `check()` declarations, how they are named, and the unique keys the ORM reads.
 - [Generated and identity columns](./generated-and-identity-columns.md) — `identity()` and `generatedAs()`, and what a write may not set.
 
 **Files and checks**

@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+
 import type { Input } from "@voltis/modules/Console/Input/Input";
 import { DetachedServerLauncher } from "@voltis/modules/Console/ServerControl/DetachedServerLauncher";
 import { DetachedServerStopper } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
@@ -31,12 +33,22 @@ export class ServerRestartCommand extends ServerControlCommand
     {
         await this.assertVoltisAppRoot();
 
-        // Entry flags validate BEFORE the stop half — contradictory input
-        // must not stop a healthy server and then refuse to start again.
+        // The entry is judged BEFORE the stop half — its flags, and that its
+        // file exists — so a restart never stops a healthy server and then
+        // refuses to start again.
         const distRequested = input.option("dist");
         const entry = this.resolveServerEntry(input.option("entry") ?? null, distRequested);
 
         const timeoutOverrideMs = this.parseTimeoutOption(input.option("timeout"));
+
+        if (existsSync(entry.absolutePath) === false)
+        {
+            return new LaunchReportRenderer(this.io).render(
+                { outcome: "entry-missing", attemptedPath: entry.absolutePath },
+                { distRequested: distRequested }
+            );
+        }
+
         const stopper = new DetachedServerStopper({ basePath: this.context.basePath });
 
         const stopReport = await stopper.stop({

@@ -102,6 +102,11 @@ const NUMERIC_CONFIG_SETTINGS: readonly NumericConfigSetting[] = [
         configureWith: (numericValue) => configWith({}, { streaming: { idleTimeoutMs: numericValue } }),
     },
     {
+        keyPath: "database.orm.trackedObjectWarningThreshold",
+        domainWording: "it must be a positive integer",
+        configureWith: (numericValue) => configWith({}, { orm: { trackedObjectWarningThreshold: numericValue } }),
+    },
+    {
         keyPath: "database.transactions.defaultRetries",
         domainWording: "it must be a non-negative integer",
         configureWith: (numericValue) => configWith({}, { transactions: { defaultRetries: numericValue } }),
@@ -401,6 +406,58 @@ describe("DatabaseConfigValidator", () => {
             const failure = captureInvalidError(configWith({}, { streaming: [] as never }));
 
             expect(failure.configKeyPath).toBe("database.streaming");
+            expect(failure.message).toContain("when present, it must be a plain object.");
+        });
+    });
+
+    describe("database.orm", () => {
+        test("an absent block, an empty one, a null threshold (off), a positive one and either boolean all pass", () => {
+            expect(() => validate(configWith({}))).not.toThrow();
+            expect(() => validate(configWith({}, { orm: {} }))).not.toThrow();
+            expect(() => validate(configWith({}, { orm: { trackedObjectWarningThreshold: null } }))).not.toThrow();
+            expect(() => validate(configWith({}, { orm: { trackedObjectWarningThreshold: 1 } }))).not.toThrow();
+            expect(() => validate(configWith({}, { orm: { warnUnstagedChangesInProduction: true } }))).not.toThrow();
+            expect(() => validate(configWith({}, { orm: { warnUnstagedChangesInProduction: false } }))).not.toThrow();
+        });
+
+        test.each([
+            ["zero, which would be a second spelling of null", 0],
+            ["a negative count", -1],
+            ["a fraction", 2.5],
+            ["NaN", Number.NaN],
+        ])("a threshold of %s is refused, naming the threshold's path", (_, threshold) => {
+            const failure = captureInvalidError(configWith({}, { orm: { trackedObjectWarningThreshold: threshold } }));
+
+            expect(failure.configKeyPath).toBe("database.orm.trackedObjectWarningThreshold");
+            expect(failure.message).toContain(`it must be a positive integer — received ${String(threshold)}.`);
+        });
+
+        test("a threshold written as a string is refused rather than read as a number", () => {
+            const failure = captureInvalidError(configWith({}, { orm: { trackedObjectWarningThreshold: "100" as never } }));
+
+            expect(failure.configKeyPath).toBe("database.orm.trackedObjectWarningThreshold");
+            expect(failure.message).toContain("it must be a positive integer — received 100.");
+        });
+
+        test.each([
+            ["a string", "yes", "received yes."],
+            ["a number", 1, "received 1."],
+            ["null", null, "received null."],
+        ])("warnUnstagedChangesInProduction given %s is refused, naming its path", (_, settingValue, receivedPhrase) => {
+            const failure = captureInvalidError(configWith({}, { orm: { warnUnstagedChangesInProduction: settingValue as never } }));
+
+            expect(failure.configKeyPath).toBe("database.orm.warnUnstagedChangesInProduction");
+            expect(failure.message).toContain(`it must be a boolean — ${receivedPhrase}`);
+        });
+
+        test.each([
+            ["an array", []],
+            ["null", null],
+            ["a boolean", true],
+        ])("%s in place of the block fails naming the block", (_, blockValue) => {
+            const failure = captureInvalidError(configWith({}, { orm: blockValue as never }));
+
+            expect(failure.configKeyPath).toBe("database.orm");
             expect(failure.message).toContain("when present, it must be a plain object.");
         });
     });

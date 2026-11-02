@@ -8,6 +8,8 @@ import { Context, Controller, HttpResponse, ServerSentEvent, bindController } fr
  */
 export class StreamControllerDefinition extends Controller
 {
+    public static readonly displayName: string = 'StreamController';
+
     // The finite event feed `/streaming/events` serves — small enough that a
     // curl shows the whole story, resumable via Last-Event-ID mid-way.
     private static readonly FEED: readonly string[] = [

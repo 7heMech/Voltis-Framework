@@ -82,6 +82,7 @@ import type { ProjectionSource } from "@voltis/modules/Database/Query/Execution/
 import type { QueryGrammar } from "@voltis/modules/Database/Query/Grammar/QueryGrammar";
 import type { SpliceSink } from "@voltis/modules/Database/Sql/Types/SpliceSink";
 import type { SqlDialect } from "@voltis/modules/Database/Sql/SqlDialect";
+import type { Instant } from "@voltis/modules/DateTime/Instant";
 
 /**
  * The Postgres grammar: every statement and expression node compiled to
@@ -207,6 +208,7 @@ export class PostgresQueryGrammar implements QueryGrammar
         sql_type: (node, emission) => emission.write(this.typeText(node, emission)),
         bind: (node, emission) => this.emitBind(node, emission),
         default: (_node, emission) => emission.write("default"),
+        statement_time: (_node, emission) => emission.bind(emission.requireStatementTime()),
         binary: (node, emission) => this.emitBinary(node, emission),
         unary: (node, emission) => this.emitUnary(node, emission),
         logical: (node, emission) => this.emitLogical(node, emission),
@@ -245,8 +247,10 @@ export class PostgresQueryGrammar implements QueryGrammar
     public compile(statement: StatementNode, options: CompileOptions = {}): CompiledQuery
     {
         const sink = PostgresQueryGrammar.freshSink();
-        const emission = new StatementEmission(sink, ScopeStack.restricted(options.outerScope ?? []), this.dialect);
+        const emission = new StatementEmission(sink, ScopeStack.restricted(options.outerScope ?? []), this.dialect, options.statementTime ?? null);
         const projection = this.emitStatement(statement, emission, ProjectionAliasing.Internal);
+
+        this.requireParametersWithinLimit(sink.parameters.length);
 
         return { statement: this.finish(sink, statement), projection: PostgresQueryGrammar.toProjectionMap(projection) };
     }
@@ -274,14 +278,19 @@ export class PostgresQueryGrammar implements QueryGrammar
         const sink = PostgresQueryGrammar.freshSink();
         const scopes = options.outerScope === undefined ? ScopeStack.unrestricted() : ScopeStack.restricted(options.outerScope);
 
-        this.emitExpression(expression, new StatementEmission(sink, scopes, this.dialect));
+        this.emitExpression(expression, new StatementEmission(sink, scopes, this.dialect, options.statementTime ?? null));
 
         return { text: sink.textPieces.join(""), parameters: sink.parameters };
     }
 
-    public spliceStatement(statement: StatementNode, sink: SpliceSink): void
+    /**
+     * Writes a statement into a sink another statement is filling — a
+     * builder spliced into a tagged template — with the time its writes
+     * stamp, when it stamps one.
+     */
+    public spliceStatement(statement: StatementNode, sink: SpliceSink, statementTime: Instant | null = null): void
     {
-        this.emitStatement(statement, new StatementEmission(sink, ScopeStack.unrestricted(), this.dialect), ProjectionAliasing.OutputKey);
+        this.emitStatement(statement, new StatementEmission(sink, ScopeStack.unrestricted(), this.dialect, statementTime), ProjectionAliasing.OutputKey);
     }
 
     public spliceExpression(expression: ExpressionNode, sink: SpliceSink): void
@@ -327,9 +336,32 @@ export class PostgresQueryGrammar implements QueryGrammar
         return emit(node, emission, aliasing);
     }
 
-    /** A statement standing inside another: aliased by output key, its projection of no interest to the enclosing map. */
-    private emitNestedStatement(statement: SelectStatementNode | SetOperationNode | WriteStatementNode, emission: StatementEmission): void
+    /**
+     * A statement standing inside another, under `position`: aliased by
+     * output key, its projection of no interest to the enclosing map. Its
+     * own WITH clause may not write: Postgres runs an INSERT, UPDATE,
+     * DELETE or MERGE in a WITH clause only at the top of a statement and
+     * refuses one anywhere else (SQLSTATE 0A000), so it is refused here,
+     * before any SQL.
+     *
+     * TODO(VOLT-605): lift such a clause to the top of the outermost
+     * statement and reference it by name, rather than refuse it.
+     */
+    private emitNestedStatement(
+        statement: SelectStatementNode | SetOperationNode | WriteStatementNode,
+        emission: StatementEmission,
+        position: string
+    ): void
     {
+        if (PostgresQueryGrammar.withClauseWrites(statement))
+        {
+            throw new QueryBuildError(
+                `${position} cannot carry a WITH clause that writes — Postgres runs an INSERT, UPDATE, DELETE or MERGE in a WITH ` +
+                "clause only at the top of a statement; declare it with with() on the statement that holds this one, as " +
+                "with(changed).from(changed) or with(changed).insert(target)"
+            );
+        }
+
         this.emitStatement(statement, emission, ProjectionAliasing.OutputKey);
     }
 
@@ -387,6 +419,18 @@ export class PostgresQueryGrammar implements QueryGrammar
     {
         const frame = ScopeStack.frame({ ctes: node.with?.ctes ?? [] });
 
+        // A side's WITH clause that writes is not at the top of the
+        // statement, and Postgres refuses it there; nothing above a
+        // side can declare it instead. TODO(VOLT-605): lift it to the
+        // compound's top rather than refuse it.
+        if (PostgresQueryGrammar.withClauseWrites(node.left) || PostgresQueryGrammar.withClauseWrites(node.right))
+        {
+            throw new QueryBuildError(
+                "a set operation's side cannot carry a WITH clause that writes — Postgres runs an INSERT, UPDATE, DELETE or " +
+                "MERGE in a WITH clause only at the top of a statement; run the write as a statement of its own"
+            );
+        }
+
         return emission.scopes.within(frame, () =>
         {
             this.emitWithClause(node.with, emission);
@@ -434,7 +478,7 @@ export class PostgresQueryGrammar implements QueryGrammar
             else if (node.select !== null)
             {
                 emission.write(" ");
-                this.emitNestedStatement(node.select, emission);
+                this.emitNestedStatement(node.select, emission, "an insert's select");
             }
 
             this.emitOnConflict(node.onConflict, node.target.alias, emission);
@@ -754,7 +798,7 @@ export class PostgresQueryGrammar implements QueryGrammar
             }
 
             emission.write(" as (");
-            this.emitNestedStatement(cte.statement, emission);
+            this.emitNestedStatement(cte.statement, emission, `the with-clause member '${cte.name}'`);
             emission.write(")");
         }, emission);
         emission.write(" ");
@@ -970,7 +1014,7 @@ export class PostgresQueryGrammar implements QueryGrammar
                 }
 
                 emission.write("(");
-                this.emitNestedStatement(source.statement, emission);
+                this.emitNestedStatement(source.statement, emission, `the named query '${source.alias}'`);
                 emission.write(") as ");
                 emission.writeIdentifier(source.alias);
                 return;
@@ -1557,14 +1601,14 @@ export class PostgresQueryGrammar implements QueryGrammar
     private emitSubquery(node: SubqueryNode, emission: StatementEmission): void
     {
         emission.write("(");
-        this.emitNestedStatement(node.statement, emission);
+        this.emitNestedStatement(node.statement, emission, "a subquery");
         emission.write(")");
     }
 
     private emitExists(node: ExistsNode, emission: StatementEmission): void
     {
         emission.write(node.negated ? "not exists (" : "exists (");
-        this.emitNestedStatement(node.statement, emission);
+        this.emitNestedStatement(node.statement, emission, "an exists() subquery");
         emission.write(")");
     }
 
@@ -1581,7 +1625,7 @@ export class PostgresQueryGrammar implements QueryGrammar
     {
         this.emitOperand(node.expression, node.kind, emission);
         emission.write(node.negated ? " not in (" : " in (");
-        this.emitNestedStatement(node.statement, emission);
+        this.emitNestedStatement(node.statement, emission, "an in() subquery");
         emission.write(")");
     }
 
@@ -1709,6 +1753,28 @@ export class PostgresQueryGrammar implements QueryGrammar
     // Helpers
     // ------------------------------------------------------------------
 
+    /**
+     * Refuses, with `QueryBuildError`, a statement binding more
+     * parameters than one statement can carry — every parameter it
+     * binds, its WITH clause's and an upsert arm's included. Sent, its
+     * parameter count would reach the server wrapped, and the server's
+     * refusal would read as a lost connection; refused as it compiles,
+     * nothing is sent. A builder spliced into a tagged template is not
+     * counted here: its binds join the template's own.
+     */
+    private requireParametersWithinLimit(parameterCount: number): void
+    {
+        const maximumParameterCount = this.dialect.maximumBindParameters;
+
+        if (parameterCount > maximumParameterCount)
+        {
+            throw new QueryBuildError(
+                `the statement binds ${parameterCount} parameters, more than the ${maximumParameterCount} one PostgreSQL ` +
+                `statement can carry; split it into several statements of at most ${maximumParameterCount} parameters each`
+            );
+        }
+    }
+
     private finish(sink: SpliceSink, statement: StatementNode): CompiledStatement
     {
         const text = sink.textPieces.join("");
@@ -1798,6 +1864,8 @@ export class PostgresQueryGrammar implements QueryGrammar
      * is, or when a lock is declared: the lock is KEPT, inside the
      * wrapped statement, because Postgres refuses a locking clause
      * beside an aggregate and the caller asked for the rows to be held.
+     * A WITH clause that writes is lifted onto the wrapping count, the
+     * top of the statement, where Postgres runs it.
      */
     private static countStatementFor(statement: SelectStatementNode | SetOperationNode, countArgument: ExpressionNode | null): SelectStatementNode
     {
@@ -1829,12 +1897,14 @@ export class PostgresQueryGrammar implements QueryGrammar
             );
         }
 
+        const counted = PostgresQueryGrammar.liftWritingWith(statement);
+
         return {
             kind: "select",
-            with: null,
+            with: counted.withNode,
             distinct: null,
             projection: [countItem],
-            from: { kind: "subquery_source", statement, alias: PostgresQueryGrammar.COUNT_WRAPPER_ALIAS },
+            from: { kind: "subquery_source", statement: counted.statement, alias: PostgresQueryGrammar.COUNT_WRAPPER_ALIAS },
             joins: [],
             where: null,
             groupBy: [],
@@ -1858,15 +1928,22 @@ export class PostgresQueryGrammar implements QueryGrammar
             && statement.lock === null;
     }
 
+    /**
+     * `select exists (statement)`, the existence test, with a WITH
+     * clause that writes lifted onto it, the top of the statement, where
+     * Postgres runs it.
+     */
     private static existsStatementFor(statement: SelectStatementNode | SetOperationNode, negated: boolean): SelectStatementNode
     {
+        const tested = PostgresQueryGrammar.liftWritingWith(statement);
+
         return {
             kind: "select",
-            with: null,
+            with: tested.withNode,
             distinct: null,
             projection: [{
                 kind: "projection_item",
-                expression: { kind: "exists", statement, negated },
+                expression: { kind: "exists", statement: tested.statement, negated },
                 outputKey: negated ? "notExists" : "exists",
                 family: ColumnFamily.Boolean,
                 decode: DeclaredDecode.None,
@@ -1883,6 +1960,29 @@ export class PostgresQueryGrammar implements QueryGrammar
             offset: null,
             lock: null,
         };
+    }
+
+    /**
+     * A statement the grammar wraps, split from its WITH clause when the
+     * clause writes, so the wrapper can carry it at the top of the
+     * statement; a read-only clause stays where the statement put it.
+     */
+    private static liftWritingWith<WrappedStatement extends SelectStatementNode | SetOperationNode>(
+        statement: WrappedStatement
+    ): { readonly withNode: WithNode | null; readonly statement: WrappedStatement }
+    {
+        if (PostgresQueryGrammar.withClauseWrites(statement) === false)
+        {
+            return { withNode: null, statement: statement };
+        }
+
+        return { withNode: statement.with, statement: { ...statement, with: null } };
+    }
+
+    /** Whether a statement's own WITH clause holds an INSERT, UPDATE, DELETE or MERGE. */
+    private static withClauseWrites(statement: SelectStatementNode | SetOperationNode | WriteStatementNode): boolean
+    {
+        return (statement.with?.ctes ?? []).some((cte) => PostgresQueryGrammar.isRead(cte.statement) === false);
     }
 
     private static sourceAliasesOf(node: SelectStatementNode): readonly string[]

@@ -41,6 +41,7 @@ export class DatabaseConfigValidator
         DatabaseConfigValidator.validateTransactions(databaseConfig);
         DatabaseConfigValidator.validateAnnotations(databaseConfig);
         DatabaseConfigValidator.validateStreaming(databaseConfig);
+        DatabaseConfigValidator.validateOrm(databaseConfig);
 
         for (const connectionName of configuredConnectionNames)
         {
@@ -260,6 +261,39 @@ export class DatabaseConfigValidator
                     `delay ceiling is ${TimerDelayCeiling.MAXIMUM_DELAY_MS}; a longer delay would fire at once.`
                 );
             }
+        }
+    }
+
+    private static validateOrm(databaseConfig: DatabaseConfigShape): void
+    {
+        const ormConfig = databaseConfig.orm;
+
+        if (ormConfig === undefined)
+        {
+            return;
+        }
+
+        DatabaseConfigValidator.requirePlainObjectBlock(ormConfig, "database.orm");
+
+        // Positive-or-null, as the other warning windows are: a 0 would
+        // be a second spelling of null-off.
+        if (ormConfig.trackedObjectWarningThreshold !== undefined && ormConfig.trackedObjectWarningThreshold !== null)
+        {
+            DatabaseConfigValidator.requirePositiveSafeInteger(
+                ormConfig.trackedObjectWarningThreshold,
+                "database.orm.trackedObjectWarningThreshold"
+            );
+        }
+
+        if (
+            ormConfig.warnUnstagedChangesInProduction !== undefined
+            && typeof ormConfig.warnUnstagedChangesInProduction !== "boolean"
+        )
+        {
+            throw new DatabaseConfigInvalidError(
+                "database.orm.warnUnstagedChangesInProduction",
+                `it must be a boolean — received ${String(ormConfig.warnUnstagedChangesInProduction)}.`
+            );
         }
     }
 

@@ -32,6 +32,7 @@ import { SignatureUsageComposer } from "@voltis/modules/Console/Signature/Signat
 import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
@@ -85,8 +86,7 @@ type CommandGrammarSummary = {
  * `process.argv` and never calls `process.exit()` — only the
  * outermost entry (`bin/voltis.ts`, or the app's `main.ts`) exits,
  * once, with the returned code. That discipline is what makes
- * programmatic invocation (`call()`), a future REPL, and direct
- * testing cheap.
+ * programmatic invocation (`call()`) and direct testing cheap.
  *
  * Framework-internal naming note (collision with userland)
  * --------------------------------------------------------
@@ -276,23 +276,28 @@ export class ConsoleKernel
 
         // No store means no scope, for either reason — the bootless tier
         // has no container, and a command declaring runsInRequestScope
-        // false opts out. The invocation runs frameless, and
-        // request-scoped reads inside it fail loud with their
-        // no-active-scope error.
+        // false opts out. The invocation runs frameless, outside any
+        // frame it inherited — an HTTP handler or a command calling it
+        // in-process runs in one — and request-scoped reads inside it
+        // fail loud with their no-active-scope error.
         if (requestScopedInstanceStore === null)
         {
-            return await this.invokeWithinRequestScope(resolvedCommand, input, context, null);
+            return await RequestScope.runOutside(() => this.invokeWithinRequestScope(resolvedCommand, input, context, null));
         }
 
         // One command invocation is the console channel's "request": the
         // frame spans the command handler and its exception chain, so both
         // can reach the per-invocation store and this CommandContext
-        // ambiently, exactly as HTTP handlers reach theirs.
+        // ambiently, exactly as HTTP handlers reach theirs. Called
+        // in-process, the command belongs to its caller's request, so its
+        // frame names the caller's as its parent; from the command line
+        // there is none.
         return await RequestScope.run(
             {
                 requestScopedInstanceStore: requestScopedInstanceStore,
                 channel: RequestScopeChannel.CONSOLE,
                 channelContext: context,
+                parentFrame: RequestScope.currentFrame(),
             },
             () => this.invokeWithinRequestScope(resolvedCommand, input, context, requestScopedInstanceStore)
         );
@@ -307,7 +312,10 @@ export class ConsoleKernel
      * scope's validity — on every path, a thrown exception chain
      * included — so a callback that outlives the invocation meets a
      * disposed store and fails loud rather than silently spanning
-     * invocations.
+     * invocations. The store is disposed with the invocation's outcome:
+     * failed with `threw` when the command threw, whether the command's
+     * own exception handler rendered the throw or the chain here did,
+     * and completed otherwise, whatever exit code the command returned.
      */
     private async invokeWithinRequestScope(
         resolvedCommand: ResolvedCommand,
@@ -316,6 +324,8 @@ export class ConsoleKernel
         requestScopedInstanceStore: RequestScopedInstanceStore | null
     ): Promise<number>
     {
+        const scopeOutcomeRecorder = new ScopeOutcomeRecorder();
+
         try
         {
             return await this.invoker.invoke({
@@ -325,15 +335,17 @@ export class ConsoleKernel
                 context: context,
                 serviceContainer: this.serviceContainer,
                 requestScopedInstanceStore: requestScopedInstanceStore,
+                scopeOutcomeRecorder: scopeOutcomeRecorder,
             });
         }
         catch (thrown)
         {
+            scopeOutcomeRecorder.recordFailure("threw");
             return await this.runExceptionChain(thrown, context, requestScopedInstanceStore);
         }
         finally
         {
-            requestScopedInstanceStore?.dispose();
+            requestScopedInstanceStore?.dispose(scopeOutcomeRecorder.outcome);
         }
     }
 
@@ -373,8 +385,8 @@ export class ConsoleKernel
     /**
      * Programmatic invocation — re-enters the same pipeline with a
      * synthesised argv and returns the exit code instead of printing
-     * and exiting. Usable from application code (a route, a job, a
-     * scheduler) and the backbone of a future REPL.
+     * and exiting. Usable from application code: a route handler, a
+     * controller, another command.
      */
     public async call(
         commandName: string,

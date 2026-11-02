@@ -3,7 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
-import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
@@ -19,10 +20,12 @@ import { text } from "@voltis/modules/Database/Schema/Helpers/text";
  * server refused (22021), aborting the caller's transaction.
  *
  * Every way a value reaches a statement now refuses one while the
- * statement is compiled, so these cases prove it against a real
- * server: nothing reaches the table, a transaction survives the
- * refusal and commits, and well-formed text — emoji of every shape
- * included — still round-trips exactly.
+ * statement is compiled, a JSON document holding one among them, which
+ * would otherwise reach a jsonb column as an unpaired escape the server
+ * refuses (22P02). These cases prove it against a real server: nothing
+ * reaches the table, a transaction survives the refusal and commits,
+ * and well-formed text — emoji of every shape included — still
+ * round-trips exactly.
  *
  * Runs only under the open gate (`bun run test:database:live`); under
  * `test:all` every case skips and the hooks return before any socket.
@@ -31,7 +34,7 @@ import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "lone_surrogate" });
 
 const APPLICATION_NAME = "voltis-live-lone-surrogate";
 
@@ -98,11 +101,11 @@ describe("lone surrogates against Postgres", () => {
 
             return {
                 builderRefusal,
-                rawRefusal: await captureRejection(() => connection.statement(
+                rawRefusal: await FailureCapture.rejection(() => connection.statement(
                     "insert into voltis_live_lone_surrogate_notes (body, meta) values ($1, '{}')",
                     ["a\uD800b"]
                 )),
-                templateRefusal: await captureRejection(async () =>
+                templateRefusal: await FailureCapture.rejection(async () =>
                     await connection.sql`insert into voltis_live_lone_surrogate_notes (body, meta) values (${"trailing \uD800"}, '{}')`.affected()
                 ),
             };
@@ -122,7 +125,7 @@ describe("lone surrogates against Postgres", () => {
 
                 // A JSON key binds without the operand funnel; the grammar
                 // refuses it while the statement compiles.
-                const refusedLookup = await captureRejection(
+                const refusedLookup = await FailureCapture.rejection(
                     () => transaction.from(notes).select(notes.id).where(notes.meta.hasKey("key \uDC00")).get()
                 );
 
@@ -134,6 +137,32 @@ describe("lone surrogates against Postgres", () => {
 
         expect(refusal).toBeInstanceOf(SqlCompilationError);
         expect(await storedBodies()).toEqual(["before", "after"]);
+    });
+
+    liveTest("a JSON document holding one, as a value or a key, never reaches the server: a transaction around the refusals commits", async () => {
+        const refusals = await withLiveManager(harness, { applicationName: APPLICATION_NAME, withEncryption: false }, async (connection) =>
+            await connection.transaction(async (transaction) =>
+            {
+                await transaction.insert(notes).values({ body: "before", meta: {} }).execute();
+
+                const builderRefusal = FailureCapture.thrown(
+                    () => transaction.insert(notes).values({ body: "document", meta: { note: "a\uD800b" } }),
+                    QueryBuildError
+                );
+                const rawRefusal = await FailureCapture.rejection(
+                    () => transaction.statement("insert into voltis_live_lone_surrogate_notes (body, meta) values ($1, $2::jsonb)", ["raw", { ["\uDC00"]: "key" }]),
+                    SqlCompilationError
+                );
+
+                await transaction.insert(notes).values({ body: "after", meta: { kept: "\u{1F642}" } }).execute();
+
+                return [builderRefusal.message, rawRefusal.message];
+            })
+        );
+
+        expect(refusals.every((message) => message.includes("a JSON document holding a string with a lone surrogate"))).toBe(true);
+        expect(await storedBodies()).toEqual(["before", "after"]);
+        expect((await harness.adminExecute("select meta from voltis_live_lone_surrogate_notes where body = 'after'")).rows).toEqual([{ meta: { kept: "\u{1F642}" } }]);
     });
 
     liveTest("well-formed text round-trips exactly — whole pairs, joined sequences, skin tones and combining marks", async () => {

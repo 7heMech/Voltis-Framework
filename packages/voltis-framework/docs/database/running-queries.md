@@ -125,7 +125,7 @@ const archived = await DB.deleteReturning('delete from drafts where stale = true
 // → your own clause is respected: only `id` comes back
 ```
 
-The append rule, exactly: `returning *` is appended on a fresh line (so a trailing `--` comment can never swallow it), after stripping **one** trailing semicolon — but only when **both** halves hold: the statement has **no top-level** `returning` clause of its own, **and** its top-level command is one that can carry the clause (`insert`, `update`, `delete`, `merge`). A `returning` you write yourself — any case — is respected; write `returning id, email` to narrow the columns. The check is a real lexical scan, not a substring match: it tracks parenthesis depth (the word `returning` inside a string literal, a comment, or a quoted identifier never counts) and resolves the top-level command through any leading `with …` chain — a CTE (**common table expression**), Postgres's syntax for naming a subquery and reading from it in the same statement. That makes **both** data-modifying-CTE idioms first-class:
+The append rule, exactly: `returning *` is appended on a fresh line (so a trailing `--` comment can never swallow it), after stripping **one** trailing semicolon — but only when **both** halves hold: the statement has **no top-level** `returning` clause of its own, **and** its top-level command is not `select`, `values` or `table`, the commands that return rows by their nature and cannot carry the clause. `insert`, `update`, `delete` and `merge` are the commands that carry it; any other command gains the clause too, so a statement that cannot carry it fails loud at the server rather than handing an unread write back as zero rows. A `returning` you write yourself — any case — is respected; write `returning id, email` to narrow the columns. The check is a real lexical scan, not a substring match: it tracks parenthesis depth (the word `returning` inside a string literal, a comment, or a quoted identifier never counts) and resolves the top-level command through any leading `with …` chain — a CTE (**common table expression**), Postgres's syntax for naming a subquery and reading from it in the same statement. That makes **both** data-modifying-CTE idioms first-class:
 
 ```typescript
 // The CTE body's returning sits below the top level, so the outer
@@ -143,7 +143,28 @@ const created = await DB.insertReturning(
 );
 ```
 
-Why these exist as separate verbs: a `RETURNING` statement is a **write** that produces rows. Run it through `select()` on a split connection and it would route to a read replica — the `…Returning` verbs keep it correctly write-routed.
+Why these exist as separate verbs: a `RETURNING` statement is a **write** that produces rows. Run it through `select()` on a split connection and it would route to a read replica — the `…Returning` verbs keep it correctly write-routed. The `…Returning` verbs behave identically: none checks that the statement's command matches its name, so pick the one that reads best at the call site.
+
+### A hand-written `MERGE`
+
+A `MERGE` you write as SQL text runs through the same verbs:
+
+- **No rows back:** run it through `statement()`, which routes to the write side and returns `number | null` (below).
+- **Rows back:** run it through a `…Returning` verb. `merge` is a command that carries `RETURNING`, so the verb appends `returning *` when your statement has no top-level `returning` of its own, and keeps one you wrote, such as `returning merge_action(), id`.
+
+```typescript
+import { DB } from 'voltis/database';
+
+const changed = await DB.updateReturning(
+    `merge into stock using incoming on stock.sku = incoming.sku
+     when matched then update set quantity = incoming.quantity
+     when not matched then insert (sku, quantity) values (incoming.sku, incoming.quantity)
+     returning merge_action() as action, stock.sku`
+);
+// → rows with `action` ('INSERT' or 'UPDATE') and `sku`
+```
+
+The [query builder's `merge()`](./query-builder/upserts-and-merge.md) is the better tool whenever the target is a declared table: its arms are typed against the table's columns, `mergeAction()` is typed `'INSERT' | 'UPDATE' | 'DELETE'` in the returned row, the source binds every value, and no SQL text is written by hand. Voltis requires PostgreSQL 18 or later, so `MERGE`, its `RETURNING` clause, `WHEN NOT MATCHED BY SOURCE` and `merge_action()` are all available without a version check.
 
 ---
 
@@ -166,7 +187,7 @@ The rules, all enforced at compile time (before anything reaches the server), ea
 - **Every placeholder must have a key.** An unmatched `:name` fails, listing the keys you *did* provide — key names only, never values.
 - **Every key must have a placeholder.** An unused key fails too: a silently-ignored parameter is almost always a typo'd placeholder.
 - **`undefined` is not a value.** Use `null` for SQL `NULL`; an `undefined` named value fails loudly. See [Values and types](./values-and-types.md#the-value-domain).
-- **A string must be well-formed.** A string holding a lone surrogate — half of a UTF-16 pair, with no UTF-8 form — fails naming the parameter, alone or inside an array. See [Values and types — Unicode and encoding](./values-and-types.md#unicode-and-encoding).
+- **A string must be well-formed.** A string holding a lone surrogate — half of a UTF-16 pair, with no UTF-8 form — fails naming the parameter, alone, inside an array or inside a JSON document. See [Values and types — Unicode and encoding](./values-and-types.md#unicode-and-encoding).
 
 ### Positional parameters
 
@@ -278,6 +299,7 @@ Connections are constructed lazily and cached by name; naming one that isn't con
 
 - [Tagged templates](./tagged-templates.md) — the `sql` tag: the same execution path with interpolation-based binding and a lazy, composable handle.
 - [Query builder](./query-builder/index.md) — the typed alternative: statements built over `table()` declarations, compiled to the same `CompiledStatement` these verbs run.
+- [Upserts and merge](./query-builder/upserts-and-merge.md) — the builder's `merge()`, with typed arms and `mergeAction()`, in place of a hand-written `MERGE`.
 - [Values and types](./values-and-types.md) — what the bound values may be, and exactly what each Postgres type arrives back as.
 - [Read/write splitting](./read-write-splitting.md) — how the verbs' read/write nature becomes a routing decision, and how to pin it.
 - [Connections](./connections.md) — named connections, lazy construction, and what a connection actually is.

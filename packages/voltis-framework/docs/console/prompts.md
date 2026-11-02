@@ -33,7 +33,7 @@ const tags = await this.io.choice(
 
 ## Non-interactive runs never hang
 
-Interactivity is off when `--no-interaction` is passed, when `console.interactive` is `false`, or when the streams are not real TTYs (every CI pipe). A prompt in a non-interactive run resolves without touching stdin:
+Interactivity is off when `--no-interaction` or `--quiet` is passed, when `console.interactive` is `false` (on the booted application, which reads it), or when the streams are not real TTYs (every CI pipe). A prompt in a non-interactive run resolves without touching stdin:
 
 - With a **declared default** → the default is returned silently.
 - `confirm` without a default → `false`.

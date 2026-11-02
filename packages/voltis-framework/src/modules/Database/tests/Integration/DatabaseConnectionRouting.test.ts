@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { FakeDatabase } from "@voltis/modules/Testing/Internal/Database/FakeDatabase";
 import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
@@ -36,55 +32,27 @@ const SINGLE_ENTRY_CONFIG: DatabaseConfigShape = {
 
 type RoutingHarness = {
     readonly connection: DatabaseConnection;
-    readonly readConnections: FakeDriverConnection[];
-    readonly writeConnections: FakeDriverConnection[];
+    readonly readConnections: readonly FakeDriverConnection[];
+    readonly writeConnections: readonly FakeDriverConnection[];
     statementsOn(side: "read" | "write"): readonly string[];
 };
 
 function buildRoutingHarness(databaseConfig: DatabaseConfigShape): RoutingHarness
 {
-    const readConnections: FakeDriverConnection[] = [];
-    const writeConnections: FakeDriverConnection[] = [];
-
-    const driver = new FakeDriver({
-        configureNewConnection: (fakeConnection, target) =>
-        {
-            // Every verb can run against the same scripted row, so
-            // scalar/selectOne always have something to answer with.
-            fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
-
-            if (target.side === "read")
-            {
-                readConnections.push(fakeConnection);
-            }
-            else
-            {
-                writeConnections.push(fakeConnection);
-            }
-        },
+    // Every verb can run against the same scripted row, so
+    // scalar/selectOne always have something to answer with.
+    const database = FakeDatabase.create({
+        databaseConfig: databaseConfig,
+        fallbackApplicationName: "fallback-app",
+        defaultResult: { rows: [{ answer: 1 }], affectedCount: 1 },
     });
 
-    const container = createTestServiceContainer();
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(databaseConfig, container, "fallback-app", driver, makePaginationSettings());
-
     return {
-        connection: manager.connection(),
-        readConnections,
-        writeConnections,
+        connection: database.manager.connection(),
+        readConnections: database.connectionsOn("read"),
+        writeConnections: database.connectionsOn("write"),
         statementsOn: (side: "read" | "write"): readonly string[] =>
-        {
-            const sideConnections = side === "read" ? readConnections : writeConnections;
-
-            return sideConnections.flatMap(
-                (fakeConnection) => fakeConnection.executedStatements.map((statement) => statement.text)
-            );
-        },
+            database.statements({ side: side }).map((statement) => statement.text),
     };
 }
 

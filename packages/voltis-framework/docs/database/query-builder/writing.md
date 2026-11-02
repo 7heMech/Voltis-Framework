@@ -44,6 +44,13 @@ How the rows become one statement:
   ```
 
 - **An insert with nothing to insert is refused.** `values([])` fails with `values() needs at least one row`, and a row naming no column (`values({})`) with `values() needs at least one column — an empty row has nothing to insert`. Running an insert that has neither `values()` nor a `columns(...).from(select)` source is refused at `execute()` and at `returning()` with `an insert needs values(...) or columns(...).from(select) before it can run`; inspecting one (`toSql()`) fails as it compiles, with `an insert needs at least one column`.
+- **One statement binds at most 65,535 parameters.** Each plain value a row sets binds one — a column the row leaves out is `default`, and an expression such as `now()` binds only what it holds — and the count is the whole statement's: an upsert arm's values and a WITH clause's statement count with the rows. A statement past the limit is refused with `QueryBuildError` as it compiles, before any SQL, so inspection refuses it as a terminal does ([Inspecting and explaining](./debugging.md#tosql)):
+
+  ```
+  The query cannot be built: the statement binds 70000 parameters, more than the 65535 one PostgreSQL statement can carry; split it into several statements of at most 65535 parameters each
+  ```
+
+  Insert such rows in several statements. A unit-of-work `commit()` splits its own INSERTs instead ([The unit of work — Write order](../orm/unit-of-work.md#write-order)).
 
 ### `columns(...).from(select)`
 
@@ -200,6 +207,8 @@ const orphaned = await db().delete(users)
 
 Once `using()` names a source, `where()` and `returning()` may reference it. The same guard as the update's applies: a delete with no `where()` is refused at execution unless `allowUnrestricted()` says the whole table is meant.
 
+On a table declared with the `softDeletes` option, `delete()` is still a DELETE, and its `where()` matches retired rows as well as live ones; retiring a row is an `update()` that sets its soft-delete column. A `using()` source with the option is read like any source, so its retired rows are left out of the match. Both are on [Soft deletes](./soft-deletes.md).
+
 ---
 
 ## returning()
@@ -274,6 +283,7 @@ What the guard does and does not read:
 - **A constant-true `where` is not a guard.** `where(users.id.isNotNull())` on a primary key is a `where` clause and satisfies the check — the builder does not read the condition's meaning, only its presence.
 - **Inspection never trips it.** `toSql()`, `toDebugSql()`, `dump()`, `dumpDebugSql()` and a plain `explain()` all answer for a where-less update or delete, so the statement a mistake would have run can always be read.
 - **Only `update` and `delete` carry it.** An insert has no `where`, a `merge` is driven by its `on` condition and its arms, and `truncate` states its intent by name.
+- **Only your own `where()` counts.** The predicate the builder adds for a `from()` or `using()` source declared with the `softDeletes` option never makes an update or delete without `where()` count as restricted, so it is still refused ([Soft deletes](./soft-deletes.md)).
 
 ---
 
@@ -361,6 +371,59 @@ A write named with `returning().as('name')` is a named query and does splice, bu
 
 ---
 
+## Timestamps and versions
+
+A table declared with the `timestamps` option has its creation and update times stamped by builder writes, and one declared with the `versionColumn` option has its version moved on. A repository's commit stamps and versions the same columns, so a row reads the same whichever wrote it. The commit's own rules — one time for every write it sends, and a version the object sets itself refused rather than written, among them — are on [ORM — Timestamps](../orm/timestamps.md) and [ORM — Optimistic locking](../orm/optimistic-locking.md). Both options are on [Declaring tables](../schema/declaring-tables.md#declaring-a-table). The Blog's `posts` table, from the ORM pages, declares them:
+
+```typescript
+// modules/Blog/Infrastructure/Persistence/Schema/PostsTable.ts
+import { foreignId, idPrimaryKey, integer, softDeletes, table, text, timestamps } from 'voltis/database';
+import { users } from '@modules/Accounts/Infrastructure/Persistence/Schema/UsersTable';
+
+export const posts = table('posts', {
+    id: idPrimaryKey(),
+    authorId: foreignId(() => users.id),
+    title: text(),
+    slug: text().unique(),
+    body: text(),
+    version: integer().default(1),
+    ...timestamps(),
+    ...softDeletes(),
+}, { timestamps: true, softDeletes: true, versionColumn: true });
+```
+
+```typescript
+// Illustrative — assumes the posts table above
+import { db } from 'voltis/database';
+
+await db().insert(posts).values({ authorId: 7, title: 'Hello', slug: 'hello', body: 'First post' }).execute();
+// → insert into "posts" ("author_id", "title", "slug", "body", "created_at", "updated_at") values ($1, $2, $3, $4, $5, $6)
+
+await db().update(posts).set({ title: 'Hello again' }).where(posts.id.eq(1)).execute();
+// → update "posts" set "title" = $1, "updated_at" = $2, "version" = "posts"."version" + $3 where "posts"."id" = $4
+```
+
+- **The time** is the framework clock, `Clock.now()`, read each time the statement compiles: one builder run twice stamps two times, a clock frozen in a test fixes every stamp, and every stamp in one statement is the same instant.
+- **An insert of values** stamps both times on every row, keeping a time a row sets itself, and leaves the version to the column's default. **An insert from a select** stamps none of its rows, which take the columns' defaults; an upsert arm on it is stamped like any other ([Upserts and merge — Timestamps and versions in an upsert](./upserts-and-merge.md#timestamps-and-versions-in-an-upsert)).
+- **An update** stamps its update time when it sets a value, and moves the version on. One whose only assignments are `increment()` and `decrement()` — a counter moved on every page view, say — still moves the version on, but stamps its update time only under `withTimestamps()`.
+- **A column the statement sets itself wins**: `set({ updatedAt: … })` or `set({ version: … })` writes that value, and nothing is added for it.
+- **A write in a select's `with` clause** is stamped and versioned the same way, whether the select runs through the builder or is spliced into a template.
+- **`delete()` is a real DELETE** on any table, and raw SQL and tagged templates run as written: the options add to the statement a builder writes, and never change which statement runs.
+
+Because a builder update moves the version on, a repository save that writes a change to an object loaded before it fails with `StaleEntityError` rather than overwriting it ([Errors — `StaleEntityError`](../errors.md#staleentityerror)). A save that writes nothing is not checked, and neither is a removal, soft or hard. The builder write leaves the objects the request already holds as they were loaded: a later `find()` or query of the row in the same request hands back the held object, unrefreshed ([ORM — Optimistic locking](../orm/optimistic-locking.md)), while a table repository's `firstOrCreate()` or `updateOrCreate()` on the row brings the held object up to date with the stored row, its version included ([ORM — Upserts](../orm/upserts.md)).
+
+These calls change this for one statement, each anywhere in its chain, the later of `withTimestamps()` and `withoutTimestamps()` winning:
+
+| Call | On | Effect |
+|---|---|---|
+| `withTimestamps()` | `update()` | Stamps the update time of an update made only of increments and decrements. A compile error on a table without the `timestamps` option, and refused with `QueryBuildError` should one reach it. |
+| `withoutTimestamps()` | `insert()`, `update()`, `merge()` | Stamps nothing: the rows keep the columns' defaults, and the update time stays as it is. |
+| `withoutVersioning()` | `insert()` (its upsert arm), `update()`, `merge()` | Leaves the version as it is. |
+
+The opt-outs change nothing on a table without the option. `withoutVersioning()` makes a write invisible to optimistic locking — a repository that loaded the row before it passes its version check, and a save that changes the same column overwrites the write — so keep it for columns nobody saves through a repository, such as a counter whose every increment would otherwise fail the next editor's save.
+
+---
+
 ## Encrypted columns
 
 A column declared `.encrypted()` takes a **plain value** in `values()` and `set()` — its plaintext — and the builder encrypts it at the execution boundary: the compiled statement carries the plaintext bind (so `toSql()` and `toDebugSql()` show what you wrote), and the token replaces it just before the statement leaves the process. `null` on a nullable encrypted column stays SQL `NULL`. A `returning()` that includes the column decrypts it as the rows are assembled.
@@ -414,3 +477,6 @@ Everything else — the purpose a token is bound to, what a read may do with the
 - [Running queries — Writes](../running-queries.md#writes) — the SQL-text overloads of `insert` / `update` / `delete` and the `…Returning` verbs beside the builder.
 - [Errors — `UnrestrictedWriteError`](../errors.md#unrestrictedwriteerror) — the reference entry for the guard, with its code and fields.
 - [Generated and identity columns](../schema/generated-and-identity-columns.md) — the columns a write may not set, and reading their generated values back with `returning()`.
+- [Declaring tables](../schema/declaring-tables.md#declaring-a-table) — the `timestamps` and `versionColumn` options a write honours, and the checks they run at declaration.
+- [Soft deletes](./soft-deletes.md) — what the `softDeletes` option filters and what it leaves alone: a write's own table runs as written, while its `from()` and `using()` sources are filtered.
+- [ORM — Timestamps](../orm/timestamps.md) — what a repository's commit stamps, at one time per commit, beside the builder's one time per statement.

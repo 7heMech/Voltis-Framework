@@ -39,7 +39,8 @@ export type ServerStatusSnapshot = {
  * The status/heartbeat file at `storage/framework/server.status.json`.
  * Written immediately after bind (which is also `server:start`'s
  * readiness signal), refreshed on the recorder's heartbeat, and
- * removed with the pid file on a settled shutdown.
+ * removed with the pid file when the HTTP server stops, at the end of
+ * the shutdown's drain step.
  *
  * Writes are atomic (temp file + rename) so a reader can never observe
  * a torn snapshot; reads tolerate garbage by returning `null` — the

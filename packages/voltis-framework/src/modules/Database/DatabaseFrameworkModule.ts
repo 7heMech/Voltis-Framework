@@ -9,6 +9,9 @@ import { DatabaseRequestState } from "@voltis/modules/Database/Internal/Database
 import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
 import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
 import { setGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
+import { setGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
+import { UnitOfWorkEngine } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkEngine";
+import { UnitOfWorkSettings } from "@voltis/modules/Database/Orm/UnitOfWork/UnitOfWorkSettings";
 import { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
 import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
 import { DEFAULT_SHUTDOWN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
@@ -55,7 +58,8 @@ const FALLBACK_APPLICATION_NAME = "Voltis Application";
  *                   `DatabaseManager` (no sockets), binds
  *                   it on the global accessor (so `DB.*` / `db()`
  *                   work from any later hook without a container
- *                   round-trip), and registers the injectable
+ *                   round-trip), binds the unit-of-work engine on
+ *                   its own slot, and registers the injectable
  *                   surfaces: `DatabaseManager`, the default
  *                   `DatabaseConnection` (lazy — resolving it with
  *                   `default: null` throws
@@ -118,6 +122,19 @@ export class DatabaseFrameworkModule extends FrameworkModule
         // module's register/boot hook can call DB.* / db() without a
         // container round-trip. DB.bind(...) is this same accessor.
         setGlobalDatabaseManager(manager);
+
+        // The unit-of-work engine is slot-only: its consumers —
+        // repositories and the base classes' commit methods — have no
+        // wiring path, and no userland code names the engine, so it is
+        // never registered on the container.
+        setGlobalUnitOfWorkEngine(new UnitOfWorkEngine(
+            UnitOfWorkSettings.fromConfig(
+                databaseConfig.orm,
+                databaseConfig.transactions,
+                config.get<string>("app.environment") === "production"
+            ),
+            container
+        ));
 
         // The container only uses these classes as lookup tokens and
         // never calls `new` on them itself; the casts bridge the strict

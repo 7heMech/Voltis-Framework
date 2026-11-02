@@ -16,20 +16,25 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  * domain is therefore validated where the value is bound: a primitive,
  * `null`, a datetime primitive, a `Date`, bytes, an array of these
  * (elements checked), or a plain object — a JSON document, whose
- * interior is the caller's own (a primitive inside it serialises
- * through its `toJSON()`, the honest form). `undefined` is refused
- * as every path refuses it: `null` is SQL NULL. Each boundary throws
- * its own error class with the sentence composed here, so the wording
- * is one wording wherever a value is refused.
+ * interior is the caller's own but for its text (a primitive inside it
+ * serialises through its `toJSON()`, the honest form). `undefined` is
+ * refused as every path refuses it: `null` is SQL NULL. Each boundary
+ * throws its own error class with the sentence composed here, so the
+ * wording is one wording wherever a value is refused.
  *
- * A string must be well-formed UTF-16. A lone surrogate — half of a
- * pair, left by text cut mid-character or sent as a JSON escape — has
- * no UTF-8 form, so the driver cannot send it as written: unrefused, it
- * would reach the server silently as U+FFFD, a different string from
- * the one the caller bound. It is refused, never repaired: a repaired
- * value is not the one that was validated. The grammar re-checks every
- * bind it emits (`StatementEmission.bind`), which covers the
- * expressions that build their binds without consulting this judge.
+ * A string must be well-formed UTF-16, wherever it sits: bound alone,
+ * as an array's element, or as a key or a string at any depth of a
+ * JSON document. A lone surrogate — half of a pair, left by text cut
+ * mid-character or sent as a JSON escape — has no UTF-8 form, so the
+ * driver cannot send it as written: unrefused, it would reach the
+ * server silently as U+FFFD, a different string from the one the caller
+ * bound. Inside a document, `JSON.stringify` writes it as an unpaired
+ * `\ud800` escape instead, which `jsonb` refuses at the server — inside
+ * a transaction, a refusal that aborts it. It is refused, never
+ * repaired: a repaired value is not the one that was validated. The
+ * grammar re-checks every bind it emits (`StatementEmission.bind`),
+ * which covers the expressions that build their binds without
+ * consulting this judge.
  */
 export class DatabaseValueDomain
 {
@@ -64,24 +69,22 @@ export class DatabaseValueDomain
             return DatabaseValueDomain.isValueList(value);
         }
 
-        const prototype: unknown = Object.getPrototypeOf(value);
-
-        return prototype === Object.prototype || prototype === null;
+        return DatabaseValueDomain.isPlainObject(value) && DatabaseValueDomain.holdsUnencodableText(value) === false;
     }
 
     /**
-     * Whether a bind is, or holds at any depth of an array, a string
-     * with a lone surrogate — text no UTF-8 can carry. A JSON document
-     * never does: serialising it escapes the surrogate.
+     * Whether a bind is, or holds, a string with a lone surrogate — text
+     * no UTF-8 can carry — at any depth of an array or of a JSON
+     * document, a document's keys included. A document, and an object
+     * inside it, is walked by its own enumerable fields, each key checked
+     * whatever its value — one `JSON.stringify` would drop, such as
+     * `undefined`, included — while an object with a `toJSON()` — a
+     * datetime primitive, a `Date` — serialises as it writes itself and
+     * is not walked, and bytes hold no text.
      */
     public static holdsUnencodableText(value: unknown): boolean
     {
-        if (typeof value === "string")
-        {
-            return value.isWellFormed() === false;
-        }
-
-        return Array.isArray(value) && value.some((element) => DatabaseValueDomain.holdsUnencodableText(element));
+        return DatabaseValueDomain.holdsUnencodableTextWithin(value, new Set());
     }
 
     /** Every element a value — an `in()` list, a positional parameter array. */
@@ -109,9 +112,14 @@ export class DatabaseValueDomain
             return "a Promise";
         }
 
-        if (DatabaseValueDomain.holdsUnencodableText(value))
+        if (typeof value === "string" && value.isWellFormed() === false)
         {
-            return typeof value === "string" ? "a string holding a lone surrogate" : "an array holding a string with a lone surrogate";
+            return "a string holding a lone surrogate";
+        }
+
+        if (DatabaseValueDomain.isUnencodableValue(value))
+        {
+            return Array.isArray(value) ? "an array holding a string with a lone surrogate" : "a JSON document holding a string with a lone surrogate";
         }
 
         if (Array.isArray(value))
@@ -135,7 +143,7 @@ export class DatabaseValueDomain
             return "await it before binding";
         }
 
-        if (DatabaseValueDomain.holdsUnencodableText(value))
+        if (DatabaseValueDomain.isUnencodableValue(value))
         {
             return "a lone surrogate, half of a UTF-16 pair, has no UTF-8 form, so the text cannot be sent as written; check it " +
                 "with isWellFormed() before binding, or replace such characters deliberately with toWellFormed()";
@@ -143,5 +151,58 @@ export class DatabaseValueDomain
 
         return "a bind takes a primitive, null, a datetime primitive, a Date, bytes, an array of these, or a plain object for a JSON " +
             "column; an ordering, a builder or another class instance would reach the driver serialised as a JSON document";
+    }
+
+    private static holdsUnencodableTextWithin(value: unknown, walkedObjects: Set<object>): boolean
+    {
+        if (typeof value === "string")
+        {
+            return value.isWellFormed() === false;
+        }
+
+        // An object met again, shared or in a cycle, was walked the first time.
+        if (typeof value !== "object" || value === null || walkedObjects.has(value))
+        {
+            return false;
+        }
+
+        walkedObjects.add(value);
+
+        if (Array.isArray(value))
+        {
+            return value.some((element) => DatabaseValueDomain.holdsUnencodableTextWithin(element, walkedObjects));
+        }
+
+        if (ArrayBuffer.isView(value) || typeof Reflect.get(value, "toJSON") === "function")
+        {
+            return false;
+        }
+
+        return Object.entries(value).some(([documentKey, documentValue]) =>
+            documentKey.isWellFormed() === false || DatabaseValueDomain.holdsUnencodableTextWithin(documentValue, walkedObjects)
+        );
+    }
+
+    /**
+     * A value refused for its text alone: a string, an array or a JSON
+     * document holding a lone surrogate. A class instance holding one is
+     * refused as a class instance, and named as one.
+     */
+    private static isUnencodableValue(value: unknown): boolean
+    {
+        if (typeof value === "string" || Array.isArray(value))
+        {
+            return DatabaseValueDomain.holdsUnencodableText(value);
+        }
+
+        return typeof value === "object" && value !== null && DatabaseValueDomain.isPlainObject(value) && DatabaseValueDomain.holdsUnencodableText(value);
+    }
+
+    /** A JSON document's shape: an object whose prototype is `Object.prototype`, or none. */
+    private static isPlainObject(value: object): boolean
+    {
+        const prototype: unknown = Object.getPrototypeOf(value);
+
+        return prototype === Object.prototype || prototype === null;
     }
 }

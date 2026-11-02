@@ -4,7 +4,7 @@ import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { QueryBuilderFactory } from "@voltis/modules/Database/Query/Builders/QueryBuilderFactory";
 import { RecordNotFoundError } from "@voltis/modules/Database/Errors/RecordNotFoundError";
-import { RecordingQueryTarget, driverResult } from "@voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
+import { RecordingQueryTarget, driverResult, positionalRow } from "@voltis/modules/Testing/Internal/Database/RecordingQueryTarget";
 import { UnrestrictedWriteError } from "@voltis/modules/Database/Errors/UnrestrictedWriteError";
 import { archive, articles, posts, teams, users } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestSchema";
 import { buildQueryBuilderDependencies } from "@voltis/modules/Testing/Internal/Database/QueryBuilderTestServices";
@@ -144,6 +144,9 @@ describe("UpdateQueryBuilder", () => {
         test.each([
             ["execute()", async (builders: QueryBuilderFactory): Promise<unknown> => builders.update(teams).set({ name: "x" }).execute()],
             ["returning().get()", async (builders: QueryBuilderFactory): Promise<unknown> => builders.update(teams).set({ name: "x" }).returning().get()],
+            ["returning().first()", async (builders: QueryBuilderFactory): Promise<unknown> => builders.update(teams).set({ name: "x" }).returning().first()],
+            ["returning(id).value()", async (builders: QueryBuilderFactory): Promise<unknown> => builders.update(teams).set({ name: "x" }).returning(teams.id).value()],
+            ["returning(id).pluck()", async (builders: QueryBuilderFactory): Promise<unknown> => builders.update(teams).set({ name: "x" }).returning(teams.id).pluck()],
         ])("a where-less update refuses at %s, naming the verb and the table", async (_label, work) => {
             const { target, builders } = harness();
             const error = await captureRejection(() => work(builders));
@@ -425,6 +428,19 @@ describe("ReturningQuery", () => {
         const error = captureQueryBuildError(() => insert.returning(teams.id.as("k"), teams.name.as("k")));
 
         expect(error.message).toContain("the returning list lands two items on the output key 'k' — alias one of them");
+    });
+
+    test("first() hands back the first returned row by its keys, and null when the write touched nothing", async () => {
+        const { target, builders } = harness();
+
+        target.scriptSequence(driverResult([positionalRow(7, "renamed"), positionalRow(9, "renamed")], ["c0", "c1"]));
+
+        const renamed = builders.update(teams).set({ name: "renamed" }).where(teams.name.eq("old")).returning(teams.id, teams.name);
+        const untouched = builders.update(teams).set({ name: "renamed" }).where(teams.name.eq("nobody")).returning(teams.id, teams.name);
+
+        expect(await renamed.first()).toEqual({ id: 7, name: "renamed" });
+        expect(await untouched.first()).toBeNull();
+        expect(target.executedStatements).toHaveLength(2);
     });
 
     test("firstOrFail() over a returning that matched nothing rejects with RecordNotFoundError", async () => {

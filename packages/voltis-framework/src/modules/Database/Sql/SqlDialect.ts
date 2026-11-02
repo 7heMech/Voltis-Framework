@@ -21,6 +21,12 @@ export interface SqlDialect
      */
     readonly maximumTimeoutSettingMs: number;
 
+    /**
+     * The most parameters one statement can bind. The query grammar
+     * refuses a statement binding more as it compiles, before any SQL.
+     */
+    readonly maximumBindParameters: number;
+
     /** The bind placeholder for a 1-based parameter position (`$3`, `?`, …). */
     parameterPlaceholder(position: number): string;
 

@@ -1,24 +1,24 @@
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
-import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
+import { DatabaseManagerTestWiring } from "@voltis/modules/Testing/Internal/Database/DatabaseManagerTestWiring";
 import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
-import type { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
 import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import type { PaginationSettings } from "@voltis/modules/Pagination/PaginationSettings";
+import type { WiredDatabaseManager } from "@voltis/modules/Testing/Internal/Database/DatabaseManagerTestWiring";
 import type { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 
 /**
- * The pieces every live query-builder file needs, so each one states
- * its own scenario rather than its own wiring.
+ * The pieces the live files need, so each one states its own scenario
+ * rather than its own wiring.
  *
  * The manager is built the way an application builds it — a real
- * `PostgresDriver` over the harness's own coordinates — and is always
+ * `PostgresDriver` over the harness's own coordinates, wired by
+ * `DatabaseManagerTestWiring` as the fake database is — and is always
  * shut down, because a live file that leaked a pool would leave
- * backends on the server for the next file to trip over.
+ * backends on the server for the next file to trip over. The ORM's
+ * files bind it with the unit-of-work engine, through `LiveUnitOfWork`.
  */
 
 export type LiveManagerOptions = {
@@ -42,6 +42,44 @@ export type LiveManagerOptions = {
 };
 
 /**
+ * A manager wired over the harness's coordinates, with the container it
+ * resolves through and the `database.*` tree it was built from — what
+ * the live unit of work builds its engine's settings from.
+ */
+export type WiredLiveManager = WiredDatabaseManager & {
+    readonly databaseConfig: DatabaseConfigShape;
+};
+
+/**
+ * Builds a manager over the harness's coordinates: the connection entry
+ * `primary`, under the case's application name, as the default. The
+ * caller owns shutting it down.
+ */
+export function wireLiveManager(harness: LiveDatabaseHarness, options: LiveManagerOptions): WiredLiveManager
+{
+    const databaseConfig: DatabaseConfigShape = {
+        default: "primary",
+        bootCheck: "off",
+        connections: {
+            primary: {
+                ...harness.connectionConfigEntry({ applicationName: options.applicationName }),
+                ...options.connectionOverrides,
+            },
+        },
+        ...options.databaseConfig,
+    };
+    const wired = DatabaseManagerTestWiring.build({
+        databaseConfig: databaseConfig,
+        driver: new PostgresDriver(),
+        fallbackApplicationName: "voltis-live-tests",
+        ...(options.withEncryption === false ? {} : { encryptionManager: makeEncryptionManager(options.encryptionOverrides ?? {}) }),
+        ...(options.paginationSettings === undefined ? {} : { paginationSettings: options.paginationSettings }),
+    });
+
+    return { ...wired, databaseConfig: databaseConfig };
+}
+
+/**
  * Runs `work` against a live connection built over the harness's
  * coordinates, and shuts the manager down whatever happens.
  */
@@ -51,40 +89,7 @@ export async function withLiveManager<ReturnType>(
     work: (connection: DatabaseConnection, manager: DatabaseManager) => Promise<ReturnType>
 ): Promise<ReturnType>
 {
-    const container = createTestServiceContainer();
-
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    if (options.withEncryption !== false)
-    {
-        container.registerFrameworkSingleton(
-            EncryptionManager as never,
-            makeEncryptionManager(options.encryptionOverrides ?? {}) as never,
-            "EncryptionManager"
-        );
-    }
-
-    const manager = new DatabaseManager(
-        {
-            default: "primary",
-            bootCheck: "off",
-            connections: {
-                primary: {
-                    ...harness.connectionConfigEntry({ applicationName: options.applicationName }),
-                    ...options.connectionOverrides,
-                },
-            },
-            ...options.databaseConfig,
-        },
-        container,
-        "voltis-live-tests",
-        new PostgresDriver(),
-        options.paginationSettings ?? makePaginationSettings()
-    );
+    const { manager } = wireLiveManager(harness, options);
 
     try
     {
@@ -122,6 +127,38 @@ export async function waitUntil(
     throw new Error(`Timed out after ${ceilingMs}ms waiting until ${description}.`);
 }
 
+/**
+ * Polls `read` until `isSettled` accepts what it returns, and hands
+ * that value back; fails naming what never happened and the last value
+ * read. For the server's own bookkeeping, which trails the client: a
+ * backend leaves `pg_stat_activity` a moment after its client closes
+ * the socket, so a single read taken just after a close races it.
+ * Not for a ceiling sampled under load — a wait would pass it at zero.
+ */
+export async function waitForValue<ValueType>(
+    read: () => ValueType | Promise<ValueType>,
+    isSettled: (value: ValueType) => boolean,
+    description: string,
+    ceilingMs: number = 3_000
+): Promise<ValueType>
+{
+    const deadline = performance.now() + ceilingMs;
+    let lastValue = await read();
+
+    while (isSettled(lastValue) === false)
+    {
+        if (performance.now() >= deadline)
+        {
+            throw new Error(`Timed out after ${ceilingMs}ms waiting until ${description}; the last value read was ${Bun.inspect(lastValue)}.`);
+        }
+
+        await Bun.sleep(10);
+        lastValue = await read();
+    }
+
+    return lastValue;
+}
+
 export type BackendState = {
     readonly pid: number;
     readonly state: string;
@@ -145,23 +182,24 @@ export async function backendStates(harness: LiveDatabaseHarness, applicationNam
     }));
 }
 
+/**
+ * The named application's backend while it waits on a lock, once one
+ * does: how a live case knows a statement it started is blocked, rather
+ * than guessing with a delay.
+ */
+export async function backendWaitingOnLock(harness: LiveDatabaseHarness, applicationName: string): Promise<BackendState>
+{
+    const states = await waitForValue(
+        async () => await backendStates(harness, applicationName),
+        (backends) => backends.some((backend) => backend.waitEventType === "Lock"),
+        `a backend of '${applicationName}' waits on a lock`
+    );
+
+    return states.find((backend) => backend.waitEventType === "Lock") as BackendState;
+}
+
 /** How many backends the named application holds — the cheap form of {@link backendStates}. */
 export async function backendCount(harness: LiveDatabaseHarness, applicationName: string): Promise<number>
 {
     return (await backendStates(harness, applicationName)).length;
-}
-
-/** Runs work expecting a rejection, and hands back what was thrown. */
-export async function captureRejection(work: () => Promise<unknown>): Promise<unknown>
-{
-    try
-    {
-        await work();
-    }
-    catch (thrown)
-    {
-        return thrown;
-    }
-
-    throw new Error("expected the call to reject, but it resolved");
 }

@@ -7,7 +7,8 @@ import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecut
 import { StatementTimeoutError } from "@voltis/modules/Database/Errors/StatementTimeoutError";
 import { StreamIdleTimeoutError } from "@voltis/modules/Database/Errors/StreamIdleTimeoutError";
 import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
-import { backendStates, captureRejection, waitUntil, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { backendStates, waitForValue, waitUntil, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { ensureTestLoggerBootstrapped, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
@@ -44,7 +45,7 @@ import type { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "qb_streams" });
 
 const APPLICATION_NAME = "voltis-live-qb-streams";
 const RIVAL_APPLICATION_NAME = "voltis-live-qb-streams-rival";
@@ -170,7 +171,7 @@ describe("streams against Postgres", () => {
                 {
                     await rival.execute({ text: "set lock_timeout = '300ms'", parameters: [] });
 
-                    const blocked = await captureRejection(
+                    const blocked = await FailureCapture.rejection(
                         () => rival.execute({ text: "drop table voltis_live_qb_stream_events", parameters: [] })
                     );
 
@@ -204,7 +205,7 @@ describe("streams against Postgres", () => {
                     await stream.next();
                     await Bun.sleep(700);
 
-                    const rejection = await captureRejection(async () => await stream.next());
+                    const rejection = await FailureCapture.rejection(async () => await stream.next());
 
                     expect(rejection).toBeInstanceOf(StatementTimeoutError);
                     await stream.close().catch(() => undefined);
@@ -265,7 +266,7 @@ describe("streams against Postgres", () => {
                     .select(events.id, events.value.dividedBy(events.value.minus(5)).as("ratio"))
                     .stream({ batchSize: 2 });
 
-                const rejection = await captureRejection(async () => {
+                const rejection = await FailureCapture.rejection(async () => {
                     for (let pull = 0; pull < 20; pull += 1)
                     {
                         const next = await stream.next();
@@ -294,7 +295,7 @@ describe("streams against Postgres", () => {
             // arrive once the portal is executed.
             await withConnection(async (connection) => {
                 const stream = connection.from(absent).select(absent.id).stream({ batchSize: 2 });
-                const rejection = await captureRejection(async () => await stream.next());
+                const rejection = await FailureCapture.rejection(async () => await stream.next());
 
                 expect(rejection).toBeInstanceOf(QueryExecutionError);
                 expect((rejection as QueryExecutionError).sqlState).toBe("42P01");
@@ -320,7 +321,7 @@ describe("streams against Postgres", () => {
 
                 await harness.terminateBackend(held.pid);
 
-                expect(await captureRejection(async () => await stream.next())).toBeInstanceOf(ConnectionLostError);
+                expect(await FailureCapture.rejection(async () => await stream.next())).toBeInstanceOf(ConnectionLostError);
 
                 const closeStartedAt = performance.now();
 
@@ -332,12 +333,18 @@ describe("streams against Postgres", () => {
                 expect(connection.stats().write).toMatchObject({ inUse: 0, size: 0, evictedTotal: 1 });
 
                 // The pool heals: the next statement opens a fresh
-                // backend with a new pid.
+                // backend with a new pid. The terminated backend leaves
+                // the server a moment after its socket closes, so the
+                // listing is waited for until only the fresh one is left.
                 expect(await connection.from(events).count()).toBe(20);
 
-                const [healed] = await ownBackends();
+                const healedBackends = await waitForValue(
+                    () => ownBackends(),
+                    (backends) => backends.every((backend) => backend.pid !== held.pid),
+                    "the terminated backend has left the server"
+                );
 
-                expect(healed.pid).not.toBe(held.pid);
+                expect(healedBackends).toHaveLength(1);
             });
         }, 15_000);
 
@@ -353,7 +360,7 @@ describe("streams against Postgres", () => {
 
             await withConnection(async (connection) => {
                 const stream = connection.from(poisoned).select(poisoned.happenedAt).stream({ batchSize: 2 });
-                const rejection = await captureRejection(async () => await stream.next());
+                const rejection = await FailureCapture.rejection(async () => await stream.next());
 
                 expect(rejection).toBeInstanceOf(UnrepresentableTemporalValueError);
                 expect(connection.stats().write).toMatchObject({ inUse: 0, size: 0, evictedTotal: 1 });
@@ -372,7 +379,7 @@ describe("streams against Postgres", () => {
             await harness.adminExecute("insert into voltis_live_qb_stream_poison (happened_at) values ('infinity')");
 
             await withConnection(async (connection) => {
-                const rejection = await captureRejection(
+                const rejection = await FailureCapture.rejection(
                     () => connection.from(poisoned).select(poisoned.happenedAt).first()
                 );
 
@@ -398,7 +405,7 @@ describe("streams against Postgres", () => {
                     await stream.next();
                     await Bun.sleep(600);
 
-                    const rejection = await captureRejection(async () => await stream.next());
+                    const rejection = await FailureCapture.rejection(async () => await stream.next());
 
                     expect(rejection).toBeInstanceOf(StreamIdleTimeoutError);
                     expect((rejection as Error).message).toContain("200ms");
@@ -427,7 +434,7 @@ describe("streams against Postgres", () => {
                     await stream.next();
                     await manager.shutdown();
 
-                    expect(await captureRejection(async () => await stream.next())).toBeInstanceOf(ConnectionLostError);
+                    expect(await FailureCapture.rejection(async () => await stream.next())).toBeInstanceOf(ConnectionLostError);
                 },
                 { shutdownDrainGraceMs: 0 }
             );
@@ -443,7 +450,7 @@ describe("streams against Postgres", () => {
                     await first.next();
 
                     const second = connection.from(events).select(events.id).stream({ batchSize: 1 });
-                    const rejection = await captureRejection(async () => await second.next());
+                    const rejection = await FailureCapture.rejection(async () => await second.next());
 
                     expect(rejection).toBeInstanceOf(ConnectionAcquireTimeoutError);
 

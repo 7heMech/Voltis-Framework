@@ -3,6 +3,8 @@ import { ControllerExceptionHandler, ExceptionReport, NotFoundException } from '
 
 export class CalendarControllerExceptionHandler extends ControllerExceptionHandler
 {
+    public static readonly displayName: string = 'CalendarControllerExceptionHandler';
+
     public override report(error: unknown, _context: Context): ExceptionReport
     {
         return ExceptionReport.error(

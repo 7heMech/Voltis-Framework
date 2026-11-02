@@ -17,6 +17,8 @@ import { declareDemoUsers, demoUsersCreateStatement } from '@modules/DatabaseDem
  */
 export class QueryBuilderDemoCommand extends ConsoleCommand
 {
+    public static override readonly displayName: string = 'QueryBuilderDemoCommand';
+
     public static readonly signature = defineSignature('db:query-demo');
 
     public static readonly description =

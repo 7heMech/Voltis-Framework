@@ -21,7 +21,7 @@ modules/
         UpdateEventRequest.ts
 ```
 
-This mirrors the canonical structure in `packages/create-voltis/template/` and the example app — see [userland app structure](../core-concepts/modules.md) for the broader layout.
+This mirrors the canonical structure in `packages/create-voltis/template/` and the example app — see [Module structure](../architecture/module-structure.md) for the broader layout.
 
 ---
 
@@ -52,27 +52,41 @@ The only required override is `schema()`. Everything else is optional.
 ## Using it from a controller
 
 ```typescript
-import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
+// Illustrative — CreateEventAction (a title and a LocalDateTime) and its CreateEventHandler, whose handle() returns the new event's id, are your own
+import { LocalTime } from 'voltis/datetime';
+import { Context, Controller, HttpResponse, HttpStatus, bindController } from 'voltis/http';
+import { CreateEventAction } from '@modules/Calendar/Application/Actions/CreateEvent/CreateEventAction';
+import { CreateEventHandler } from '@modules/Calendar/Application/Actions/CreateEvent/CreateEventHandler';
 import { CreateEventRequest } from '@modules/Calendar/Interface/Requests/CreateEventRequest';
 
 export class CalendarControllerDefinition extends Controller
 {
+    public constructor(private readonly createEvent: CreateEventHandler)
+    {
+        super();
+    }
+
     public async store(context: Context): Promise<HttpResponse>
     {
         const data = await context.request.validate(CreateEventRequest);
         // data is typed as:
         //   { title: string;
         //     location?: string;
-        //     startsAt: Date;
-        //     endsAt: Date }
+        //     startsAt: LocalDate;
+        //     endsAt: LocalDate }
 
-        const event = await this.eventService.create(data);
-        return context.response.json(event);
+        // The event starts at the beginning of its first day.
+        const date = data.startsAt.atTime(LocalTime.MIDNIGHT);
+        const eventId = await this.createEvent.handle(new CreateEventAction(data.title, date));
+
+        return context.response.json({ data: { id: eventId } }, HttpStatus.CREATED);
     }
 }
 
 export const CalendarController = bindController(CalendarControllerDefinition);
 ```
+
+`v.localDate()` yields a [`LocalDate`](../datetime/type-model.md), not a JavaScript `Date`. The action answers with the new event's id; to send a loaded object back, shape it through a [resource](../core-concepts/http/resources.md) rather than passing an entity or a row straight to `json()`, which would send every field it holds.
 
 `context.request.validate(...)`:
 
@@ -83,6 +97,8 @@ export const CalendarController = bindController(CalendarControllerDefinition);
 5. Returns the typed validated payload, or throws `ValidationException`.
 
 When `ValidationException` is thrown, the framework's `DefaultExceptionHandler` renders a 422 response with the field-keyed errors — no rendering code in the controller.
+
+**The payload holds only the fields the schema declares, at every depth.** A key the body carries and the schema does not declare — an `isAdmin` a client added, say, at the top level, in a nested schema or in an array's items — is left out of it, so the payload you pass on carries nothing the schema did not check. That is what keeps a controller clear of mass assignment: pass the payload, or name its fields, never the raw body. A [table repository](../database/orm/table-repositories.md)'s row writes only the columns its table declares, but a row built from unvalidated input sets any writable declared column the input names, so validate before input reaches a row.
 
 ---
 
@@ -376,6 +392,7 @@ Constructor-injected dependencies are **not** supported on `RequestValidation` s
 Resolve services from the container via the global `app()` helper instead:
 
 ```typescript
+// Illustrative — the prepare() of a RequestValidation subclass; JwtDecoder is a service of your own
 import { app } from 'voltis/system';
 import { JwtDecoder } from '@modules/Auth/Infrastructure/Services/JwtDecoder';
 
@@ -454,13 +471,13 @@ export class CreateEventRequest extends RequestValidation
 
 ## The 422 response shape
 
-When `request.validate(...)` throws `ValidationException`, the framework's `DefaultExceptionHandler` renders this JSON shape with status `422 Unprocessable Entity`:
+When `request.validate(...)` throws `ValidationException`, the framework's `DefaultExceptionHandler` renders this JSON shape with status `422 Unprocessable Entity` for a request that wants JSON, and otherwise an HTML error page listing the same fields and messages ([Negotiated rendering](../core-concepts/exception-handling.md#negotiated-rendering-json-vs-html)):
 
 ```json
 {
     "code": "validation_failed",
-    "message": "The given data was invalid.",
-    "fields": {
+    "message": "422 The given data was invalid.",
+    "errors": {
         "title":      ["Please provide a title for the event."],
         "endsAt":     ["The end date must come after the start date."],
         "tags.0":     ["Each tag must be at least 2 characters long."],
@@ -570,6 +587,7 @@ Single source of truth: the request class. The same `CreateEventRequest` drives 
 For one-off validation that doesn't warrant a dedicated class, use the top-level helpers from the `v` namespace:
 
 ```typescript
+// Illustrative — an action of a controller definition class
 import { v } from 'voltis/validation';
 
 public async store(context: Context): Promise<HttpResponse>
@@ -612,4 +630,5 @@ Use Form Requests when the schema is reused, when you want custom messages/attri
 - [Input expansion](../core-concepts/http/input-expansion.md) — how bracket-notation form fields (`user[name]`, `tags[]`) become the nested structure your schema validates.
 - [Input transforms](../core-concepts/http/input-transforms.md) — app-wide normalisation (trim, empty-string→null) that runs before validation sees the body.
 - [Immutable request input](../core-concepts/http/immutable-input.md) — why validating into a typed object is the sanctioned way to "modify" input.
+- [Table repositories — mass assignment](../database/orm/table-repositories.md#mass-assignment) — what a row built from validated input writes, and the columns it may not set.
 - [Validation](./index.md) — the full `v.*` field vocabulary the schemas are built from.

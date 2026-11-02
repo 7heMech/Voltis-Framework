@@ -66,7 +66,10 @@ type ScriptedRule = {
  * A scripted, in-memory `DriverConnection` — the driver-free seam the
  * fast suites run on. Statements are matched by text fragment against
  * scripted results or failures (first match wins, in scripting
- * order), with a configurable default for everything unscripted.
+ * order); a statement no rule matches is answered by the scripted
+ * fallback when there is one and it answers, and by the configurable
+ * default otherwise. So a rule always beats the fallback, whichever
+ * was scripted first.
  *
  * Lifecycle semantics deliberately mirror the real adapter, because
  * the driver-connection contract suite runs the SAME cases over both:
@@ -88,6 +91,8 @@ export class FakeDriverConnection implements DriverConnection
     private readonly closeLatencyMs: number;
 
     private readonly scriptedRules: ScriptedRule[] = [];
+    private computeFallbackResult: ((statement: CompiledStatement) => ScriptableQueryResult | null) | null = null;
+    private holdStatement: ((statement: CompiledStatement) => Promise<void> | null) | null = null;
     private defaultResult: DriverQueryResult = { rows: [], affectedCount: null, columnNames: [] };
     private pingFailure: Error | null = null;
     private resetSessionFailure: Error | null = null;
@@ -241,7 +246,35 @@ export class FakeDriverConnection implements DriverConnection
         return this;
     }
 
+    /**
+     * Script a result COMPUTED for each statement no rule matches —
+     * the seam for a fake that models a database, answering whatever
+     * the test did not script itself. Returning `null` leaves the
+     * statement to the default result; a throw rejects it, as a
+     * failing statement would. One fallback per connection: scripting
+     * another replaces it.
+     */
+    public scriptFallbackResult(computeFallback: (statement: CompiledStatement) => ScriptableQueryResult | null): this
+    {
+        this.computeFallbackResult = computeFallback;
+
+        return this;
+    }
+
     /** Make every later `ping()` reject with this error; `null` restores success. */
+    /**
+     * Holds each statement `holdStatement` hands a promise back for, once
+     * it is sent and before it is answered, until that promise settles —
+     * as the server holds a statement blocked on a lock. One per
+     * connection: scripting another replaces it.
+     */
+    public scriptHold(holdStatement: (statement: CompiledStatement) => Promise<void> | null): this
+    {
+        this.holdStatement = holdStatement;
+
+        return this;
+    }
+
     public scriptPingFailure(error: Error | null): this
     {
         this.pingFailure = error;
@@ -341,11 +374,18 @@ export class FakeDriverConnection implements DriverConnection
         await this.applyExecuteLatency();
         this.rejectStackedStatements(statement);
 
+        const hold = this.holdStatement?.(statement) ?? null;
+
+        if (hold !== null)
+        {
+            await hold;
+        }
+
         const matchedRule = this.scriptedRules.find((rule) => statement.text.includes(rule.textFragment));
 
         if (matchedRule === undefined)
         {
-            return this.defaultResult;
+            return this.resolveUnmatchedResult(statement);
         }
 
         if (matchedRule.outcome.kind === "failure")
@@ -466,10 +506,12 @@ export class FakeDriverConnection implements DriverConnection
 
         if (matchedRule === undefined)
         {
+            const unmatchedResult = this.resolveUnmatchedResult(statement);
+
             return {
                 kind: "batches",
-                rows: this.defaultResult.rows,
-                columnNames: this.defaultResult.columnNames,
+                rows: unmatchedResult.rows,
+                columnNames: unmatchedResult.columnNames,
             };
         }
 
@@ -615,6 +657,17 @@ export class FakeDriverConnection implements DriverConnection
         {
             throw connectionLoss;
         }
+    }
+
+    /**
+     * What a statement no rule matched resolves with: the fallback's
+     * answer, or the default when it has none.
+     */
+    private resolveUnmatchedResult(statement: CompiledStatement): DriverQueryResult
+    {
+        const fallbackResult = this.computeFallbackResult?.(statement) ?? null;
+
+        return fallbackResult === null ? this.defaultResult : FakeDriverConnection.completeScriptedResult(fallbackResult);
     }
 
     private async applyExecuteLatency(): Promise<void>

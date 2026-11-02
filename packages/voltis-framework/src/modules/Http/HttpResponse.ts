@@ -16,6 +16,12 @@ import { DEFAULT_HEARTBEAT_INTERVAL_MS } from "@voltis/modules/Http/Streaming/Co
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import { InvalidHeartbeatIntervalError } from "@voltis/modules/Http/Streaming/Errors/InvalidHeartbeatIntervalError";
 import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
+import { JsonCycleLocator } from "@voltis/modules/Http/Json/JsonCycleLocator";
+import type { EmptyJsonValueKind } from "@voltis/modules/Http/Json/Types/EmptyJsonValueKind";
+import type { JsonCycle } from "@voltis/modules/Http/Json/Types/JsonCycle";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import { EmptyJsonResponseError } from "@voltis/modules/Http/Errors/EmptyJsonResponseError";
+import { ResponseCycleError } from "@voltis/modules/Http/Errors/ResponseCycleError";
 
 /**
  * Options for {@link HttpResponse.stream}.
@@ -335,12 +341,22 @@ export class HttpResponse
     }
 
     /**
-     * Send a JSON response
+     * Send a JSON response.
+     *
+     * A value with no JSON form is refused before the status, body or
+     * headers change. One that refers back to itself throws
+     * {@link ResponseCycleError}, naming the property that closes the
+     * cycle: loaded objects returned as they are are the usual cause,
+     * so shape them with a `Resource` first. `undefined`, a function or
+     * a symbol, which `JSON.stringify` writes as nothing, throws
+     * {@link EmptyJsonResponseError} rather than sending an empty body.
      */
     public json(data: unknown, status: HttpStatus = HttpStatus.OK): this
     {
+        const serialisedBody = HttpResponse.serialiseJson(data);
+
         this.responseStatus = status;
-        this.replaceBody(JSON.stringify(data));
+        this.replaceBody(serialisedBody);
         this.responseHeaders.set("Content-Type", MediaType.Json + HttpResponse.CHARSET);
         return this;
     }
@@ -933,11 +949,112 @@ export class HttpResponse
 
             if (currentBody.locked === false)
             {
-                void currentBody.cancel(StreamedResponseBody.bodyDiscardedReason).catch(() => {});
+                void currentBody.cancel(StreamedResponseBody.bodyDiscardedReason).catch((cancelError: unknown) =>
+                {
+                    // Every stream body is an engine's readable, which a
+                    // discard ends without throwing, so this rejects only
+                    // for a stream that has already errored (a finite
+                    // stream the shutdown drain ended before anyone read
+                    // it): the replacement body is used either way.
+                    log().channel("HTTP").debug(
+                        "Cancelling a discarded streamed response body failed — the replacement body is used regardless.",
+                        {
+                            ...(this.abortBroker?.describeRequest() ?? {}),
+                            error: cancelError instanceof Error ? cancelError.message : String(cancelError),
+                        }
+                    );
+                });
             }
         }
 
         this.responseBody = nextBody;
+    }
+
+    /**
+     * `JSON.stringify`, refusing a value it cannot write: a failure is
+     * explained by {@link explainSerialisationFailure}, and a value
+     * written as nothing is refused rather than sent as an empty body
+     * under a JSON content type.
+     */
+    private static serialiseJson(data: unknown): string
+    {
+        // JSON.stringify returns undefined for a value it writes as
+        // nothing, which its declared return type does not show.
+        let serialisedBody: string | undefined;
+
+        try
+        {
+            serialisedBody = JSON.stringify(data);
+        }
+        catch (serialisationError)
+        {
+            throw HttpResponse.explainSerialisationFailure(data, serialisationError);
+        }
+
+        if (serialisedBody === undefined)
+        {
+            throw new EmptyJsonResponseError(HttpResponse.emptyJsonValueKindOf(data));
+        }
+
+        return serialisedBody;
+    }
+
+    /**
+     * The error `json()` throws when `JSON.stringify` fails: a
+     * `ResponseCycleError` when the failure was a cycle, naming the path
+     * that closes it, and the failure as it was otherwise (a BigInt, a
+     * `toJSON()` or getter that threw). A `TypeError` is the only
+     * failure a cycle produces, so the locator walks the value only
+     * then, and a value that serialises pays nothing. The walk re-reads
+     * the value, so this holds for a value that reads the same each
+     * time: one whose getter threw a `TypeError` on the first read only,
+     * and holds a cycle beyond it, is reported as that cycle, with the
+     * getter's error as its cause.
+     */
+    private static explainSerialisationFailure(data: unknown, serialisationError: unknown): unknown
+    {
+        if ((serialisationError instanceof TypeError) === false)
+        {
+            return serialisationError;
+        }
+
+        let cycle: JsonCycle | null;
+
+        try
+        {
+            cycle = JsonCycleLocator.findCycle(data);
+        }
+        catch
+        {
+            // The walk re-runs the toJSON() methods, getters and
+            // coercions the serialisation ran, so one that threw there
+            // throws here again: the serialisation's failure is the one
+            // to report, as it was.
+            return serialisationError;
+        }
+
+        return cycle === null
+            ? serialisationError
+            : new ResponseCycleError(cycle.path, cycle.referencedPath, serialisationError);
+    }
+
+    /** Which kind of value `JSON.stringify` wrote as nothing, read from the value `json()` was given. */
+    private static emptyJsonValueKindOf(data: unknown): EmptyJsonValueKind
+    {
+        if (data === undefined)
+        {
+            return "undefined";
+        }
+        else if (typeof data === "function")
+        {
+            return "function";
+        }
+        else if (typeof data === "symbol")
+        {
+            return "symbol";
+        }
+
+        return "to-json-result";
     }
 
     // The streaming helpers need a broker even on hand-built responses

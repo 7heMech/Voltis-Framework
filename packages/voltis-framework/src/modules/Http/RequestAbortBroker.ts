@@ -116,8 +116,9 @@ export class RequestAbortBroker
 
     /**
      * The captured request identity for log context (`null` on standalone
-     * brokers). Read by the stream engine when reporting a mid-stream
-     * producer failure, where no request object is in scope.
+     * brokers). Read where no request object is in scope: by the stream
+     * engine, the request-body stream and the response when they log a
+     * stream's teardown.
      */
     public describeRequest(): { readonly method: string; readonly url: string } | null
     {

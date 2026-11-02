@@ -1,14 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 import { KeepAliveConnection } from "@voltis/modules/Testing/Internal/Http/KeepAliveConnection";
 import type { RawHttpResponse } from "@voltis/modules/Testing/Internal/Http/KeepAliveConnection";
-import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 import { LifecycleAppFixture } from "../Support/LifecycleAppFixture";
+import { LogFileReader } from "../Support/LogFileReader";
 
 /**
  * Request-body size enforcement at the transport edge, over a real socket.
@@ -28,11 +27,6 @@ const TRANSPORT_CEILING_BYTES = 1024 + ByteSize.mebibytes(4);
 
 type ErrorEnvelope = {
     readonly code: string;
-    readonly message: string;
-};
-
-type LogEntry = {
-    readonly level: string;
     readonly message: string;
 };
 
@@ -97,18 +91,6 @@ async function declaredBodyResponse(featureApp: FeatureApp, declaredBytes: numbe
     {
         connection.close();
     }
-}
-
-async function readLogEntries(logFilePath: string): Promise<readonly LogEntry[]>
-{
-    await flushTestLogger();
-
-    const logText = await readFile(logFilePath, "utf-8");
-
-    return logText
-        .split("\n")
-        .filter(function(line) { return line.trim() !== ""; })
-        .map(function(line) { return JSON.parse(line) as LogEntry; });
 }
 
 describe("HTTP request body size limit (feature)", () => {
@@ -220,7 +202,7 @@ describe("HTTP request body size limit (feature)", () => {
         // error-level "Unhandled exception" for a 500 nobody received.
         // Mapped to PayloadTooLargeException it is a 4xx, which the default
         // handler never logs.
-        const entries = await readLogEntries(logFilePath);
+        const entries = await LogFileReader.entries(logFilePath);
         const errorLevelEntries = entries.filter(function(entry) {
             return entry.level === "error" || entry.level === "fatal";
         });

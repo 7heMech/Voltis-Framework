@@ -28,6 +28,37 @@ function captureQueryBuildError(work: () => unknown): QueryBuildError
 }
 
 describe("ArrayExpression", () => {
+    describe("whole-array membership", () => {
+        test.each([
+            ["in", "or", "="],
+            ["notIn", "and", "<>"],
+        ] as const)("%s compares complete arrays, with %s joining the comparisons", (operation, logicalOperator, comparisonOperator) => {
+            const first = ["a,b", "c"];
+            const second = ["a", "b,c"];
+
+            expect(users.tags[operation]([first, second]).node).toMatchObject({
+                kind: "logical",
+                operator: logicalOperator,
+                operands: [
+                    { kind: "binary", operator: comparisonOperator, right: { kind: "bind", value: first } },
+                    { kind: "binary", operator: comparisonOperator, right: { kind: "bind", value: second } },
+                ],
+            });
+        });
+
+        test("empty membership keeps the existing empty-list semantics", () => {
+            expect(users.tags.in([]).node).toMatchObject({ kind: "bind", value: false });
+            expect(users.tags.notIn([]).node).toMatchObject({ kind: "bind", value: true });
+        });
+
+        test("a null list entry still fails before SQL, while a NULL within an array is a whole-array value", () => {
+            expect(captureQueryBuildError(() => users.tags.in([null] as never)).message).toContain("holds null at position 0");
+            expect(users.tags.in([[null]] as never).node).toMatchObject({
+                kind: "logical", operands: [{ right: { kind: "bind", value: [null] } }],
+            });
+        });
+    });
+
     describe("the array operators", () => {
         test.each([
             ["contains", "@>"],

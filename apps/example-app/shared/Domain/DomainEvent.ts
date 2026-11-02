@@ -1,13 +1,8 @@
-import { Clock, type Instant } from 'voltis/datetime';
+import { DomainEvent as FrameworkDomainEvent } from 'voltis/domain';
 
-export abstract class DomainEvent
+// The app-level extension point for domain events. The framework base
+// stamps each event with the instant it occurred.
+export abstract class DomainEvent extends FrameworkDomainEvent
 {
-    public readonly occurredAt: Instant;
-
-    public constructor()
-    {
-        this.occurredAt = Clock.now();
-    }
-
-    // TODO: eventName, aggregate id, metadata support
+    // TODO: eventName, aggregate id, metadata support — with the Events module.
 }

@@ -1,5 +1,6 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { ScopeOutcomeRecorder } from "@voltis/modules/Container/Lifetime/ScopeOutcomeRecorder";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import type { Context } from "@voltis/modules/Http/Context";
@@ -9,6 +10,7 @@ import type { ControllerExceptionHandlerConstructor } from "@voltis/modules/Http
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import { assertHandlerResponseIsContextResponse } from "@voltis/modules/Http/ExceptionHandling/assertHandlerResponseIsContextResponse";
+import { RequestAbortClassifier } from "@voltis/modules/Http/ExceptionHandling/RequestAbortClassifier";
 import { writeExceptionReport } from "@voltis/modules/Http/ExceptionHandling/writeExceptionReport";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { log } from "@voltis/modules/Logging/Helpers/log";
@@ -28,10 +30,18 @@ export class ControllerActionInvoker
         this.serviceContainer = serviceContainer;
     }
 
+    /**
+     * Run one controller action for the current request. A throw that
+     * the controller's own exception handler renders never reaches the
+     * kernel, so the handler's render is recorded on the request's
+     * outcome recorder here, the way the kernel records the throws it
+     * catches.
+     */
     public async invoke(
         controllerActionReference: ControllerActionReference,
         context: Context,
-        requestScopedInstanceStore: RequestScopedInstanceStore
+        requestScopedInstanceStore: RequestScopedInstanceStore,
+        scopeOutcomeRecorder: ScopeOutcomeRecorder
     ): Promise<HttpResponse>
     {
         const controllerInstance = await this.serviceContainer.resolve(
@@ -205,6 +215,10 @@ export class ControllerActionInvoker
                         handlerResponse,
                         context.response,
                         `Controller exception handler '${readConstructorName(HandlerClass)}.render()'`
+                    );
+
+                    scopeOutcomeRecorder.recordFailure(
+                        RequestAbortClassifier.failureReasonForThrow(error, context.request.signal)
                     );
                     return handlerResponse;
                 }

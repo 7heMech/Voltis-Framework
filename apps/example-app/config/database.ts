@@ -87,6 +87,25 @@ export const databaseConfig: DatabaseConfigShape = {
         idleTimeoutMs: null,            // e.g. 30_000
     },
 
+    /**
+     * The unit of work — what repositories load and stage, and commit()
+     * writes. When an HTTP request or console command completes, it warns
+     * about staged writes that were never committed and afterCommit()
+     * callbacks no commit took and, outside production, about tracked
+     * objects that changed but were never staged.
+     */
+    orm: {
+        // Warn when one request or command tracks more objects than this —
+        // counted per request scope, not process-wide, production included.
+        // chunk() and clear() keep long loops lean. null → off.
+        trackedObjectWarningThreshold: 10_000,
+
+        // Also run the changed-but-never-staged check in production. It
+        // compares every tracked object when a request ends, so turn it on
+        // to hunt a suspected forgotten stage(), then off again.
+        warnUnstagedChangesInProduction: false,
+    },
+
     connections: {
         primary: {
             driver: 'postgres',
@@ -160,8 +179,8 @@ export const databaseConfig: DatabaseConfigShape = {
              *                       holds each connection. null → app.name.
              *   searchPath          Postgres schema resolution order (PATH, but
              *                       for schemas) — only needed beyond public.
-             *   statementTimeoutMs  server-side kill switch for runaway queries
-             *                       on this connection's sessions.
+             *   statementTimeoutMs  server-side limit on how long one statement
+             *                       may run on this connection's sessions.
              */
             applicationName: null,
             searchPath: null,                    // e.g. ['app', 'public']

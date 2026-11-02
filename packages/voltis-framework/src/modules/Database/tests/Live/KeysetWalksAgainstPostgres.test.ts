@@ -4,7 +4,8 @@ import { ChunkBoundary } from "@voltis/modules/Database/Types/ChunkBoundary";
 import { InvalidCursorError } from "@voltis/modules/Database/Errors/InvalidCursorError";
 import { CursorDirectionError } from "@voltis/modules/Database/Errors/CursorDirectionError";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { date } from "@voltis/modules/Database/Schema/Helpers/date";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
@@ -12,12 +13,7 @@ import { time } from "@voltis/modules/Database/Schema/Helpers/time";
 import { timestamp } from "@voltis/modules/Database/Schema/Helpers/timestamp";
 import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import { CursorProtection } from "@voltis/modules/Pagination/Enums/CursorProtection";
-import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
-import { makePaginationSettings } from "@voltis/modules/Testing/Internal/Pagination/PaginationTestServices";
-import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
-import { PostgresDriver } from "@voltis/modules/Database/Drivers/Postgres/PostgresDriver";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
@@ -50,7 +46,7 @@ import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnec
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "keyset" });
 
 const events = table("voltis_live_keyset_events", {
     id: serial().primaryKey(),
@@ -93,34 +89,7 @@ function requireCursor(cursor: Cursor | null, description: string): Cursor
 
 async function withLiveConnection<ReturnType>(work: (connection: DatabaseConnection) => Promise<ReturnType>): Promise<ReturnType>
 {
-    const container = createTestServiceContainer();
-
-    container.registerFrameworkRequestScopedFactory(
-        DatabaseRequestState,
-        () => new DatabaseRequestState(),
-        "DatabaseRequestState"
-    );
-
-    const manager = new DatabaseManager(
-        {
-            default: "primary",
-            bootCheck: "off",
-            connections: { primary: harness.connectionConfigEntry({ applicationName: "voltis-live-keyset" }) },
-        },
-        container,
-        "voltis-live-tests",
-        new PostgresDriver(),
-        makePaginationSettings()
-    );
-
-    try
-    {
-        return await work(manager.connection());
-    }
-    finally
-    {
-        await manager.shutdown();
-    }
+    return withLiveManager(harness, { applicationName: "voltis-live-keyset", withEncryption: false }, (connection) => work(connection));
 }
 
 /** Every id a forward keyset walk visits, page by page, until the walk says there is nothing ahead. */
@@ -426,7 +395,7 @@ describe("the pagination surface at large", () => {
             await withProtectedConnection(async (connection) => {
                 const first = await connection.from(members).orderBy(members.id.asc())
                     .paginate({ size: 2, cursor: CursorProtection.Plain });
-                const rejection = await captureRejection(
+                const rejection = await FailureCapture.rejection(
                     () => connection.from(members).orderBy(members.id.asc()).paginate({
                         size: 2,
                         cursor: CursorProtection.Plain,
@@ -465,7 +434,7 @@ describe("the pagination surface at large", () => {
             await withProtectedConnection(async (connection) => {
                 const first = await connection.from(members).where(members.id.gt(0)).orderBy(members.id.asc())
                     .paginate({ size: 2, cursor: CursorProtection.Plain });
-                const rejection = await captureRejection(
+                const rejection = await FailureCapture.rejection(
                     () => connection.from(members).where(members.name.ne("nobody")).orderBy(members.id.asc()).paginate({
                         size: 2,
                         cursor: CursorProtection.Plain,
@@ -484,7 +453,7 @@ describe("the pagination surface at large", () => {
             await withProtectedConnection(async (connection) => {
                 const first = await connection.from(members).orderBy(members.id.asc())
                     .paginate({ size: 2, cursor: CursorProtection.Plain, scope: "tenant-a" });
-                const rejection = await captureRejection(
+                const rejection = await FailureCapture.rejection(
                     () => connection.from(members).orderBy(members.id.asc()).paginate({
                         size: 2,
                         cursor: CursorProtection.Plain,
@@ -526,7 +495,7 @@ describe("the pagination surface at large", () => {
             );
 
             const rejection = await withProtectedConnection(
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.from(members).orderBy(members.id.asc()).paginate({
                         size: 2,
                         cursor: CursorProtection.Encrypted,
@@ -587,7 +556,7 @@ describe("the pagination surface at large", () => {
 
         liveTest("a LEFT join whose on() does not pin the joined key is refused, naming what it cannot verify", async () => {
             await withProtectedConnection(async (connection) => {
-                const rejection = await captureRejection(
+                const rejection = await FailureCapture.rejection(
                     () => connection
                         .from(members)
                         .leftJoin(posts, posts.memberId.eq(members.id as never))
@@ -608,7 +577,7 @@ describe("the pagination surface at large", () => {
             // why the keyset walk refuses it; an offset walk needs only
             // determinism, so the same ordering is fine there.
             await withProtectedConnection(async (connection) => {
-                const rejection = await captureRejection(
+                const rejection = await FailureCapture.rejection(
                     () => connection.from(members).orderBy(members.nullableScore.asc())
                         .paginate({ size: 2, cursor: CursorProtection.Plain })
                 );

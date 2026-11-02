@@ -9,6 +9,7 @@ import { articles, memberships, teams, users } from "@voltis/modules/Testing/Int
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
+import { timestamps } from "@voltis/modules/Database/Schema/Helpers/timestamps";
 import type { AssignmentNode } from "@voltis/modules/Database/Query/Ast/WriteNode";
 import type { InsertStatementNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
 
@@ -131,6 +132,29 @@ describe("OnConflictArmBuilder", () => {
 
             expect(error.message).toContain("doUpdateFromExcluded() cannot copy 'journal' — the insert does not supply it");
             expect(error.message).toContain("would carry the column's default rather than a proposed value");
+        });
+
+        // On a table with the `timestamps` option the assembled INSERT
+        // supplies both times itself, so excluded.<time> carries the
+        // insert's stamp, not only a default: the reason says so.
+        test.each([
+            ["createdAt", "created_at"],
+            ["updatedAt", "updated_at"],
+        ])("a listed time the timestamps option stamps (%s) is refused for that reason, not as a column left to its default", (propertyName, columnName) => {
+            const stampedNotes = table("stamped_notes", {
+                id: integer().primaryKey(),
+                body: text(),
+                ...timestamps(),
+            }, { timestamps: true });
+            const listedColumn = propertyName === "createdAt" ? stampedNotes.createdAt : stampedNotes.updatedAt;
+
+            const error = captureQueryBuildError(() =>
+                harness().insert(stampedNotes).values({ id: 1, body: "a" }).onConflict(stampedNotes.id).doUpdateFromExcluded(listedColumn as never)
+            );
+
+            expect(error.message).toContain(`doUpdateFromExcluded() cannot copy '${propertyName}' — the table's timestamps option stamps it`);
+            expect(error.message).toContain(`excluded.${columnName} would carry the insert's own stamp or the column's default`);
+            expect(error.message).not.toContain("the insert does not supply it");
         });
 
         test("a domain with nothing left is refused rather than emitting an empty set clause", () => {

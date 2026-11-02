@@ -12,7 +12,7 @@
  * Example:
  *   // Passing a class as a ServiceConstructor token
  *   container.resolve(UserRepository);   // resolves to UserRepository instance
- *   container.bind(Router, MyRouter);    // binds Router constructor to MyRouter implementation
+ *   container.bind(PaymentGateway, StripePaymentGateway);   // binds the token
  *
  * **Why `any[]` rather than `unknown[]`**: the rest-args type sits in
  * contravariant position. `unknown[]` would mean only a constructor whose
@@ -29,8 +29,7 @@
  * as a subtype of `abstract new ...`, so the `abstract` form accepts
  * both concrete classes (`UserRepository`) and abstract base classes
  * (`Clock`, `Repository`). Abstract classes are already used as tokens
- * across the framework — `container.bind(Clock, FrozenClock)` is the
- * canonical pattern — so the token type needs to accept them. Without
+ * across the framework, so the token type needs to accept them. Without
  * `abstract`, every abstract-class-as-token call site would need a
  * cast.
  */

@@ -1,17 +1,24 @@
+import type { LocalDateTime } from 'voltis/datetime';
+
 import { ValueObject } from '@shared/Domain/ValueObject';
 
-export class EventDate extends ValueObject<Date>
+// The event's date and time as calendar_events.date stores it: a timestamp
+// without a time zone, which the database layer reads as a LocalDateTime.
+export class EventDate extends ValueObject<LocalDateTime>
 {
-    protected validate(value: Date): void
+    // No rule to check: a LocalDateTime is valid by construction.
+    public static create(value: LocalDateTime): EventDate
     {
-        if (!(value instanceof Date) || isNaN(value.getTime()))
-        {
-            throw new Error('EventDate must be a valid date.');
-        }
+        return new EventDate(value);
     }
 
-    public toISO(): string
+    public static reconstitute(value: LocalDateTime): EventDate
     {
-        return this.value.toISOString();
+        return new EventDate(value);
+    }
+
+    public toIso(): string
+    {
+        return this.value.toIso();
     }
 }

@@ -18,7 +18,7 @@ import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverCo
  */
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "driver_contract" });
 
 beforeAll(async () => {
     if (liveDatabaseTestsEnabled() === false)
@@ -138,8 +138,8 @@ describe("PostgresDriver — the pinned extended protocol on the wire", () => {
             );
 
             const leakCheck = await connection.execute({
-                text: "select to_regclass('public.voltis_live_protocol_leak') is null as leak_absent",
-                parameters: [],
+                text: "select to_regclass($1) is null as leak_absent",
+                parameters: [`${harness.schemaName}.voltis_live_protocol_leak`],
             });
 
             expect(leakCheck.rows[0]).toEqual({ leak_absent: true });

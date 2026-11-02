@@ -3,7 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { ColumnDecryptionError } from "@voltis/modules/Database/Errors/ColumnDecryptionError";
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
-import { captureRejection, withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { withLiveManager } from "@voltis/modules/Testing/Internal/Database/LiveTestSupport";
+import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { excluded } from "@voltis/modules/Database/Query/Helpers/excluded";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
@@ -34,7 +35,8 @@ import type { MakeEncryptionManagerOverrides } from "@voltis/modules/Testing/Int
 ensureTestLoggerBootstrapped();
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
-const harness = new LiveDatabaseHarness();
+const harness = new LiveDatabaseHarness({ fileTag: "encrypted" });
+const TENANT_SCHEMA = harness.extraSchemaName("tenant");
 
 const APPLICATION_NAME = "voltis-live-qb-encrypted";
 
@@ -55,7 +57,7 @@ const tenantMembers = table(
         id: serial().primaryKey(),
         journal: text().encrypted().nullable(),
     },
-    { schema: "voltis_live_tenant" }
+    { schema: TENANT_SCHEMA }
 );
 
 async function withConnection<ReturnType>(
@@ -71,7 +73,7 @@ async function withConnection<ReturnType>(
 }
 
 /** The column exactly as the server holds it, read through a session that knows nothing about encryption. */
-async function storedValue(columnName: string, tableName: string = "public.voltis_live_qb_encrypted_members"): Promise<unknown>
+async function storedValue(columnName: string, tableName: string = `${harness.schemaName}.voltis_live_qb_encrypted_members`): Promise<unknown>
 {
     const result = await harness.adminExecute(`select ${columnName} as stored from ${tableName} order by id limit 1`);
 
@@ -87,7 +89,7 @@ beforeAll(async () => {
     await harness.start();
     await harness.adminExecuteRaw("set lock_timeout = '3s'");
     await harness.adminExecuteRaw(`
-        create schema voltis_live_tenant;
+        create schema ${TENANT_SCHEMA};
         create table voltis_live_qb_encrypted_members (
             id serial primary key,
             email text not null,
@@ -96,7 +98,7 @@ beforeAll(async () => {
             -- whatever shape the plaintext has.
             profile text null
         );
-        create table voltis_live_tenant.voltis_live_qb_encrypted_members (
+        create table ${TENANT_SCHEMA}.voltis_live_qb_encrypted_members (
             id serial primary key,
             journal text null
         );
@@ -111,7 +113,7 @@ beforeEach(async () => {
 
     await harness.adminExecuteRaw(`
         truncate voltis_live_qb_encrypted_members restart identity;
-        truncate voltis_live_tenant.voltis_live_qb_encrypted_members restart identity;
+        truncate ${TENANT_SCHEMA}.voltis_live_qb_encrypted_members restart identity;
     `);
 });
 
@@ -120,7 +122,7 @@ afterAll(async () => {
     {
         await harness.adminExecuteRaw(`
             drop table if exists voltis_live_qb_encrypted_members;
-            drop schema if exists voltis_live_tenant cascade;
+            drop schema if exists ${TENANT_SCHEMA} cascade;
         `);
     }
 
@@ -309,7 +311,7 @@ describe("encrypted columns at rest", () => {
                 await connection.insert(tenantMembers).values({ journal: "tenant a's entry" }).execute();
             });
 
-            const tenantToken = await storedValue("journal", "voltis_live_tenant.voltis_live_qb_encrypted_members");
+            const tenantToken = await storedValue("journal", `${TENANT_SCHEMA}.voltis_live_qb_encrypted_members`);
 
             // The same application, the same keys, the other table.
             await harness.adminExecute(
@@ -318,7 +320,7 @@ describe("encrypted columns at rest", () => {
             );
 
             const rejection = await withConnection(
-                async (connection) => await captureRejection(() => connection.from(members).value(members.journal))
+                async (connection) => await FailureCapture.rejection(() => connection.from(members).value(members.journal))
             );
 
             expect(rejection).toBeInstanceOf(ColumnDecryptionError);
@@ -337,7 +339,7 @@ describe("encrypted columns at rest", () => {
             await harness.adminExecute("update voltis_live_qb_encrypted_members set journal = $1", [tampered]);
 
             const rejection = await withConnection(
-                async (connection) => await captureRejection(() => connection.from(members).value(members.journal))
+                async (connection) => await FailureCapture.rejection(() => connection.from(members).value(members.journal))
             );
 
             expect(rejection).toBeInstanceOf(ColumnDecryptionError);
@@ -392,7 +394,7 @@ describe("encrypted columns at rest", () => {
             );
 
             const rejection = await withConnection(
-                async (connection) => await captureRejection(() => connection.from(members).value(members.journal)),
+                async (connection) => await FailureCapture.rejection(() => connection.from(members).value(members.journal)),
                 { appKey: CURRENT_KEY }
             );
 
@@ -440,7 +442,7 @@ describe("encrypted columns at rest", () => {
             const rejection = await withLiveManager(
                 harness,
                 { applicationName: APPLICATION_NAME, withEncryption: false },
-                async (connection) => await captureRejection(
+                async (connection) => await FailureCapture.rejection(
                     () => connection.insert(members).values({ email: "a", journal: "the entry" }).execute()
                 )
             );

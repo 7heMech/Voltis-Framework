@@ -6,6 +6,9 @@ import { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkIn
 import { InvocationParameterResolver } from "@voltis/modules/Container/InvocationParameterResolver";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { SingletonInstanceStore } from "@voltis/modules/Container/Lifetime/SingletonInstanceStore";
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { ResolutionPath } from "@voltis/modules/Container/ResolutionPath";
 import { StructuralGraphValidator } from "@voltis/modules/Container/StructuralGraphValidator";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
@@ -458,6 +461,68 @@ export class ServiceContainer
         this.assertNotDisposed("open a request scope");
 
         return new RequestScopedInstanceStore();
+    }
+
+    /**
+     * Runs out-of-band work — a script, a scheduled task, a boot-time
+     * warm-up — in a request scope of its own: a fresh store, an
+     * `OUT_OF_BAND` frame around `work`, and, once `work` settles, the
+     * store disposed with its outcome, `completed`, or failed with
+     * `threw` when `work` throws, whose error then propagates unchanged.
+     * Disposal is what runs the work that ends a request scope: the unit
+     * of work's request-end report, and the database's sweep of a
+     * leaked manual transaction or stream. Inside it, repositories, the
+     * unit of work and request-scoped services behave as they do in a
+     * request. A disposed container refuses it with
+     * `ContainerDisposedError`, before `work` runs.
+     *
+     * `work` receives the scope's store, because `resolve()` takes the
+     * store explicitly and never reads the frame: resolving through it
+     * gives a request-scoped dependency one instance for the whole scope.
+     * Code that reads the frame — repositories, the unit of work,
+     * request-scoped facades — needs nothing passed.
+     *
+     * The scope is always independent, even when called while a request
+     * runs: `work` runs in a frame of its own with no parent, which
+     * shadows the caller's, so it shares none of that request's scope
+     * state — its unit of work, its database request state — and never
+     * ends with it. A database transaction it is called inside is
+     * another matter: that is async context, not scope state, so work
+     * started inside `transactional()` runs in that transaction. Left
+     * running once that transaction has begun to settle, it can no
+     * longer stage, queue a callback or commit through it, nor have the
+     * rows of a repository read tracked (`TransactionSettledError`).
+     *
+     * TODO: the Jobs module, when it lands, runs each job in a scope from
+     * here, and adds what is job-specific around it: queues, retries and
+     * failure records.
+     */
+    public async runInScope<ResultType>(
+        work: (requestScopedInstanceStore: RequestScopedInstanceStore) => Promise<ResultType> | ResultType
+    ): Promise<ResultType>
+    {
+        const requestScopedInstanceStore = this.createRequestScopedInstanceStore();
+        const frame: RequestScopeFrame = {
+            requestScopedInstanceStore: requestScopedInstanceStore,
+            channel: RequestScopeChannel.OUT_OF_BAND,
+            channelContext: {},
+            parentFrame: null,
+        };
+
+        try
+        {
+            const result = await RequestScope.run(frame, () => work(requestScopedInstanceStore));
+
+            requestScopedInstanceStore.dispose({ outcome: "completed" });
+
+            return result;
+        }
+        catch (workFailure)
+        {
+            requestScopedInstanceStore.dispose({ outcome: "failed", reason: "threw" });
+
+            throw workFailure;
+        }
     }
 
     /**

@@ -18,11 +18,14 @@ import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/Parse
  * 1. assert the working directory is a Voltis app root (fail loud
  *    otherwise);
  * 2. derive a PascalCase class name with the artefact's suffix from
- *    the raw name argument;
+ *    the raw name argument, and refuse any option value the stub
+ *    cannot be written from — both before a module is resolved, so a
+ *    bad value never waits behind the module prompt;
  * 3. resolve the target module — `--module=<Name>`, the only module
  *    when exactly one exists, or an interactive pick (`--shared`
- *    targets the shared tree for generators that support it), and
- *    place the file under the generator's target directory there;
+ *    targets the shared tree for generators that support it), refuse
+ *    a target the stub cannot be written for, and place the file
+ *    under the generator's target directory there;
  * 4. render the stub (string-constant templates, `{{ token }}`
  *    replacement, unknown tokens throw);
  * 5. run the write steps through `io.tasks()` — an existing target
@@ -63,11 +66,46 @@ export abstract class Generator extends Command
     /**
      * Token map for the stub. The base supplies `className`; override
      * to add artefact-specific tokens (call `super.stubTokens(...)`
-     * and spread).
+     * and spread). Receives the parsed input too, for a generator whose
+     * options add tokens (`create:repository --table`).
      */
-    protected stubTokens(className: string, _targetModuleName: string | null): Readonly<Record<string, string>>
+    protected stubTokens(
+        className: string,
+        _targetModuleName: string | null,
+        _rawInputValues?: ParsedArgumentValues
+    ): Readonly<Record<string, string>>
     {
         return { className: className };
+    }
+
+    /**
+     * Refuses an option value the stub cannot be written from, by
+     * throwing — alone, or beside the class name the name argument
+     * became. Runs right after that name is derived and before a module
+     * is resolved, so a generator whose options feed its stub
+     * (`create:repository --table`) refuses a bad value before prompting
+     * for the module. The default accepts every value.
+     */
+    protected assertUsableOptions(_className: string, _rawInputValues: ParsedArgumentValues): void
+    {
+        // Generators whose options feed no stub token have nothing to refuse.
+    }
+
+    /**
+     * Refuses a target the stub cannot be written for, by throwing —
+     * a file the stub imports or the next steps name, held in the
+     * target's tree under another casing than the run names it, say.
+     * Runs once the target module is known (`null` is the shared
+     * tree), before the stub is rendered or anything is written. The
+     * default accepts every target.
+     */
+    protected assertUsableTarget(
+        _className: string,
+        _targetModuleName: string | null,
+        _rawInputValues: ParsedArgumentValues
+    ): void
+    {
+        // Generators that read nothing from the target's tree have nothing to refuse.
     }
 
     /** Whether `--shared` may target the shared tree's equivalent of `targetDirectory()` (off by default). */
@@ -115,9 +153,13 @@ export abstract class Generator extends Command
 
         const className = this.deriveClassName(rawName);
 
+        this.assertUsableOptions(className, rawValues);
+
         const targetModuleName = useSharedTarget
             ? null
             : await this.resolveTargetModule(rawValues.module, pathResolver);
+
+        this.assertUsableTarget(className, targetModuleName, rawValues);
 
         const targetAbsolutePath = targetModuleName === null
             ? pathResolver.sharedPath(this.targetDirectory(), `${className}.ts`)
@@ -129,7 +171,7 @@ export abstract class Generator extends Command
         const targetRelativePath = this.io.sanitise(pathResolver.relativeToBase(targetAbsolutePath));
         const renderedStub = this.stubRenderer.render(
             this.stubTemplate(rawValues),
-            this.stubTokens(className, targetModuleName)
+            this.stubTokens(className, targetModuleName, rawValues)
         );
 
         await this.io.tasks([
@@ -190,6 +232,17 @@ export abstract class Generator extends Command
      */
     protected deriveClassName(rawName: string): string
     {
+        return Generator.classNameFrom(rawName, this.classNameSuffix());
+    }
+
+    /**
+     * The class-style name `deriveClassName()` gives `rawName` under
+     * `suffix` — for naming a second artefact by another generator's
+     * rule, as `--table` on `create:repository` and `create:resource`
+     * names a declaration the way `create:table` does.
+     */
+    public static classNameFrom(rawName: string, suffix: string): string
+    {
         const nameParts = rawName
             .split(/[^A-Za-z0-9]+/)
             .filter((part) => part.length > 0)
@@ -201,8 +254,6 @@ export abstract class Generator extends Command
         {
             throw new InvalidGeneratorNameError(rawName);
         }
-
-        const suffix = this.classNameSuffix();
 
         // A name that reduces to the artefact suffix alone ('command',
         // 'Middleware') would generate a class named after its own kind:
@@ -219,6 +270,21 @@ export abstract class Generator extends Command
         }
 
         return joinedName.endsWith(suffix) ? joinedName : `${joinedName}${suffix}`;
+    }
+
+    /**
+     * `rawValue` escaped for a single-quoted string literal in a stub —
+     * backslashes, single quotes and line breaks — so a value read from
+     * disk, such as a module directory's name, which is not guaranteed
+     * to be quotable, always emits a literal that parses.
+     */
+    protected static escapeForSingleQuotedLiteral(rawValue: string): string
+    {
+        return rawValue
+            .replace(/\\/g, "\\\\")
+            .replace(/'/g, "\\'")
+            .replace(/\n/g, "\\n")
+            .replace(/\r/g, "\\r");
     }
 
     /**

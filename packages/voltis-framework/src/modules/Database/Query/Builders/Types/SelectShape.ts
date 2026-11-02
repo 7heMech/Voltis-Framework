@@ -1,4 +1,5 @@
 import type { SelectStatementNode, SetOperationNode } from "@voltis/modules/Database/Query/Ast/StatementNode";
+import type { SoftDeleteScope } from "@voltis/modules/Database/Query/Builders/Internal/SoftDeleteScope";
 import type { SelectedItem } from "@voltis/modules/Database/Query/Builders/Types/SelectedItem";
 import type { SourceLike } from "@voltis/modules/Database/Query/Builders/Types/SourceLike";
 
@@ -14,4 +15,7 @@ export type SelectShape = {
     readonly sources: readonly SourceLike[];
     readonly selectedItems: readonly SelectedItem[] | null;
     readonly referencedAliases: readonly string[];
+
+    /** Which retired rows of soft-delete sources the statement reads. */
+    readonly softDeleteScope: SoftDeleteScope;
 };

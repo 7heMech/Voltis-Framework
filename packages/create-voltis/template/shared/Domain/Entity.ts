@@ -1,17 +1,11 @@
-export abstract class Entity<IdType>
+import { Entity as FrameworkEntity } from 'voltis/domain';
+import type { EntityKey } from 'voltis/domain';
+
+// The app-level extension point for entities. Concrete entities extend
+// this (never voltis/domain's Entity directly), so behaviour every entity
+// in the app shares has one home. The framework base supplies getId(),
+// hasId() and equals() over the Identity passed to its constructor
+// (Identity.of / pending / uuid).
+export abstract class Entity<IdType extends EntityKey> extends FrameworkEntity<IdType>
 {
-    public constructor(protected readonly id: IdType) {}
-
-    public getId(): IdType
-    {
-        return this.id;
-    }
-
-    public equals(other: Entity<IdType>): boolean
-    {
-        return this.id === other.id;
-    }
-
-    // TODO: static create() — for new instances, fires domain events via AggregateRoot
-    // TODO: static reconstitute() — rehydrates from storage without firing domain events
 }
