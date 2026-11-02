@@ -1,8 +1,8 @@
 import { RelationIntegrityError } from "@voltis/modules/Database/Errors/RelationIntegrityError";
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import { DecodedArrayBounds } from "@voltis/modules/Database/Drivers/DecodedArrayBounds";
 import { ColumnKeyEncoder } from "@voltis/modules/Database/Orm/Internal/ColumnKeyEncoder";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { StoredCellForm } from "@voltis/modules/Database/Orm/Internal/StoredCellForm";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 import type { RelationLoadContext } from "@voltis/modules/Database/Orm/Types/RelationLoadContext";
 import type { RelationResolution } from "@voltis/modules/Database/Orm/Types/RelationResolution";
@@ -112,8 +112,8 @@ export class RelationLoader
     /**
      * Loads `requested` onto every row in `owners`, each relation and then
      * the relations under it. An owner the request tracks is read
-     * through `storedCellsOf()`, so an array it holds as loaded keeps
-     * the bounds its row stores.
+     * through `storedCellsOf()`, so a cell it holds as loaded is matched
+     * as its row stores it.
      */
     public async load(owners: readonly object[], requested: readonly RequestedRelation[]): Promise<void>
     {
@@ -207,7 +207,7 @@ export class RelationLoader
 
         for (const owner of owners)
         {
-            const keyCell = RelationLoader.cellOf(owner.keyRow, keys.ownerColumn);
+            const keyCell = RelationLoader.keyCellOf(owner.keyRow, keys.ownerColumn, keySqlType);
             const normalisedKey = keyCell === null ? null : ColumnKeyEncoder.normalise(keyCell, keySqlType);
             const relatedEntry = normalisedKey === null ? null : relatedRowsByKey.get(normalisedKey) ?? null;
             const pointsAtNoRow = normalisedKey === null
@@ -256,7 +256,7 @@ export class RelationLoader
 
         for (const owner of owners)
         {
-            const keyCell = RelationLoader.cellOf(owner.keyRow, keys.ownerColumn);
+            const keyCell = RelationLoader.keyCellOf(owner.keyRow, keys.ownerColumn, keySqlType);
             const ownerRelatedRows = keyCell === null ? [] : relatedRowsByKey.get(ColumnKeyEncoder.normalise(keyCell, keySqlType)) ?? [];
 
             if (keys.kind === "has-many")
@@ -324,8 +324,8 @@ export class RelationLoader
 
         for (const pivotRow of pivotRows)
         {
-            const ownerKeyCell = RelationLoader.cellOf(pivotRow, keys.pivotOwnerColumn);
-            const relatedKeyCell = RelationLoader.cellOf(pivotRow, keys.pivotTargetColumn);
+            const ownerKeyCell = RelationLoader.keyCellOf(pivotRow, keys.pivotOwnerColumn, ownerSqlType);
+            const relatedKeyCell = RelationLoader.keyCellOf(pivotRow, keys.pivotTargetColumn, targetSqlType);
             const linkedEntry = relatedKeyCell === null
                 ? undefined
                 : relatedEntriesByKey.get(ColumnKeyEncoder.normalise(relatedKeyCell, targetSqlType));
@@ -346,7 +346,7 @@ export class RelationLoader
 
         for (const owner of owners)
         {
-            const ownerKeyCell = RelationLoader.cellOf(owner.keyRow, keys.ownerColumn);
+            const ownerKeyCell = RelationLoader.keyCellOf(owner.keyRow, keys.ownerColumn, ownerSqlType);
             const linkedEntries = ownerKeyCell === null
                 ? undefined
                 : linkedEntriesByOwnerKey.get(ColumnKeyEncoder.normalise(ownerKeyCell, ownerSqlType));
@@ -460,7 +460,7 @@ export class RelationLoader
 
         for (const row of rows)
         {
-            const cell = RelationLoader.cellOf(row, columnPropertyName);
+            const cell = RelationLoader.keyCellOf(row, columnPropertyName, sqlType);
             const normalisedKey = cell === null ? null : ColumnKeyEncoder.normalise(cell, sqlType);
 
             if (normalisedKey !== null && cellsByKey.has(normalisedKey) === false)
@@ -499,7 +499,7 @@ export class RelationLoader
 
         for (const entry of entries)
         {
-            const cell = RelationLoader.cellOf(storedRowOf(entry), columnPropertyName);
+            const cell = RelationLoader.keyCellOf(storedRowOf(entry), columnPropertyName, sqlType);
             const normalisedKey = cell === null ? null : ColumnKeyEncoder.normalise(cell, sqlType);
 
             if (normalisedKey !== null && entriesByKey.has(normalisedKey) === false)
@@ -527,7 +527,7 @@ export class RelationLoader
 
         for (const { storedRow, attachedRow } of relatedRows)
         {
-            const cell = RelationLoader.cellOf(storedRow, columnPropertyName);
+            const cell = RelationLoader.keyCellOf(storedRow, columnPropertyName, sqlType);
 
             if (cell !== null)
             {
@@ -551,15 +551,22 @@ export class RelationLoader
     }
 
     /**
-     * A row's cell as the server stores it, with an absent one read as
-     * `null`: an array a row the table returned stores with explicit
-     * bounds is the server's text for it (`DecodedArrayBounds`), which a
-     * key is compared and bound by, since its elements alone name
-     * another value.
+     * A row's key cell as the server stores it, which a key is compared
+     * and bound by: a cell the driver could not decode whole is in its
+     * exact form (`StoredCellForm`), since what the decoded cell holds
+     * names another value.
      */
+    private static keyCellOf(row: object, columnPropertyName: string, sqlType: string): DatabaseValue
+    {
+        const cell = RelationLoader.cellOf(row, columnPropertyName);
+
+        return StoredCellForm.exactFormOf(cell, sqlType) ?? cell;
+    }
+
+    /** A row's cell, with an absent one read as `null`. */
     private static cellOf(row: object, columnPropertyName: string): DatabaseValue
     {
-        return DecodedArrayBounds.boundFormOf((Reflect.get(row, columnPropertyName) as DatabaseValue | undefined) ?? null);
+        return (Reflect.get(row, columnPropertyName) as DatabaseValue | undefined) ?? null;
     }
 
     private static columnOf(table: AnyTable, columnPropertyName: string): Expression<DatabaseValue, string, boolean>

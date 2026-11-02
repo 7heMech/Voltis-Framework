@@ -17,8 +17,10 @@ import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/L
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { LiveUnitOfWork } from "@voltis/modules/Testing/Internal/Database/LiveUnitOfWork";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
+import type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
 
 type JsonKey = string | number | boolean;
+type KeyDocument = { readonly [key: string]: string | { readonly [key: string]: string } };
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
 const harness = new LiveDatabaseHarness({ fileTag: "scalar_keys" });
@@ -35,6 +37,13 @@ const memberships = table("memberships", {
     id: integer().primaryKey(),
     ownerId: jsonb<JsonKey>().references((): ReferencedColumn => records.id),
     groupId: jsonb<JsonKey>().references((): ReferencedColumn => groups.id),
+});
+
+const documentRecords = table("document_records", { id: jsonb<KeyDocument>().primaryKey(), body: text() });
+const documentChildren = table("document_children", {
+    id: integer().primaryKey(),
+    ownerId: jsonb<KeyDocument>().references((): ReferencedColumn => documentRecords.id),
+    body: text(),
 });
 
 class JsonRepository extends TableRepository<typeof records>
@@ -55,6 +64,18 @@ class BinaryRepository extends TableRepository<typeof binaryRecords>
 class CompositeRepository extends TableRepository<typeof compositeRecords>
 {
     protected readonly table = compositeRecords;
+}
+
+class DocumentRepository extends TableRepository<typeof documentRecords>
+{
+    protected readonly table = documentRecords;
+    public readonly relations = relations(documentRecords, { children: hasMany(documentChildren, documentChildren.ownerId) });
+}
+
+class DocumentChildRepository extends TableRepository<typeof documentChildren>
+{
+    protected readonly table = documentChildren;
+    public readonly relations = relations(documentChildren, { owner: belongsTo(documentRecords, documentChildren.ownerId) });
 }
 
 class ChildRepository extends TableRepository<typeof children>
@@ -83,6 +104,8 @@ beforeAll(async () => {
     await harness.start();
     await harness.adminExecuteRaw(`
         create table records (id jsonb primary key, body text not null);
+        create table document_records (id jsonb primary key, body text not null);
+        create table document_children (id integer primary key, owner_id jsonb not null references document_records (id), body text not null);
         create table binary_records (id bytea primary key, body text not null);
         create table composite_records (tenant text not null, id jsonb not null, body text not null, primary key (tenant, id));
         create table children (id integer primary key, owner_id jsonb not null references records (id), body text not null);
@@ -101,7 +124,7 @@ beforeEach(async () => {
         return;
     }
 
-    await harness.adminExecuteRaw("truncate memberships, children, groups, records, binary_records, composite_records");
+    await harness.adminExecuteRaw("truncate memberships, children, groups, records, binary_records, composite_records, document_children, document_records");
 });
 
 afterEach(async () => {
@@ -336,3 +359,128 @@ describe("scalar key identities against voltis_test", () => {
         });
     });
 });
+
+// The driver strips an own `__proto__` key, and a `constructor` key
+// whose value owns `prototype`, from every document it reads, so a row
+// keyed by such a document reads back with the same key as a row keyed
+// by what is left of it, though the two are two jsonb values.
+describe("JSON keys the decoder strips a key from against voltis_test", () => {
+    const pollutedKey = '{"scope": "safe", "__proto__": {"role": "admin"}}';
+    const constructedKey = '{"scope": "safe", "constructor": {"prototype": {"role": "admin"}}}';
+
+    async function insertDocumentRows(): Promise<void>
+    {
+        await harness.adminExecute(
+            "insert into document_records (id, body) values ($1::jsonb, 'polluted'), ($2::jsonb, 'constructed'), ('{\"scope\": \"safe\"}', 'plain')",
+            [pollutedKey, constructedKey]
+        );
+    }
+
+    liveTest("each stored document is a key of its own for reads and writes, and hands out no stripped key", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new DocumentRepository();
+
+        await insertDocumentRows();
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const rows = await repository.query().orderBy(documentRecords.body.asc()).get();
+
+            expect(rows.map((row) => row.body)).toEqual(["constructed", "plain", "polluted"]);
+            expect(new Set(rows).size).toBe(3);
+
+            for (const row of rows)
+            {
+                const heldKey: unknown = row.id;
+
+                expect(heldKey).toEqual({ scope: "safe" });
+                expect(Object.hasOwn(heldKey as object, "__proto__")).toBe(false);
+                expect(Object.hasOwn(heldKey as object, "constructor")).toBe(false);
+                row.body = `${row.body} edit`;
+                repository.stage(row);
+            }
+
+            await unitOfWork.engine.commit();
+        });
+
+        expect((await harness.adminExecute("select id::text as key, body from document_records order by body")).rows).toEqual([
+            { key: constructedKey, body: "constructed edit" },
+            { key: '{"scope": "safe"}', body: "plain edit" },
+            { key: pollutedKey, body: "polluted edit" },
+        ]);
+    });
+
+    liveTest("removing a row keyed by a stripped document deletes that row alone", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new DocumentRepository();
+
+        await insertDocumentRows();
+
+        await unitOfWork.inRequest(async () =>
+        {
+            repository.remove(await repository.query().where(documentRecords.body.eq("polluted")).firstOrFail());
+            repository.remove(await repository.query().where(documentRecords.body.eq("constructed")).firstOrFail());
+            await unitOfWork.engine.commit();
+        });
+
+        expect((await harness.adminExecute("select body from document_records")).rows).toEqual([{ body: "plain" }]);
+    });
+
+    liveTest("relation loads attach by the stored document, from a read and from held objects", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new DocumentRepository();
+        const childRepository = new DocumentChildRepository();
+
+        await insertDocumentRows();
+        await harness.adminExecute(
+            "insert into document_children (id, owner_id, body) values (1, $1::jsonb, 'polluted child'), (2, '{\"scope\": \"safe\"}', 'plain child')",
+            [pollutedKey]
+        );
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const owners = await repository.query().with(repository.relations.children).orderBy(documentRecords.body.asc()).get();
+            const childrenOf = (loadedOwners: readonly MutableRow<typeof documentRecords>[]): unknown =>
+                loadedOwners.map((owner) => Reflect.get(owner, "children").map((child: MutableRow<typeof documentChildren>) => child.body));
+
+            expect(childrenOf(owners)).toEqual([[], ["plain child"], ["polluted child"]]);
+            await repository.load(owners, repository.relations.children);
+            expect(childrenOf(owners)).toEqual([[], ["plain child"], ["polluted child"]]);
+
+            const loadedChildren = await childRepository.query().with(childRepository.relations.owner).orderBy(documentChildren.id.asc()).get();
+
+            expect(loadedChildren.map((child) => child.owner.body)).toEqual(["polluted", "plain"]);
+            await childRepository.load(loadedChildren, childRepository.relations.owner);
+            expect(loadedChildren.map((child) => child.owner.body)).toEqual(["polluted", "plain"]);
+        });
+    });
+
+    liveTest("an INSERT of a document carrying such a key matches the row it returns, and is written again by it", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new DocumentRepository();
+
+        await harness.adminExecuteRaw(`insert into document_records (id, body) values ('{"scope": "safe"}', 'plain')`);
+
+        await unitOfWork.inRequest(async () =>
+        {
+            // JSON.parse keeps `__proto__` as an own key, as the
+            // application's own document may.
+            const made = repository.make({ id: JSON.parse(pollutedKey) as KeyDocument, body: "made" });
+
+            repository.stage(made);
+            await unitOfWork.engine.commit();
+
+            const stored = repository.persisted(made);
+
+            stored.body = "made edit";
+            repository.stage(stored);
+            await unitOfWork.engine.commit();
+        });
+
+        expect((await harness.adminExecute("select id::text as key, body from document_records order by body")).rows).toEqual([
+            { key: pollutedKey, body: "made edit" },
+            { key: '{"scope": "safe"}', body: "plain" },
+        ]);
+    });
+});
+

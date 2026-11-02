@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { DecodedArrayBounds } from "@voltis/modules/Database/Drivers/DecodedArrayBounds";
+import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
 import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
 import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
 import { bytea } from "@voltis/modules/Database/Schema/Helpers/bytea";
@@ -240,7 +240,7 @@ describe("a stored array key with explicit bounds stays a key of its own", () =>
     // elements of '{owner}', with the server's text kept beside them.
     function boundedArray(elements: DatabaseValue[], serverText: string): DatabaseValue[]
     {
-        DecodedArrayBounds.record(elements, serverText);
+        DecodedServerText.record(elements, serverText);
 
         return elements;
     }
@@ -297,6 +297,50 @@ describe("a stored array key with explicit bounds stays a key of its own", () =>
         expect(key.cells).toEqual({ tenant: "one", id: "[0:0][1:2]={{a,b}}" });
         expect(key.heldCells).toEqual({ tenant: "one", id: [["a", "b"]] });
         expect(key.normalised).not.toBe(matcher.requireStoredRowKey({ tenant: "one", id: [["a", "b"]] }).normalised);
+    });
+});
+
+describe("a stored JSON key the decoder stripped a key from stays a key of its own", () => {
+    const pollutedText = '{"scope": "safe", "__proto__": {"role": "admin"}}';
+
+    // What a read decodes from the server's pollutedText: the document
+    // without its `__proto__` key, with the server's text kept beside it.
+    function strippedDocument(): DatabaseValue
+    {
+        const decodedDocument = { scope: "safe" };
+
+        DecodedServerText.record(decodedDocument, pollutedText);
+
+        return decodedDocument;
+    }
+
+    test("the key binds and is identified by the document as stored, while the object is compared as it was handed out", () => {
+        const matcher = new PrimaryKeyMatcher(objectKeys, "DocumentRepository");
+        const key = matcher.requireStoredRowKey({ id: strippedDocument() });
+        const plainKey = matcher.requireStoredRowKey({ id: { scope: "safe" } });
+
+        expect(Object.hasOwn(key.cells["id"] as object, "__proto__")).toBe(true);
+        expect(JSON.stringify(key.cells["id"])).toBe(JSON.stringify(JSON.parse(pollutedText)));
+        expect(key.heldCells).toEqual({ id: { scope: "safe" } });
+        expect(Object.hasOwn(key.heldCells["id"] as object, "__proto__")).toBe(false);
+        expect(key.normalised).not.toBe(plainKey.normalised);
+        expect(matcher.changedKeyColumns({ id: { scope: "safe" } }, key)).toEqual([]);
+        expect(matcher.changedKeyColumns({ id: { scope: "other" } }, key)).toEqual(["id"]);
+    });
+
+    test("the application's own document holding the key meets the stored key, as an INSERT's returned key must", () => {
+        const matcher = new PrimaryKeyMatcher(objectKeys, "DocumentRepository");
+        const storedKey = matcher.requireStoredRowKey({ id: strippedDocument() });
+        const heldKey = matcher.recordedKeyOf({ id: JSON.parse(pollutedText) as DatabaseValue });
+
+        expect(matcher.storedFormOf(heldKey)).toBe(matcher.storedFormOf(storedKey));
+    });
+
+    test("each read parses the document afresh, so no key shares an object with another", () => {
+        const matcher = new PrimaryKeyMatcher(objectKeys, "DocumentRepository");
+        const row = { id: strippedDocument() };
+
+        expect(matcher.requireStoredRowKey(row).cells["id"]).not.toBe(matcher.requireStoredRowKey(row).cells["id"]);
     });
 });
 

@@ -6,7 +6,7 @@ import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
 import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { DecodedArrayBounds } from "@voltis/modules/Database/Drivers/DecodedArrayBounds";
+import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
 import { PgClientAdapter } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgClientAdapter";
 import { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
@@ -284,12 +284,19 @@ describe("PgClientAdapter — client configuration", () => {
             const parsed = wiredTypeParser(oid)(serverText);
 
             expect(Array.isArray(parsed)).toBe(true);
-            expect(DecodedArrayBounds.serverTextOf(parsed)).toBe(serverText);
+            expect(DecodedServerText.serverTextOf(parsed)).toBe(serverText);
+        });
+
+        test.each([
+            ["jsonb (3802), a document a key was stripped from", 3802, '{"scope": "safe", "__proto__": {"role": "admin"}}'],
+            ["jsonb[] (3807), an element a key was stripped from", 3807, String.raw`{"{\"__proto__\": {\"role\": \"admin\"}}"}`],
+        ])("%s keeps the server's text beside the stripped value", (_reason, oid, serverText) => {
+            expect(DecodedServerText.serverTextOf(wiredTypeParser(oid)(serverText))).toBe(serverText);
         });
 
         test("an array with the default bounds, and a pinned jsonb array document, keep no text", () => {
-            expect(DecodedArrayBounds.serverTextOf(wiredTypeParser(1009)("{owner}"))).toBe(null);
-            expect(DecodedArrayBounds.serverTextOf(wiredTypeParser(3802)("[1,2]"))).toBe(null);
+            expect(DecodedServerText.serverTextOf(wiredTypeParser(1009)("{owner}"))).toBe(null);
+            expect(DecodedServerText.serverTextOf(wiredTypeParser(3802)("[1,2]"))).toBe(null);
         });
     });
 

@@ -11,17 +11,18 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  */
 export type RecordedKey = {
     /**
-     * The cells as a write binds them to find the stored row: an array
-     * the row stores with explicit bounds is the server's text for it
-     * (`DecodedArrayBounds`), since its elements alone name another
-     * value.
+     * The cells as a write binds them to find the stored row: a cell the
+     * driver could not decode whole is in its exact form
+     * (`StoredCellForm`) — an array with explicit bounds as the server's
+     * text, a JSON document with its stripped keys — since what the
+     * decoded cell holds names another value.
      */
     readonly cells: { readonly [columnPropertyName: string]: DatabaseValue };
 
     /**
      * The cells as an object holds them, which a key-change check
-     * compares with: the same as `cells`, except that an array stored
-     * with explicit bounds is its elements alone.
+     * compares with: the same as `cells`, except for a cell the driver
+     * could not decode whole, which is as decoded.
      */
     readonly heldCells: { readonly [columnPropertyName: string]: DatabaseValue };
 

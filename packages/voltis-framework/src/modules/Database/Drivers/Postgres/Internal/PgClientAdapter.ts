@@ -2,7 +2,7 @@ import { Client, types as pgTypeRegistry } from "pg";
 import type { ClientConfig, CustomTypesConfig, QueryConfig } from "pg";
 import Cursor from "pg-cursor";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
-import { DecodedArrayBounds } from "@voltis/modules/Database/Drivers/DecodedArrayBounds";
+import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
 import { PgCursorAdapter } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgCursorAdapter";
 import { PgTypeParsers } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgTypeParsers";
 import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
@@ -592,7 +592,7 @@ export class PgClientAdapter implements DriverConnection
                         if (PgTypeParsers.JSON_ARRAY_OIDS.has(oid))
                         {
                             decode = (rawValue: string) =>
-                                PgTypeParsers.sanitiseParsedJson(delegatedParser(rawValue));
+                                PgTypeParsers.sanitiseDelegatedJsonArray(rawValue, delegatedParser);
                         }
 
                         // Temporal arrays delegate the same way — pg's
@@ -615,7 +615,10 @@ export class PgClientAdapter implements DriverConnection
                         {
                             const decodedValue = decode(rawValue);
 
-                            DecodedArrayBounds.record(decodedValue, rawValue);
+                            if (Array.isArray(decodedValue) && PgTypeParsers.hasExplicitArrayBounds(rawValue))
+                            {
+                                DecodedServerText.record(decodedValue, rawValue);
+                            }
 
                             return decodedValue;
                         };

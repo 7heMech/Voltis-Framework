@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { DecodedArrayBounds } from "@voltis/modules/Database/Drivers/DecodedArrayBounds";
+import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
 import { SerializationFailureError } from "@voltis/modules/Database/Errors/SerializationFailureError";
 import { db } from "@voltis/modules/Database/Helpers/db";
@@ -67,7 +67,7 @@ describe("FakeOrmDatabase", () => {
     test("an array held with explicit bounds is found by the server's text for it alone, as Postgres compares the bounds too", async () => {
         const boundedLabels = ["owner"];
 
-        DecodedArrayBounds.record(boundedLabels, "[0:0]={owner}");
+        DecodedServerText.record(boundedLabels, "[0:0]={owner}");
         bindDatabase().hold("labelled", [{ id: 1, labels: boundedLabels }, { id: 2, labels: ["owner"] }]);
 
         const byText = await db().from(labelled).where(labelled.labels.eq("[0:0]={owner}" as never)).get();

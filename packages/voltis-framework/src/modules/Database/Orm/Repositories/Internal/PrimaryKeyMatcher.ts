@@ -1,8 +1,8 @@
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
-import { DecodedArrayBounds } from "@voltis/modules/Database/Drivers/DecodedArrayBounds";
 import { ColumnKeyEncoder } from "@voltis/modules/Database/Orm/Internal/ColumnKeyEncoder";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
+import { StoredCellForm } from "@voltis/modules/Database/Orm/Internal/StoredCellForm";
 import { WriteShapeSnapshot } from "@voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
 import type { KeyFinderOperation } from "@voltis/modules/Database/Orm/Types/KeyFinderOperation";
@@ -23,9 +23,10 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  * look up is reported missing without a query, and gives a key in the
  * form the server stores it, so the key an INSERT returns, or a key an
  * object re-spells, meets the key as the object or its record holds it.
- * A key read off a stored row keeps the bounds of an array the server
- * stores with explicit ones (`DecodedArrayBounds`), in its identity and
- * in every condition that finds the row again.
+ * A key read off a stored row keeps what the driver could not decode
+ * whole — an array's explicit bounds, a JSON document's stripped keys
+ * (`StoredCellForm`) — in its identity and in every condition that
+ * finds the row again.
  */
 export class PrimaryKeyMatcher
 {
@@ -85,8 +86,8 @@ export class PrimaryKeyMatcher
 
     /**
      * The key a row the table returned holds, or `null` when any key
-     * column is empty. Read before the row is handed on, so an array
-     * the server stores with explicit bounds still has its text.
+     * column is empty. Read before the row is handed on, so a cell the
+     * driver could not decode whole still has the server's text.
      */
     public readStoredKey(storedRow: object): RecordedKey | null
     {
@@ -98,9 +99,11 @@ export class PrimaryKeyMatcher
         }
 
         const key = this.recordedKeyOf(cells);
-        const boundCells = Object.fromEntries(Object.entries(key.heldCells).map(([keyPropertyName, heldCell]) =>
-            [keyPropertyName, DecodedArrayBounds.serverTextOf(cells[keyPropertyName]) ?? heldCell]
-        ));
+        const boundCells = Object.fromEntries(this.keyColumnTypes.map((keyColumn) => [
+            keyColumn.propertyName,
+            StoredCellForm.exactFormOf(cells[keyColumn.propertyName] as DatabaseValue, keyColumn.sqlType)
+                ?? key.heldCells[keyColumn.propertyName] as DatabaseValue,
+        ]));
 
         return { cells: boundCells, heldCells: key.heldCells, normalised: this.normalise(boundCells) };
     }
@@ -158,8 +161,8 @@ export class PrimaryKeyMatcher
      * the server stores them: a key read as a string still matches the
      * same key held as a number, and an entity that holds its id spelled
      * another way the server reads — an uppercase uuid — still holds the
-     * key its row was stored under. An array stored with explicit
-     * bounds is compared by the elements the object was handed.
+     * key its row was stored under. A cell the driver could not decode
+     * whole is compared as the object was handed it.
      */
     public changedKeyColumns(persistedObject: object, loadedKey: RecordedKey): readonly string[]
     {

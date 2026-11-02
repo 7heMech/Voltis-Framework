@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { DecodedArrayBounds } from "@voltis/modules/Database/Drivers/DecodedArrayBounds";
+import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
 import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
 import { WriteShapeSnapshot } from "@voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
 import { Instant } from "@voltis/modules/DateTime/Instant";
@@ -274,7 +274,7 @@ describe("captureStored() keeps the bounds of an array the stored row holds", ()
     {
         const storedRow = { id: ["owner"], tags: ["owner"] };
 
-        DecodedArrayBounds.record(storedRow.id, "[0:0]={owner}");
+        DecodedServerText.record(storedRow.id, "[0:0]={owner}");
 
         return storedRow;
     }
@@ -282,27 +282,41 @@ describe("captureStored() keeps the bounds of an array the stored row holds", ()
     test("a copied array holding the stored array's elements carries its text", () => {
         const snapshot = WriteShapeSnapshot.captureStored({ id: ["owner"], tags: ["owner"] }, storedRowWithBoundedKey());
 
-        expect(DecodedArrayBounds.serverTextOf(snapshot["id"])).toBe("[0:0]={owner}");
-        expect(DecodedArrayBounds.serverTextOf(snapshot["tags"])).toBe(null);
+        expect(DecodedServerText.serverTextOf(snapshot["id"])).toBe("[0:0]={owner}");
+        expect(DecodedServerText.serverTextOf(snapshot["tags"])).toBe(null);
         expect(snapshot["id"]).toEqual(["owner"]);
     });
 
     test("a copied array holding other elements carries nothing, so an edit is never sent as the stored text", () => {
         const snapshot = WriteShapeSnapshot.captureStored({ id: ["victim"], tags: ["owner"] }, storedRowWithBoundedKey());
 
-        expect(DecodedArrayBounds.serverTextOf(snapshot["id"])).toBe(null);
+        expect(DecodedServerText.serverTextOf(snapshot["id"])).toBe(null);
     });
 
     test("a column the stored row lacks carries nothing", () => {
         const snapshot = WriteShapeSnapshot.captureStored({ other: ["owner"] }, storedRowWithBoundedKey());
 
-        expect(DecodedArrayBounds.serverTextOf(snapshot["other"])).toBe(null);
+        expect(DecodedServerText.serverTextOf(snapshot["other"])).toBe(null);
     });
 
     test("an earlier snapshot's carried text passes on to the next one for an array a commit left as it was", () => {
         const loadedSnapshot = WriteShapeSnapshot.captureStored({ id: ["owner"], tags: ["owner"] }, storedRowWithBoundedKey());
         const nextSnapshot = WriteShapeSnapshot.captureStored({ id: ["owner"], tags: ["edited"] }, loadedSnapshot);
 
-        expect(DecodedArrayBounds.serverTextOf(nextSnapshot["id"])).toBe("[0:0]={owner}");
+        expect(DecodedServerText.serverTextOf(nextSnapshot["id"])).toBe("[0:0]={owner}");
+    });
+});
+
+describe("captureStored() keeps the text of a document the decoder stripped a key from", () => {
+    test("a copied document holding what the stored document holds carries its text; one edited since carries nothing", () => {
+        const storedDocument = { scope: "safe" };
+
+        DecodedServerText.record(storedDocument, '{"scope": "safe", "__proto__": {}}');
+
+        const unchanged = WriteShapeSnapshot.captureStored({ id: { scope: "safe" } }, { id: storedDocument });
+        const edited = WriteShapeSnapshot.captureStored({ id: { scope: "other" } }, { id: storedDocument });
+
+        expect(DecodedServerText.serverTextOf(unchanged["id"])).toBe('{"scope": "safe", "__proto__": {}}');
+        expect(DecodedServerText.serverTextOf(edited["id"])).toBe(null);
     });
 });

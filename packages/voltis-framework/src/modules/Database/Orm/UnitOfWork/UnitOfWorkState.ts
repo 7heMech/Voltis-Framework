@@ -7,7 +7,7 @@ import { RequestOwnedObjectError } from "@voltis/modules/Database/Errors/Request
 import { StagedWritesPendingError } from "@voltis/modules/Database/Errors/StagedWritesPendingError";
 import { TransactionSettledError } from "@voltis/modules/Database/Errors/TransactionSettledError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
-import { DecodedArrayBounds } from "@voltis/modules/Database/Drivers/DecodedArrayBounds";
+import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
 import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { TableConnection } from "@voltis/modules/Database/Orm/Internal/TableConnection";
@@ -986,11 +986,12 @@ export class UnitOfWorkState
     /**
      * The row a relation load reads a tracked object's cells from, to
      * find its related rows by what it holds, unsaved edits included:
-     * the object itself, unless it still holds, as loaded, an array its
-     * row stores with explicit bounds, which the object holds as its
-     * elements alone. Then a row of its columns as it holds them, each
-     * such array as the server's text for it (`DecodedArrayBounds`). An
-     * object this scope does not track is read as it is.
+     * the object itself, unless it still holds, as loaded, a cell the
+     * driver could not decode whole — an array with explicit bounds, a
+     * document it stripped a key from. Then a row of its columns as it
+     * holds them, each such cell as its snapshot, which carries the
+     * server's text (`DecodedServerText`). An object this scope does not
+     * track is read as it is.
      */
     public storedCellsOf(persistedObject: object): object
     {
@@ -1001,26 +1002,25 @@ export class UnitOfWorkState
             return persistedObject;
         }
 
-        const serverTexts = new Map<string, string>();
+        const storedCells = new Map<string, DatabaseValue>();
 
         for (const [columnPropertyName, snapshotCell] of Object.entries(record.snapshot))
         {
-            const serverText = DecodedArrayBounds.serverTextOf(snapshotCell);
-
-            if (serverText !== null && DomainBridge.valuesEqual(Reflect.get(persistedObject, columnPropertyName), snapshotCell))
+            if (DecodedServerText.serverTextOf(snapshotCell) !== null
+                && DomainBridge.valuesEqual(Reflect.get(persistedObject, columnPropertyName), snapshotCell))
             {
-                serverTexts.set(columnPropertyName, serverText);
+                storedCells.set(columnPropertyName, snapshotCell);
             }
         }
 
-        if (serverTexts.size === 0)
+        if (storedCells.size === 0)
         {
             return persistedObject;
         }
 
         return Object.fromEntries(Object.keys(record.snapshot).map((columnPropertyName) => [
             columnPropertyName,
-            serverTexts.get(columnPropertyName) ?? (Reflect.get(persistedObject, columnPropertyName) as DatabaseValue),
+            storedCells.get(columnPropertyName) ?? (Reflect.get(persistedObject, columnPropertyName) as DatabaseValue),
         ]));
     }
 

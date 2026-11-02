@@ -2,6 +2,7 @@ import { Instant } from "@voltis/modules/DateTime/Instant";
 import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
 import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
+import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
 import { PrototypeSafeJson } from "@voltis/modules/Utilities/PrototypeSafeJson/PrototypeSafeJson";
 import { UnrepresentableTemporalValueError } from "@voltis/modules/Database/Errors/UnrepresentableTemporalValueError";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
@@ -117,6 +118,9 @@ export class PgTypeParsers
      */
     public static readonly JSON_ARRAY_OIDS: ReadonlySet<number> = new Set([199, 3807]);
 
+    /** One `[lower:upper]` per dimension, then `=`, as `array_out` writes them. */
+    private static readonly ARRAY_DIMENSIONS_PREFIX: RegExp = /^(?:\[-?\d+:-?\d+\])+=/;
+
     /**
      * The temporal array types — `1182 = date[]`, `1183 = time[]`,
      * `1115 = timestamp[]`, `1185 = timestamptz[]`. Their delegated
@@ -152,9 +156,64 @@ export class PgTypeParsers
         return PrototypeSafeJson.sanitise(parsedValue, { dangerousKeys: "strip" }) as DatabaseValue;
     }
 
+    /**
+     * A delegated `json[]` / `jsonb[]` parse, sanitised, with the array's
+     * text recorded when sanitising stripped a key from an element
+     * (`DecodedServerText`).
+     */
+    public static sanitiseDelegatedJsonArray(rawValue: string, parseDelegated: (rawValue: string) => unknown): DatabaseValue
+    {
+        const sanitisedValue = PgTypeParsers.sanitiseParsedJson(parseDelegated(rawValue));
+
+        PgTypeParsers.recordWhenStripped(sanitisedValue, rawValue, () => parseDelegated(rawValue));
+
+        return sanitisedValue;
+    }
+
+    /**
+     * Whether an array's text names its dimensions, which `array_out`
+     * writes only when a lower bound is not 1 (`'[0:0]={owner}'`): the
+     * bounds a decoded JavaScript array cannot hold.
+     */
+    public static hasExplicitArrayBounds(rawValue: string): boolean
+    {
+        return PgTypeParsers.ARRAY_DIMENSIONS_PREFIX.test(rawValue);
+    }
+
     private static parseJsonSafely(rawValue: string): DatabaseValue
     {
-        return PrototypeSafeJson.parse<DatabaseValue>(rawValue, { dangerousKeys: "strip" });
+        const sanitisedValue = PrototypeSafeJson.parse<DatabaseValue>(rawValue, { dangerousKeys: "strip" });
+
+        PgTypeParsers.recordWhenStripped(sanitisedValue, rawValue, () => JSON.parse(rawValue));
+
+        return sanitisedValue;
+    }
+
+    /**
+     * Records the text a sanitised value was parsed from when stripping
+     * changed it, so the two stored documents a strip leaves equal stay
+     * two keys. A stripped key is spelled out in jsonb's text, which
+     * escapes only quotes, backslashes and control characters, so text
+     * naming neither key is never parsed a second time. A `json`
+     * column's text is kept as written, and a key escaped there is not
+     * seen, but `json` has no equality, so it is never a key.
+     */
+    private static recordWhenStripped(sanitisedValue: DatabaseValue, rawValue: string, parseUnsanitised: () => unknown): void
+    {
+        if (typeof sanitisedValue !== "object" || sanitisedValue === null)
+        {
+            return;
+        }
+
+        if (rawValue.includes("__proto__") === false && rawValue.includes("constructor") === false)
+        {
+            return;
+        }
+
+        if (JSON.stringify(sanitisedValue) !== JSON.stringify(parseUnsanitised()))
+        {
+            DecodedServerText.record(sanitisedValue, rawValue);
+        }
     }
 
     private static parseDateColumn(rawValue: string): DatabaseValue
