@@ -506,6 +506,47 @@ A filter builds its subqueries through the Database module when it is called, so
 
 ---
 
+## A count per row
+
+A listing often shows a count beside each row — "12 comments" — without the rows counted. Loading such a count onto the rows a repository hands out, as `with()` loads a relation, is *Not yet implemented*; until it is, read the count as a column, either way below, and leave the related rows unloaded.
+
+**The relation's `count()` as a column of a builder select.** The expression that [filters by a relation](#exists-and-count--relations-as-expressions) is also a column: `.as()` names it, and it reads as a subquery per row, so a narrowed handle counts only the rows it asks for and retired rows are left out, as a filter leaves them out. A repository method reads it on its table's connection:
+
+```typescript
+// Illustrative — methods of PostRepository; Instant is from voltis/datetime
+/** Each post's title, with how many comments it has. */
+public async titlesWithCommentCounts()
+{
+    return await this.connection
+        .from(posts)
+        .select(posts.id, posts.title, this.relations.comments.count().as('commentCount'))
+        .orderBy(posts.id.desc())
+        .get();
+    // → readonly { id: number; title: string; commentCount: number }[]
+}
+
+/** Each post's title, with how many comments it has had since `since`. */
+public async titlesWithRecentCommentCounts(since: Instant)
+{
+    const recentComments = this.relations.comments.where(comments.createdAt.gte(since));
+
+    return await this.connection
+        .from(posts)
+        .select(posts.id, posts.title, recentComments.count().as('recentCommentCount'))
+        .get();
+}
+```
+
+- **The rows are the select's, not the repository's:** plain objects typed by what the select names, never tracked, so nothing is staged or written through them.
+- **A post with no comments counts `0`,** never `null`.
+- **One subquery per row and count.** On a long listing, page the select ([Pagination](../query-builder/pagination.md)) and index the foreign key the count matches on.
+
+**A read model, for a screen an application handler serves.** The handler asks a read-model contract for exactly what the screen shows, as DTOs, and the read model selects the count with the builder: through a relation handle of a table repository it is given, or a `count()` subquery of its own ([Composing queries — Subqueries as values](../query-builder/composing-queries.md#subqueries-as-values)). That is how a tier-2 module reads a listing, since an aggregate repository has no relations ([Working at scale — Screens](./working-at-scale.md#screens-read-models-and-the-builder)).
+
+**Rows the page loads anyway.** When a page already loads the relation for other reasons, `post.comments.length` is its count, with no second query. Loading a relation only to count it is the costly way: every related row is read and tracked.
+
+---
+
 ## Connections and transactions
 
 - **A load reads each related table and pivot on its own declared connection,** on the side the repository reads from: its pin (`this.posts.read`, `this.posts.write`) or its default side. A `with()` view keeps its relations when pinned. A load can therefore cross connections.
@@ -560,6 +601,7 @@ That holds while the comment's `postId` is the key it is stored with. After an u
 ## What to watch
 
 - **A `hasMany()` loads every related row.** There is no per-parent limit, such as "the latest five comments of each post" (*Not yet implemented*). A relation that grows without bound costs one large query and one tracked object per row. Narrow it with `where()`, query the related repository for what the screen needs, or read through a read model whose query ranks the rows with a window function ([Working at scale](./working-at-scale.md)).
+- **A count is not loaded onto rows yet.** To show one per row, select the relation's `count()` as a column ([A count per row](#a-count-per-row)) rather than loading the relation to count it.
 - **Every related row is tracked.** Inside a request each one joins the identity map and counts towards the tracking warning, like a row the repository read itself ([Working at scale](./working-at-scale.md)).
 - **`defaultWith` is paid by every read.** A default that only some screens need belongs in a named load instead.
 - **Two relations can claim one name.** A load holds one relation under each name on each table's rows, so a handle of a different relation under a name another handle of the load already gives on the same table's rows — a default's, another repository's, or one under another parent — is refused, whether or not the rows overlap. Relations declared alike are one: a handle of another repository, or of another instance of the same class, never collides with its twin. Give different relations names of their own.

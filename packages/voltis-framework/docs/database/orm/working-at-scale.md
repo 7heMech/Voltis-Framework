@@ -288,6 +288,8 @@ A builder write runs at once, outside the unit of work. Its `set()` stamps the u
 
 **Actions load what they change; screens read what they show.** A listing that changes nothing needs neither whole rows nor tracking.
 
+A count per row — "12 comments" — is a column of the same select: the relation's `count()` named with `.as()` ([Relations — A count per row](./relations.md#a-count-per-row)).
+
 - **Tier 1:** a repository method reads the listing through the builder on its table's connection, `this.connection`, selecting only the columns the screen shows. Nothing is tracked:
 
   ```typescript
