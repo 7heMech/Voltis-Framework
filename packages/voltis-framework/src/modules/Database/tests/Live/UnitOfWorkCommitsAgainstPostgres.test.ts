@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { DeadlockDetectedError } from "@voltis/modules/Database/Errors/DeadlockDetectedError";
 import { UniqueViolationError } from "@voltis/modules/Database/Errors/UniqueViolationError";
 import { UntrackedRowError } from "@voltis/modules/Database/Errors/UntrackedRowError";
 import { db } from "@voltis/modules/Database/Helpers/db";
@@ -559,3 +560,181 @@ describe("work beside a flush", () => {
         expect(await storedEmails()).toEqual(["contended@example.test"]);
     }, 15_000);
 });
+
+// Commits take turns within one transaction, and outside any, but never
+// across transactions: a commit of one transaction waiting in JavaScript
+// for a commit of another, blocked on a row lock the first holds, would
+// wait on a transaction Postgres sees as idle — a cycle its deadlock
+// detector cannot see. Each case's statement timeout ends what would
+// otherwise hang, so a regression fails here rather than stalling.
+describe("commits of sibling transactions against voltis_test", () => {
+    function bindTimedUnitOfWork(applicationName: string): LiveUnitOfWork
+    {
+        const unitOfWork = LiveUnitOfWork.bind(harness, {
+            applicationName: applicationName,
+            withEncryption: false,
+            connectionOverrides: { statementTimeoutMs: 4_000 },
+        });
+
+        boundUnitsOfWork.push(unitOfWork);
+
+        return unitOfWork;
+    }
+
+    async function storedAuthorNames(): Promise<readonly string[]>
+    {
+        return (await harness.adminExecute("select name from voltis_live_commit_authors order by id")).rows.map((row) => String(row["name"]));
+    }
+
+    liveTest("a transaction's commit never waits for another transaction's commit that is blocked on the first one's row lock", async () => {
+        const applicationName = "voltis-live-sibling-commits";
+        const unitOfWork = bindTimedUnitOfWork(applicationName);
+        const repository = new AuthorRepository();
+
+        await harness.adminExecuteRaw("insert into voltis_live_commit_authors (id, name) values (1, 'a'), (2, 'b')");
+
+        const outcomes = await unitOfWork.inRequest(async () =>
+        {
+            const firstHoldsRowOne = Promise.withResolvers<void>();
+            const secondWaitsOnRowOne = Promise.withResolvers<void>();
+
+            const first = unitOfWork.engine.transactional(async () =>
+            {
+                const author = await repository.findOrFail(1);
+
+                author.name = "a by first";
+                repository.stage(author);
+                await unitOfWork.engine.commit();
+                firstHoldsRowOne.resolve();
+                await secondWaitsOnRowOne.promise;
+
+                const other = await repository.findOrFail(2);
+
+                other.name = "b by first";
+                repository.stage(other);
+                await unitOfWork.engine.commit();
+            });
+            const second = unitOfWork.engine.transactional(async () =>
+            {
+                await firstHoldsRowOne.promise;
+
+                const author = await repository.findOrFail(1);
+
+                author.name = "a by second";
+                repository.stage(author);
+                await unitOfWork.engine.commit();
+            });
+
+            await firstHoldsRowOne.promise;
+            await backendWaitingOnLock(applicationName);
+            secondWaitsOnRowOne.resolve();
+
+            return await Promise.allSettled([first, second]);
+        });
+
+        expect(outcomes.map((outcome) => outcome.status)).toEqual(["fulfilled", "fulfilled"]);
+        expect(await storedAuthorNames()).toEqual(["a by second", "b by first"]);
+    }, 15_000);
+
+    liveTest("a commit outside any transaction blocked on a transaction's row lock leaves that transaction's next commit free to run", async () => {
+        const applicationName = "voltis-live-unscoped-commit";
+        const unitOfWork = bindTimedUnitOfWork(applicationName);
+        const repository = new AuthorRepository();
+
+        await harness.adminExecuteRaw("insert into voltis_live_commit_authors (id, name) values (1, 'a'), (2, 'b')");
+
+        const outcomes = await unitOfWork.inRequest(async () =>
+        {
+            const transactionHoldsRowOne = Promise.withResolvers<void>();
+            const outsideCommitWaits = Promise.withResolvers<void>();
+            const author = await repository.findOrFail(1);
+
+            const insideTransaction = unitOfWork.engine.transactional(async () =>
+            {
+                author.name = "a inside";
+                repository.stage(author);
+                await unitOfWork.engine.commit();
+                transactionHoldsRowOne.resolve();
+                await outsideCommitWaits.promise;
+
+                const other = await repository.findOrFail(2);
+
+                other.name = "b inside";
+                repository.stage(other);
+
+                // The write staged outside, which the commit outside is
+                // still writing, is left to it.
+                await unitOfWork.engine.commit();
+            });
+            const outsideAnyTransaction = (async () =>
+            {
+                await transactionHoldsRowOne.promise;
+                author.name = "a outside";
+                repository.stage(author);
+                await unitOfWork.engine.commit();
+            })();
+
+            await transactionHoldsRowOne.promise;
+            await backendWaitingOnLock(applicationName);
+            outsideCommitWaits.resolve();
+
+            return await Promise.allSettled([insideTransaction, outsideAnyTransaction]);
+        });
+
+        expect(outcomes.map((outcome) => outcome.status)).toEqual(["fulfilled", "fulfilled"]);
+        expect(await storedAuthorNames()).toEqual(["a outside", "b inside"]);
+    }, 15_000);
+
+    liveTest("two sibling transactions each waiting on the other's row lock reach Postgres's deadlock detector, which ends one", async () => {
+        const applicationName = "voltis-live-sibling-deadlock";
+        const unitOfWork = bindTimedUnitOfWork(applicationName);
+        const repository = new AuthorRepository();
+
+        await harness.adminExecuteRaw("insert into voltis_live_commit_authors (id, name) values (1, 'a'), (2, 'b')");
+
+        const outcomes = await unitOfWork.inRequest(async () =>
+        {
+            const firstHoldsRowOne = Promise.withResolvers<void>();
+            const secondHoldsRowTwo = Promise.withResolvers<void>();
+            const firstWaitsOnRowTwo = Promise.withResolvers<void>();
+
+            const writeAuthor = async (id: number, name: string): Promise<void> =>
+            {
+                const author = await repository.findOrFail(id);
+
+                author.name = name;
+                repository.stage(author);
+                await unitOfWork.engine.commit();
+            };
+
+            const first = unitOfWork.engine.transactional(async () =>
+            {
+                await writeAuthor(1, "a by first");
+                firstHoldsRowOne.resolve();
+                await secondHoldsRowTwo.promise;
+                await writeAuthor(2, "b by first");
+            });
+            const second = unitOfWork.engine.transactional(async () =>
+            {
+                await firstHoldsRowOne.promise;
+                await writeAuthor(2, "b by second");
+                secondHoldsRowTwo.resolve();
+                await firstWaitsOnRowTwo.promise;
+                await writeAuthor(1, "a by second");
+            });
+
+            await secondHoldsRowTwo.promise;
+            await backendWaitingOnLock(applicationName);
+            firstWaitsOnRowTwo.resolve();
+
+            return await Promise.allSettled([first, second]);
+        });
+
+        const rejections = outcomes.filter((outcome): outcome is PromiseRejectedResult => outcome.status === "rejected");
+
+        expect(rejections).toHaveLength(1);
+        expect(rejections[0]?.reason).toBeInstanceOf(DeadlockDetectedError);
+        expect(await storedAuthorNames()).toEqual(outcomes[0]?.status === "fulfilled" ? ["a by first", "b by first"] : ["a by second", "b by second"]);
+    }, 15_000);
+});
+

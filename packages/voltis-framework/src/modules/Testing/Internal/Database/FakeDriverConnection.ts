@@ -92,6 +92,7 @@ export class FakeDriverConnection implements DriverConnection
 
     private readonly scriptedRules: ScriptedRule[] = [];
     private computeFallbackResult: ((statement: CompiledStatement) => ScriptableQueryResult | null) | null = null;
+    private holdStatement: ((statement: CompiledStatement) => Promise<void> | null) | null = null;
     private defaultResult: DriverQueryResult = { rows: [], affectedCount: null, columnNames: [] };
     private pingFailure: Error | null = null;
     private resetSessionFailure: Error | null = null;
@@ -261,6 +262,19 @@ export class FakeDriverConnection implements DriverConnection
     }
 
     /** Make every later `ping()` reject with this error; `null` restores success. */
+    /**
+     * Holds each statement `holdStatement` hands a promise back for, once
+     * it is sent and before it is answered, until that promise settles —
+     * as the server holds a statement blocked on a lock. One per
+     * connection: scripting another replaces it.
+     */
+    public scriptHold(holdStatement: (statement: CompiledStatement) => Promise<void> | null): this
+    {
+        this.holdStatement = holdStatement;
+
+        return this;
+    }
+
     public scriptPingFailure(error: Error | null): this
     {
         this.pingFailure = error;
@@ -359,6 +373,13 @@ export class FakeDriverConnection implements DriverConnection
         this.rejectWhenUnusable();
         await this.applyExecuteLatency();
         this.rejectStackedStatements(statement);
+
+        const hold = this.holdStatement?.(statement) ?? null;
+
+        if (hold !== null)
+        {
+            await hold;
+        }
 
         const matchedRule = this.scriptedRules.find((rule) => statement.text.includes(rule.textFragment));
 

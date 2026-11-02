@@ -333,8 +333,12 @@ export class UnitOfWorkEngine
      * the writes stand. The callbacks waiting for a commit run after it
      * stands, or join the COMMIT of the transaction around it.
      *
-     * Planning, writes and memory application take turns; callbacks run
-     * after that turn ends, still awaited here, so they may commit again.
+     * Planning, writes and memory application take turns with the other
+     * commits of the transaction the calling code runs in, or, outside
+     * any, with the other commits outside one, and never wait for a
+     * commit of another transaction, whose entries this one leaves to
+     * it; callbacks run after that turn ends, still awaited here, so they
+     * may commit again.
      * Refused, once planned, from work a transaction started and did not
      * await, once that transaction has begun to settle, when the commit would
      * write through its connection or, writing nothing, hand on
@@ -357,18 +361,19 @@ export class UnitOfWorkEngine
 
         const state = scope.state;
 
-        const completion = await state.commitInTurn(async () =>
+        const completion = await state.commitInTurn(TransactionScope.innermostSession(), async () =>
         {
             // Writes and eligible callbacks are captured in this synchronous
-            // turn; anything queued later waits for another commit. Every
-            // time it stamps is this one reading of the framework clock.
+            // turn, and the writes held for this commit; anything queued
+            // later waits for another commit. Every time it stamps is this
+            // one reading of the framework clock.
             const plan = this.commitPlanner.plan(state.entriesAvailableToCommit(), state, TableConnection.nameOf, Clock.now());
 
             state.requireCommitOutsideSettledTransaction(plan);
 
             const callbacks = state.captureAfterCommitCallbacks();
 
-            return await this.commitExecutor.run(plan, state, callbacks);
+            return await state.whileCommitting(plan.committedEntries, async () => await this.commitExecutor.run(plan, state, callbacks));
         });
 
         await this.commitExecutor.runAfterCommit(completion);

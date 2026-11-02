@@ -11,6 +11,7 @@ import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
 import { FakeOrmDatabase } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
+import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import type { FakeOrmDatabaseOptions } from "@voltis/modules/Testing/Internal/Database/FakeOrmDatabase";
 
@@ -75,6 +76,34 @@ describe("FakeOrmDatabase", () => {
 
         expect(byText.map((row) => row.id)).toEqual([1]);
         expect(byElements.map((row) => row.id)).toEqual([2]);
+    });
+
+    test("holdNextStatementContaining() holds the next statement it matches until released, then answers it, and holds no other", async () => {
+        const database = bindDatabase();
+        const hold = database.holdNextStatementContaining('"reference" =');
+        const heldSelect = db().from(orders).where(orders.reference.eq("R-2")).get();
+
+        await hold.reached;
+
+        // A statement the hold does not match answers while the other waits.
+        expect(await db().from(orders).where(orders.id.eq(1)).get()).toEqual([{ id: 1, reference: "R-1" }]);
+        expect(await PromiseSettlement.settledWithin(heldSelect, 50)).toBe(false);
+
+        hold.release();
+
+        expect(await heldSelect).toEqual([{ id: 2, reference: "R-2" }]);
+        expect(await db().from(orders).where(orders.reference.eq("R-2")).get()).toEqual([{ id: 2, reference: "R-2" }]);
+    });
+
+    test("a hold still open when the fake is released is released with it, so nothing it held waits on", async () => {
+        const database = bindDatabase();
+        const hold = database.holdNextStatementContaining('"reference" =');
+        const heldSelect = db().from(orders).where(orders.reference.eq("R-1")).get();
+
+        await hold.reached;
+        await database.release();
+
+        expect(await PromiseSettlement.settledWithin(heldSelect, 1_000)).toBe(true);
     });
 
     test("an INSERT gives each row the next generated key, or the key it sent, and holds it for a later select", async () => {

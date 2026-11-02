@@ -197,8 +197,13 @@ export class UnitOfWorkState
     private ended: boolean = false;
     private hasLoggedTrackingWarning: boolean = false;
 
-    // The latest planning/write/apply turn; callbacks run outside it.
-    private latestCommitTurn: Promise<void> | null = null;
+    // The latest planning/write/apply turn of each transaction, `null`
+    // for commits outside any; callbacks run outside it.
+    private readonly latestCommitTurns: Map<TransactionSession | null, Promise<void>> = new Map();
+
+    // The entries a commit has planned and not yet finished with, which
+    // no other commit takes meanwhile.
+    private readonly entriesInFlight: Set<StagedEntry> = new Set();
 
     private constructor(
         store: RequestScopedInstanceStore,
@@ -1344,11 +1349,14 @@ export class UnitOfWorkState
      * it, such as a `Promise.all` sibling — belongs to that transaction:
      * its own commit takes it, and its COMMIT drops what no commit took.
      * Taken from outside, it would be written on another connection and
-     * stand after the transaction rolled back.
+     * stand after the transaction rolled back. An entry another commit is
+     * writing (`whileCommitting()`) is left to it.
      */
     public entriesAvailableToCommit(): readonly StagedEntry[]
     {
-        const stagedEntries = this.stagedSet.entries();
+        const stagedEntries = this.entriesInFlight.size === 0
+            ? this.stagedSet.entries()
+            : this.stagedSet.entries().filter((stagedEntry) => this.entriesInFlight.has(stagedEntry) === false);
 
         if (stagedEntries.every((stagedEntry) => stagedEntry.transactionSession === null))
         {
@@ -1358,6 +1366,33 @@ export class UnitOfWorkState
         const runningSessions = new Set(TransactionScope.currentMap().values());
 
         return stagedEntries.filter((stagedEntry) => stagedEntry.transactionSession === null || runningSessions.has(stagedEntry.transactionSession));
+    }
+
+    /**
+     * Runs a commit's writes with the entries it planned held for it, so
+     * a commit of another transaction running meanwhile does not plan
+     * them too. Held from this synchronous call, the one its planning
+     * ran in, until the writes are done, whether they stood or failed:
+     * a failed commit's entries are still staged, for a later commit.
+     */
+    public async whileCommitting<ReturnType>(committedEntries: readonly StagedEntry[], writes: () => Promise<ReturnType>): Promise<ReturnType>
+    {
+        for (const committedEntry of committedEntries)
+        {
+            this.entriesInFlight.add(committedEntry);
+        }
+
+        try
+        {
+            return await writes();
+        }
+        finally
+        {
+            for (const committedEntry of committedEntries)
+            {
+                this.entriesInFlight.delete(committedEntry);
+            }
+        }
     }
 
     /**
@@ -1488,16 +1523,23 @@ export class UnitOfWorkState
     }
 
     /**
-     * Serialises planning, writes and memory application in call order.
-     * The caller runs callbacks after this turn ends, so one can await
+     * Serialises planning, writes and memory application in call order
+     * among the commits of one transaction — `transactionSession`, the
+     * one the calling code runs in — or, for `null`, among the commits
+     * outside any. Commits of different transactions never wait for each
+     * other here: one blocked on a row lock the other holds would wait
+     * on a transaction Postgres sees as idle, a cycle its deadlock
+     * detector cannot see, so their waits are left to the server, and
+     * `whileCommitting()` keeps them from writing the same entries. The
+     * caller runs callbacks after this turn ends, so one can await
      * another commit without waiting on itself.
      */
-    public async commitInTurn<ReturnType>(commitWork: () => Promise<ReturnType>): Promise<ReturnType>
+    public async commitInTurn<ReturnType>(transactionSession: TransactionSession | null, commitWork: () => Promise<ReturnType>): Promise<ReturnType>
     {
-        const previousTurn = this.latestCommitTurn;
+        const previousTurn = this.latestCommitTurns.get(transactionSession) ?? null;
         const currentTurn = Promise.withResolvers<void>();
 
-        this.latestCommitTurn = currentTurn.promise;
+        this.latestCommitTurns.set(transactionSession, currentTurn.promise);
 
         try
         {
@@ -1512,6 +1554,11 @@ export class UnitOfWorkState
         {
             // A failed turn releases the next one; its caller owns the failure.
             currentTurn.resolve();
+
+            if (this.latestCommitTurns.get(transactionSession) === currentTurn.promise)
+            {
+                this.latestCommitTurns.delete(transactionSession);
+            }
         }
     }
 

@@ -364,7 +364,7 @@ The callback API cannot leak — settlement is built in. An abandoned manual han
 
 ### Concurrency corners
 
-- `Promise.all` of two **top-level** `transaction()` calls is two independent transactions on two connections — legal, and the classic self-deadlock shape when both lock the same rows in opposite order. The server detects the cycle, one side loses as a typed `DeadlockDetectedError`, and `retries` is the remedy.
+- `Promise.all` of two **top-level** `transaction()` calls is two independent transactions on two connections — legal, and the classic self-deadlock shape when both lock the same rows in opposite order. The server detects the cycle, one side loses as a typed `DeadlockDetectedError`, and `retries` is the remedy. Unit-of-work commits inside them keep it so: a commit in one never waits for a commit in the other ([The unit of work — `commit()`](./orm/unit-of-work.md#commit)).
 - `Promise.all` of nested scopes **inside one transaction** — per-item `savepoint()` calls, or nested `transaction()` calls — is refused instead: one savepoint stack cannot hold them side by side. See [one scope at a time](#one-scope-at-a-time).
 - A transaction holds pool capacity for its whole span. Heavy transactional concurrency under a small `pool.max` is an acquire-queue question — the pool's own [timeout diagnostics](./pooling.md) name it when it bites.
 - A `stream()` created inside a transaction but first pulled after the transaction settled runs pooled, outside it, and outside the request's leak net if the request has settled too — the `Database` channel warns that no leak net will close it. Consume streams inside the callback that created them; see [Streaming](./query-builder/streaming.md#nothing-happens-until-the-first-pull).

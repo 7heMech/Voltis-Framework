@@ -72,6 +72,23 @@ type ScriptedAction = {
     readonly action: () => void;
 };
 
+/** A statement a test holds once it is sent, until the test releases it. */
+type ScriptedHold = {
+    readonly textFragment: string;
+    readonly reached: PromiseWithResolvers<void>;
+    readonly released: PromiseWithResolvers<void>;
+};
+
+/**
+ * The hold on the next statement a fragment matches: `reached` settles
+ * once that statement is sent and held, and `release()` lets it be
+ * answered as it would have been.
+ */
+export type FakeOrmStatementHold = {
+    readonly reached: Promise<void>;
+    readonly release: () => void;
+};
+
 /** Statements a test made answer no rows, as a stale UPDATE or a row gone before its select does. */
 type ScriptedEmptyAnswer = {
     readonly textFragment: string;
@@ -156,6 +173,8 @@ export class FakeOrmDatabase
     private readonly emptyAnswers: ScriptedEmptyAnswer[] = [];
     private readonly actions: ScriptedAction[] = [];
     private readonly reshapes: ScriptedReshape[] = [];
+    private readonly pendingHolds: ScriptedHold[] = [];
+    private readonly everyHold: ScriptedHold[] = [];
     private lastKey: number;
 
     private constructor(options: FakeOrmDatabaseOptions, firstKey: number)
@@ -177,6 +196,10 @@ export class FakeOrmDatabase
             withUnitOfWork: true,
         });
         this.database.answerUnmatchedStatementsWith((statement) => this.answer(statement));
+        this.database.prepareEachConnection((connection) =>
+        {
+            connection.scriptHold((statement) => this.holdFor(statement));
+        });
         this.manager = this.database.manager;
         this.engine = this.database.engine;
     }
@@ -195,6 +218,11 @@ export class FakeOrmDatabase
     /** Shuts the manager down, idempotently, and clears both global slots. */
     public async release(): Promise<void>
     {
+        for (const hold of this.everyHold)
+        {
+            hold.released.resolve();
+        }
+
         await this.database.release();
     }
 
@@ -253,6 +281,29 @@ export class FakeOrmDatabase
         this.actions.push({ textFragment: textFragment, action: action });
 
         return this;
+    }
+
+    /**
+     * Holds the next statement whose text contains `textFragment` once it
+     * is sent, before it is answered, until the test releases it — a
+     * statement blocked on a row lock, say, while other work runs beside
+     * it. It then answers as it would have. A hold still open when the
+     * fake is released is released with it.
+     */
+    public holdNextStatementContaining(textFragment: string): FakeOrmStatementHold
+    {
+        const hold: ScriptedHold = { textFragment: textFragment, reached: Promise.withResolvers(), released: Promise.withResolvers() };
+
+        this.pendingHolds.push(hold);
+        this.everyHold.push(hold);
+
+        return {
+            reached: hold.reached.promise,
+            release: () =>
+            {
+                hold.released.resolve();
+            },
+        };
     }
 
     /**
@@ -335,6 +386,22 @@ export class FakeOrmDatabase
         this.reshapes.splice(this.reshapes.indexOf(scriptedReshape), 1);
 
         return scriptedReshape.reshape(answer);
+    }
+
+    /** What holds `statement` before it is answered: a pending hold it matches, which it spends, or nothing. */
+    private holdFor(statement: CompiledStatement): Promise<void> | null
+    {
+        const hold = this.pendingHolds.find((scripted) => statement.text.includes(scripted.textFragment));
+
+        if (hold === undefined)
+        {
+            return null;
+        }
+
+        this.pendingHolds.splice(this.pendingHolds.indexOf(hold), 1);
+        hold.reached.resolve();
+
+        return hold.released.promise;
     }
 
     private computeAnswer(statement: CompiledStatement): FakeOrmAnswer
