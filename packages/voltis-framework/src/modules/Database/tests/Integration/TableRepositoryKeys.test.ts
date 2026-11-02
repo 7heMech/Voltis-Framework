@@ -9,15 +9,14 @@ import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/Table
 import { bigserial } from "@voltis/modules/Database/Schema/Helpers/bigserial";
 import { citext } from "@voltis/modules/Database/Schema/Helpers/citext";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
+import { date } from "@voltis/modules/Database/Schema/Helpers/date";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { serial } from "@voltis/modules/Database/Schema/Helpers/serial";
 import { smallint } from "@voltis/modules/Database/Schema/Helpers/smallint";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
 import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
 import { varchar } from "@voltis/modules/Database/Schema/Helpers/varchar";
-import { vector } from "@voltis/modules/Database/Schema/Helpers/vector";
 import { AggregateRoot } from "@voltis/modules/Domain/AggregateRoot";
 import { Identity } from "@voltis/modules/Domain/Identity";
 import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/FailureCapture";
@@ -80,13 +79,13 @@ const unmarkedPlacements: TableReference<"placements", (typeof placements)["$def
 // Composite keys with a column of a type the key judge does not model.
 const passages = table(
     "passages",
-    { tenantId: integer(), embedding: vector(3), body: text() },
-    { primaryKey: ["tenantId", "embedding"] }
+    { tenantId: integer(), tags: text().array(), body: text() },
+    { primaryKey: ["tenantId", "tags"] }
 );
 const readings = table(
     "readings",
-    { sensorId: integer(), takenAt: timestamptz(), reading: text() },
-    { primaryKey: ["sensorId", "takenAt"] }
+    { sensorId: integer(), takenOn: date(), reading: text() },
+    { primaryKey: ["sensorId", "takenOn"] }
 );
 
 const CANONICAL_UUID = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
@@ -746,14 +745,13 @@ describe("on an integer, uuid or text key, a key cell that is not a string, a nu
         expect(database.statements()).toHaveLength(1);
     });
 
-    // Regression: the not-found text was built over the empty string in
-    // every key cell, and a vector column's comparison takes an array
-    // alone, so a composite key with a vector cell and an unreadable
-    // integer cell threw QueryBuildError instead of finding nothing.
+    // The not-found text is built over a placeholder for every cell, which
+    // a column of each key type compares with, so a cell the judge does
+    // not model, beside an unreadable one, never reaches the builder.
     test.each<[string, Record<string, unknown>]>([
-        ["a word in its integer cell", { tenantId: "abc", embedding: [1, 2, 3] }],
-        ["an array in its integer cell", { tenantId: [7], embedding: [1, 2, 3] }],
-    ])("a composite key with a vector cell and %s is not found, its not-found text built over the vector cell as given", async (_description, key) => {
+        ["a word in its integer cell", { tenantId: "abc", tags: ["a", "b"] }],
+        ["an array in its integer cell", { tenantId: [7], tags: ["a", "b"] }],
+    ])("a composite key with an array cell and %s is not found, its not-found text naming both key columns", async (_description, key) => {
         const database = bindDatabase();
         const repository = withAnyKey(new PassageRepository());
 
@@ -768,10 +766,10 @@ describe("on an integer, uuid or text key, a key cell that is not a string, a nu
         expect(foundMany).toEqual([]);
         expect(database.statements()).toEqual([]);
 
-        const readableRefusal = await rejectionOf(async () => await repository.findOrFail({ tenantId: 404, embedding: [1, 2, 3] } as never));
+        const readableRefusal = await rejectionOf(async () => await repository.findOrFail({ tenantId: 404, tags: ["a", "b"] } as never));
 
         expect((refusal as EntityNotFoundError).sql).toBe((readableRefusal as EntityNotFoundError).sql);
-        expect((refusal as EntityNotFoundError).sql).toContain('"passages"."tenant_id" = $1 and "passages"."embedding" = $2::vector');
+        expect((refusal as EntityNotFoundError).sql).toContain('"passages"."tenant_id" = $1 and "passages"."tags" = $2');
     });
 
     test("a key cell of a type the judge does not model is sent as given beside readable cells, whatever its kind, and the server decides", async () => {
@@ -781,29 +779,29 @@ describe("on an integer, uuid or text key, a key cell that is not a string, a nu
 
         await runInTestRequestScope(async () =>
         {
-            expect(await passageRepository.find({ tenantId: 7, embedding: [1, 2, 3] } as never)).toBeNull();
-            expect(await readingRepository.find({ sensorId: 7, takenAt: "not a time" } as never)).toBeNull();
-            expect(await readingRepository.find({ sensorId: 7, takenAt: new Date(0) } as never)).toBeNull();
+            expect(await passageRepository.find({ tenantId: 7, tags: ["a", "b"] } as never)).toBeNull();
+            expect(await readingRepository.find({ sensorId: 7, takenOn: "not a date" } as never)).toBeNull();
+            expect(await readingRepository.find({ sensorId: 7, takenOn: new Date(0) } as never)).toBeNull();
         });
 
         expect(database.statements()).toHaveLength(3);
-        expect(database.statements()[1]?.parameters).toEqual([7, "not a time", 1]);
+        expect(database.statements()[1]?.parameters).toEqual([7, "not a date", 1]);
         expect(database.statements()[2]?.parameters).toEqual([7, new Date(0), 1]);
     });
 
-    test("a composite key's cell of a type the judge does not model keeps its value in the not-found text, a string made well-formed for it, when another cell is unreadable", async () => {
+    test("a composite key's cell of a type the judge does not model, a lone surrogate in it, never reaches the not-found text when another cell is unreadable", async () => {
         const database = bindDatabase();
         const repository = withAnyKey(new ReadingRepository());
 
-        const unreadableRefusal = await rejectionOf(async () => await repository.findOrFail({ sensorId: "abc", takenAt: "2026-10-28T09:00:00Z\uD800" } as never));
+        const unreadableRefusal = await rejectionOf(async () => await repository.findOrFail({ sensorId: "abc", takenOn: "2026-10-28\uD800" } as never));
 
         expect(unreadableRefusal).toBeInstanceOf(EntityNotFoundError);
         expect(database.statements()).toEqual([]);
 
-        const readableRefusal = await rejectionOf(async () => await repository.findOrFail({ sensorId: 404, takenAt: "2026-10-28T09:00:00Z" } as never));
+        const readableRefusal = await rejectionOf(async () => await repository.findOrFail({ sensorId: 404, takenOn: "2026-10-28" } as never));
 
         expect((unreadableRefusal as EntityNotFoundError).sql).toBe((readableRefusal as EntityNotFoundError).sql);
-        expect((unreadableRefusal as EntityNotFoundError).sql).toContain('"readings"."sensor_id" = $1 and "readings"."taken_at" = $2');
+        expect((unreadableRefusal as EntityNotFoundError).sql).toContain('"readings"."sensor_id" = $1 and "readings"."taken_on" = $2');
     });
 });
 

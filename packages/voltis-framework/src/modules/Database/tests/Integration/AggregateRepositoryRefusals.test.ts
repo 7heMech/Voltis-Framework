@@ -10,6 +10,7 @@ import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
 import { foreignId } from "@voltis/modules/Database/Schema/Helpers/foreignId";
 import { idPrimaryKey } from "@voltis/modules/Database/Schema/Helpers/idPrimaryKey";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
+import { numeric } from "@voltis/modules/Database/Schema/Helpers/numeric";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
 import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
@@ -47,6 +48,12 @@ const orderLines = table("order_lines", {
 const nullableViaLines = table("order_lines", {
     id: idPrimaryKey(),
     orderId: foreignId((): ReferencedColumn => orders.id).nullable(),
+    sku: text(),
+    quantity: integer(),
+});
+const numericViaLines = table("order_lines", {
+    id: idPrimaryKey(),
+    orderId: numeric().references((): ReferencedColumn => orders.id),
     sku: text(),
     quantity: integer(),
 });
@@ -265,6 +272,11 @@ class OrderRepository extends LinesOrderRepository
 class NullableViaRepository extends LinesOrderRepository
 {
     protected override readonly parts = linesOver(nullableViaLines as never, nullableViaLines.orderId as never);
+}
+
+class NumericViaRepository extends LinesOrderRepository
+{
+    protected override readonly parts = linesOver(numericViaLines as never, numericViaLines.orderId as never);
 }
 
 class UnreferencedViaRepository extends LinesOrderRepository
@@ -567,6 +579,7 @@ describe("declarations the commit could not rely on are refused when the reposit
     test.each<[string, () => RefusalCase, string]>([
         ["an owner without a one-column primary key", () => ({ repository: new CompositeOwnerRepository(), stagedObject: Pair.create("a", "b") }), "does not have a one-column primary key"],
         ["a nullable via column", () => ({ repository: new NullableViaRepository(), stagedObject: Order.create("R-1") }), "is nullable, and a part always has an owner"],
+        ["a via column of a type the ORM does not key rows by", () => ({ repository: new NumericViaRepository(), stagedObject: Order.create("R-1") }), "its via column 'orderId' is a 'numeric' column, which the ORM does not key rows by yet"],
         ["a via column with no foreign key to its owner's key", () => ({ repository: new UnreferencedViaRepository(), stagedObject: Order.create("R-1") }), "has no foreign key to its owner's key"],
         ["a via foreign key checked only at COMMIT", () => ({ repository: new DeferredViaRepository(), stagedObject: Order.create("R-1") }), "is declared deferrable initially deferred"],
         ["a part table whose primary key includes its via column", () => ({ repository: new KeyedByViaRepository(), stagedObject: Order.create("R-1") }), "has a primary key that includes its via column"],

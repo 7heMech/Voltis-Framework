@@ -101,7 +101,7 @@ public readonly relations = relations(users, {
 });
 ```
 
-Relations follow one-column foreign keys only. A relation from a table to itself through a pivot is *Not yet implemented*: `belongsToMany()` refuses a pivot joining a table to itself.
+Relations follow one-column foreign keys only, over columns of a type the ORM keys rows by — on both tables and the pivot — as a primary key must be ([Table repositories — How keys are matched](./table-repositories.md#how-keys-are-matched)); a relation over any other type is refused when it is first loaded or filtered on, before any SQL. A relation from a table to itself through a pivot is *Not yet implemented*: `belongsToMany()` refuses a pivot joining a table to itself.
 
 ### Nested relations
 

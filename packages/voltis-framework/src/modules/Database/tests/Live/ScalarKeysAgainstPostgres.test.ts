@@ -8,6 +8,8 @@ import { hasOne } from "@voltis/modules/Database/Orm/Helpers/hasOne";
 import { relations } from "@voltis/modules/Database/Orm/Helpers/relations";
 import { TableRepository } from "@voltis/modules/Database/Orm/Repositories/TableRepository";
 import { bytea } from "@voltis/modules/Database/Schema/Helpers/bytea";
+import { date } from "@voltis/modules/Database/Schema/Helpers/date";
+import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
 import { integer } from "@voltis/modules/Database/Schema/Helpers/integer";
 import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
@@ -16,6 +18,7 @@ import { FailureCapture } from "@voltis/modules/Testing/Internal/Assertions/Fail
 import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
 import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
 import { LiveUnitOfWork } from "@voltis/modules/Testing/Internal/Database/LiveUnitOfWork";
+import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import type { ReferencedColumn } from "@voltis/modules/Database/Schema/Types/ReferencesThunk";
 import type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
 
@@ -64,6 +67,38 @@ class NumberChildRepository extends TableRepository<typeof numberChildren>
 {
     protected readonly table = numberChildren;
     public readonly relations = relations(numberChildren, { owner: belongsTo(numberRecords, numberChildren.ownerId) });
+}
+
+const dailyNotes = table("daily_notes", { day: date().primaryKey(), body: text() });
+const dayEntries = table("day_entries", {
+    id: integer().primaryKey(),
+    day: date().references((): ReferencedColumn => dailyNotes.day),
+    body: text(),
+});
+const sensorDays = table("sensor_days", { sensorId: integer(), day: date(), reading: text() }, { primaryKey: ["sensorId", "day"] });
+const keyStatus = enumType("key_status", ["active", "Active", "archived"]);
+const statusNotes = table("status_notes", { status: keyStatus.primaryKey(), body: text() });
+
+class DailyNoteRepository extends TableRepository<typeof dailyNotes>
+{
+    protected readonly table = dailyNotes;
+    public readonly relations = relations(dailyNotes, { entries: hasMany(dayEntries, dayEntries.day) });
+}
+
+class DayEntryRepository extends TableRepository<typeof dayEntries>
+{
+    protected readonly table = dayEntries;
+    public readonly relations = relations(dayEntries, { note: belongsTo(dailyNotes, dayEntries.day) });
+}
+
+class SensorDayRepository extends TableRepository<typeof sensorDays>
+{
+    protected readonly table = sensorDays;
+}
+
+class StatusNoteRepository extends TableRepository<typeof statusNotes>
+{
+    protected readonly table = statusNotes;
 }
 
 class JsonRepository extends TableRepository<typeof records>
@@ -125,6 +160,11 @@ beforeAll(async () => {
     await harness.adminExecuteRaw(`
         create table records (id jsonb primary key, body text not null);
         create table document_records (id jsonb primary key, body text not null);
+        create table daily_notes (day date primary key, body text not null);
+        create table day_entries (id integer primary key, day date not null references daily_notes (day), body text not null);
+        create table sensor_days (sensor_id integer not null, day date not null, reading text not null, primary key (sensor_id, day));
+        create type key_status as enum ('active', 'Active', 'archived');
+        create table status_notes (status key_status primary key, body text not null);
         create table number_records (id jsonb primary key, body text not null);
         create table number_children (id integer primary key, owner_id jsonb not null references number_records (id), body text not null);
         create table document_children (id integer primary key, owner_id jsonb not null references document_records (id), body text not null);
@@ -146,7 +186,7 @@ beforeEach(async () => {
         return;
     }
 
-    await harness.adminExecuteRaw("truncate memberships, children, groups, records, binary_records, composite_records, document_children, document_records, number_children, number_records");
+    await harness.adminExecuteRaw("truncate memberships, children, groups, records, binary_records, composite_records, document_children, document_records, number_children, number_records, day_entries, daily_notes, sensor_days, status_notes");
 });
 
 afterEach(async () => {
@@ -620,6 +660,128 @@ describe("JSON key numbers a JavaScript number cannot hold exactly against volti
         expect(await selectNumberRows()).toEqual([
             { key: '{"n": 12345678901234567000}', body: "made edit" },
             { key: '{"n": 12345678901234567890}', body: "precise" },
+        ]);
+    });
+});
+
+// A date decodes to a LocalDate and an enum to its label, each naming
+// exactly the value the server stores, so both are keys the ORM tracks
+// and writes by.
+describe("date and enum keys against voltis_test", () => {
+    liveTest("each stored date is a key of its own: found, written and removed alone, and an inserted date matched to its row", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new DailyNoteRepository();
+
+        await harness.adminExecuteRaw("insert into daily_notes (day, body) values ('2026-01-01', 'new year'), ('2026-01-02', 'next day'), ('2024-02-29', 'leap day')");
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const notes = await repository.query().orderBy(dailyNotes.day.asc()).get();
+
+            expect(new Set(notes).size).toBe(3);
+            expect(await repository.findOrFail(LocalDate.of(2026, 1, 2))).toBe(notes[2] as MutableRow<typeof dailyNotes>);
+            expect(await repository.findOrFail(LocalDate.of(2024, 2, 29))).toBe(notes[0] as MutableRow<typeof dailyNotes>);
+
+            const nextDay = notes[2] as MutableRow<typeof dailyNotes>;
+
+            nextDay.body = "next day edit";
+            repository.stage(nextDay);
+            repository.remove(notes[0] as MutableRow<typeof dailyNotes>);
+            repository.stage(repository.make({ day: LocalDate.of(2026, 12, 31), body: "new year's eve" }));
+            await unitOfWork.engine.commit();
+
+            const eve = await repository.findOrFail(LocalDate.of(2026, 12, 31));
+
+            eve.body = "new year's eve edit";
+            repository.stage(eve);
+            await unitOfWork.engine.commit();
+        });
+
+        expect((await harness.adminExecute("select day::text as day, body from daily_notes order by day")).rows).toEqual([
+            { day: "2026-01-01", body: "new year" },
+            { day: "2026-01-02", body: "next day edit" },
+            { day: "2026-12-31", body: "new year's eve edit" },
+        ]);
+    });
+
+    liveTest("a date inside a composite key keeps each row apart", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new SensorDayRepository();
+
+        await harness.adminExecuteRaw("insert into sensor_days (sensor_id, day, reading) values (7, '2026-01-01', 'a'), (7, '2026-01-02', 'b'), (8, '2026-01-01', 'c')");
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const reading = await repository.findOrFail({ sensorId: 7, day: LocalDate.of(2026, 1, 2) });
+
+            expect(reading.reading).toBe("b");
+            expect(await repository.findMany([{ sensorId: 7, day: LocalDate.of(2026, 1, 1) }, { sensorId: 8, day: LocalDate.of(2026, 1, 1) }])).toHaveLength(2);
+
+            reading.reading = "b edit";
+            repository.stage(reading);
+            await unitOfWork.engine.commit();
+        });
+
+        expect((await harness.adminExecute("select sensor_id, day::text as day, reading from sensor_days order by sensor_id, day")).rows).toEqual([
+            { sensor_id: 7, day: "2026-01-01", reading: "a" },
+            { sensor_id: 7, day: "2026-01-02", reading: "b edit" },
+            { sensor_id: 8, day: "2026-01-01", reading: "c" },
+        ]);
+    });
+
+    liveTest("relations attach by a date key, from a read and from held objects", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new DailyNoteRepository();
+        const entryRepository = new DayEntryRepository();
+
+        await harness.adminExecuteRaw(`
+            insert into daily_notes (day, body) values ('2026-01-01', 'new year'), ('2026-01-02', 'next day');
+            insert into day_entries (id, day, body) values (1, '2026-01-01', 'first'), (2, '2026-01-02', 'second'), (3, '2026-01-02', 'third');
+        `);
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const notes = await repository.query().with(repository.relations.entries).orderBy(dailyNotes.day.asc()).get();
+
+            expect(notes.map((note) => note.entries.map((entry) => entry.body))).toEqual([["first"], ["second", "third"]]);
+
+            const entries = await entryRepository.query().orderBy(dayEntries.id.asc()).get();
+
+            await entryRepository.load(entries, entryRepository.relations.note);
+            expect(entries.map((entry) => Reflect.get(entry, "note"))).toEqual([notes[0], notes[1], notes[1]]);
+        });
+    });
+
+    liveTest("each enum label is a key of its own, case included: found, written and removed alone, and an inserted label matched to its row", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new StatusNoteRepository();
+
+        await harness.adminExecuteRaw("insert into status_notes (status, body) values ('active', 'lower'), ('Active', 'capital')");
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const lower = await repository.findOrFail("active");
+            const capital = await repository.findOrFail("Active");
+
+            expect([lower.body, capital.body]).toEqual(["lower", "capital"]);
+            expect(await repository.findOrFail("Active")).toBe(capital);
+
+            capital.body = "capital edit";
+            repository.stage(capital);
+            repository.remove(lower);
+            repository.stage(repository.make({ status: "archived", body: "archived" }));
+            await unitOfWork.engine.commit();
+
+            const archived = await repository.findOrFail("archived");
+
+            archived.body = "archived edit";
+            repository.stage(archived);
+            await unitOfWork.engine.commit();
+        });
+
+        expect((await harness.adminExecute("select status::text as status, body from status_notes order by body")).rows).toEqual([
+            { status: "archived", body: "archived edit" },
+            { status: "Active", body: "capital edit" },
         ]);
     });
 });

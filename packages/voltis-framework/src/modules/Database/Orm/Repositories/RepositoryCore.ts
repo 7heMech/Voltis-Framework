@@ -19,7 +19,6 @@ import type { FindOrFailOptions } from "@voltis/modules/Database/Orm/Types/FindO
 import type { KeyFinderOperation } from "@voltis/modules/Database/Orm/Types/KeyFinderOperation";
 import type { PersistenceBinding } from "@voltis/modules/Database/Orm/Types/PersistenceBinding";
 import type { PersistenceMapping } from "@voltis/modules/Database/Orm/Types/PersistenceMapping";
-import type { RecordedKey } from "@voltis/modules/Database/Orm/Types/RecordedKey";
 import type { RepositoryKey } from "@voltis/modules/Database/Orm/Types/RepositoryKey";
 import type { ObjectBinding } from "@voltis/modules/Database/Orm/Types/ObjectBinding";
 import type { RepositoryQueryState } from "@voltis/modules/Database/Orm/Types/RepositoryQueryState";
@@ -552,7 +551,7 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
             // names a held row, or none at all. So the lookup ends here,
             // before any string form is taken or the identity map is
             // asked, having sent nothing.
-            return { outcome: "missing", statementText: this.lookupStatementText(keyCells) };
+            return { outcome: "missing", statementText: this.lookupStatementText() };
         }
 
         const recordedKey = this.keyMatcher.recordedKeyOf(keyCells);
@@ -585,14 +584,13 @@ export abstract class RepositoryCore<TableType extends AnyTable, EntityType exte
      * The text of the statement a lookup by these key cells sends, for
      * the not-found error of a lookup that sent none. The text holds a
      * placeholder for each cell, never its value, and is built over the
-     * stand-ins `cellsForStatementText()` gives, so a cell the builder
-     * would refuse to bind, or splice as an expression, never reaches
-     * it on a key column the judge models.
+     * stand-ins `placeholderCells()` gives, so a cell the builder would
+     * refuse to bind, or splice as an expression, never reaches it.
      */
-    private lookupStatementText(keyCells: RecordedKey["cells"]): string
+    private lookupStatementText(): string
     {
         return this.selectRows()
-            .where(this.keyMatcher.whereKey({ cells: this.keyMatcher.cellsForStatementText(keyCells) }))
+            .where(this.keyMatcher.whereKey({ cells: this.keyMatcher.placeholderCells() }))
             .limit(1)
             .toSql()
             .text;

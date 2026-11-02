@@ -1,4 +1,5 @@
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { KeyColumnTypes } from "@voltis/modules/Database/Orm/Internal/KeyColumnTypes";
 import { getGlobalDatabaseManager } from "@voltis/modules/Database/Internal/GlobalDatabaseManagerAccessor";
 import { getGlobalUnitOfWorkEngine } from "@voltis/modules/Database/Internal/GlobalUnitOfWorkEngineAccessor";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
@@ -146,6 +147,15 @@ export class PartBindings
         }
 
         const viaColumn = partDefinition.columns.find((column) => column.propertyName === viaPropertyName);
+
+        if (viaColumn !== undefined && KeyColumnTypes.isSupported(viaColumn.definition) === false)
+        {
+            throw PartBindings.definitionError(
+                repository,
+                partName,
+                KeyColumnTypes.unsupportedKeyProblem(`its via column '${viaPropertyName}'`, viaColumn.definition.sqlType)
+            );
+        }
 
         if (viaColumn === undefined || viaColumn.definition.isNullable)
         {

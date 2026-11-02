@@ -1,6 +1,7 @@
 import { QueryBuildError } from "@voltis/modules/Database/Errors/QueryBuildError";
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
 import { ColumnKeyEncoder } from "@voltis/modules/Database/Orm/Internal/ColumnKeyEncoder";
+import { KeyColumnTypes } from "@voltis/modules/Database/Orm/Internal/KeyColumnTypes";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import { StoredCellForm } from "@voltis/modules/Database/Orm/Internal/StoredCellForm";
 import { WriteShapeSnapshot } from "@voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
@@ -59,6 +60,19 @@ export class PrimaryKeyMatcher
                 `finds, tracks and writes rows by their key. Declare one with .primaryKey() on a column, or the ` +
                 `table's primaryKey option for a composite key.`
             );
+        }
+
+        for (const keyPropertyName of definition.primaryKey)
+        {
+            const keyColumn = definition.column(keyPropertyName).definition;
+
+            if (KeyColumnTypes.isSupported(keyColumn) === false)
+            {
+                throw new RepositoryDefinitionError(repositoryName, KeyColumnTypes.unsupportedKeyProblem(
+                    `the primary-key column '${keyPropertyName}' of table '${PersistedSubject.tableNameOf(definition)}'`,
+                    keyColumn.sqlType
+                ));
+            }
         }
 
         this.table = table;
@@ -258,29 +272,15 @@ export class PrimaryKeyMatcher
     /**
      * Key cells to build a lookup's statement text over, for the
      * not-found error of a lookup the key judge ended before any SQL.
-     * The text holds a placeholder for each cell, never its value. A
-     * cell of a type the judge models is replaced by the empty string:
-     * such a column binds a value as it is, so the stand-in gets the
-     * placeholder any readable key gets, while the cell itself the
-     * builder may refuse to bind, such as a promise or a lone
-     * surrogate, or splice as an expression, such as a column. A cell
-     * of any other type is kept as given, a string made well-formed,
-     * since the comparison such a column builds can depend on its
-     * value: a vector column's takes an array alone.
+     * The text holds a placeholder for each cell, never its value, so
+     * every cell is the empty string, which a column of each type the ORM
+     * keys rows by (`KeyColumnTypes`) compares with, while the cell
+     * itself the builder may refuse to bind, such as a promise or a
+     * lone surrogate, or splice as an expression, such as a column.
      */
-    public cellsForStatementText(cells: RecordedKey["cells"]): RecordedKey["cells"]
+    public placeholderCells(): RecordedKey["cells"]
     {
-        return Object.fromEntries(this.keyColumnTypes.map((keyColumn) =>
-        {
-            const cell = cells[keyColumn.propertyName] as DatabaseValue;
-
-            if (ColumnValueDomain.judgeKeyInput(cell, keyColumn.sqlType) !== "unjudged")
-            {
-                return [keyColumn.propertyName, ""];
-            }
-
-            return [keyColumn.propertyName, typeof cell === "string" ? cell.toWellFormed() : cell];
-        }));
+        return Object.fromEntries(this.keyPropertyNames.map((keyPropertyName) => [keyPropertyName, ""]));
     }
 
     /** The condition that selects the row with this key. */

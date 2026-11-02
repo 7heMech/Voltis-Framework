@@ -2,12 +2,14 @@ import { describe, expect, test } from "bun:test";
 
 import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
 import { PrimaryKeyMatcher } from "@voltis/modules/Database/Orm/Repositories/Internal/PrimaryKeyMatcher";
+import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import { bigint } from "@voltis/modules/Database/Schema/Helpers/bigint";
 import { bytea } from "@voltis/modules/Database/Schema/Helpers/bytea";
+import { date } from "@voltis/modules/Database/Schema/Helpers/date";
+import { enumType } from "@voltis/modules/Database/Schema/Helpers/enumType";
 import { jsonb } from "@voltis/modules/Database/Schema/Helpers/jsonb";
 import { table } from "@voltis/modules/Database/Schema/Helpers/table";
 import { text } from "@voltis/modules/Database/Schema/Helpers/text";
-import { timestamptz } from "@voltis/modules/Database/Schema/Helpers/timestamptz";
 import { uuid } from "@voltis/modules/Database/Schema/Helpers/uuid";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 
@@ -18,8 +20,6 @@ const uuidKeys = table("uuid_array_keys", { id: uuid().array().primaryKey() });
 const documentKeys = table("document_array_keys", { id: jsonb<DatabaseValue>().array().primaryKey() });
 const objectKeys = table("object_keys", { id: jsonb<DatabaseValue>().primaryKey() });
 const binaryKeys = table("binary_keys", { id: bytea().primaryKey() });
-const dateKeys = table("date_keys", { id: timestamptz().primaryKey() });
-const dateArrayKeys = table("date_array_keys", { id: timestamptz().array().primaryKey() });
 const scalarIntegerKeys = table("integer_keys", { id: bigint().primaryKey() });
 const scalarUuidKeys = table("uuid_keys", { id: uuid().primaryKey() });
 
@@ -186,18 +186,19 @@ describe("PrimaryKeyMatcher recorded key snapshots", () => {
 
             return { table: binaryKeys, row: row, mutate: () => { backing[0] = 3; } };
         }],
-        ["a Date", () =>
-        {
-            const row = { id: new Date("2026-01-01T00:00:00.000Z") };
-
-            return { table: dateKeys, row: row, mutate: () => { row.id.setUTCFullYear(2027); } };
-        }],
-        ["a Date nested inside an array", () =>
+        ["a Date inside a JSON document", () =>
         {
             const date = new Date("2026-01-01T00:00:00.000Z");
-            const row = { id: [date] };
+            const row = { id: { at: date } };
 
-            return { table: dateArrayKeys, row: row, mutate: () => { date.setUTCFullYear(2027); } };
+            return { table: objectKeys, row: row, mutate: () => { date.setUTCFullYear(2027); } };
+        }],
+        ["a Date inside a document of a JSON array", () =>
+        {
+            const date = new Date("2026-01-01T00:00:00.000Z");
+            const row = { id: [{ at: date }] };
+
+            return { table: documentKeys, row: row, mutate: () => { date.setUTCFullYear(2027); } };
         }],
     ] as const)("editing %s never changes the recorded key or bypasses the immutable-key check", (_description, createCase) => {
         const { table: keyTable, row, mutate } = createCase();
@@ -362,3 +363,25 @@ describe("a stored JSON key holding a number a JavaScript number cannot hold sta
         expect(matcher.changedKeyColumns({ id: { n: 12345678901234567000 } }, key)).toEqual([]);
     });
 });
+
+describe("date and enum keys", () => {
+    const dayKeys = table("day_keys", { day: date().primaryKey() });
+    const statusKeys = table("status_keys", { status: enumType("key_status", ["active", "Active"]).primaryKey() });
+
+    test("each date is a key of its own, and two equal dates are one key", () => {
+        const matcher = new PrimaryKeyMatcher(dayKeys, "DayRepository");
+
+        expect(matcher.recordedKeyOf({ day: LocalDate.of(2026, 1, 1) }).normalised).toBe(matcher.recordedKeyOf({ day: LocalDate.of(2026, 1, 1) }).normalised);
+        expect(matcher.recordedKeyOf({ day: LocalDate.of(2026, 1, 1) }).normalised).not.toBe(matcher.recordedKeyOf({ day: LocalDate.of(2026, 1, 2) }).normalised);
+        expect(matcher.changedKeyColumns({ day: LocalDate.of(2026, 1, 1) }, matcher.requireStoredRowKey({ day: LocalDate.of(2026, 1, 1) }))).toEqual([]);
+        expect(matcher.changedKeyColumns({ day: LocalDate.of(2026, 1, 2) }, matcher.requireStoredRowKey({ day: LocalDate.of(2026, 1, 1) }))).toEqual(["day"]);
+    });
+
+    test("each enum label is a key of its own, case included", () => {
+        const matcher = new PrimaryKeyMatcher(statusKeys, "StatusRepository");
+
+        expect(matcher.recordedKeyOf({ status: "active" }).normalised).not.toBe(matcher.recordedKeyOf({ status: "Active" }).normalised);
+        expect(matcher.recordedKeyOf({ status: "Active" }).normalised).toBe(matcher.requireStoredRowKey({ status: "Active" }).normalised);
+    });
+});
+

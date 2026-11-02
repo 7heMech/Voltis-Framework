@@ -1,4 +1,5 @@
 import { RepositoryDefinitionError } from "@voltis/modules/Database/Errors/RepositoryDefinitionError";
+import { KeyColumnTypes } from "@voltis/modules/Database/Orm/Internal/KeyColumnTypes";
 import { PersistedSubject } from "@voltis/modules/Database/Orm/Internal/PersistedSubject";
 import type { RelationNode } from "@voltis/modules/Database/Orm/Relations/RelationNode";
 import type { AnyTable } from "@voltis/modules/Database/Orm/Types/AnyTable";
@@ -42,7 +43,9 @@ type ForeignKeyCountProblems = {
  *   side, or one joining a table to itself;
  * - a foreign key over several columns, which relations do not follow;
  * - a related table without a primary key, since the rows a relation
- *   loads are tracked by their key.
+ *   loads are tracked by their key;
+ * - a key column of a type the ORM does not key rows by
+ *   (`KeyColumnTypes`), on either table or the pivot.
  */
 export class ForeignKeyResolver
 {
@@ -50,8 +53,9 @@ export class ForeignKeyResolver
 
     /**
      * The columns the relation matches rows by. Refused, as the class
-     * says, when the schema does not support the declaration, and when
-     * its related table has no primary key.
+     * says, when the schema does not support the declaration, when its
+     * related table has no primary key, and when a column it matches rows
+     * on is of a type the ORM does not key rows by.
      */
     public static resolveKeys(node: RelationNode, repositoryName: string): ResolvedRelationKeys
     {
@@ -69,7 +73,33 @@ export class ForeignKeyResolver
             );
         }
 
+        ForeignKeyResolver.requireSupportedKeyColumns(node, keys, repositoryName);
+
         return keys;
+    }
+
+    /** Refuses a relation that matches rows on a column of a type the ORM does not key rows by. */
+    private static requireSupportedKeyColumns(node: RelationNode, keys: ResolvedRelationKeys, repositoryName: string): void
+    {
+        const keyColumns: [AnyTable, string][] = [[node.ownerTable, keys.ownerColumn], [node.relation.target, keys.targetColumn]];
+
+        if (keys.kind === "belongs-to-many")
+        {
+            keyColumns.push([keys.pivot, keys.pivotOwnerColumn], [keys.pivot, keys.pivotTargetColumn]);
+        }
+
+        for (const [keyTable, columnPropertyName] of keyColumns)
+        {
+            const keyColumn = keyTable.$definition.column(columnPropertyName).definition;
+
+            if (KeyColumnTypes.isSupported(keyColumn) === false)
+            {
+                throw ForeignKeyResolver.definitionError(repositoryName, node, KeyColumnTypes.unsupportedKeyProblem(
+                    `its key column '${ForeignKeyResolver.tableName(keyTable)}.${columnPropertyName}'`,
+                    keyColumn.sqlType
+                ));
+            }
+        }
     }
 
     private static resolveDeclaredKeys(node: RelationNode, repositoryName: string): ResolvedRelationKeys
