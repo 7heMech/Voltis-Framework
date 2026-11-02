@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
+import { JsonNumberText } from "@voltis/modules/Database/Drivers/JsonNumberText";
 import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
 import { WriteShapeSnapshot } from "@voltis/modules/Database/Orm/UnitOfWork/WriteShapeSnapshot";
 import { Instant } from "@voltis/modules/DateTime/Instant";
@@ -318,5 +319,15 @@ describe("captureStored() keeps the text of a document the decoder stripped a ke
 
         expect(DecodedServerText.serverTextOf(unchanged["id"])).toBe('{"scope": "safe", "__proto__": {}}');
         expect(DecodedServerText.serverTextOf(edited["id"])).toBe(null);
+    });
+});
+
+describe("a raw JSON number in a key's exact form", () => {
+    test("is kept as it is, so the copy still writes out the stored number", () => {
+        const exactDocument = JsonNumberText.parseExactly('{"n": 12345678901234567890}') as { readonly n: unknown };
+        const snapshot = WriteShapeSnapshot.capture({ id: exactDocument as never });
+
+        expect((snapshot["id"] as { readonly n: unknown }).n).toBe(exactDocument.n);
+        expect(JSON.stringify(snapshot["id"])).toBe('{"n":12345678901234567890}');
     });
 });

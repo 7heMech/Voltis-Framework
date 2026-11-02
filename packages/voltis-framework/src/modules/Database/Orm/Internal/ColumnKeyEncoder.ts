@@ -1,4 +1,5 @@
 import { ColumnValueDomain } from "@voltis/modules/Database/Schema/ColumnValueDomain";
+import { JsonNumberText } from "@voltis/modules/Database/Drivers/JsonNumberText";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
@@ -91,6 +92,15 @@ export class ColumnKeyEncoder
         if (ColumnKeyEncoder.isTemporal(cell))
         {
             return ["string", cell instanceof Date ? cell.toISOString() : String(cell)];
+        }
+
+        // A number a key's exact form keeps as its stored text, which no
+        // JavaScript number can hold (`JsonNumberText.parseExactly()`).
+        const rawNumberText = JsonNumberText.rawNumberTextOf(cell);
+
+        if (rawNumberText !== null)
+        {
+            return ["number-text", rawNumberText];
         }
 
         if (ColumnKeyEncoder.isPlainObject(cell) || cell instanceof Uint8Array)

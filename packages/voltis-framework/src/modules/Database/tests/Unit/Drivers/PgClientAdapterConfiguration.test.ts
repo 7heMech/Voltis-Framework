@@ -290,6 +290,8 @@ describe("PgClientAdapter — client configuration", () => {
         test.each([
             ["jsonb (3802), a document a key was stripped from", 3802, '{"scope": "safe", "__proto__": {"role": "admin"}}'],
             ["jsonb[] (3807), an element a key was stripped from", 3807, String.raw`{"{\"__proto__\": {\"role\": \"admin\"}}"}`],
+            ["jsonb (3802), a number past a double's precision", 3802, '{"n": 12345678901234567890}'],
+            ["jsonb[] (3807), an element's number past a double's precision", 3807, String.raw`{"{\"n\": 12345678901234567890}","{\"n\": 1}"}`],
         ])("%s keeps the server's text beside the stripped value", (_reason, oid, serverText) => {
             expect(DecodedServerText.serverTextOf(wiredTypeParser(oid)(serverText))).toBe(serverText);
         });

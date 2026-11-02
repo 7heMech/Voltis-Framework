@@ -363,7 +363,17 @@ describe("PgTypeParsers", () => {
         });
 
         test.each([
+            ["a number past a double's precision", '{"n": 12345678901234567890}'],
+            // jsonb writes a number out in full, never with an exponent.
+            ["a number past a double's range, as jsonb writes it", `{"n": 1${"0".repeat(400)}}`],
+        ])("%s on jsonb (3802) records the text beside the decoded document", (_reason, serverText) => {
+            expect(DecodedServerText.serverTextOf(parsePinned(3802, serverText))).toBe(serverText);
+        });
+
+        test.each([
             ["a document with no key to strip", '{"scope": "safe"}'],
+            ["a long number a JavaScript number holds", '{"n": 12345678901234567000}'],
+            ["a long number inside a string", '{"code": "12345678901234567890"}'],
             ["an innocent constructor key", '{"scope": "safe", "constructor": "Account"}'],
             ["the names inside string values, not as keys", '{"note": "__proto__ and constructor are words here"}'],
             ["a standalone prototype key", '{"prototype": {"role": "admin"}}'],
@@ -376,9 +386,15 @@ describe("PgTypeParsers", () => {
             const strippedText = JSON.stringify(['{"__proto__": {"role": "admin"}}', '{"scope": "safe"}']);
             const innocentText = JSON.stringify(['{"constructor": "Account"}']);
 
-            const stripped = PgTypeParsers.sanitiseDelegatedJsonArray(strippedText, delegatedParse);
-            const innocent = PgTypeParsers.sanitiseDelegatedJsonArray(innocentText, delegatedParse);
+            const elementTexts = (rawValue: string): unknown => JSON.parse(rawValue) as unknown;
+            const stripped = PgTypeParsers.sanitiseDelegatedJsonArray(strippedText, delegatedParse, elementTexts);
+            const innocent = PgTypeParsers.sanitiseDelegatedJsonArray(innocentText, delegatedParse, elementTexts);
 
+            const inexactText = JSON.stringify(['{"n": 12345678901234567890}']);
+            const exactText = JSON.stringify(['{"n": 12345678901234567000}']);
+
+            expect(DecodedServerText.serverTextOf(PgTypeParsers.sanitiseDelegatedJsonArray(inexactText, delegatedParse, elementTexts))).toBe(inexactText);
+            expect(DecodedServerText.serverTextOf(PgTypeParsers.sanitiseDelegatedJsonArray(exactText, delegatedParse, elementTexts))).toBe(null);
             expect(stripped).toEqual([{}, { scope: "safe" }]);
             expect(DecodedServerText.serverTextOf(stripped)).toBe(strippedText);
             expect(DecodedServerText.serverTextOf(innocent)).toBe(null);

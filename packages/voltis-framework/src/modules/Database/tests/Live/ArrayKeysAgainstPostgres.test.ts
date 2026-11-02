@@ -30,6 +30,7 @@ const compositeRecords = table("composite_records", { tenant: text(), id: text()
 const integerRecords = table("integer_records", { id: bigint().array().primaryKey(), body: text() });
 const uuidRecords = table("uuid_records", { id: uuid().array().primaryKey(), body: text() });
 const documentRecords = table("document_records", { id: jsonb<DatabaseValue>().array().primaryKey(), body: text() });
+const numberDocumentRecords = table("number_document_records", { id: jsonb<{ readonly n: number }>().array().primaryKey(), body: text() });
 const children = table("children", {
     id: integer().primaryKey(),
     ownerId: text().array().references((): ReferencedColumn => records.id),
@@ -76,6 +77,11 @@ class DocumentArrayRepository extends TableRepository<typeof documentRecords>
     protected readonly table = documentRecords;
 }
 
+class NumberDocumentArrayRepository extends TableRepository<typeof numberDocumentRecords>
+{
+    protected readonly table = numberDocumentRecords;
+}
+
 class ChildRepository extends TableRepository<typeof children>
 {
     protected readonly table = children;
@@ -107,6 +113,7 @@ beforeAll(async () => {
         create table integer_records (id bigint[] primary key, body text not null);
         create table uuid_records (id uuid[] primary key, body text not null);
         create table document_records (id jsonb[] primary key, body text not null);
+        create table number_document_records (id jsonb[] primary key, body text not null);
         create table children (id integer primary key, owner_id text[] not null references records (id), body text not null);
         create table groups (id text[] primary key, body text not null);
         create table memberships (
@@ -123,7 +130,7 @@ beforeEach(async () => {
         return;
     }
 
-    await harness.adminExecuteRaw("truncate memberships, children, groups, records, soft_records, composite_records, integer_records, uuid_records, document_records");
+    await harness.adminExecuteRaw("truncate memberships, children, groups, records, soft_records, composite_records, integer_records, uuid_records, document_records, number_document_records");
 });
 
 afterEach(async () => {
@@ -658,3 +665,31 @@ describe("array keys with explicit bounds against voltis_test", () => {
         });
     });
 });
+
+describe("jsonb[] keys holding numbers a JavaScript number cannot hold exactly against voltis_test", () => {
+    liveTest("a row keyed by a number past a double's precision is a key of its own, written alone", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new NumberDocumentArrayRepository();
+
+        await harness.adminExecuteRaw(`insert into number_document_records (id, body) values
+            (array['{"n": 12345678901234567890}'::jsonb], 'precise'), (array['{"n": 12345678901234567000}'::jsonb], 'rounded')`);
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const rows = await repository.query().orderBy(numberDocumentRecords.body.asc()).get();
+
+            expect(new Set(rows).size).toBe(2);
+
+            for (const row of rows.filter((loadedRow) => loadedRow.body === "precise"))
+            {
+                row.body = "precise edit";
+                repository.stage(row);
+            }
+
+            await unitOfWork.engine.commit();
+        });
+
+        expect((await harness.adminExecute("select body from number_document_records order by body")).rows).toEqual([{ body: "precise edit" }, { body: "rounded" }]);
+    });
+});
+

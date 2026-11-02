@@ -1,4 +1,5 @@
 import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
+import { JsonNumberText } from "@voltis/modules/Database/Drivers/JsonNumberText";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
 
 /**
@@ -6,8 +7,10 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  * keeps for it and sends to find the row again, when the driver could
  * not decode the stored value whole (`DecodedServerText`): an array is
  * the server's text for it, which the server reads back as that array,
- * and a JSON document is its text parsed again with every key kept,
- * which binds as the document the row stores. Either is the unit of
+ * and a JSON document is its text parsed again with every key kept and
+ * each number a JavaScript number cannot hold kept as its text
+ * (`JsonNumberText.parseExactly()`), which binds as the document the row
+ * stores. Either is the unit of
  * work's own: a key's cells and a relation load's binds, never a value
  * it hands out, since the decoder stripped the document's keys for
  * that reason.
@@ -26,6 +29,6 @@ export class StoredCellForm
             return null;
         }
 
-        return sqlType === "json" || sqlType === "jsonb" ? JSON.parse(serverText) as DatabaseValue : serverText;
+        return sqlType === "json" || sqlType === "jsonb" ? JsonNumberText.parseExactly(serverText) as DatabaseValue : serverText;
     }
 }

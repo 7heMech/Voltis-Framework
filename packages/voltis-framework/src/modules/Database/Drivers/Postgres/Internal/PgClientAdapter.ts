@@ -591,8 +591,12 @@ export class PgClientAdapter implements DriverConnection
                         // scalar json / jsonb parsers.
                         if (PgTypeParsers.JSON_ARRAY_OIDS.has(oid))
                         {
+                            // 1009 = text[]: the same array text, its
+                            // elements read as the JSON text they hold.
+                            const elementTextParser = fallbackGetTypeParser(1009, format);
+
                             decode = (rawValue: string) =>
-                                PgTypeParsers.sanitiseDelegatedJsonArray(rawValue, delegatedParser);
+                                PgTypeParsers.sanitiseDelegatedJsonArray(rawValue, delegatedParser, elementTextParser);
                         }
 
                         // Temporal arrays delegate the same way — pg's

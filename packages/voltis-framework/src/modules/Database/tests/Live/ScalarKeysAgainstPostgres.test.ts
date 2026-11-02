@@ -21,6 +21,7 @@ import type { MutableRow } from "@voltis/modules/Database/Orm/Types/MutableRow";
 
 type JsonKey = string | number | boolean;
 type KeyDocument = { readonly [key: string]: string | { readonly [key: string]: string } };
+type NumberKey = { readonly n: number | null };
 
 const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
 const harness = new LiveDatabaseHarness({ fileTag: "scalar_keys" });
@@ -45,6 +46,25 @@ const documentChildren = table("document_children", {
     ownerId: jsonb<KeyDocument>().references((): ReferencedColumn => documentRecords.id),
     body: text(),
 });
+
+const numberRecords = table("number_records", { id: jsonb<NumberKey>().primaryKey(), body: text() });
+const numberChildren = table("number_children", {
+    id: integer().primaryKey(),
+    ownerId: jsonb<NumberKey>().references((): ReferencedColumn => numberRecords.id),
+    body: text(),
+});
+
+class NumberRepository extends TableRepository<typeof numberRecords>
+{
+    protected readonly table = numberRecords;
+    public readonly relations = relations(numberRecords, { children: hasMany(numberChildren, numberChildren.ownerId) });
+}
+
+class NumberChildRepository extends TableRepository<typeof numberChildren>
+{
+    protected readonly table = numberChildren;
+    public readonly relations = relations(numberChildren, { owner: belongsTo(numberRecords, numberChildren.ownerId) });
+}
 
 class JsonRepository extends TableRepository<typeof records>
 {
@@ -105,6 +125,8 @@ beforeAll(async () => {
     await harness.adminExecuteRaw(`
         create table records (id jsonb primary key, body text not null);
         create table document_records (id jsonb primary key, body text not null);
+        create table number_records (id jsonb primary key, body text not null);
+        create table number_children (id integer primary key, owner_id jsonb not null references number_records (id), body text not null);
         create table document_children (id integer primary key, owner_id jsonb not null references document_records (id), body text not null);
         create table binary_records (id bytea primary key, body text not null);
         create table composite_records (tenant text not null, id jsonb not null, body text not null, primary key (tenant, id));
@@ -124,7 +146,7 @@ beforeEach(async () => {
         return;
     }
 
-    await harness.adminExecuteRaw("truncate memberships, children, groups, records, binary_records, composite_records, document_children, document_records");
+    await harness.adminExecuteRaw("truncate memberships, children, groups, records, binary_records, composite_records, document_children, document_records, number_children, number_records");
 });
 
 afterEach(async () => {
@@ -480,6 +502,124 @@ describe("JSON keys the decoder strips a key from against voltis_test", () => {
         expect((await harness.adminExecute("select id::text as key, body from document_records order by body")).rows).toEqual([
             { key: pollutedKey, body: "made edit" },
             { key: '{"scope": "safe"}', body: "plain" },
+        ]);
+    });
+});
+
+// A JSON number decodes to a JavaScript number, which holds about 15
+// to 17 significant digits, so a key holding more decodes to a
+// neighbour: {"n": 12345678901234567890} to {"n": 12345678901234567000},
+// another row's key. Past a double's range a number decodes to
+// Infinity, which writes back as null, and below it to 0.
+describe("JSON key numbers a JavaScript number cannot hold exactly against voltis_test", () => {
+    async function selectNumberRows(): Promise<unknown>
+    {
+        return (await harness.adminExecute("select id::text as key, body from number_records order by body")).rows;
+    }
+
+    liveTest("saving or removing a row keyed by a number past a double's precision writes that row alone, with only that row loaded", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new NumberRepository();
+
+        await harness.adminExecuteRaw(`insert into number_records (id, body) values ('{"n": 12345678901234567890}', 'precise'), ('{"n": 12345678901234567000}', 'rounded')`);
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const precise = await repository.query().where(numberRecords.body.eq("precise")).firstOrFail();
+
+            precise.body = "precise edit";
+            repository.stage(precise);
+            await unitOfWork.engine.commit();
+        });
+
+        expect(await selectNumberRows()).toEqual([
+            { key: '{"n": 12345678901234567890}', body: "precise edit" },
+            { key: '{"n": 12345678901234567000}', body: "rounded" },
+        ]);
+
+        await unitOfWork.inRequest(async () =>
+        {
+            repository.remove(await repository.query().where(numberRecords.body.eq("precise edit")).firstOrFail());
+            await unitOfWork.engine.commit();
+        });
+
+        expect(await selectNumberRows()).toEqual([{ key: '{"n": 12345678901234567000}', body: "rounded" }]);
+    });
+
+    liveTest("numbers past a double's precision and range are keys of their own on a read, each written alone", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new NumberRepository();
+
+        await harness.adminExecuteRaw(`insert into number_records (id, body) values
+            ('{"n": 12345678901234567890}', 'a precise'), ('{"n": 12345678901234567000}', 'b rounded'),
+            ('{"n": 1e400}', 'c huge'), ('{"n": null}', 'd null'),
+            ('{"n": 1e-400}', 'e tiny'), ('{"n": 0}', 'f zero')`);
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const rows = await repository.query().orderBy(numberRecords.body.asc()).get();
+
+            expect(new Set(rows).size).toBe(6);
+
+            for (const row of rows.filter((loadedRow) => ["a precise", "c huge", "e tiny"].includes(loadedRow.body)))
+            {
+                row.body = `${row.body} edit`;
+                repository.stage(row);
+            }
+
+            await unitOfWork.engine.commit();
+        });
+
+        expect(((await selectNumberRows()) as { readonly body: string }[]).map((row) => row.body))
+            .toEqual(["a precise edit", "b rounded", "c huge edit", "d null", "e tiny edit", "f zero"]);
+    });
+
+    liveTest("relation loads attach by the stored number, from a read and from held objects", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new NumberRepository();
+        const childRepository = new NumberChildRepository();
+
+        await harness.adminExecuteRaw(`
+            insert into number_records (id, body) values ('{"n": 12345678901234567890}', 'precise'), ('{"n": 12345678901234567000}', 'rounded');
+            insert into number_children (id, owner_id, body) values (1, '{"n": 12345678901234567890}', 'precise child'), (2, '{"n": 12345678901234567000}', 'rounded child');
+        `);
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const owners = await repository.query().with(repository.relations.children).orderBy(numberRecords.body.asc()).get();
+
+            expect(owners.map((owner) => owner.children.map((child) => child.body))).toEqual([["precise child"], ["rounded child"]]);
+
+            const loadedChildren = await childRepository.query().orderBy(numberChildren.id.asc()).get();
+
+            await childRepository.load(loadedChildren, childRepository.relations.owner);
+            expect(loadedChildren.map((child) => Reflect.get(child, "owner").body)).toEqual(["precise", "rounded"]);
+        });
+    });
+
+    liveTest("a key the application inserts with a number a JavaScript number holds is matched to its row, beside a more precise one", async () => {
+        const unitOfWork = bindUnitOfWork();
+        const repository = new NumberRepository();
+
+        await harness.adminExecuteRaw(`insert into number_records (id, body) values ('{"n": 12345678901234567890}', 'precise')`);
+
+        await unitOfWork.inRequest(async () =>
+        {
+            const made = repository.make({ id: { n: 12345678901234567000 }, body: "made" });
+
+            repository.stage(made);
+            await unitOfWork.engine.commit();
+
+            const stored = repository.persisted(made);
+
+            stored.body = "made edit";
+            repository.stage(stored);
+            await unitOfWork.engine.commit();
+        });
+
+        expect(await selectNumberRows()).toEqual([
+            { key: '{"n": 12345678901234567000}', body: "made edit" },
+            { key: '{"n": 12345678901234567890}', body: "precise" },
         ]);
     });
 });

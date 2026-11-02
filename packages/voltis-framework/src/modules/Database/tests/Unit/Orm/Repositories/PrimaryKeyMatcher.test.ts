@@ -344,3 +344,21 @@ describe("a stored JSON key the decoder stripped a key from stays a key of its o
     });
 });
 
+describe("a stored JSON key holding a number a JavaScript number cannot hold stays a key of its own", () => {
+    const preciseText = '{"n": 12345678901234567890}';
+
+    test("the key binds the number as stored and is told apart from the key it decodes to", () => {
+        const matcher = new PrimaryKeyMatcher(objectKeys, "NumberRepository");
+        const decodedDocument = { n: 12345678901234567000 };
+
+        DecodedServerText.record(decodedDocument, preciseText);
+
+        const key = matcher.requireStoredRowKey({ id: decodedDocument });
+        const roundedKey = matcher.requireStoredRowKey({ id: { n: 12345678901234567000 } });
+
+        expect(JSON.stringify(key.cells["id"])).toBe('{"n":12345678901234567890}');
+        expect(key.heldCells).toEqual({ id: { n: 12345678901234567000 } });
+        expect(key.normalised).not.toBe(roundedKey.normalised);
+        expect(matcher.changedKeyColumns({ id: { n: 12345678901234567000 } }, key)).toEqual([]);
+    });
+});

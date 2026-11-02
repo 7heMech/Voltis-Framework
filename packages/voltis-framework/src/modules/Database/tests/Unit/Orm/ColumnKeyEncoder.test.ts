@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { JsonNumberText } from "@voltis/modules/Database/Drivers/JsonNumberText";
 import { ColumnKeyEncoder } from "@voltis/modules/Database/Orm/Internal/ColumnKeyEncoder";
 
 describe("column key encoding respects SQL equality", () => {
@@ -34,5 +35,18 @@ describe("column key encoding respects SQL equality", () => {
 
         expect(ColumnKeyEncoder.normalise(numeric, "jsonb")).not.toBe(ColumnKeyEncoder.normalise(textual, "jsonb"));
         expect(ColumnKeyEncoder.normalise(numeric, "jsonb")).toBe(ColumnKeyEncoder.normalise({ value: 1, tenant: "one" }, "jsonb"));
+    });
+});
+
+describe("a number a key's exact form keeps as its text", () => {
+    const exactDocument = JsonNumberText.parseExactly('{"n": 12345678901234567890}');
+
+    test("is its own key: neither the number it decodes to nor a document holding the text meets it", () => {
+        const token = ColumnKeyEncoder.normalise(exactDocument as never, "jsonb");
+
+        expect(token).not.toBe(ColumnKeyEncoder.normalise({ n: 12345678901234567000 }, "jsonb"));
+        expect(token).not.toBe(ColumnKeyEncoder.normalise({ n: { rawJSON: "12345678901234567890" } }, "jsonb"));
+        expect(token).not.toBe(ColumnKeyEncoder.normalise({ n: "12345678901234567890" }, "jsonb"));
+        expect(token).toBe(ColumnKeyEncoder.normalise(JsonNumberText.parseExactly('{"n": 12345678901234567890}') as never, "jsonb"));
     });
 });

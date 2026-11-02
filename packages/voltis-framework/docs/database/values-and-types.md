@@ -83,7 +83,7 @@ Voltis **pins its own parsers** for the precision-critical scalars rather than t
 | `float4`, `float8` | `number` | IEEE 754 is the honest form for floats. |
 | `numeric` / `decimal` | `string` | Arbitrary precision cannot survive `number`. |
 | `boolean` | `boolean` | |
-| `json`, `jsonb` | the parsed value | Objects, arrays, and scalars come back as themselves — **prototype-safe** (see below). |
+| `json`, `jsonb` | the parsed value | Objects, arrays, and scalars come back as themselves — **prototype-safe** (see below). A number is a JavaScript `number`, so one with more significant digits than it holds (about 15 to 17) arrives rounded, `12345678901234567890` as `12345678901234567000`, and one past its range as `Infinity` or `0`; a repository key keeps the stored number ([Table repositories — How keys are matched](./orm/table-repositories.md#how-keys-are-matched)). |
 | `timestamptz` | `Instant` | An absolute point in time — the one temporal type a JS `Date` also represents honestly. |
 | `timestamp` | `LocalDateTime` | A zone-free wall datetime. The driver's default parser reads it in the **process-local** zone — a deployment-dependent reading — which is why it is pinned. |
 | `date` | `LocalDate` | A calendar date. The driver's default parser builds a `Date` at local midnight, so non-UTC deployments would read dates **a day off**. |

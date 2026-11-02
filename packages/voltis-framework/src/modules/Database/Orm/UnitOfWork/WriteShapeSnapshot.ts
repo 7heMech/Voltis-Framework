@@ -1,5 +1,6 @@
 import { DecodedServerText } from "@voltis/modules/Database/Drivers/DecodedServerText";
 import { DomainBridge } from "@voltis/modules/Database/Orm/Internal/DomainBridge";
+import { JsonNumberText } from "@voltis/modules/Database/Drivers/JsonNumberText";
 import { OwnedValueCopier } from "@voltis/modules/Database/Orm/UnitOfWork/OwnedValueCopier";
 import type { WriteShape } from "@voltis/modules/Database/Orm/Types/WriteShape";
 import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
@@ -70,7 +71,8 @@ export class WriteShapeSnapshot
      */
     private static copyCell(cell: DatabaseValue, copiesMade: Map<object, DatabaseValue>): DatabaseValue
     {
-        if (typeof cell !== "object" || cell === null)
+        // A raw JSON number is frozen, so it is kept as it is.
+        if (typeof cell !== "object" || cell === null || JsonNumberText.rawNumberTextOf(cell) !== null)
         {
             return cell;
         }

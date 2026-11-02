@@ -57,6 +57,13 @@ class DocumentRepository extends TableRepository<typeof documents>
     public readonly relations = relations(documents, { children: hasMany(documentChildren, documentChildren.ownerId) });
 }
 
+const numberKeys = table("number_keys", { id: jsonb<{ readonly n: number }>().primaryKey(), body: text() });
+
+class NumberKeyRepository extends TableRepository<typeof numberKeys>
+{
+    protected readonly table = numberKeys;
+}
+
 class RecordRepository extends TableRepository<typeof records>
 {
     protected readonly table = records;
@@ -389,6 +396,48 @@ describe("a stored JSON key the decoder stripped a key from stays a key of its o
             await repository.load(owners.filter((owner) => owner !== plainOwner), repository.relations.children);
             expect(bindsStoredDocument(lastStatementContaining(database, 'from "key_document_children"').parameters[0])).toBe(true);
         });
+    });
+});
+
+describe("a stored JSON key holding a number a JavaScript number cannot hold stays a key of its own", () => {
+    const PRECISE_TEXT = '{"n": 12345678901234567890}';
+
+    function bindNumberDatabase(): FakeOrmDatabase
+    {
+        // As a read decodes PRECISE_TEXT: the rounded number, with the
+        // server's text kept beside the document.
+        const preciseDocument = { n: 12345678901234567000 };
+
+        DecodedServerText.record(preciseDocument, PRECISE_TEXT);
+
+        const database = FakeOrmDatabase.bind()
+            .hold("number_keys", [{ id: preciseDocument, body: "precise" }, { id: { n: 12345678901234567000 }, body: "rounded" }]);
+
+        boundDatabases.push(database);
+
+        return database;
+    }
+
+    test("an UPDATE of the precise row, loaded alone, binds its number as stored", async () => {
+        const database = bindNumberDatabase();
+        const repository = new NumberKeyRepository();
+
+        await runInTestRequestScope(async () =>
+        {
+            const rows = await repository.all();
+
+            expect(new Set(rows).size).toBe(2);
+
+            for (const row of rows.filter((loadedRow) => loadedRow.body === "precise"))
+            {
+                row.body = "precise edit";
+                repository.stage(row);
+            }
+
+            await database.engine.commit();
+        });
+
+        expect(lastStatementContaining(database, 'update "number_keys"').parameters.at(-1)).toBe('{"n":12345678901234567890}');
     });
 });
 
