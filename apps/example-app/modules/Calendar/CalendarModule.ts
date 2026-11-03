@@ -1,9 +1,13 @@
 import { Module } from 'voltis/system';
 import type { ConfigModuleContribution } from 'voltis/config';
 import type { ServiceContainer } from 'voltis/container';
+import type { EventRegistrar } from 'voltis/events';
 import type { MiddlewareRegistrationContext } from 'voltis/http';
 import { HttpGroup, Router } from 'voltis/http';
 import { CalendarServiceProvider } from '@modules/Calendar/Infrastructure/Providers/CalendarServiceProvider';
+import { CalendarEventCreated } from '@modules/Calendar/Domain/Events/CalendarEventCreated';
+import { CalendarPublisher } from '@modules/Calendar/Application/Events/CalendarPublisher';
+import { LogCalendarEventCreated } from '@modules/Calendar/Application/Listeners/LogCalendarEventCreated';
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
 import { CalendarVisit } from '@modules/Calendar/Application/Services/CalendarVisit';
 import { Calendar } from '@modules/Calendar/Interface/Facades/Calendar';
@@ -63,6 +67,19 @@ export class CalendarModule extends Module
         // Demonstrates middleware params via with() — 30 requests per 30 seconds for calendar
         // routes. The defaults on CalendarThrottleMiddleware are 60/1m, so this overrides both.
         alias.add(CalendarMiddlewareAlias.CalendarThrottle, CalendarThrottleMiddleware.with(30, '30s'));
+    }
+
+    public override events(events: EventRegistrar): void
+    {
+        // The module's own reaction to its domain event — it runs once the
+        // commit that writes the calendar event stands.
+        events.listen(CalendarEventCreated, LogCalendarEventCreated);
+
+        // What other modules may listen to: CalendarPublisher publishes
+        // CalendarEventCreated as CalendarEventCreatedEvent. The inline form,
+        // events.publish(CalendarEventCreated, CalendarEventCreatedEvent),
+        // registers the same publication.
+        events.publish(CalendarPublisher);
     }
 
     public override async boot(container: ServiceContainer): Promise<void>

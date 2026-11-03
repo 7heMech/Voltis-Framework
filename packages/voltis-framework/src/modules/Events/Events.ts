@@ -54,4 +54,8 @@ export abstract class Events
     {
         return getGlobalEventDispatcher();
     }
+
+    // TODO: fake() — for an application's own tests, a dispatcher that
+    // records what is dispatched and released instead of delivering it,
+    // with typed assertions over what it recorded.
 }
