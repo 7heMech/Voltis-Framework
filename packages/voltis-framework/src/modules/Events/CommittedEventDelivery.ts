@@ -10,6 +10,11 @@ import type { DispatchableEvent } from "@voltis/modules/Events/DispatchableEvent
  * failure is rethrown as `EventDeliveryFailedError`, naming the
  * listener and the event.
  *
+ * Both paths refuse, as `dispatch()` does, a delivery before the
+ * dispatcher is ready, after it closed at shutdown, and one from work
+ * whose request scope has ended — a commit left unawaited that settled
+ * after its request (`RequestScopeEndedError`).
+ *
  * Not exported from the module's barrel: it is the unit of work's.
  */
 export class CommittedEventDelivery

@@ -71,6 +71,11 @@ export class EventDispatcher
 
     private readonly registry: ListenerRegistry = new ListenerRegistry();
 
+    /**
+     * The domain events already released, so none is delivered twice.
+     * Weakly held: an entry goes when its event is collected, so the
+     * set never keeps an event alive and needs no clearing.
+     */
     private readonly releasedDomainEvents = new WeakSet<DispatchableEvent>();
 
     private registrationOpened: boolean = false;
@@ -89,8 +94,8 @@ export class EventDispatcher
     public async dispatch(event: DispatchableEvent): Promise<void>
     {
         this.requireApplicationEvent(event);
-        this.requireAccepting(event);
-        this.requireLiveScope();
+        this.requireReadyAndNotShutDown(event);
+        this.requireLiveScope(event, "dispatch");
 
         await this.deliver(event, "rethrow");
     }
@@ -259,7 +264,8 @@ export class EventDispatcher
             throw new DomainEventAlreadyReleasedError(this.nameOf(event.constructor));
         }
 
-        this.requireAccepting(event);
+        this.requireReadyAndNotShutDown(event);
+        this.requireLiveScope(event, "release");
         this.releasedDomainEvents.add(event);
 
         await this.deliver(event, "wrap");
@@ -268,7 +274,8 @@ export class EventDispatcher
     private async deliverDeclaredEvent(event: DispatchableEvent): Promise<void>
     {
         this.requireApplicationEvent(event);
-        this.requireAccepting(event);
+        this.requireReadyAndNotShutDown(event);
+        this.requireLiveScope(event, "after-commit delivery");
 
         await this.deliver(event, "wrap");
     }
@@ -299,7 +306,12 @@ export class EventDispatcher
         }
     }
 
-    private requireAccepting(event: DispatchableEvent): void
+    /**
+     * Refuses an event before every module's `events()` hook has run,
+     * while the listeners are not yet fixed, and once shutdown has
+     * closed the dispatcher.
+     */
+    private requireReadyAndNotShutDown(event: DispatchableEvent): void
     {
         if (this.closedAtShutdown)
         {
@@ -312,13 +324,20 @@ export class EventDispatcher
         }
     }
 
-    private requireLiveScope(): void
+    /**
+     * Refuses an event from work that outlived its request, such as a
+     * commit left unawaited that settled after the request did: its
+     * listeners would run for a request that is over, and a listener
+     * class would be resolved from its disposed store. `work` names
+     * what was refused, in the message.
+     */
+    private requireLiveScope(event: DispatchableEvent, work: "dispatch" | "release" | "after-commit delivery"): void
     {
         const frame = RequestScope.currentFrame();
 
         if (frame !== null && frame.requestScopedInstanceStore.isDisposed)
         {
-            throw new RequestScopeEndedError({ serviceLabel: "An event dispatch" });
+            throw new RequestScopeEndedError({ serviceLabel: `The ${work} of ${this.nameOf(event.constructor)}` });
         }
     }
 
